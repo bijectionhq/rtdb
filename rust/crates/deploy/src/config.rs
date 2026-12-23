@@ -231,6 +231,8 @@ pub struct IngressProcess {
     pub max_connections: Option<usize>,
     #[serde(default)]
     pub max_connections_per_pool: Option<usize>,
+    /// How long the edge lets its clients finish when it stops. With 9 seconds for the rest it has to fit the stop limit of the
+    /// container, which is 30 seconds in the Terraform module.
     #[serde(default)]
     pub shutdown_grace_secs: Option<u64>,
 }

@@ -4,13 +4,14 @@
 //! [`HostHandle`](crate::handle::HostHandle) is the passive side callers hold.
 
 use std::any::Any;
+use std::panic::Location;
 use std::time::Duration;
 
 use futures::{FutureExt, future::BoxFuture};
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
 use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
 use tokio::sync::{mpsc, watch};
-use tokio::task::JoinSet;
+use tokio::task::{AbortHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
 use supervision::{Cause, HostAct, HostEvent, HostSource, Supervising};
@@ -18,6 +19,12 @@ use supervision::{Cause, HostAct, HostEvent, HostSource, Supervising};
 mod supervision;
 #[cfg(test)]
 mod tests;
+
+/// How long the components may take to stop once they are told to. A node's drain (`DRAIN_WITHIN`, 80 s), this and
+/// [`CLEANUP_WITHIN`] fit its container's stop limit of 90 s, and a follower's (20 s) fit its 30 s.
+const STOP_WITHIN: Duration = Duration::from_secs(8);
+/// How long the cleanup may take beyond [`STOP_WITHIN`]. It also gets the time that the components left.
+const CLEANUP_WITHIN: Duration = Duration::from_secs(1);
 
 /// The addresses a serving process is reached at.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -111,6 +118,8 @@ pub struct HostDriver {
     status: watch::Sender<HostStatus>,
     commands: mpsc::UnboundedReceiver<Command>,
     components: JoinSet<Result<()>>,
+    /// Each component by the line that added it, which names the one that does not stop.
+    added: Vec<(AbortHandle, &'static Location<'static>)>,
     cancellation: CancellationToken,
     exit: CancellationToken,
     /// Cancelled once the components may work: when the process entered its pool, or at the start where it enters none.
@@ -119,6 +128,8 @@ pub struct HostDriver {
     ready: BoxFuture<'static, Result<Addresses>>,
     drain: Option<BoxFuture<'static, ()>>,
     drain_within: Duration,
+    /// How long the components may take to stop: [`STOP_WITHIN`], and what [`Self::also_within`] adds.
+    stop_within: Duration,
     stop: Option<Box<dyn FnOnce() + Send>>,
     /// Async cleanup run after all components have joined (for example closing a worker's disk cache).
     after_stop: Option<BoxFuture<'static, ()>>,
@@ -139,8 +150,8 @@ impl HostDriver {
         let (status, lifecycle) = watch::channel(HostStatus::Starting);
         let (commands, receiver) = mpsc::unbounded_channel();
         let driver = Self {
-            probe: None, status, commands: receiver, components: JoinSet::new(), cancellation: CancellationToken::new(), exit: CancellationToken::new(), entered: CancellationToken::new(), enters: false, ready: Box::pin(std::future::pending()),
-            drain: None, drain_within: Duration::ZERO, stop: None, after_stop: None, held: Vec::new(),
+            probe: None, status, commands: receiver, components: JoinSet::new(), added: Vec::new(), cancellation: CancellationToken::new(), exit: CancellationToken::new(), entered: CancellationToken::new(), enters: false, ready: Box::pin(std::future::pending()),
+            drain: None, drain_within: Duration::ZERO, stop_within: STOP_WITHIN, stop: None, after_stop: None, held: Vec::new(),
         };
         Supervision { driver, commands, lifecycle: HostLifecycle(lifecycle) }
     }
@@ -171,9 +182,10 @@ impl HostDriver {
 
     /// Adds a component future; it runs until the driver stops. It starts with the process, or once the process entered
     /// its pool ([`Self::enter_with`]), and never where the process stops before.
+    #[track_caller]
     pub(crate) fn spawn(&mut self, component: impl Future<Output = Result<()>> + Send + 'static) {
         let (entered, stopped) = (self.entered.clone(), self.cancellation.clone());
-        self.components.spawn(async move {
+        self.add(async move {
             tokio::select! {
                 biased;
                 () = stopped.cancelled() => return Ok(()),
@@ -185,16 +197,23 @@ impl HostDriver {
 
     /// Adds a future that only watches: it tells an operator what happens, or ends a process that may not go on. It writes
     /// nothing that another process reads, so it runs before the process entered its pool too.
+    #[track_caller]
     pub(crate) fn watch(&mut self, watcher: impl Future<Output = ()> + Send + 'static) {
-        self.components.spawn(async move { watcher.await; Ok(()) });
+        self.add(async move { watcher.await; Ok(()) });
+    }
+
+    #[track_caller]
+    fn add(&mut self, component: impl Future<Output = Result<()>> + Send + 'static) {
+        self.added.push((self.components.spawn(component), Location::caller()));
     }
 
     /// Holds every component but the [watchers](Self::watch), and the process from serving, until `entry` answers `true`. An error of `entry` ends the
     /// process. `entry` watches the driver's cancellation and answers `false` for it.
+    #[track_caller]
     pub(crate) fn enter_with(&mut self, entry: impl Future<Output = Result<bool>> + Send + 'static) {
         self.enters = true;
         let entered = self.entered.clone();
-        self.components.spawn(async move {
+        self.add(async move {
             if entry.await? { entered.cancel(); }
             Ok(())
         });
@@ -204,6 +223,11 @@ impl HostDriver {
     pub(crate) fn drain_with(&mut self, within: Duration, drain: BoxFuture<'static, ()>) {
         self.drain = Some(drain);
         self.drain_within = within;
+    }
+
+    /// Gives the components `grace` beyond [`STOP_WITHIN`], for a listener that lets its clients finish.
+    pub(crate) fn also_within(&mut self, grace: Duration) {
+        self.stop_within = self.stop_within.saturating_add(grace);
     }
 
     /// What stops the components that do not watch the cancellation token.
@@ -247,16 +271,37 @@ impl HostDriver {
         }
     }
 
+    /// Stops every component and joins it, for as long as they may take. One that has not stopped by then is named and aborted, and
+    /// the process ends without it. Then it runs the cleanup.
     async fn stop_components(&mut self) -> Option<Anomaly> {
+        let told = tokio::time::Instant::now();
         self.cancellation.cancel();
         if let Some(stop) = self.stop.take() {
             stop();
         }
         let mut failure = None;
-        while let Some(joined) = self.components.join_next().await {
-            if let Ok(Err(error)) = joined && error.category() != AnomalyCategory::Interrupted {
-                failure.get_or_insert(error);
+        let joined = tokio::time::timeout_at(told + self.stop_within, async {
+            while let Some(joined) = self.components.join_next().await {
+                if let Ok(Err(error)) = joined && error.category() != AnomalyCategory::Interrupted {
+                    failure.get_or_insert(error);
+                }
             }
+        }).await;
+        if joined.is_err() {
+            for (component, added_at) in &self.added {
+                if component.is_finished() { continue; }
+                tracing::error!(target: "rtdb::incident", %added_at,
+                    "A component of the process did not stop within its time. The process ends without it");
+                failure.get_or_insert_with(|| Anomaly::from_code(
+                    crate::errors::COMPONENT, format!("The component added at {added_at} did not stop"),
+                ));
+            }
+            self.components.abort_all();
+        }
+        if let Some(cleanup) = self.after_stop.take()
+            && tokio::time::timeout_at(told + self.stop_within + CLEANUP_WITHIN, cleanup).await.is_err()
+        {
+            tracing::error!(target: "rtdb::incident", "The cleanup of the process did not end within its time. The process ends without it");
         }
         failure
     }
@@ -340,9 +385,6 @@ impl Desk<Supervising, HostNews> for HostDesk {
             HostAct::StopComponents => {
                 if let Some(error) = self.host.stop_components().await {
                     self.failure.get_or_insert(error);
-                }
-                if let Some(cleanup) = self.host.after_stop.take() {
-                    cleanup.await;
                 }
                 HostEvent::AllStopped
             }

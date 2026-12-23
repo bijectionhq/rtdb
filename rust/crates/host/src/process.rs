@@ -1676,6 +1676,7 @@ pub(crate) async fn start_ingress(sections: IngressSections, providers: IngressP
     let Supervision { mut driver, commands, lifecycle } = supervision;
     let cancellation = driver.cancellation();
     driver.hold(certification);
+    driver.also_within(options.shutdown_grace);
     use crate::spec::IngressTopology;
     use crate::reactors::{Reactors, quota};
     let bound = match options.topology {

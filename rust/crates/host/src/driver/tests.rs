@@ -160,6 +160,26 @@ async fn a_component_that_finishes_does_not_stop_the_process() {
     run.await.unwrap().unwrap();
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_component_that_does_not_stop_is_named_and_ends_no_later_than_its_time() {
+    let Supervision { mut driver, commands, mut lifecycle } = ready_driver();
+    let line = line!() + 1;
+    driver.spawn(std::future::pending());
+    driver.spawn(pending_component(&driver));
+    let cleaned = Arc::new(AtomicBool::new(false));
+    let cleanup = Arc::clone(&cleaned);
+    driver.after_stop_with(Box::pin(async move { cleanup.store(true, Ordering::SeqCst) }));
+    let run = tokio::spawn(driver.run());
+    lifecycle.serving().await.unwrap();
+    let told = tokio::time::Instant::now();
+    commands.send(Command::Shutdown).unwrap();
+    let error = run.await.unwrap().unwrap_err();
+    assert!(told.elapsed() >= super::STOP_WITHIN && told.elapsed() < super::STOP_WITHIN + super::CLEANUP_WITHIN);
+    assert_eq!(error.code, crate::errors::COMPONENT);
+    assert!(error.message.as_deref().is_some_and(|message| message.contains(&format!("tests.rs:{line}:"))), "{error:?}");
+    assert!(cleaned.load(Ordering::SeqCst));
+}
+
 /// A paused reader whose name another process took must not go on serving when it returns.
 #[tokio::test]
 async fn a_process_whose_member_record_is_anothers_stops_serving() {

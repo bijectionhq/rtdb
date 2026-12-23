@@ -482,6 +482,13 @@ A drop that was judged and did not end its database leaves the database stopped.
 A drop that was refused left a due item that failed for as long as the database lived, and `RtdbDueOverdue` then told an operator to repeat it.
 That item now ends after 30 minutes. Never repeat a drop because of `RtdbDueOverdue` alone.
 
+=== A process that stops names what holds it
+
+A process waited without a bound for its parts to stop, and its container was then killed without a word about which one hung.
+Now it waits 8 seconds, logs each part that did not stop under `rtdb.incident`, and ends as failed.
+The edge adds its `shutdown_grace_secs`. In the Terraform module keep that at 20 or less, because the container is killed after 30 seconds.
+The last export of the metrics may take 5 seconds, and no longer 30.
+
 === No way back for a fork after a table was dropped and defined in one commit
 
 A build before `6bc7a2f5c2` went on counting the rows of a table that one commit dropped and defined again.

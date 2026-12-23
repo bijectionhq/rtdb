@@ -568,6 +568,23 @@ The table says who finds the mark when the process dies between the two.
 | A member of a rebuild census whose disposal began | An operator, who reads it in the census | No bound | A frozen member is stopped. |
 Both answers are final.
 
+### How long a process may take to stop
+
+A container that has not stopped at its limit is killed, whatever it does then.
+Each part of a stop has its own time, and together they fit the limit.
+
+| Part | Node | Follower | Worker, Control | Edge |
+| --- | --- | --- | --- | --- |
+| The drain | 80 s (`DRAIN_WITHIN`) | 20 s (`FOLLOWER_DRAIN_WITHIN`) | none | none |
+| The components stop and are joined | 8 s (`STOP_WITHIN`) | 8 s | 8 s | 8 s and `shutdown_grace_secs`, 0 by default |
+| The cleanup | 1 s | 1 s | 1 s | 1 s |
+| Together | 89 s | 29 s | 9 s | 9 s |
+| The limit of the container | 90 s | 30 s | 30 s | 30 s |
+
+A component that has not stopped by then is aborted, and the process ends without it.
+The log names it under `rtdb.incident` by the line that added it to the process, and the process ends as failed.
+The metric exporter gives up its last export after 5 s, so an outage of the metric service does not look like a component that hangs.
+
 ### Regional import admission
 
 Control stores the original route reservation in `BornReplacement`.

@@ -315,7 +315,8 @@ struct CloseLimit {
 }
 
 impl CloseLimit {
-    const DRAIN: Duration = Duration::from_secs(30);
+    /// It ends before the process gives up on its components (`driver::STOP_WITHIN`).
+    const DRAIN: Duration = Duration::from_secs(5);
 }
 
 impl Sources<Stepping, StepNews> for CloseLimit {
