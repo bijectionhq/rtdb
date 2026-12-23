@@ -38,7 +38,7 @@ use std::{
 };
 
 use logkeeper_contract::effects::{Skew, WallTime};
-use rtdb_auth::{AuthConfig, Secret};
+use rtdb_auth::{AccountIncarnation, AuthConfig, ROOT_USERNAME};
 use rtdb_columnar::read_value;
 use rtdb_effects::{
     buggify::{BuggifyConfig, BuggifyGuard, BuggifyReport, BuggifySweepStats},
@@ -75,7 +75,7 @@ use rtdb_typed::{
 use rtdb_typed_memory::memory::MemoryDatabase;
 use rtdb_value::{
     coord::{DatabaseId, LogId},
-    error::{Anomaly, Code, Kind, OutcomeEffect, UnavailableKind},
+    error::{Anomaly, Code, ConflictKind, Kind, OutcomeEffect, UnavailableKind},
     labels::DecisionVisibility,
     retry_identity::RetryIdentity,
     timestamp::Timestamp,
@@ -179,9 +179,21 @@ fn engine_configuration() -> NodeConfiguration {
     configuration
 }
 
+fn sim_incarnation() -> AccountIncarnation {
+    AccountIncarnation::new([1; 16]).unwrap()
+}
+
+/// One account with every right the bursts use. The single root user may not erase.
 fn sim_auth() -> AuthConfig {
-    AuthConfig::SingleRootUser {
-        password: Secret::new("secret"),
+    use rtdb_auth::{LocalAccount, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
+    // The bcrypt hash of "fixture-password".
+    let password = PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into());
+    let rights = RightSet::only(Right::Read).with(Right::Write).with(Right::Erase);
+    let grant = PolicyGrant::rights(rights).with_control().unwrap();
+    AuthConfig::UserList {
+        users: [(ROOT_USERNAME.to_owned(), LocalAccount::new(password, sim_incarnation()))].into(),
+        rules: vec![MethodRule::any(Method::Password)],
+        grants: [(ROOT_USERNAME.to_owned(), [("*".to_owned(), grant)].into())].into(),
     }
 }
 
@@ -237,8 +249,8 @@ fn sim_control_spec(seed: u64, with_genesis: bool) -> ProcessSpec {
         vec![GenesisDatabase {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             access: GenesisCreator::for_account(
-                rtdb_auth::ROOT_USERNAME,
-                rtdb_domain::tenant::AccountIncarnation::ROOT,
+                ROOT_USERNAME,
+                sim_incarnation(),
             ),
             name: rtdb_cell_records::name::DatabaseName::parse("simdb").unwrap(),
             database_id: Db(uuid::Uuid::from_u128(BASE + u128::from(seed))),
@@ -473,7 +485,7 @@ async fn try_open_session(
     let server = handle.server().expect("node server");
     let principal = server
         .authenticator()
-        .verify_password(rtdb_auth::ROOT_USERNAME, "secret")
+        .verify_password(ROOT_USERNAME, "fixture-password")
         .await
         .unwrap();
     let configure = |mut session: rtdb_session::session::Session| {
@@ -520,6 +532,11 @@ fn write_key(name: &str, effects: &rtdb_effects::Effects) -> ClientKey {
         &nonce,
     )
     .unwrap()
+}
+
+/// Whether the key already names a recorded transaction whose body can no longer be compared: no retry of it settles.
+fn is_spent_key(err: &Anomaly) -> bool {
+    matches!(err.kind, Kind::Conflict(ConflictKind::RetryUnverifiable { .. }))
 }
 
 async fn execute_keyed_ops(
@@ -606,6 +623,7 @@ async fn execute_keyed_ops(
                 }
             }
             Ok(other) => panic!("expected synchronous executed commit, got {other:?}"),
+            Err(err) if is_spent_key(&err) => return (Err(err), attempt + 1),
             Err(err) => {
                 if (matches!(
                     err.kind,
@@ -1415,15 +1433,18 @@ impl DistributedUniverse {
                 }
 
                 let erase_sql = format!("ERASE FROM ephemeral_docs WHERE _id = {eph_id}");
-                let (erase_res, _) = execute_keyed_ops(
-                    &node_a,
-                    &cat_a,
-                    &write_key(&format!("eph-erase-{branch_seed:x}-{eph_id}"), &effects),
-                    &[&erase_sql],
-                    &effects,
-                    12,
-                )
-                .await;
+                // An erase whose answer was lost redacts the receipt its own retry would compare, so that key is spent.
+                // Erasing the same row again under a new key is what settles it.
+                let mut send = 0;
+                let erase_res = loop {
+                    let key = write_key(&format!("eph-erase-{branch_seed:x}-{eph_id}-{send}"), &effects);
+                    let (erased, _) =
+                        execute_keyed_ops(&node_a, &cat_a, &key, &[&erase_sql], &effects, 12).await;
+                    send += 1;
+                    if send == 4 || !matches!(&erased, Err(err) if is_spent_key(err)) {
+                        break erased;
+                    }
+                };
                 if let Ok((_, erase_ts)) = erase_res {
                     self.erased_ephemeral_keys.insert(eph_id);
                     self.erasure_cycles += 1;
