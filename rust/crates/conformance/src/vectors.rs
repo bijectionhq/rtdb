@@ -2150,6 +2150,7 @@ impl Fixture {
         let exact = |unscaled| Value::Decimal { scale: 1, unscaled };
         let half = || Value::Float64(rtdb_typed::model::F64(0.5));
         let bytes = |id: u8| Value::Binary(vec![id]);
+        let tags = || Value::List(vec![Value::Utf8("a".into())]);
         let mut refused: Vec<Filter> = [Compare::Eq, Compare::Ne, Compare::Lt, Compare::Le, Compare::Gt, Compare::Ge]
             .into_iter().map(|op| compare(field("n"), op, half())).collect();
         refused.extend([
@@ -2163,6 +2164,9 @@ impl Fixture {
             Filter::Prefix { column: field("n"), prefix: Value::Int64(1) },
             Filter::Not(Box::new(Filter::Prefix { column: field("body"), prefix: bytes(1) })),
             Filter::Not(Box::new(compare(field("n"), Compare::Eq, half()))),
+            compare(field("tags"), Compare::Lt, tags()),
+            compare(field("tags"), Compare::Ge, Value::Null),
+            compare(Column::Units, Compare::Gt, Value::List(vec![])),
         ]);
         let admitted = [
             (Filter::Prefix { column: Column::Id, prefix: bytes(1) }, 1),
@@ -2172,12 +2176,17 @@ impl Fixture {
             (compare(field("n"), Compare::Lt, exact(15)), 1),
             (Filter::In { column: field("n"), values: vec![exact(20), Value::Null] }, 1),
             (compare(field("n"), Compare::Ne, Value::Null), 0),
+            (compare(field("tags"), Compare::Eq, tags()), 2),
+            (compare(field("tags"), Compare::Ne, tags()), 0),
         ];
         let mut operation: Vec<Check> = refused.into_iter()
             .map(|filter| read(Some("written"), selected(filter), Expected::Read(ReadAnswer::InvalidQuery))).collect();
         operation.extend(admitted.into_iter()
             .map(|(filter, count)| read(Some("written"), selected(filter), Expected::Read(ReadAnswer::Count(count)))));
         operation.extend([
+            submit(guarded(5, vec![written(3)], compare(field("tags"), Compare::Lt, tags())), Expected::Refused(Refusal::InvalidPredicate {
+                detail: "Guard 0: Column tags is List, and a range test needs a column with an order".into(),
+            })),
             submit(guarded(3, vec![written(3)], compare(field("n"), Compare::Lt, half())), Expected::Refused(Refusal::InvalidPredicate {
                 detail: "Guard 0: The operand for column n must be Int64, and it is Float64".into(),
             })),

@@ -2,7 +2,7 @@
 
 use std::{borrow::Cow, fmt};
 
-use super::{Column, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}};
+use super::{Column, Compare, Filter, Keyset, OrderKey, Predicate, kind::{self, Fault, Kind}};
 use crate::model::{ColumnType, EXPIRES, ID, TableDef, UNITS, VALID_FROM, VALID_TO, Value};
 
 /// A test whose operand is of a kind that its column does not compare with.
@@ -20,6 +20,7 @@ impl fmt::Display for MistypedOperand {
             Fault::Item { wants, given } => write!(f, "The operand for an item of column {column} must be {wants:?}, and it is {given:?}"),
             Fault::NoList(kind) => write!(f, "Column {column} is {kind:?}, and a containment test needs a list"),
             Fault::NoPrefix(kind) => write!(f, "Column {column} is {kind:?}, and a prefix test needs text, bytes or an id"),
+            Fault::NoOrder(kind) => write!(f, "Column {column} is {kind:?}, and a range test needs a column with an order"),
         }
     }
 }
@@ -116,7 +117,9 @@ impl Filter {
     /// as its test is unknown for each row.
     pub(crate) fn mistyped_operand(&self, def: &TableDef) -> Option<MistypedOperand> {
         let (column, fault) = match self {
-            Self::Compare { column, value, .. } => (column, operand(&column.shown(def)?, value)),
+            Self::Compare { column, op: Compare::Eq | Compare::Ne, value } => (column, operand(&column.shown(def)?, value)),
+            Self::Compare { column, op: Compare::Lt | Compare::Le | Compare::Gt | Compare::Ge, value } =>
+                (column, kind::ranged(Kind::of_type(&column.shown(def)?), Kind::of_value(value))),
             Self::In { column, values } => {
                 let ty = column.shown(def)?;
                 (column, values.iter().find_map(|value| operand(&ty, value)))
@@ -142,7 +145,7 @@ impl Predicate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{filter::{Compare, KeysetSide}, model::{ColumnDef, F64, TableName}};
+    use crate::{filter::KeysetSide, model::{ColumnDef, F64, TableName}};
 
     fn def() -> TableDef {
         let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };
@@ -176,7 +179,7 @@ mod tests {
             assert_eq!(test(Column::ValidTo, Value::Int64(1)).unwrap(), "The operand for column _valid_to must be Timestamp, and it is Int64");
             for (column, value) in [
                 (field("n"), Value::Decimal { scale: 1, unscaled: 5 }), (field("d"), Value::Int64(1)), (field("n"), Value::Null),
-                (Column::Id, Value::Id(vec![1])), (Column::Expires, Value::Timestamp(1)), (field("tags"), Value::List(vec![Value::Utf8("a".into())])),
+                (Column::Id, Value::Id(vec![1])), (Column::Expires, Value::Timestamp(1)),
             ] {
                 assert_eq!(test(column, value), None);
             }
@@ -185,6 +188,22 @@ mod tests {
         assert!(message(&member(vec![Value::Int64(1), Value::Null, half()])).is_some());
         assert_eq!(message(&member(vec![Value::Int64(1), Value::Null, Value::Decimal { scale: 0, unscaled: 2 }])), None);
         assert!(message(&Filter::Not(Box::new(Filter::Or(vec![Filter::IsNull(field("n")), member(vec![half()])])))).is_some());
+    }
+
+    #[test]
+    fn a_column_without_an_order_takes_equality_alone() {
+        use Compare::{Eq, Ge, Gt, Le, Lt, Ne};
+        let test = |column, op, value| message(&Filter::Compare { column, op, value });
+        let tags = || Value::List(vec![Value::Utf8("a".into())]);
+        for op in [Eq, Ne] {
+            assert_eq!(test(field("tags"), op, tags()), None);
+        }
+        for op in [Lt, Le, Gt, Ge] {
+            for value in [tags(), Value::Null] {
+                assert_eq!(test(field("tags"), op, value).unwrap(), "Column tags is List, and a range test needs a column with an order");
+            }
+            assert!(test(Column::Units, op, Value::List(vec![])).is_some());
+        }
     }
 
     #[test]

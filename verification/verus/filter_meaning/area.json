@@ -1,5 +1,5 @@
 {
-  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter. An erase of a row that a guard selected is evidence for that guard, and so is an erase whose key cannot be read, unless the guard names a closed set of keys. The kinds that a test may compare are one kind, or an integer and a decimal, and any other operand has a fault that names both kinds.",
+  "summary": "What a filter means over one row. The evaluator that decides which rows a read, a guard or a feed keeps answers exactly the three-valued truth of the filter: each test by the canonical order of its values, unknown beside a null, and And, Or and Not by the connectives of truth.rs. A row is kept only where the filter is true, whether it is tested alone or in the columns of a page. A row that a filter selects has one of the ids that each pinning term of its conjunction names. A keys-only delete is dropped only where no row with its id passes the filter. An erase of a row that a guard selected is evidence for that guard, and so is an erase whose key cannot be read, unless the guard names a closed set of keys. The kinds that a test may compare are one kind, or an integer and a decimal, and any other operand has a fault that names both kinds. A range test over a kind without an order of its own is a fault.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -49,7 +49,8 @@
     "proof::kind::compared": "rust/crates/typed/src/filter/kind.rs",
     "proof::kind::contained": "rust/crates/typed/src/filter/kind.rs",
     "proof::kind::listed": "rust/crates/typed/src/filter/kind.rs",
-    "proof::kind::begun": "rust/crates/typed/src/filter/kind.rs"
+    "proof::kind::begun": "rust/crates/typed/src/filter/kind.rs",
+    "proof::kind::ranged": "rust/crates/typed/src/filter/kind.rs"
   },
   "controls": {
     "a_page_keeps_a_null_outside_a_list": {
@@ -303,6 +304,23 @@
         {
           "file": "rust/crates/typed/src/filter/kind.rs",
           "function": "begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_is_ranged": {
+      "defect": "A range test over a list column is admitted, and its answer follows the encoding of the items.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/kind.rs",
+          "find": "Kind::Vector | Kind::Point | Kind::List | Kind::Struct",
+          "replace": "Kind::Vector | Kind::Point | Kind::Struct"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/kind.rs",
+          "function": "ranged",
           "category": "postcondition not satisfied"
         }
       ]

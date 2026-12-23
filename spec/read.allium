@@ -165,6 +165,7 @@
 -- Admission of such a filter refuses an equality, an ordering, a membership or a containment test whose operand is of another kind than its column, or than the items of a list column for containment, as an invalid predicate that names the column and both kinds.
 -- An integer and a decimal are one kind there and compare as numbers, a null operand is of every kind, and a containment test over a column that is no list is refused.
 -- An id column takes an id for these tests, and bytes for a prefix.
+-- A range test over a column of lists, structs, vectors, points or geometries is refused, as their order serves equality alone.
 -- A prefix test over a column of text takes text, over a column of bytes or ids takes bytes, and over any other column is refused.
 -- A place family that holds a zero byte has no member, so a read, a guard or a feed selection that names one is refused.
 -- A keyset bound and the position that an ordered row page resumes after follow the same rule: each value has the kind of its order column, and the one after them is an id.

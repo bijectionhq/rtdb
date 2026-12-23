@@ -41,6 +41,8 @@ pub enum Fault {
     NoList(Kind),
     /// A prefix test over a column whose values are neither text nor bytes.
     NoPrefix(Kind),
+    /// A range test over a column whose values have no order of their own.
+    NoOrder(Kind),
 }
 
 #[cfg(verus_keep_ghost)]
@@ -51,6 +53,11 @@ pub open spec fn exact_number(kind: Kind) -> bool { kind is Int64 || kind is Dec
 
 pub open spec fn comparable(column: Kind, operand: Kind) -> bool {
     column == operand || exact_number(column) && exact_number(operand)
+}
+
+/// The canonical order puts two values of these kinds in an order that serves equality alone.
+pub open spec fn unordered(kind: Kind) -> bool {
+    kind is Vector || kind is Point || kind is List || kind is Struct || kind is Geometry
 }
 
 /// The kind that `leaf::starts_with` takes as a prefix of a `column` value.
@@ -81,6 +88,19 @@ pub(super) fn compared(wants: Kind, given: Option<Kind>) -> Option<Fault> {
     match given {
         Some(given) => if compares(wants, given) { None } else { Some(Fault::Operand { wants, given }) },
         None => None,
+    }
+}
+
+/// The fault of a bound that a value of kind `wants` is ranged by.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    unordered(wants) ==> out == Some(Fault::NoOrder(wants)),
+    !unordered(wants) ==> out
+        == (if given is Some && !comparable(wants, given->0) { Some(Fault::Operand { wants, given: given->0 }) } else { None }),
+))]
+pub(super) fn ranged(wants: Kind, given: Option<Kind>) -> Option<Fault> {
+    match wants {
+        Kind::Vector | Kind::Point | Kind::List | Kind::Struct | Kind::Geometry => Some(Fault::NoOrder(wants)),
+        _ => compared(wants, given),
     }
 }
 
