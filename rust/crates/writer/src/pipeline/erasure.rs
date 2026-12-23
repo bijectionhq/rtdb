@@ -484,10 +484,13 @@ impl ErasureView<'_> {
     /// the head names an erase that a root covers ([`Self::told_entry`]). Where nothing proves the mark, the incident is
     /// stored and the database opens and reads as the ledger says: older builds let a root cover an erase that never had an
     /// entry, so such a database can be whole. Nothing that this comparison reads can keep the database closed.
+    ///
+    /// A refusal may take the place of the incident only once a real build has shown that no root or log written under a
+    /// superseded descriptor opens. Then each database that opens was written by builds that enter an erase before a root
+    /// covers it, and a silent ledger is a lost one.
     pub(super) async fn put_silent_mark_back(&self, epoch: AppendAuthority) -> bool {
-        if self.newest_read_entry().is_some() { return false; }
         let compared = async {
-            if self.told_entry().await?.is_none() { return Ok(false); }
+            if decision::silent_erase(self.newest_read_entry(), self.told_entry().await?).is_none() { return Ok(false); }
             Box::pin(self.put_own_mark_back(epoch)).await
         }.await;
         compared.unwrap_or_else(|error: Anomaly| {
@@ -516,9 +519,8 @@ impl ErasureView<'_> {
     async fn told_entry(&self) -> Result<Option<u64>> {
         let head = self.database.require_prefix()?.transactions.head();
         if head.meta.newest_own_erase().is_none() { return Ok(None); }
-        let Some(born) = self.born_at().await? else { return Ok(None) };
-        let told = self.told_by_the_log()?;
-        Ok(head.catalog().newest_erase_within(born, Version(told.through())).map(|at| at.0))
+        let named: Vec<u64> = head.catalog().last_erases().map(|at| at.0).collect();
+        Ok(decision::newest_told(self.born_at().await?.map(|born| born.0), self.told_by_the_log()?, &named))
     }
 
     /// The version that this database's own line begins after. An erase at or below it stands in another ledger. The fold of a

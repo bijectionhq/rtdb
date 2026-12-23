@@ -281,6 +281,58 @@ pub fn told_before(database: DatabaseId, root: u64, after: Option<u64>) -> ToldT
     ToldThrough { database, through }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// An erase that the line of a database committed itself, after it began at `born`, and that was told.
+pub open spec fn own_told(born: Option<u64>, told: u64, at: u64) -> bool {
+    born matches Some(born) && born < at && at <= told
+}
+
+}
+
+/// The newest erase of `named`, the last erase of each table that the head knows, that its database committed itself and
+/// told. An erase at or below `born` stands in the ledger of an ancestor. Where nothing shows the begin of the line, none
+/// is known to be its own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
+    Some(at) => own_told(born, told.cut(), at)
+        && (exists|i: int| 0 <= i < named@.len() && #[trigger] named@[i] == at)
+        && forall|i: int| 0 <= i < named@.len() && own_told(born, told.cut(), #[trigger] named@[i]) ==> named@[i] <= at,
+    None => forall|i: int| 0 <= i < named@.len() ==> !own_told(born, told.cut(), #[trigger] named@[i]),
+}))]
+pub fn newest_told(born: Option<u64>, told: ToldThrough, named: &[u64]) -> Option<u64> {
+    let mut newest: Option<u64> = None;
+    let mut n: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            n <= named@.len(),
+            match newest {
+                Some(at) => own_told(born, told.cut(), at)
+                    && (exists|i: int| 0 <= i < n && #[trigger] named@[i] == at)
+                    && forall|i: int| 0 <= i < n && own_told(born, told.cut(), #[trigger] named@[i]) ==> named@[i] <= at,
+                None => forall|i: int| 0 <= i < n ==> !own_told(born, told.cut(), #[trigger] named@[i]),
+            },
+        decreases named@.len() - n,
+    ))]
+    while n < named.len() {
+        let at = named[n];
+        let own = match born { Some(born) => born < at && at <= told.through(), None => false };
+        if own && !at_or_above(newest, at) { newest = Some(at); }
+        n += 1;
+    }
+    newest
+}
+
+/// The erase to look for where a ledger reads as one that never erased: `known`, the newest one that the head shows as told
+/// ([`newest_told`]). A reader that took an entry, listed or retired, found a ledger that is not silent.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(at) ==> read is None && known == Some(at),
+    out is None ==> read is Some || known is None,
+))]
+pub fn silent_erase(read: Option<u64>, known: Option<u64>) -> Option<u64> {
+    match read { Some(_) => None, None => known }
+}
+
 /// Whether a register with this content can stand over a ledger that holds `entries` and of which, where `told`, one is
 /// known to have counted. `None` is a database without a register: its first entry follows the register.
 ///
@@ -583,6 +635,18 @@ mod tests {
         assert_eq!(short.owes(), Some(9), "the lost mark may have reached it");
         assert_eq!(short.finished(7), None);
         assert_eq!(short.finished(9).map(|done| (done.erase(), done.owes())), Some((Some(9), None)));
+    }
+
+    #[test]
+    fn a_silent_ledger_is_compared_with_the_newest_own_erase_that_was_told() {
+        let told = |through| told_before(DatabaseId([1; 16]), through, None);
+        assert_eq!(newest_told(Some(4), told(9), &[7, 3, 9, 12, 5]), Some(9), "the erase at 12 was not told yet");
+        assert_eq!(newest_told(Some(4), told(9), &[3, 4, 12]), None, "the line begins after 4");
+        assert_eq!(newest_told(None, told(9), &[7]), None, "nothing shows whose erase it is");
+        assert_eq!(newest_told(Some(0), told(9), &[]), None);
+        assert_eq!(silent_erase(None, Some(7)), Some(7));
+        assert_eq!(silent_erase(Some(2), Some(7)), None, "a retired entry was read");
+        assert_eq!(silent_erase(None, None), None);
     }
 
     #[test]
