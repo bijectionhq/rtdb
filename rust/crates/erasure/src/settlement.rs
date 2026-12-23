@@ -589,9 +589,16 @@ impl MemberPurge {
 /// The erase job's coverage as cold erase settlement reads it (`rtdb_maintenance::jobs::ErasureCoverage`): each line is
 /// the erase's `Settled` progress, the keeper-witnessed upper bound read after an audit that walked every retained root
 /// of the subtree, cold archives included, through the issuer's successors, together with a `Covered` record for the
-/// settling database. An audit settled without a witness, or one that never covered the database, leaves the line owed.
+/// settling database. An audit settled without a witness, one that never covered the database, or one that a later audit
+/// answered with a row still in reach leaves the line owed.
 /// A ledger that lost an entry is refused, because the line of the lost erase could not be named.
 pub struct ProgressCoverage;
+
+/// When the erase that `evidence` records was proved to cover `database`. The time of an audit that passed stays in the
+/// record, so a later audit that found a row takes the proof back until another one answers it.
+fn coverage_proof(evidence: &EraseEvidence, database: Uuid) -> Option<Timestamp> {
+    evidence.settled.filter(|_| evidence.covered.contains_key(&database) && !evidence.still_reached()).map(Timestamp)
+}
 
 #[async_trait::async_trait]
 impl rtdb_maintenance::jobs::ErasureCoverage for ProgressCoverage {
@@ -608,8 +615,7 @@ impl rtdb_maintenance::jobs::ErasureCoverage for ProgressCoverage {
         let mut lines = Vec::with_capacity(positions.len());
         for position in positions {
             let evidence = records.evidence(database, position).await?;
-            let settled = evidence.settled.filter(|_| evidence.covered.contains_key(&database)).map(Timestamp);
-            lines.push((position, settled));
+            lines.push((position, coverage_proof(&evidence, database)));
         }
         Ok(lines)
     }
@@ -636,6 +642,19 @@ mod tests {
         assert!(!discharge_current(&progress, db, 12, MemberDischarge::CoveredThrough(10)));
         progress.rewrite_staged.insert([1; 16], [db.into_bytes()].into());
         assert!(!discharge_current(&progress, db, 12, clear));
+    }
+
+    #[test]
+    fn a_failed_audit_takes_the_coverage_proof_back_until_a_later_one_answers_it() {
+        let db = Uuid::from_u128(1);
+        let mut progress = EraseEvidence { settled: Some(25), ..EraseEvidence::default() };
+        assert_eq!(coverage_proof(&progress, db), None);
+        progress.covered.insert(db, 9);
+        assert_eq!(coverage_proof(&progress, db), Some(Timestamp(25)));
+        progress.failed_audits.insert([2; 16]);
+        assert_eq!(coverage_proof(&progress, db), None);
+        progress.answered.insert([2; 16]);
+        assert_eq!(coverage_proof(&progress, db), Some(Timestamp(25)));
     }
 
     /// P6-10-log-hold-reason: a log gives a reason exactly while it holds the Log line open.
