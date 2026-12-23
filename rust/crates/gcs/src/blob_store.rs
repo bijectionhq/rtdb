@@ -178,7 +178,7 @@ impl GcsBlobStore {
                 return Err(map_read_status(key, status, &text));
             }
             let ranges = response.headers().get_all("content-range");
-            if !rtdb_blob::object::matches_read_response(range.as_ref(), status, ranges.iter().map(|value| value.as_bytes())) {
+            if !rtdb_blob::object::matches_read_response(range.as_ref(), status, ranges.iter().map(|value| value.as_bytes()), names_its_end(response.headers())) {
                 return Err(Error::Remote { key: key.to_string(), message: "Unexpected object response status or byte range".into() });
             }
             let version = response.headers().get("x-goog-generation")
@@ -233,7 +233,7 @@ impl GcsBlobStore {
                 return Err(map_read_status(key, status, &text));
             }
             let ranges = response.headers().get_all("content-range");
-            if !rtdb_blob::object::matches_read_response(None, status, ranges.iter().map(|value| value.as_bytes())) {
+            if !rtdb_blob::object::matches_read_response(None, status, ranges.iter().map(|value| value.as_bytes()), names_its_end(response.headers())) {
                 return Err(Error::Remote { key: key.to_string(), message: "Unexpected object response status or byte range".into() });
             }
             let generation = response.headers().get("x-goog-generation")
@@ -1719,6 +1719,12 @@ fn format_rfc3339(ts: Timestamp) -> String {
 fn parse_rfc3339_micros(raw: &str) -> Option<Timestamp> {
     let dt = chrono::DateTime::parse_from_rfc3339(raw).ok()?;
     Some(Timestamp(dt.timestamp_micros()))
+}
+
+/// Whether the body of `headers` has a stated end ([`rtdb_blob::object::names_its_end`]).
+fn names_its_end(headers: &http::HeaderMap) -> bool {
+    let value = |name: http::HeaderName| headers.get(name).map(|value| value.as_bytes());
+    rtdb_blob::object::names_its_end(value(http::header::CONTENT_LENGTH), value(http::header::TRANSFER_ENCODING))
 }
 
 #[cfg(test)]

@@ -6,7 +6,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_session::{IngestDocuments, PutDocuments, UploadedSqlArguments};
 use rtdb_value::{ending::WriteState, id::TableRef};
 use tonic::{Response, Status, Streaming};
-use rtdb_grpc::status::{cancelled, invalid, flight_unsupported as unsupported, with_write};
+use rtdb_grpc::status::{after_committed_rows, cancelled, invalid, flight_unsupported as unsupported, with_write};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
 use crate::{service::{Call, Output, Service, command, result_stream}};
@@ -71,6 +71,8 @@ impl Upload {
 }
 impl Service {
     pub async fn upload(&self, call: Call, mut input: Streaming<FlightData>) -> Result<Response<Output<PutResult>>, Status> {
+        // The rows of the batches that a bulk load outside a transaction has committed.
+        let mut committed = None;
         let work = async {
             let first = input.message().await?.ok_or_else(|| invalid("Flight upload has no command"))?;
             let first = UploadFrame::admit(first, self.memory())?;
@@ -89,7 +91,7 @@ impl Service {
                     let connection = self.tx_or_session(&call, transaction_id.as_ref()).await?;
                     drop(transaction_id);
                     grant.shrink_to(retained).map_err(status)?;
-                    Box::pin(self.execute_update(&connection, &query, None)).await?; Ok(update_ack())
+                    Box::pin(self.execute_update(&connection, &query, None)).await?; Ok(update_ack(-1))
                 }
                 Command::CommandPreparedStatementQuery(command) => {
                     let prepared = self.prepared(&call, &command.prepared_statement_handle)?;
@@ -111,7 +113,7 @@ impl Service {
                     let arguments = upload.all_arguments().await?;
                     let connection = self.scoped(&call, &prepared.scope).await?;
                     Box::pin(self.execute_prepared_upload(&connection, &prepared.sql, prepared.plan.as_ref(), arguments)).await?;
-                    Ok(update_ack())
+                    Ok(update_ack(-1))
                 }
                 Command::CommandStatementIngest(mut command) => {
                     self.require_writable()?;
@@ -127,28 +129,26 @@ impl Service {
                     grant.shrink_to(retained).map_err(status)?;
                     let mut native = connection.borrow().await?;
                     // Outside a transaction every batch commits by itself.
-                    let mut write = WriteState::NotSent;
-                    let ingested: Result<(), Status> = async {
-                        while let Some(batch) = upload.next().await? {
-                            let documents = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)?;
-                            let operation = PutDocuments::arrow(table.clone(), documents);
-                            if rtdb_effects::buggify!("flight_sql::delay_ingest_batch") {
-                                rtdb_effects::yield_now().await;
-                            }
-                            if let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)? {
-                                if let Some(error) = result.error() { return Err(status(error.clone())); }
-                                write = WriteState::Committed;
-                            }
+                    let mut rows = 0u64;
+                    while let Some(batch) = upload.next().await? {
+                        rows = rows.checked_add(batch.as_record_batch().num_rows() as u64).ok_or_else(|| invalid("Flight upload has too many rows"))?;
+                        let documents = IngestDocuments::from_flight(&batch, self.memory()).map_err(status)?;
+                        let operation = PutDocuments::arrow(table.clone(), documents);
+                        if rtdb_effects::buggify!("flight_sql::delay_ingest_batch") {
+                            rtdb_effects::yield_now().await;
                         }
-                        Ok(())
-                    }.await;
-                    ingested.map_err(|error| with_write(error, write))?;
-                    Ok(update_ack())
+                        if let Some(result) = Box::pin(native.state_mut().put_documents(operation)).await.map_err(status)? {
+                            if let Some(error) = result.error() { return Err(status(error.clone())); }
+                            committed = Some(rows);
+                        }
+                    }
+                    Ok(update_ack(i64::try_from(rows).unwrap_or(-1)))
                 }
                 _ => Err(unsupported()),
             }
         };
-        let result = call.cancellation.run_until_cancelled(work).await.ok_or_else(|| with_write(cancelled(), WriteState::MaybeHeld)).and_then(|result| result).map_err(|error| call.error(error))?;
+        let result = call.cancellation.run_until_cancelled(work).await.ok_or_else(|| with_write(cancelled(), WriteState::MaybeHeld)).and_then(|result| result);
+        let result = result.map_err(|error| call.error(match committed { Some(rows) => after_committed_rows(error, rows), None => error }))?;
         result_stream(call, result)
     }
 }
@@ -181,7 +181,8 @@ fn a_large_upload_header_uses_transport_bytes_without_inflating_the_command_gran
     assert_eq!(memory.used_bytes(), 0);
 }
 
-fn update_ack() -> Vec<Result<PutResult, Status>> { vec![Ok(PutResult { app_metadata: DoPutUpdateResult { record_count: -1 }.encode_to_vec().into() })] }
+/// -1 is a count that is not known. A SQL write does not tell the rows that it touched.
+fn update_ack(record_count: i64) -> Vec<Result<PutResult, Status>> { vec![Ok(PutResult { app_metadata: DoPutUpdateResult { record_count }.encode_to_vec().into() })] }
 fn validate_ingest(command: &CommandStatementIngest, database: &str) -> Result<crate::ingest::IngestMode, Status> {
     let mode = crate::ingest::IngestMode::from_options(command.table_definition_options)?;
     if let Some(catalog) = command.catalog.as_deref().filter(|catalog| !catalog.is_empty() && *catalog != database) {

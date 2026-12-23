@@ -462,6 +462,17 @@ A Flight SQL client that cancelled a `DoPut` in the middle, or stopped while it 
 Such a request is now refused, and nothing of it runs.
 A bulk ingest outside a transaction still commits each batch as it comes, so the batches before the cut stay.
 
+=== A stored object is read only from an answer that says where it ends
+
+A whole object that the object store sent without a length and without chunks was taken as it came, so one whose connection was lost midway could pass for a shorter object until its key, digest or format refused it.
+Such an answer is now an error of the store. S3, Google Cloud Storage and Azure always state the length; a proxy or an S3-compatible store that does not has to be changed.
+
+=== A bulk load tells how many rows stayed
+
+An Arrow COPY and a Flight SQL bulk ingest commit batch by batch outside a transaction. If one failed after a commit, its error said only that something may have been written.
+Its message now ends with the number of rows of whole batches that are committed, and says if the batch that stopped may be committed too. Over the PostgreSQL protocol the detail carries the same as `committed-rows` and `batch-in-doubt`.
+A Flight SQL ingest that succeeds now answers its row count where it answered -1.
+
 === Late row deadlines are told
 
 `rtdb_row_due_late_oldest_age_seconds` says how long the oldest reaction wake, row deadline or row expiry is past its time, and `rtdb_due_shards_idle_seconds` whether a node works on the due items that it owns.

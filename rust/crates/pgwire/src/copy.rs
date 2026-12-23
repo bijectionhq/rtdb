@@ -284,7 +284,7 @@ impl CopyInput {
                 let autocommit = session.state().status() == TransactionStatus::Idle;
                 let ArrowCopy { table, batches, _decoder, _input } = self.arrow_reader(host.memory(), autocommit)?;
                 // Outside a transaction every batch commits by itself.
-                let mut write = WriteState::NotSent;
+                let mut committed = None;
                 let copied: Result<u64> = async {
                     let mut count = 0u64;
                     for batch in batches {
@@ -296,11 +296,11 @@ impl CopyInput {
                         let documents = IngestDocuments::from_arrow(&batch, host.memory())?;
                         let operation = PutDocuments::arrow(table.clone(), documents);
                         Self::submit(operation, session, host, cancellation).await?;
-                        if autocommit { write = WriteState::Committed; }
+                        if autocommit { committed = Some(count); }
                     }
                     Ok(count)
                 }.await;
-                copied.map_err(|error| error.with_write(write))
+                copied.map_err(|error| match committed { Some(rows) => error.after_committed_rows(rows), None => error })
             }
         }
     }

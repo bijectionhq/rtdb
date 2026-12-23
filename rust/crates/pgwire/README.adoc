@@ -161,6 +161,8 @@ Simple COPY reports ReadyForQuery after the failure and extended COPY waits for 
 Transit JSON and MessagePack accept multiple top-level documents, resetting the Transit cache for each value.
 Transit COPY commits one batch when no transaction is open.
 Arrow file and stream COPY preserve record-batch boundaries and commit one transaction per batch outside an explicit transaction.
+They do so only after CopyDone: a client that leaves before it, or sends CopyFail, has written nothing.
+If a later batch fails, the error has SQLSTATE 40003, and its message and its detail (`committed-rows`) say how many rows of whole batches are committed.
 Inside an explicit transaction, all batches remain buffered until the user's commit or rollback.
 
 An Arrow COPY outside a transaction is therefore not atomic: when a batch fails, the batches before it stay committed.

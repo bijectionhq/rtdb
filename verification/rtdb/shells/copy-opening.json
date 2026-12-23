@@ -14,7 +14,7 @@
         "rust/crates/pgwire/src/copy.rs"
       ],
       "require": {
-        "COPY completion opens the whole Arrow input before submitting any batch": "let ArrowCopy \\{ table, batches, _decoder, _input \\} = self\\.arrow_reader\\(host\\.memory\\(\\), autocommit\\)\\?;\\s*(?://[^\\n]*\\s*)?let mut write = WriteState::NotSent;\\s*let copied: Result<u64> = async \\{\\s*let mut count = 0u64;\\s*for batch in batches \\{[\\s\\S]*?Self::submit\\(operation, session, host, cancellation\\)\\.await\\?;"
+        "COPY completion opens the whole Arrow input before submitting any batch": "let ArrowCopy \\{ table, batches, _decoder, _input \\} = self\\.arrow_reader\\(host\\.memory\\(\\), autocommit\\)\\?;\\s*(?://[^\\n]*\\s*)?let mut committed = None;\\s*let copied: Result<u64> = async \\{\\s*let mut count = 0u64;\\s*for batch in batches \\{[\\s\\S]*?Self::submit\\(operation, session, host, cancellation\\)\\.await\\?;"
       }
     },
     {

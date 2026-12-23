@@ -1091,6 +1091,37 @@ async fn table_metadata_preserves_flight_filters_order_and_selected_schemas() {
 }
 
 #[tokio::test]
+async fn a_bulk_load_tells_its_rows_and_after_a_failure_those_that_stayed() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let schema = Arc::new(Schema::new(vec![Field::new("_id", DataType::Int64, false)]));
+    let load = |ids: [Vec<i64>; 2]| {
+        let batches = ids.map(|ids| RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(Int64Array::from(ids))]).unwrap());
+        let mut data = arrow_flight::utils::batches_to_flight_data(&schema, batches.to_vec()).unwrap();
+        let command = CommandStatementIngest { table: "docs".into(), ..Default::default() };
+        data[0].flight_descriptor = Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec()));
+        data
+    };
+
+    let request = client.request(futures::stream::iter(load([vec![1, 2, 3], vec![4]])));
+    let output: Vec<_> = client.client.do_put(request).await.unwrap().into_inner().try_collect().await.unwrap();
+    assert_eq!(arrow_flight::sql::DoPutUpdateResult::decode(output[0].app_metadata.as_ref()).unwrap().record_count, 4);
+
+    let mut broken = load([vec![5, 6], vec![7]]);
+    broken.last_mut().unwrap().data_header = Bytes::from_static(b"no message");
+    let request = client.request(futures::stream::iter(broken));
+    let error = match client.client.do_put(request).await {
+        Ok(response) => response.into_inner().try_collect::<Vec<_>>().await.unwrap_err(),
+        Err(error) => error,
+    };
+    assert!(error.message().contains("committed rows of the batches before: 2)"), "{}", error.message());
+    assert!(rtdb_wire::grpc::decode_status_anomaly(&error).unwrap().prior_use_unknown());
+    assert_eq!(integer(&client.query("SELECT count(*) FROM docs").await[0], 0, 0), 6);
+    drop(client);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn bulk_ingest_refuses_dictionary_and_view_columns_before_submission() {
     use arrow_array::{ArrayRef, StringViewArray, builder::StringDictionaryBuilder, types::Int8Type};
     use arrow_flight::FlightData;

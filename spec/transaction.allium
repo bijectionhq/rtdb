@@ -271,7 +271,7 @@
 -- A Flight SQL call ends at its deadline in the same way; a DoPut or a DoAction that ends there inside the service answers MAY_HAVE_APPLIED, and every other Flight method NOT_APPLIED.
 -- Flight SQL has no key to ask with, so its client learns the outcome of such a write only by reading.
 -- A DoPut or a DoAction that a stopping service interrupts answers the typed CANCELLED with MAY_HAVE_APPLIED, and an answer that is already known is sent instead of a cancellation.
--- A Flight bulk load outside a transaction commits each batch by itself; a failure after the first committed batch keeps its reason and answers MAY_HAVE_APPLIED.
+-- A Flight bulk load outside a transaction commits each batch by itself; a failure after the first committed batch keeps its reason, answers MAY_HAVE_APPLIED and tells how many rows of whole batches are committed and whether the batch that stopped may be too. A load that ends well tells the count of its rows; a SQL write tells -1, not known. A client that cancels its own call hears neither.
 -- The cell ingress answers DEADLINE_EXCEEDED with the effect of the call when the deadline passes before its pool answers, and never tells it as a lost connection.
 -- That holds for the open of a change feed too, whose effect is that of the cursor pin it asked for.
 -- A stream ends with the deadline of its call, wherever it is served or relayed, and so does a read that one member asks of another for a call.
@@ -1302,7 +1302,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A commit that is aborted is an error for every caller that asks for a commit, and so for a session that turns autocommit on with a transaction open.
 -- That holds for an asynchronous commit too: a writer decides a session's write before the submission returns, so its outcome is known.
 -- A statement of the simple protocol that commits by itself commits before its RETURNING rows are sent; a refusal or a CancelRequest after that commit is reported 40003, because the rows are written.
--- An Arrow COPY outside a transaction commits each batch by itself; a failure after the first committed batch keeps its reason and is reported 40003.
+-- An Arrow COPY outside a transaction commits each batch by itself; a failure after the first committed batch keeps its reason, is reported 40003 and tells how many rows of whole batches are committed.
+-- A COPY applies nothing before the CopyDone of its client, and a pipeline commits only at its Sync: a client that leaves before that message, or sends CopyFail, has written nothing.
 -- A call that something stops is told why by what stopped it (its statement time, its deadline, a cancellation, a node stop) and what it may have done by how far its write had come.
 -- A write that a writer may hold, or of which a part has committed, is never told as NOT_APPLIED, and a call that handed no write to a writer is never told as MAY_HAVE_APPLIED (`rtdb_value::ending`).
 -- A cancellation that a frontend puts around a commit or an autocommit write, such as an operation token of the C ABI, answers MAY_HAVE_APPLIED.

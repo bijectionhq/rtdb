@@ -677,6 +677,18 @@ impl Anomaly {
         self.with_effect(write.effect())
     }
 
+    /// The error as the end of a load that commits batch by batch, once `rows` rows of whole batches had committed. It keeps
+    /// its reason and tells the count, since the caller sends only the rest again. A batch whose own write is in doubt is named.
+    pub fn after_committed_rows(mut self, rows: u64) -> Self {
+        let in_doubt = self.prior_use_unknown();
+        let told = self.message.take().unwrap_or_else(|| self.diagnostic_code().to_owned());
+        let batch = if in_doubt { "; the batch that stopped may be committed too" } else { "" };
+        self.message = Some(format!("{told} (committed rows of the batches before: {rows}{batch})"));
+        self.with_context("committed-rows", rows.into())
+            .with_context("batch-in-doubt", in_doubt.into())
+            .with_write(WriteState::Committed)
+    }
+
     /// Raises the effect to `effect`, and never lowers it.
     fn with_effect(self, effect: OutcomeEffect) -> Self {
         match effect {
@@ -793,6 +805,17 @@ mod tests {
             assert_eq!(ended(write).code, STOPPED);
             assert_eq!(ended(write).fate(), Fate::Unknown { recourse: crate::outcome::Recourse::Resolve });
         }
+    }
+
+    #[test]
+    fn a_load_that_stopped_after_committed_batches_tells_their_rows() {
+        let refused = Anomaly::from_code(TEST_ROW_LIMIT, "bad batch").after_committed_rows(7);
+        assert_eq!(refused.code, TEST_ROW_LIMIT);
+        assert_eq!(refused.effect(), OutcomeEffect::MayHaveApplied);
+        assert_eq!(refused.message.as_deref(), Some("bad batch (committed rows of the batches before: 7)"));
+        assert_eq!((&refused.context["committed-rows"], &refused.context["batch-in-doubt"]), (&Value::from(7), &Value::from(false)));
+        let lost = Anomaly::from_code(TEST_ROW_LIMIT, "lost").with_write(WriteState::MaybeHeld).after_committed_rows(7);
+        assert_eq!(lost.context["batch-in-doubt"], Value::from(true));
     }
 
     #[test]

@@ -548,13 +548,22 @@ pub fn strong_entity_tag(tag: Option<&str>) -> Option<String> {
     Some(trimmed.to_string())
 }
 
+/// Whether an HTTP/1.1 response says where its body ends, by its length or by its last chunk. The client then fails a body
+/// that was cut. A response without either ends where its connection does, and a cut one looks whole.
+pub fn names_its_end(content_length: Option<&[u8]>, transfer_encoding: Option<&[u8]>) -> bool {
+    content_length.is_some()
+        || transfer_encoding.and_then(|codings| codings.rsplit(|byte| *byte == b',').next())
+            .is_some_and(|last| last.trim_ascii().eq_ignore_ascii_case(b"chunked"))
+}
+
 /// A whole response has no Content-Range. A single range must cover the exact
-/// requested interval, even when another interval would have the same size.
+/// requested interval, even when another interval would have the same size, and its caller compares the length of the bytes.
+/// A whole one must say where it ends ([`names_its_end`]), because nothing else tells a cut object from a short one.
 pub fn matches_read_response<'a>(
-    requested: Option<&std::ops::Range<u64>>, status: u16, mut content_ranges: impl Iterator<Item = &'a [u8]>,
+    requested: Option<&std::ops::Range<u64>>, status: u16, mut content_ranges: impl Iterator<Item = &'a [u8]>, names_end: bool,
 ) -> bool {
     let Some(range) = requested else {
-        return status == 200 && content_ranges.next().is_none();
+        return status == 200 && content_ranges.next().is_none() && names_end;
     };
     if status != 206 || range.is_empty() {
         return false;
@@ -577,7 +586,17 @@ pub fn matches_read_response<'a>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Crc32c, UploadOperationId, crc32c_base64, matches_read_response};
+    use super::{Crc32c, UploadOperationId, crc32c_base64, matches_read_response, names_its_end};
+
+    #[test]
+    fn a_whole_object_is_read_only_from_a_response_that_says_where_it_ends() {
+        assert!(names_its_end(Some(b"0"), None));
+        assert!(names_its_end(None, Some(b"chunked")) && names_its_end(None, Some(b"gzip, Chunked")));
+        assert!(!names_its_end(None, None) && !names_its_end(None, Some(b"chunked, gzip")));
+        assert!(matches_read_response(None, 200, std::iter::empty(), true));
+        assert!(!matches_read_response(None, 200, std::iter::empty(), false));
+        assert!(matches_read_response(Some(&(2..4)), 206, [b"bytes 2-3/9".as_slice()].into_iter(), false));
+    }
 
     #[test]
     fn crc32c_matches_rfc3720_and_gcs_base64_encoding() {
@@ -604,19 +623,19 @@ mod tests {
     fn read_response_binds_one_range_to_the_requested_interval() {
         let range = Some(&(2..4));
         let header = "bytes 2-3/4".as_bytes();
-        assert!(matches_read_response(None, 200, std::iter::empty()));
-        assert!(!matches_read_response(None, 200, [header].into_iter()));
-        assert!(!matches_read_response(None, 206, std::iter::empty()));
-        assert!(matches_read_response(range, 206, [header].into_iter()));
-        assert!(matches_read_response(range, 206, [b"Bytes 2-3/*".as_slice()].into_iter()));
-        assert!(!matches_read_response(range, 200, [header].into_iter()));
-        assert!(!matches_read_response(range, 206, std::iter::empty()));
-        assert!(!matches_read_response(range, 206, [header, header].into_iter()));
+        assert!(matches_read_response(None, 200, std::iter::empty(), true));
+        assert!(!matches_read_response(None, 200, [header].into_iter(), true));
+        assert!(!matches_read_response(None, 206, std::iter::empty(), true));
+        assert!(matches_read_response(range, 206, [header].into_iter(), true));
+        assert!(matches_read_response(range, 206, [b"Bytes 2-3/*".as_slice()].into_iter(), true));
+        assert!(!matches_read_response(range, 200, [header].into_iter(), true));
+        assert!(!matches_read_response(range, 206, std::iter::empty(), true));
+        assert!(!matches_read_response(range, 206, [header, header].into_iter(), true));
         for invalid in [
             "bytes 0-1/4", "bytes 2-4/5", "bytes 2-3/3", "bytes +2-3/4", "bytes 2-3/+4",
             "bytes 2-3/18446744073709551616", "items 2-3/4", "bytes */4", "bytes 2-3/4, bytes 2-3/4",
         ] {
-            assert!(!matches_read_response(range, 206, [invalid.as_bytes()].into_iter()), "{invalid}");
+            assert!(!matches_read_response(range, 206, [invalid.as_bytes()].into_iter(), true), "{invalid}");
         }
     }
 }

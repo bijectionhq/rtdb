@@ -179,7 +179,7 @@ impl AzureBlobStore {
                 return Err(map_read_status(key, status, &headers, &text));
             }
             let ranges = response.headers().get_all("content-range");
-            if !rtdb_blob::object::matches_read_response(range.as_ref(), status, ranges.iter().map(|value| value.as_bytes())) {
+            if !rtdb_blob::object::matches_read_response(range.as_ref(), status, ranges.iter().map(|value| value.as_bytes()), names_its_end(response.headers())) {
                 return Err(Error::Remote { key: key.to_string(), message: "Unexpected object response status or byte range".into() });
             }
             let version = store.response_version(&physical, response.headers());
@@ -226,7 +226,7 @@ impl AzureBlobStore {
                 return Err(map_read_status(key, status, &headers, &text));
             }
             let ranges = response.headers().get_all("content-range");
-            if !rtdb_blob::object::matches_read_response(None, status, ranges.iter().map(|value| value.as_bytes())) {
+            if !rtdb_blob::object::matches_read_response(None, status, ranges.iter().map(|value| value.as_bytes()), names_its_end(response.headers())) {
                 return Err(Error::Remote { key: key.to_string(), message: "Unexpected object response status or byte range".into() });
             }
             let tag = require_etag(key, response.headers())?;
@@ -1762,6 +1762,12 @@ fn parse_http_date_micros(raw: &str) -> Option<Timestamp> {
         .or_else(|_| chrono::DateTime::parse_from_rfc3339(raw))
         .ok()?;
     Some(Timestamp(dt.timestamp_micros()))
+}
+
+/// Whether the body of `headers` has a stated end ([`rtdb_blob::object::names_its_end`]).
+fn names_its_end(headers: &http::HeaderMap) -> bool {
+    let value = |name: http::HeaderName| headers.get(name).map(|value| value.as_bytes());
+    rtdb_blob::object::names_its_end(value(http::header::CONTENT_LENGTH), value(http::header::TRANSFER_ENCODING))
 }
 
 #[cfg(test)]
