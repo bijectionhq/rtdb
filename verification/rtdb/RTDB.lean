@@ -205,6 +205,7 @@ import RTDB.Repr.All
 import RTDB.Repr.Temporal
 import RTDB.Trace.Temporal
 import RTDB.Query.All
+import RTDB.Trust.CertificateEnd
 import RTDB.Trust.ReactionFiring
 import RTDB.Trust.ReceiptScope
 import RTDB.Trust.RootStaleness

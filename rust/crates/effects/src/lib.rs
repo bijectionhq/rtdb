@@ -29,6 +29,16 @@ use rtdb_value::instant_text::Instant as QueryInstant;
 
 pub use cpu::CpuMeter;
 
+/// How far a host's wall clock may be behind the time (premise X-19): the bound that a keeper's clock keeps (X-7), because
+/// the same service disciplines both. A host that is further behind uses a certificate past its end by the rest.
+pub const HOST_WALL_BEHIND: Duration = Duration::from_micros(rtdb_value::lapse::DEFAULT_MAX_BEHIND_US);
+
+/// The host wall reading from which a certificate that ends at `not_after` counts as expired, because the time can then be
+/// at its end (Lean `RTDB.Trust.CertificateEnd`).
+pub fn certificate_cutoff(not_after: WallTime) -> WallTime {
+    not_after.checked_sub(HOST_WALL_BEHIND).unwrap_or(WallTime::MIN)
+}
+
 /// Root-assembled bundle of the runtime port's parts.
 /// Seen only by roots (`rtdb-host`), `DeterministicEffects`, and assemblers; library constructors take only the
 /// individual ports they use.

@@ -2458,8 +2458,10 @@ class ProtocolsShellTests(ShellCase):
     def test_cell_ingress_pool_authority_is_bound_to_the_certificate(self):
         self.check_rejected_replacements(
             "cell-ingress", "a request is authorized only for a live certificate's granted pool",
-            "if now >= self.not_after || !self.pools.contains(target) {",
-            ("if now >= self.not_after {", "if !self.pools.contains(target) {"),
+            "if WallTime::from_system_time(now) >= certificate_cutoff(WallTime::from_system_time(self.not_after))\n"
+            "            || !self.pools.contains(target)\n        {",
+            ("if WallTime::from_system_time(now) >= certificate_cutoff(WallTime::from_system_time(self.not_after)) {",
+             "if now >= self.not_after || !self.pools.contains(target) {", "if !self.pools.contains(target) {"),
         )
 
     def test_cell_ingress_peer_requires_the_ingress_certificate_and_bound_request_origin(self):

@@ -39,7 +39,7 @@
       "require": {
         "pool authority requires a signed client certificate of this cell": "self\\.verifier\\.verify_client\\(leaf, intermediates, UnixTime::since_unix_epoch\\(since_epoch\\)\\)[\\s\\S]*?client_pools\\(&cert, &self\\.cell\\)\\?[\\s\\S]*?if cell != Some\\(expected_cell\\.as_str\\(\\)\\) \\|\\| pools\\.is_empty\\(\\) \\{\\s*return Err",
         "the TLS handshake requires the same certified cell and pool SANs": "fn tls_verifier[\\s\\S]*?parse_certificate\\(leaf\\)\\.and_then\\(\\|cert\\| client_pools\\(&cert, &cell\\)\\)[\\s\\S]*?self\\.verifier\\.client_verifier\\(admit, true\\)",
-        "a request is authorized only for a live certificate's granted pool": "if now >= self\\.not_after \\|\\| !self\\.pools\\.contains\\(target\\) \\{\\s*return Err\\(invalid\\([^;]*;\\s*\\}\\s*Ok\\(self\\.key\\)"
+        "a request is authorized only for a live certificate's granted pool": "if WallTime::from_system_time\\(now\\) >= certificate_cutoff\\(WallTime::from_system_time\\(self\\.not_after\\)\\)\\s*\\|\\| !self\\.pools\\.contains\\(target\\)\\s*\\{\\s*return Err\\(invalid\\([^;]*;\\s*\\}\\s*Ok\\(self\\.key\\)"
       }
     },
     {

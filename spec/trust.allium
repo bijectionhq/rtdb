@@ -194,6 +194,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Renewal verifies the persisted node and local AZ ID before replacing the certificate over the same key.
 -- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
+-- A peer channel, a use of an operator's permit and a request of an ingress client judge that expiry on the host's wall clock, and count the certificate as expired half a second before it (rtdb_effects::HOST_WALL_BEHIND).
+-- So under the premise that a host's wall clock is no further behind than that (Premise ledger X-19), no use follows the certificate's end (Lean RTDB.Trust.CertificateEnd).
 -- Peer I/O derives its monotonic stop from the tick preceding the wall sample and checks a fresh pair before publishing the stream.
 -- The certificate's remaining lifetime is also counted through a host suspend from before the wall sample.
 -- A peer stream that observes expiry at any bound, an invalid wall sample or a regressed monotonic sample stays closed.
@@ -985,7 +987,7 @@ invariant AdmittedConfiguredPrincipalHasAnAccount {
 -- Only the operator listener admits named operators for rtdb.operator.v1.
 -- The certificate proves the cell, operator name, key and exclusive chain cutoff.
 -- One permit binds that actor to the typed target, effect and canonical request digest under current terminal revocations.
--- Dispatch and release require that same live permit under a current accepted snapshot.
+-- Dispatch and release require that same live permit under a current accepted snapshot, and it is live only while the certificate's end cannot have passed.
 -- Reissuing an operator certificate preserves the terminal principal and receipt owner across key changes.
 -- Loss of release authority after a mutating request preserves indeterminacy about the applied effect.
 -- Operator Create includes the certified proof key in its restricted audience and preserves the explicit supplied audience.
