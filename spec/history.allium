@@ -455,6 +455,9 @@
 -- Retractions on persisted `RTDBTS03` blocks are recorded as durable MVCC cut-stamped `CutRetractionDelta` roaring bitmaps inside `VersionedRetractions` rather than mutating blocks in place.
 -- Every `PersistedTimeSeriesBlock` records its `created_at` commit `Version` alongside its `VersionedRetractions`, and compaction through a floor `Version` folds deltas at or below that floor into the block's base roaring bitmap.
 -- `InstantSeriesManifest` and `InstantSeriesDelta` persist durable instant-series block descriptors and cut-stamped retraction deltas on the sealed schema page of `DbHead` (omitted when empty), preserving exact MVCC state across checkpoint recovery, delta replay, cut-capped fork inheritance, and in-place restore rewind.
+-- The entry of a series block is taken only with known flags that agree with its fields, with bounds in order, and called empty exactly where it has no rows.
+-- The bytes of a block, inline or in the object store, are read only where they are the ones that name it and have the rows and the first and last instants that its entry states.
+-- An entry or a block that breaks this is refused as a corrupt object that names the block, and its key where it is in the object store, because a read that passes over blocks by their entries would miss samples.
 -- An instant checkpoint agrees with the raised history floor and excludes registrations, events, creations, origins and mask deltas strictly inside own and inherited undone spans.
 -- Reconstruct the feed in strictly increasing (version, ordinal) order after registration, permitting gaps left by projection.
 -- A later physical creation cannot legitimize an undone logical origin.

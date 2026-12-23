@@ -49,6 +49,8 @@ use super::page_reader::ZoneMapPruningStats;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod block_dates;
 use block_dates::{Repeat, Shape, MaskRefusal, mask_refusal, origin_fits, repeat};
+mod block_entry;
+use block_entry::{Passed, Stated, agrees, is_sound, passed};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod owed_end;
 use owed_end::{Settled, Unsettled, ends_with, settled};
@@ -86,6 +88,34 @@ impl PersistedTimeSeriesBlock {
         Shape { encoded_bytes: self.encoded_bytes, row_count: self.row_count, created_at: self.created_at }
     }
 
+    fn stated(&self) -> Stated {
+        let map = &self.zone_map;
+        Stated { rows: self.row_count, empty: map.is_empty(), first: map.min_valid_from, end: map.max_valid_to }
+    }
+
+    /// Whether the decoded `block` has the rows that this entry states.
+    fn describes(&self, block: &TimeSeriesBlock) -> bool {
+        agrees(self.stated(), block.len(), block.timestamps().first().copied().zip(block.timestamps().last().copied()))
+    }
+
+    /// The name that a block of these bytes has.
+    fn content_id(&self, bytes: &[u8]) -> [u8; 32] {
+        match &self.source {
+            BlockSource::Object(_) => TimeSeriesBlock::content_block_id(bytes),
+            BlockSource::Inline(_) => transaction_block_id(self.created_at, bytes),
+        }
+    }
+
+    /// A stored entry, or the block under it, that would lose samples or show wrong ones.
+    fn corrupt(&self, message: &str) -> Anomaly {
+        let error = Anomaly::from_code(crate::errors::CORRUPT_PAGE, message)
+            .with_context("block", rtdb_value::ordered_hex::hex_bytes(&self.block_id).into());
+        match &self.source {
+            BlockSource::Object(key) => error.with_context("key", key.to_string().into()),
+            BlockSource::Inline(_) => error,
+        }
+    }
+
     pub fn may_match(&self, filter: &ZoneMapFilter<'_>) -> bool {
         self.zone_map.may_match(Some(&self.zone_map_salt), filter)
     }
@@ -93,6 +123,10 @@ impl PersistedTimeSeriesBlock {
     pub fn validate(&self) -> Result<()> {
         if self.row_count > u32::MAX as usize {
             return Err(invalid("PersistedTimeSeriesBlock row count exceeds u32"));
+        }
+        self.zone_map.validate()?;
+        if !is_sound(self.stated()) {
+            return Err(invalid("PersistedTimeSeriesBlock zone map differs from its row count"));
         }
         self.retractions.validate_row_count(self.row_count)?;
         if let Some((committed_at, mask)) = self.retractions.deltas().first()
@@ -106,25 +140,19 @@ impl PersistedTimeSeriesBlock {
     /// The inclusive last instant has no representable exclusive successor.
     /// A saturated page end can cover either of the last two instants.
     fn decision_for_span(&self, first: i64, last: i64, filter: &ZoneMapFilter<'_>) -> ZoneMapDecision {
-        let map = &self.zone_map;
-        if map.is_empty() {
-            return ZoneMapDecision::SkipEmpty;
+        match passed(self.stated(), first, last) {
+            Some(Passed::Empty) => ZoneMapDecision::SkipEmpty,
+            Some(Passed::Outside) => ZoneMapDecision::SkipValidTime,
+            None => self.zone_map.evaluate(Some(&self.zone_map_salt), filter),
         }
-        if map.min_valid_from > last || (map.max_valid_to != i64::MAX && map.max_valid_to <= first) {
-            return ZoneMapDecision::SkipValidTime;
-        }
-        map.evaluate(Some(&self.zone_map_salt), filter)
     }
 
     fn decision_for_span_query(&self, first: i64, last: i64, query: &ZoneMapQuery) -> ZoneMapDecision {
-        let map = &self.zone_map;
-        if map.is_empty() {
-            return ZoneMapDecision::SkipEmpty;
+        match passed(self.stated(), first, last) {
+            Some(Passed::Empty) => ZoneMapDecision::SkipEmpty,
+            Some(Passed::Outside) => ZoneMapDecision::SkipValidTime,
+            None => query.evaluate_page(&self.zone_map, &self.zone_map_salt),
         }
-        if map.min_valid_from > last || (map.max_valid_to != i64::MAX && map.max_valid_to <= first) {
-            return ZoneMapDecision::SkipValidTime;
-        }
-        query.evaluate_page(map, &self.zone_map_salt)
     }
 
     pub fn overlaps(&self, first: i64, last: i64, query: &ZoneMapQuery) -> bool {
@@ -132,6 +160,7 @@ impl PersistedTimeSeriesBlock {
     }
 
     /// Loads and decodes the immutable `RTDBTS03` block without mutating its retractions in place.
+    /// The bytes must be the ones that name the block, and must have the rows that the entry states.
     /// The declared lengths are reserved before the first column is decompressed, and the decoded block keeps its own.
     pub async fn load_raw(
         &self,
@@ -139,18 +168,24 @@ impl PersistedTimeSeriesBlock {
         memory: &Arc<MemoryBudget>,
     ) -> Result<(TimeSeriesBlock, Arc<MemoryReservation>)> {
         let key = match &self.source {
-            BlockSource::Inline(bytes) => return Self::decode_within(bytes, memory),
+            BlockSource::Inline(bytes) => return self.admit(bytes, memory),
             BlockSource::Object(key) => key,
         };
         storage.record_batch_requested();
         let lease = storage
             .scan_known_range(key, self.encoded_bytes, 0..self.encoded_bytes, memory)
             .await?;
-        Self::decode_within(lease.as_slice(), memory)
+        self.admit(lease.as_slice(), memory)
     }
 
-    fn decode_within(bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<(TimeSeriesBlock, Arc<MemoryReservation>)> {
+    fn admit(&self, bytes: &[u8], memory: &Arc<MemoryBudget>) -> Result<(TimeSeriesBlock, Arc<MemoryReservation>)> {
+        if self.content_id(bytes) != self.block_id {
+            return Err(self.corrupt("The bytes of a series block are not the ones that name it"));
+        }
         let (block, mut reservation) = TimeSeriesExtents::read(bytes)?.decode_within(|need| memory.reserve(need))?;
+        if !self.describes(&block) {
+            return Err(self.corrupt("A series block differs from the rows that its entry states"));
+        }
         let held = block.estimated_memory_bytes();
         if let Some(own) = Arc::get_mut(&mut reservation) {
             if held <= own.bytes() { own.shrink_to(held)?; } else { own.grow_to(held)?; }
@@ -2080,8 +2115,13 @@ fn decode_block_entry(entry: manifest_wire::BlockEntry) -> Result<PersistedTimeS
         zone_map,
         retractions,
     };
-    block.validate()?;
+    block.validate().map_err(|refused| block.corrupt(refused.message.as_deref().unwrap_or("A stored series entry is not sound")))?;
     Ok(block)
+}
+
+/// The name of a block that travels in the fold. Equal payloads committed twice are different MVCC incarnations.
+fn transaction_block_id(created_at: Version, bytes: &[u8]) -> [u8; 32] {
+    TimeSeriesBlock::content_block_id(&[&created_at.0.to_be_bytes()[..], bytes].concat())
 }
 
 fn decode_table_ref(schema: String, table: String) -> Result<TableRef> {
@@ -2140,6 +2180,46 @@ mod tests {
         assert_eq!(loaded, block);
         assert!(memory.peak_bytes() >= 2 << 20);
         assert_eq!(charge.bytes(), block.estimated_memory_bytes());
+    }
+
+    #[tokio::test]
+    async fn a_block_that_its_entry_does_not_describe_is_a_corrupt_object() -> Result<()> {
+        let blocks = [TimeSeriesBlock::from_i64(vec![5, 9], vec![1, 2])?, TimeSeriesBlock::from_i64(vec![5, 8], vec![1, 2])?];
+        let (store, storage, memory) = persist(&blocks).await;
+        let [entry, other] = store.blocks() else { panic!("two blocks") };
+        let edits: [&dyn Fn(&mut PersistedTimeSeriesBlock); 4] = [
+            &|entry| (entry.source, entry.encoded_bytes) = (other.source.clone(), other.encoded_bytes),
+            &|entry| entry.row_count = 3,
+            &|entry| entry.zone_map.min_valid_from = 6,
+            &|entry| entry.zone_map.max_valid_to = 9,
+        ];
+        for edit in edits {
+            let mut wrong = entry.clone();
+            edit(&mut wrong);
+            let refused = wrong.load_raw(&storage, &memory).await.unwrap_err();
+            assert_eq!(refused.code, crate::errors::CORRUPT_PAGE);
+            assert!(refused.context.contains_key("key") && refused.context.contains_key("block"));
+        }
+        assert_eq!(memory.used_bytes(), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_stored_entry_that_would_hide_its_block_is_a_corrupt_object() -> Result<()> {
+        let (store, _, _) = persist(&[TimeSeriesBlock::from_i64(vec![5], vec![17])?]).await;
+        let edits: [fn(&mut manifest_wire::BlockEntry); 5] = [
+            |entry| entry.row_count = 0,
+            |entry| entry.zone_map.as_mut().unwrap().flags = Some(0x80),
+            |entry| entry.zone_map.as_mut().unwrap().flags = Some(u32::from(rtdb_format::zone_map::FLAG_EMPTY_PAGE)),
+            |entry| entry.zone_map.as_mut().unwrap().single_unit_salted_tag = Some(vec![1; 16]),
+            |entry| entry.zone_map.as_mut().unwrap().min_valid_from = Some(7),
+        ];
+        for edit in edits {
+            let mut wire = encode_block_entry(&store.blocks()[0])?;
+            edit(&mut wire);
+            assert_eq!(decode_block_entry(wire).unwrap_err().code, crate::errors::CORRUPT_PAGE);
+        }
+        Ok(())
     }
 
     #[tokio::test]
@@ -2599,8 +2679,7 @@ impl PersistedTimeSeriesBlock {
 
     fn describe_samples(created_at: Version, samples: &[Sample], block: &TimeSeriesBlock, bytes: Arc<[u8]>) -> Self {
         let labels = samples.iter().map(|row| row.label.as_slice()).collect::<Vec<_>>();
-        // Equal payloads committed twice are different MVCC incarnations.
-        let block_id = TimeSeriesBlock::content_block_id(&[&created_at.0.to_be_bytes()[..], &bytes[..]].concat());
+        let block_id = transaction_block_id(created_at, &bytes);
         let zone_map_salt = derive_zone_map_salt(&block_id);
         // A mixed page with unbound rows must never acquire an all-rows-bound certificate.
         let units = if samples.iter().any(|row| row.units.is_empty()) { Vec::new() } else {
@@ -2617,7 +2696,7 @@ impl PersistedTimeSeriesBlock {
     fn sample_block(&self, charge: impl FnOnce(usize) -> Result<()>) -> Result<TimeSeriesBlock> {
         let BlockSource::Inline(bytes) = &self.source else { return Err(invalid("Expected a transaction block")); };
         let (block, ()) = TimeSeriesExtents::read(bytes)?.decode_within(charge)?;
-        if block.len() != self.row_count || !block.timestamps().is_sorted_by(|left, right| left < right) {
+        if !self.describes(&block) || !block.timestamps().is_sorted_by(|left, right| left < right) {
             return Err(invalid("Invalid transaction block dimensions"));
         }
         Ok(block)

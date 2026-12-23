@@ -609,6 +609,23 @@ impl PageZoneMap {
         (self.flags & FLAG_EMPTY_PAGE) != 0
     }
 
+    /// Refuses a stored summary that no writer makes: with an unknown flag, with a flag that says other than its field, or
+    /// with bounds out of order. A read passes over pages by a summary, so a wrong one hides rows.
+    pub fn validate(&self) -> Result<()> {
+        if (self.flags & !KNOWN_FLAGS) != 0 {
+            return Err(invalid("Unknown PageZoneMap flags"));
+        }
+        if ((self.flags & FLAG_HAS_ALL_ERASED_BEFORE_EPOCH) != 0) != self.all_erased_before_epoch.is_some()
+            || ((self.flags & FLAG_SINGLE_UNIT_TAG) != 0) != self.single_unit_salted_tag.is_some()
+        {
+            return Err(invalid("PageZoneMap flags differ from its fields"));
+        }
+        if !self.is_empty() && self.min_valid_from > self.max_valid_to {
+            return Err(invalid("PageZoneMap valid-time bounds are inverted"));
+        }
+        Ok(())
+    }
+
     /// Evaluates whether this page may contain rows matching `filter` in O(1) time.
     ///
     /// Guarantees zero false negatives.
@@ -673,16 +690,9 @@ impl PageZoneMap {
         let max_valid_to = field::array(&mut input).map(i64::from_le_bytes).ok_or_else(truncated)?;
         let [flags] = field::array(&mut input).ok_or_else(truncated)?;
         let tag = field::array(&mut input).ok_or_else(truncated)?;
-        if (flags & !KNOWN_FLAGS) != 0 {
-            return Err(invalid("Unknown PageZoneMap flags"));
-        }
-        let is_empty = (flags & FLAG_EMPTY_PAGE) != 0;
-        if !is_empty && min_valid_from > max_valid_to {
-            return Err(invalid("PageZoneMap valid-time bounds are inverted"));
-        }
         let all_erased_before_epoch = ((flags & FLAG_HAS_ALL_ERASED_BEFORE_EPOCH) != 0).then_some(raw_epoch);
         let single_unit_salted_tag = ((flags & FLAG_SINGLE_UNIT_TAG) != 0).then_some(tag);
-        Ok(Self {
+        let map = Self {
             label_bloom_or_bitset,
             erasure_unit_bloom,
             all_erased_before_epoch,
@@ -690,7 +700,9 @@ impl PageZoneMap {
             max_valid_to,
             flags,
             single_unit_salted_tag,
-        })
+        };
+        map.validate()?;
+        Ok(map)
     }
 }
 

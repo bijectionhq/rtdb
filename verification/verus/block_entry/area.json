@@ -1,0 +1,69 @@
+{
+  "summary": "What the entry of a series block says of its rows. An entry is taken only where it can be that of a block (is_sound), its block only where it has the stated rows and instants (agrees), and a read passes over a block only beside those instants (passed). laws.rs shows that a block with a sample in the window is read, and that the entry which a writer makes is never refused.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::block_entry::is_sound": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
+    "proof::block_entry::agrees": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
+    "proof::block_entry::passed": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
+    "proof::laws::a_block_with_a_sample_in_the_window_is_read": "verification/verus/block_entry/laws.rs",
+    "proof::laws::the_entry_of_a_block_is_sound": "verification/verus/block_entry/laws.rs"
+  },
+  "controls": {
+    "an_empty_flag_hides_rows": {
+      "defect": "An entry that calls a block with rows empty is taken, and every read passes over it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
+          "find": "    stated.empty == (stated.rows == 0) && (",
+          "replace": "    ("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
+          "function": "is_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_with_another_end_is_taken": {
+      "defect": "A block whose last instant is not the stated one is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
+          "find": " && stated.first == first && stated.end == end\n",
+          "replace": " && stated.first == first\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
+          "function": "agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_block_at_the_greatest_instant_is_passed_over": {
+      "defect": "A read of the greatest instant misses the sample there.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
+          "find": "(stated.end != i64::MAX && stated.end <= from) {",
+          "replace": "stated.end <= from {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs",
+          "function": "passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
