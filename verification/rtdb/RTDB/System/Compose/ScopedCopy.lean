@@ -104,6 +104,7 @@ def NamedAll (old : List (Batch L V)) : List (Batch L V) → Prop
 
 /-! ## One batch -/
 
+omit [DecidableEq L] in
 theorem nonempty {read : List L} {l : L} (mem : l ∈ read) : (!read.isEmpty) = true := by
   cases held : read with
   | nil =>
