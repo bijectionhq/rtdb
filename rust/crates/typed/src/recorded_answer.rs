@@ -20,6 +20,7 @@ use crate::{
     ordered_merge::{order_slices, ordered_position, page},
     read::{Admission, KeyIndex, ReadSections, SECTION_PAGE_WORK, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, row_answer_with_staged, rows_with_staged},
     seek::{self, OrderedPage},
+    total_rule::{self, Carry},
     workspace::Workspace,
 };
 
@@ -690,16 +691,15 @@ impl RecordedAnswer {
         let mut entries = Vec::new();
         let predicate = &self.query.predicate;
         let valid = match (predicate.valid, frame) {
-            (ValidSelect::At(start), Some(frame)) if frame.moving_valid_time => {
-                let offset = i128::from(live_at.0) - i128::from(frame.live_at.0);
-                let instant = (i128::from(start) + offset).min(i128::from(i64::MAX)) as i64;
-                ValidSelect::At(instant)
-            }
+            (ValidSelect::At(start), Some(frame)) if frame.moving_valid_time =>
+                ValidSelect::At(total_rule::moved(start, frame.live_at.0, live_at.0)),
             (valid, _) => valid,
         };
         let window = valid.section_window();
-        let live = |row: &Row| live_at.0 < if folds { i64::MAX } else { row.expires.unwrap_or(i64::MAX) };
-        for row in rows.filter(|row| window.width() > 0 && predicate.admits_place(&row.place) && valid.admits(&row.valid) && live(row)
+        let place_is_label = visibility == Some(crate::model::PLACE);
+        let counted = |row: &Row| total_rule::counts(folds, row.expires, live_at.0)
+            && total_rule::reaches(folds, total::admits_carry(access, place_is_label, &row.place));
+        for row in rows.filter(|row| window.width() > 0 && predicate.admits_place(&row.place) && valid.admits(&row.valid) && counted(row)
             && access.admits(visibility.and_then(|column| row.visibility_label(column))))
         {
             let range = crate::index_projection::total_group_range(&row.place, group).ok_or_else(AnswerReadToken::invalid)?;
@@ -710,10 +710,14 @@ impl RecordedAnswer {
                 summary = summary.add(&entry.signed_summary());
             }
         }
-        let keeps_contribution = folds || *keeps_erased;
-        let grouped = keeps_contribution && (!group_by.is_empty() || !sums.is_empty());
-        if grouped { summary = summary.add(&grouped_carries(&key, group, Timestamp(window.to), sums.len())?); }
-        let kept = if keeps_contribution && !grouped { carries(&key, Timestamp(window.to))? } else { 0 };
+        let kept = match total_rule::carry(folds, *keeps_erased, !group_by.is_empty() || !sums.is_empty()) {
+            Carry::Nothing => 0,
+            Carry::Count => carries(&key, Timestamp(window.to))?,
+            Carry::Groups => {
+                summary = summary.add(&grouped_carries(&key, group, Timestamp(window.to), sums.len())?);
+                0
+            }
+        };
         let answer = total::finish(summary, *overflow).and_then(|total| {
             let count = total::add_kept(total.count, kept)?;
             Ok(Answer::<(Row, ())>::Total { count, sums: total.sums })

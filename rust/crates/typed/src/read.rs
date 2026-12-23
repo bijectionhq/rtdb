@@ -58,6 +58,7 @@ use crate::{
     query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, LiveRows, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit},
     seek::{self as index, Index, ReadSeek},
     text::{Document, TextRead},
+    total_rule::{self, Carry},
     workspace::{self, Workspace},
 };
 
@@ -3643,9 +3644,8 @@ async fn total_answer<S: SectionSource>(
     let mut recheck_at = None;
     let admits_carry = |place: &[u8]| rtdb_index::total::admits_carry(access, label_column == Some(crate::model::PLACE), place);
     let folds_expiry = *on_expire == crate::model::OnExpire::Fold;
-    let keeps_contribution = folds_expiry || *keeps_erased;
-    let grouped_carry = keeps_contribution && (!group_by.is_empty() || !sums.is_empty());
-    if keeps_contribution && !grouped_carry {
+    let carry = total_rule::carry(folds_expiry, *keeps_erased, !group_by.is_empty() || !sums.is_empty());
+    if carry == Carry::Count {
         for place in captured.kept_erased_places(&key).filter(|place| predicate.admits_place(place) && admits_carry(place)) {
             if predicate.has_membership() && !members.contains(place) { continue; }
             if !places.contains(place) {
@@ -3665,9 +3665,9 @@ async fn total_answer<S: SectionSource>(
     let mut ranges = Vec::new();
     let mut grouped = rtdb_index::section::WideSummary::zero(sums.len());
     if grouped_label.is_none_or(|label| access.admits(label)) {
-        for place in places.into_iter().filter(|place| !folds_expiry || admits_carry(place)) {
+        for place in places.into_iter().filter(|place| total_rule::reaches(folds_expiry, admits_carry(place))) {
             let range = crate::index_projection::total_group_range(&place, group).ok_or_else(|| invalid_predicate("A total group value is not orderable"))?;
-            if grouped_carry && admits_carry(&place) {
+            if carry == Carry::Groups && admits_carry(&place) {
                 let (carry, boundary) = captured.grouped_carries(&key, &range.0, Timestamp(window.to), sums.len())?;
                 grouped = grouped.add_expiry(&carry)?;
                 if frame.moving_valid_time && let Some(next) = boundary {

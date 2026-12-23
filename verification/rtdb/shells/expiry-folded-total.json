@@ -30,7 +30,7 @@
         "rust/crates/typed/src/read.rs"
       ],
       "require": {
-        "an expiry prefix merges admitted grouped residue before narrowing its sums": "(?s)if grouped_carry && admits_carry\\(&place\\) \\{\\s*let \\(carry, boundary\\) = captured\\.grouped_carries\\(&key, &range\\.0, Timestamp\\(window\\.to\\), sums\\.len\\(\\)\\)\\?;\\s*grouped = grouped\\.add_expiry\\(&carry\\)\\?;.*?let total = rtdb_index::total::combine\\(&partials, sums\\.len\\(\\)\\)\\.add\\(&grouped\\);.*?rtdb_index::total::finish\\(total, \\*overflow\\)\\?;"
+        "an expiry prefix merges admitted grouped residue before narrowing its sums": "(?s)if carry == Carry::Groups && admits_carry\\(&place\\) \\{\\s*let \\(carry, boundary\\) = captured\\.grouped_carries\\(&key, &range\\.0, Timestamp\\(window\\.to\\), sums\\.len\\(\\)\\)\\?;\\s*grouped = grouped\\.add_expiry\\(&carry\\)\\?;.*?let total = rtdb_index::total::combine\\(&partials, sums\\.len\\(\\)\\)\\.add\\(&grouped\\);.*?rtdb_index::total::finish\\(total, \\*overflow\\)\\?;"
       }
     },
     {

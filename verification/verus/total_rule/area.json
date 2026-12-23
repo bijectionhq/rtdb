@@ -1,0 +1,103 @@
+{
+  "summary": "What a signed total counts. A total that folds expiry counts a row after its expiry, and only at a place whose carry the reader may see. A total carries what left it exactly where it folds expiry or keeps erased rows, by group where it has a group or a sum. A moving total reads the valid instant as far after its first one as its clock moved.",
+  "caller_sources": [
+    "rust/crates/typed/src/recorded_answer.rs",
+    "rust/crates/typed/src/read.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::production::carry": "rust/crates/typed/src/total_rule.rs",
+    "proof::production::reaches": "rust/crates/typed/src/total_rule.rs",
+    "proof::production::counts": "rust/crates/typed/src/total_rule.rs",
+    "proof::production::moved": "rust/crates/typed/src/total_rule.rs"
+  },
+  "controls": {
+    "a_hidden_carry_is_counted": {
+      "defect": "A total counts rows at a place whose carry the reader may not see, so a sweep there changes the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "find": "{ !folds || admits_carry }",
+          "replace": "{ let _ = (folds, admits_carry); true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_folding_total_drops_an_expired_row": {
+      "defect": "A total that folds expiry loses a row at its expiry, before the sweep carries it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "find": "if folds { live_at < i64::MAX } else { live_at < end }",
+          "replace": "live_at < end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "function": "counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_counts_at_its_expiry": {
+      "defect": "A total counts a row at the instant that it expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "find": "else { live_at < end }",
+          "replace": "else { live_at <= end }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "function": "counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erased_group_is_a_plain_count": {
+      "defect": "A total with groups carries one count for a place, which loses the group.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "find": "(true, true) => Carry::Groups",
+          "replace": "(true, true) => Carry::Count"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "function": "carry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moving_total_keeps_its_instant": {
+      "defect": "A moving total reads the instant of the first read again at a later commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "find": "    if ordered_at <= read_at { return start; }",
+          "replace": "    if ordered_at <= read_at || start < i64::MAX { return start; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/total_rule.rs",
+          "function": "moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
