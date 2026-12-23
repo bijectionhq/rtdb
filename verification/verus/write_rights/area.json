@@ -40,6 +40,91 @@
     "proof::laws::a_grant_grows_by_what_is_named": "verification/verus/write_rights/laws.rs"
   },
   "controls": {
+    "a_reader_is_told_as_a_writer": {
+      "defect": "A grant that may only write is told as read-only.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "grant_step::Told { read: Self::only(Right::Read).0, write: Self::only(Right::Write).0 }",
+          "replace": "grant_step::Told { read: Self::only(Right::Write).0, write: Self::only(Right::Read).0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "grant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_asks_for_the_write_right": {
+      "defect": "A native erase asks for the right to write in place of the right to erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "erase: Self::only(Right::Erase).0, write:",
+          "replace": "erase: Self::only(Right::Write).0, write:"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "of_write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_single_right_is_always_read": {
+      "defect": "The set of a single right holds the right to read instead.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        Self(1u16 << at)\n",
+          "replace": "        Self(1u16)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_union_forgets_the_other_set": {
+      "defect": "The union of two sets holds only the rights of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "        Self(self.0 | other.0)\n",
+          "replace": "        Self(self.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_right_that_is_added_is_lost": {
+      "defect": "Adding a right to a set leaves the set as it was.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "-> Self { self.union(Self::only(right)) }",
+          "replace": "-> Self { self }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_conditional_write_without_read": {
       "defect": "A write that reads stored rows does not need Read, so its answer tells a caller that may only write about them.",
       "mutate": [
