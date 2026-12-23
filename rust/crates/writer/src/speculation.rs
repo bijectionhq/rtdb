@@ -645,14 +645,8 @@ impl SpeculativeHead {
             context.write.claims, self.durable.memory(),
         )?
             else { return Ok(None) };
-        // The request is decided afresh where its moved record may not be appended.
-        let (prepared, footprint) = match moved.checked_after(&self.moved_over()) {
-            Ok(checked) => checked,
-            Err(refused) => {
-                tracing::error!(target: "rtdb::writer::commit", code = refused.code.name, "a moved decision would not replay");
-                return Ok(None);
-            }
-        };
+        // The check reports the incident. The request is decided afresh where its moved record may not be appended.
+        let Ok((prepared, footprint)) = moved.checked_after(&self.moved_over()) else { return Ok(None) };
         if prepared.write().retained_batch_bytes() > staging_room { return Ok(None); }
         self.unpublished(identity, context.frame, prepared, Some(footprint), Some(request)).map(Some)
     }

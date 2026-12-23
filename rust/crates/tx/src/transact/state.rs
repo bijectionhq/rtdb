@@ -9,7 +9,7 @@ use rtdb_value::{coord::TimedCut as Cut, ordered::StructFields, value::Value};
 
 use crate::{record_effect::Effect, typed::derive::RowHistories};
 
-use super::checked::{Appendable, Checked};
+use super::checked::{Appendable, Checked, unrecordable};
 use super::cut_step::{CutSource, cut_source, recorded_time};
 use super::held::{Held, Records};
 use super::judged::Judged;
@@ -2344,12 +2344,9 @@ pub(crate) fn prepare(
             if !misses.is_empty() {
                 return Ok(Resolved::NeedReads(misses));
             }
-            let (judged, (meta, sections)) = judged?;
+            let (judged, (meta, sections)) = judged.map_err(|cause| unrecordable(head, cause))?;
             let TransactionRecord::Tx(recorded) = judged.record();
-            let appendable = Appendable::after(head, recorded).map_err(|mut refused| {
-                refused.message = Some("Nothing was written. A replay would refuse the record of this decision, so it is not appended".into());
-                refused
-            })?;
+            let appendable = Appendable::after(head, recorded)?;
             Ok(Resolved::Decided(PreparedAppend { judged, meta, sections, looked_up, _appendable: appendable }))
         }
     }

@@ -397,6 +397,9 @@ pub enum FaultKind {
     DisposedMarkLost,
     /// An erasure pass missed erasure deadlines: the incident is raised.
     ErasureIncident,
+    /// The writer's own check refuses the record of a decision that it had just made, before any append. Nothing of it applied,
+    /// and the request is not at fault: the incident is raised.
+    UnrecordableDecision,
 }
 
 /// The only payload-bearing anomaly kind, carrying Foundation routing values only.
@@ -470,7 +473,7 @@ impl Kind {
 
     pub open spec fn may_have_applied(self) -> bool {
         ||| self.only_a_receipt_settles()
-        ||| self is Fault
+        ||| self matches Kind::Fault(fault) && !(fault is UnrecordableDecision)
         ||| self matches Kind::Unavailable(unavailable) && !(unavailable is VectorUncalibrated)
         ||| self matches Kind::Conflict(conflict) && conflict is RetryHistoryLost
         ||| self matches Kind::Interrupted(interrupted) && interrupted is Equivocated
@@ -625,13 +628,14 @@ impl Kind {
         }
     }
 
-    /// An attempt that only its receipt can settle, and one that a fault ended, may have applied.
+    /// An attempt that only its receipt can settle may have applied, and so may one that a fault ended, except where the fault
+    /// is that its decision could not be appended.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is MayHaveApplied <==> self.may_have_applied(),
     ))]
     pub fn effect(&self) -> OutcomeEffect {
         match self {
-            Self::Unavailable(UnavailableKind::VectorUncalibrated) => OutcomeEffect::NotApplied,
+            Self::Unavailable(UnavailableKind::VectorUncalibrated) | Self::Fault(FaultKind::UnrecordableDecision) => OutcomeEffect::NotApplied,
             // An equivocated append's own batch may be held: Logkeeper's definite form stored nothing of it, but its
             // positions may hold the other signer's records, and its unknown form may hold the batch itself.
             Self::Interrupted(InterruptedKind::CompletionUnknown | InterruptedKind::Equivocated) | Self::Unavailable(_) | Self::Fault(_)

@@ -17,19 +17,33 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_typed::client_write::posts_units;
-use rtdb_value::error::Result;
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, FaultKind, Kind, Result}};
 
 use super::{HeadState, Outcome, ResolvedTransact, adapter_resolve::Occasion, held::Records};
-use crate::{errors::invalid_record, record_effect::Effect};
+use crate::{errors::{UNRECORDABLE_DECISION, invalid_record}, record_effect::Effect};
 
 /// The proof that the record of a decision was checked before its append, over the head it follows.
 pub(super) struct Appendable(());
 
 impl Appendable {
     pub(super) fn after(before: &HeadState, tx: &ResolvedTransact) -> Result<Self> {
-        units_are_posted(&tx.effects)?;
-        check(before, tx.receipt.basis.position(), tx, Occasion::BeforeAppend).map(|_| Self(()))
+        let refused = |cause| unrecordable(before, cause);
+        units_are_posted(&tx.effects).map_err(refused)?;
+        check(before, tx.receipt.basis.position(), tx, Occasion::BeforeAppend).map(|_| Self(())).map_err(refused)
     }
+}
+
+/// What the caller hears where the record of a decision over `before` cannot be made or appended. The judge and the check
+/// disagree, so it is a fault of this build and an incident. Nothing was written, and the decision had found no receipt of the
+/// key. An error that is no fault keeps its meaning, such as a limit or a read that is still to come.
+pub(super) fn unrecordable(before: &HeadState, cause: Anomaly) -> Anomaly {
+    if cause.kind != Kind::Fault(FaultKind::Internal) { return cause; }
+    let basis = before.cut().basis;
+    tracing::error!(target: "rtdb::incident", database = %DatabaseId(basis.database_id()), after = basis.position(),
+        code = UNRECORDABLE_DECISION.name, cause = cause.code.name,
+        "The check before the append refuses the record of a decision that this writer made. Nothing was written");
+    Anomaly::from_code(UNRECORDABLE_DECISION,
+        "Nothing was written. The writer could not append its own decision, which is a fault of the server and not of the request")
 }
 
 /// Refuses a row or a delete with a unit in a table that posts none. An erase by unit names the rows that it finds in the unit

@@ -399,7 +399,7 @@
         "rust/crates/tx/src/transact/checked.rs"
       ],
       "require": {
-        "no record is appended with a unit in a table that posts none, and a record of the log is not asked": "fn after\\(before: &HeadState, tx: &ResolvedTransact\\) -> Result<Self> \\{\\s*units_are_posted\\(&tx\\.effects\\)\\?;[\\s\\S]*?\\*table == receipts \\|\\| posts_units\\(table\\)\\s*\\|\\| crate::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.is_empty\\(\\),\\s*Effect::Delete \\{ table, units, \\.\\. \\} \\| Effect::DeletePlaced \\{ table, units, \\.\\. \\} => units\\.is_empty\\(\\) \\|\\| posts_units\\(table\\),[\\s\\S]*?fn after\\(before: &HeadState, position: u64, tx: &'a ResolvedTransact\\) -> Result<Self> \\{\\s*Ok\\(Self \\{ tx, records: check\\("
+        "no record is appended with a unit in a table that posts none, and a record of the log is not asked": "fn after\\(before: &HeadState, tx: &ResolvedTransact\\) -> Result<Self> \\{\\s*let refused = \\|cause\\| unrecordable\\(before, cause\\);\\s*units_are_posted\\(&tx\\.effects\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?\\*table == receipts \\|\\| posts_units\\(table\\)\\s*\\|\\| crate::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.is_empty\\(\\),\\s*Effect::Delete \\{ table, units, \\.\\. \\} \\| Effect::DeletePlaced \\{ table, units, \\.\\. \\} => units\\.is_empty\\(\\) \\|\\| posts_units\\(table\\),[\\s\\S]*?fn after\\(before: &HeadState, position: u64, tx: &'a ResolvedTransact\\) -> Result<Self> \\{\\s*Ok\\(Self \\{ tx, records: check\\("
       }
     }
   ]

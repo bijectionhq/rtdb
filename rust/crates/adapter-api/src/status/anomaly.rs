@@ -1,7 +1,7 @@
 //! The adapter refusals a route's anomaly names (Logkeeper endgame SPEC §11.1 and §9.2).
 
 use rtdb_value::error::{
-    Anomaly, AnomalyCategory, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
+    Anomaly, AnomalyCategory, BusyKind, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
     InterruptedKind, Overload, PublicationMoveCause, ReservationStock, RouteRefusal, UnavailableKind,
 };
 
@@ -344,6 +344,7 @@ fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         // lifecycle service judges.
         Kind::Forbidden(ForbiddenKind::OutOfScope | ForbiddenKind::IdTaken) => Reason::Forbidden(Empty {}),
         Kind::Forbidden(ForbiddenKind::LedgerClass) => Reason::LedgerClass(Empty {}),
+        Kind::Fault(FaultKind::UnrecordableDecision) => Reason::UnrecordableDecision(Empty {}),
         _ => return None,
     })
 }
@@ -756,6 +757,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::ForkDiscardSelected), Reason::ForkDiscardSelected(Empty {})),
             (Kind::Conflict(ConflictKind::ForkIdSpent), Reason::ForkIdSpent(Empty {})),
             (Kind::Conflict(ConflictKind::BirthEndedUnborn), Reason::BirthEndedUnborn(Empty {})),
+            (Kind::Fault(FaultKind::UnrecordableDecision), Reason::UnrecordableDecision(Empty {})),
             (Kind::Conflict(ConflictKind::RestoreGivenUp), Reason::RestoreGivenUp(Empty {})),
             (Kind::Conflict(ConflictKind::Erased { unit: b"subject".to_vec() }), Reason::Erased(Erased { mutation_index: None, unit: b"subject".to_vec().into() })),
             (Kind::Conflict(ConflictKind::Expired), Reason::Expired(Expired { mutation_index: None })),

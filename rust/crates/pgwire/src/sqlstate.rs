@@ -198,7 +198,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | FaultKind::PlainCommitment
             | FaultKind::NonEraseRecord
             | FaultKind::DisposedMarkLost
-            | FaultKind::ErasureIncident,
+            | FaultKind::ErasureIncident
+            | FaultKind::UnrecordableDecision,
         ) => SqlState("XX000"),
         Kind::Route(route) => match route {
             RouteRefusal::Gone => SqlState("3D000"),
@@ -327,6 +328,7 @@ mod tests {
             (Kind::Fault(FaultKind::NonEraseRecord), Kind::Fault(FaultKind::Internal)),
             (Kind::Fault(FaultKind::DisposedMarkLost), Kind::Fault(FaultKind::Internal)),
             (Kind::Fault(FaultKind::ErasureIncident), Kind::Fault(FaultKind::Internal)),
+            (Kind::Fault(FaultKind::UnrecordableDecision), Kind::Fault(FaultKind::Internal)),
         ] {
             assert_eq!((sqlstate(&leaf), is_uncaught(&leaf)), (sqlstate(&was), is_uncaught(&was)), "{leaf:?}");
         }

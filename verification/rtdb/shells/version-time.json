@@ -21,7 +21,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a decision passes the check of its record before it is an append": "let TransactionRecord::Tx\\(recorded\\) = judged\\.record\\(\\);\\s*let appendable = Appendable::after\\(head, recorded\\)[\\s\\S]{0,260}\\}\\)\\?;\\s*Ok\\(Resolved::Decided\\(PreparedAppend",
+        "a decision passes the check of its record before it is an append": "let TransactionRecord::Tx\\(recorded\\) = judged\\.record\\(\\);\\s*let appendable = Appendable::after\\(head, recorded\\)\\?;\\s*Ok\\(Resolved::Decided\\(PreparedAppend",
         "a record is checked against the head it is applied to": "super::publication::publish\\(record, \\|TransactionRecord::Tx\\(tx\\)\\| \\{\\s*let checked = Checked::after\\(&self\\.head, position, tx\\)\\?;"
       }
     },

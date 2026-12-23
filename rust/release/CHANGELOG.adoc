@@ -548,6 +548,12 @@ Builds from `afc40b760d` up to `e91eaf4b98` also refused a recorded change of a 
 This build replays it, and logs an error with the target `rtdb::incident` that names the database, the position, the table and the change.
 Report such a line: no known write causes it.
 
+A write that this check refuses is answered `rtdb.tx/unrecordable-decision`, a fault that says that nothing was written.
+On the data service it is the refusal `unrecordable_decision` with `NOT_APPLIED`, where a client had read `internal` with `MAY_HAVE_APPLIED`.
+A client of an earlier build reads it as a refusal without a reason.
+The log has an error with the target `rtdb::incident` for each one.
+Report it: the request is not at fault.
+
 The check before the append reads each write once more.
 What it costs has not been measured, neither in latency nor in throughput.
 

@@ -800,6 +800,10 @@ message Refusal {
     // caller of a birth by its capability chain, and an account has none. Another account does not help. Present a chain
     // with lifecycle access. A caller whose chain does not admit the order gets forbidden.
     Empty lifecycle_capability_required = 170;
+    // NOT_APPLIED: the writer decided the request, and its own check then refused the record of the decision, before any
+    // append. Nothing was written, and no earlier attempt under the key had been decided. The request is not at fault: it is a
+    // defect of the server, which reports it as an incident. The same request is refused again while the database stays as it is.
+    Empty unrecordable_decision = 171;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

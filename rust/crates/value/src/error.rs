@@ -281,6 +281,7 @@ impl Kind {
             Self::Fault(FaultKind::NonEraseRecord) => "rtdb.error/fault-non-erase-record",
             Self::Fault(FaultKind::DisposedMarkLost) => "rtdb.error/fault-disposed-mark-lost",
             Self::Fault(FaultKind::ErasureIncident) => "rtdb.error/fault-erasure-incident",
+            Self::Fault(FaultKind::UnrecordableDecision) => "rtdb.error/fault-unrecordable-decision",
             Self::Route(route) => route.code(),
         }
     }
@@ -913,6 +914,7 @@ mod tests {
             Kind::Conflict(ConflictKind::BirthEndedUnborn),
             Kind::Conflict(ConflictKind::RestoreGivenUp),
             Kind::Unsupported(UnsupportedKind::BehindSchema),
+            Kind::Fault(FaultKind::UnrecordableDecision),
         ];
         for leaf in leaves {
             assert_eq!(leaf.retry(), Retry::Never, "{leaf:?}");

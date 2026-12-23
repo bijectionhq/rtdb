@@ -2837,7 +2837,9 @@ async fn a_unit_that_no_index_holds_is_refused_before_the_append_and_replays_fro
     let [Effect::Put { cells, .. }] = attached.effects.as_mut_slice() else { panic!("one put") };
     cells.insert(rtdb_typed::model::UNITS.into(), Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
     super::checked::Checked::after(seats.follower.head(), 2, &attached)?;
-    assert!(super::checked::Appendable::after(seats.follower.head(), &attached).is_err());
+    let refused = super::checked::Appendable::after(seats.follower.head(), &attached).err().unwrap();
+    assert_eq!(refused.code, crate::errors::UNRECORDABLE_DECISION);
+    assert_eq!(refused.fate(), rtdb_value::outcome::Fate::Refused);
     Ok(())
 }
 

@@ -219,6 +219,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::ForkIdSpent(Empty {}),
         Reason::BirthEndedUnborn(Empty {}),
         Reason::LifecycleCapabilityRequired(Empty {}),
+        Reason::UnrecordableDecision(Empty {}),
         Reason::RestoreGivenUp(Empty {}),
         Reason::PoolHeadReplayHistoryLoss(refusal::PoolHeadReplayHistoryLoss {
             interval: None,
@@ -808,6 +809,19 @@ fn read_status_preserves_and_joins_refusal_evidence() {
         let error = rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired);
         assert_eq!(rtdb_adapter_api::status::anomaly_refusal(&error), Some(Reason::Expired(proto::refusal::Expired { mutation_index: None })));
     }
+
+/// The writer refused its own record before the append. The client reads a fault of the server, and that nothing was applied.
+#[test]
+fn a_decision_that_the_writer_cannot_append_is_a_fault_that_applied_nothing() {
+    use rtdb_value::outcome::Fate;
+
+    let error = Anomaly::from_code(rtdb_tx::errors::UNRECORDABLE_DECISION, "refused");
+    assert!(error.fate_after_send() == Fate::Refused);
+    let reason = reason_for_anomaly(&error);
+    assert_eq!(reason, Reason::UnrecordableDecision(Empty {}));
+    for verb in [Verb::Submit, Verb::Publish] { assert_eq!(effect_for(verb, &reason, true), RefusalEffect::NotApplied); }
+    assert_eq!(status_code(&reason), Code::Internal);
+}
 
 #[test]
 fn a_mutation_whose_error_leaves_its_fate_unknown_is_never_answered_as_not_applied() {

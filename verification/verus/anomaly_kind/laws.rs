@@ -13,7 +13,8 @@ fn the_fate_of_a_kind(kind: &Kind) -> (out: Fate)
         kind.only_a_receipt_settles() ==> out == (Fate::Unknown { recourse: Recourse::Resolve }),
         *kind is Busy ==> out is Transient,
         *kind is Incorrect || *kind is Unsupported || *kind is NotFound || *kind is Forbidden ==> out is Refused,
-        *kind is Fault ==> out == (Fate::Unknown { recourse: Recourse::Resolve }),
+        *kind matches Kind::Fault(fault) ==> (fault is UnrecordableDecision ==> out is Refused),
+        *kind matches Kind::Fault(fault) ==> (!(fault is UnrecordableDecision) ==> out == (Fate::Unknown { recourse: Recourse::Resolve })),
 {
     classify(kind.effect(), kind.retry(), false, false)
 }

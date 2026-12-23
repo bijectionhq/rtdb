@@ -129,6 +129,9 @@ pub const TRANSACTION_ENCODING: Code = Code::new("rtdb/transaction-encoding", Ki
 pub const TRANSACTION_ROW: Code = Code::new("rtdb/transaction-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNKNOWN_INDEX: Code = Code::new("rtdb/unknown-index", Kind::NotFound(NotFoundKind::NotFound));
 pub const UNKNOWN_TABLE: Code = Code::new("rtdb/unknown-table", Kind::NotFound(NotFoundKind::Table));
+/// The check before the append refuses the record of a decision that this writer had just made. Nothing is written.
+pub const UNRECORDABLE_DECISION: Code =
+    Code::new("rtdb.tx/unrecordable-decision", Kind::Fault(FaultKind::UnrecordableDecision));
 pub const UNKNOWN_TRANSACTION: Code = Code::new("rtdb/unknown-transaction", Kind::NotFound(NotFoundKind::NotFound));
 pub const UNSTABLE_OIDS: Code = Code::new("rtdb.tx/unstable-oids", Kind::Fault(FaultKind::Internal));
 pub const VERSION_UNMAPPED: Code = Code::new("rtdb/version-unmapped", Kind::Fault(FaultKind::Internal));

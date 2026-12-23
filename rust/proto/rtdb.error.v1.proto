@@ -258,6 +258,9 @@ enum ErrorKind {
   // The birth that this caller reserved ended before its database was born. Nothing exists under the id and nothing ever will.
   // The caller creates under another id.
   ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN = 199;
+  // The writer decided the request, and its own check then refused the record of the decision, before any append. Nothing was
+  // written. The request is not at fault: it is a defect of the server, which reports it as an incident.
+  ERROR_KIND_FAULT_UNRECORDABLE_DECISION = 200;
 }
 
 // The dimension of an overload refusal (Logkeeper endgame SPEC §11.1); carried only when Error.kind is

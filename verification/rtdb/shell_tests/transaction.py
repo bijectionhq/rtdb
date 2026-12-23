@@ -1778,7 +1778,7 @@ class TransactionShellTests(ShellCase):
             ("a put whose units meet the batch's own erases is refused whatever the order",
              "|unit| closing.contains(*unit), |unit| view.is_erased(unit)",
              "|_| false, |unit| view.is_erased(unit)"),
-            ("no record is appended with a unit in a table that posts none, and a record of the log is not asked", "        units_are_posted(&tx.effects)?;\n", ""),
+            ("no record is appended with a unit in a table that posts none, and a record of the log is not asked", "        units_are_posted(&tx.effects).map_err(refused)?;\n", ""),
             ("no record is appended with a unit in a table that posts none, and a record of the log is not asked",
              "=> units.is_empty() || posts_units(table),", "=> true,"),
         ):

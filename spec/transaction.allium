@@ -1551,6 +1551,9 @@ entity TypedSubmit {
 -- A deadline drops only the wait for the answer, never the write.
 -- A limit of concurrent calls, of an actor's share, of memory or of open databases refuses before the writer compares the receipt, so an exact retry meets the same limit as a new request. The writer's own queue refuses nobody: a submission waits for its place.
 -- An overload refusal names no time to wait, because no node knows when a place comes free.
+-- The writer checks the record of a decision before its append, as a replay would check it.
+-- Where that check refuses it, nothing is written, and the answer is UnrecordableDecision with the effect NOT_APPLIED: a fault of the server and never of the request.
+-- The writer reports it as an incident that names the database and the position after which it stood, and the submit session stays open.
 -- Three refusals leave the session open although an earlier send of the key may have applied: RetryUnverifiable, KeyExpired and AppendEnvelopeExceeded. No retry of the same submit applies after them.
 -- Every other refusal leaves the session open.
 -- A session takes its next request only after it has answered the one before, so a request that the client already sent behind an ended one never reaches the writer.

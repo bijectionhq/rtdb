@@ -103,6 +103,7 @@ fn class(reason: &Reason) -> Class {
         Reason::Unavailable(_) => Class::Lost,
         Reason::Cancelled(_) => Class::Stopped,
         Reason::Internal(_) => Class::Fault,
+        Reason::UnrecordableDecision(_) => Class::OwnRecord,
         Reason::SealUnavailable(_) => Class::SealUnavailable,
         Reason::RetryHistoryLost(_) | Reason::RetryAnotherPlace(_) | Reason::KeyMissing(_) => Class::KeyUnanswered,
         Reason::RetryUnverifiable(_) | Reason::KeyExpired(_) => Class::KeyClosed,

@@ -18,6 +18,8 @@ pub(super) enum Class {
     Stopped,
     /// A fault, which can follow a write.
     Fault,
+    /// The writer could not append its own decision, so nothing was written.
+    OwnRecord,
     /// The write may stand, and its evidence cannot be shown yet.
     SealUnavailable,
     /// What the retry key decided cannot be answered here. Another attempt under it can still apply.
@@ -77,7 +79,7 @@ pub(super) fn told(class: Class) -> Told {
     match class {
         Class::Lost | Class::SealUnavailable | Class::NotTheWriter | Class::NotYet => Told::Unavailable,
         Class::Stopped | Class::Withdrawn => Told::Cancelled,
-        Class::Fault => Told::Internal,
+        Class::Fault | Class::OwnRecord => Told::Internal,
         Class::KeyUnanswered | Class::KeyClosed | Class::EpochOver | Class::StateForbids => Told::FailedPrecondition,
         Class::DatabaseLeft | Class::Absent => Told::NotFound,
         Class::TooLarge | Class::BadRequest => Told::InvalidArgument,
@@ -96,7 +98,7 @@ pub(super) fn outcome_unknown(class: Class) -> bool {
         Class::Lost | Class::Stopped | Class::Fault | Class::SealUnavailable | Class::KeyUnanswered | Class::KeyClosed => true,
         Class::EpochOver | Class::DatabaseLeft | Class::NotTheWriter | Class::TooLarge | Class::Unauthenticated
         | Class::Forbidden | Class::BadRequest | Class::Unsupported | Class::Exhausted | Class::Overtaken
-        | Class::Absent | Class::Withdrawn | Class::NotYet | Class::StateForbids => false,
+        | Class::Absent | Class::Withdrawn | Class::NotYet | Class::StateForbids | Class::OwnRecord => false,
     }
 }
 
@@ -105,7 +107,7 @@ pub(super) fn outcome_unknown(class: Class) -> bool {
 pub(super) fn unbinds(class: Class) -> bool {
     match class {
         Class::Lost | Class::EpochOver | Class::DatabaseLeft | Class::NotTheWriter => true,
-        Class::Stopped | Class::Fault | Class::SealUnavailable | Class::KeyUnanswered | Class::KeyClosed
+        Class::Stopped | Class::Fault | Class::OwnRecord | Class::SealUnavailable | Class::KeyUnanswered | Class::KeyClosed
         | Class::TooLarge | Class::Unauthenticated | Class::Forbidden | Class::BadRequest | Class::Unsupported
         | Class::Exhausted | Class::Overtaken | Class::Absent | Class::Withdrawn | Class::NotYet | Class::StateForbids => false,
     }
@@ -119,6 +121,6 @@ pub(super) fn retry_is_final(class: Class) -> bool {
         Class::Lost | Class::Stopped | Class::Fault | Class::SealUnavailable | Class::KeyUnanswered | Class::EpochOver
         | Class::DatabaseLeft | Class::NotTheWriter | Class::Unauthenticated | Class::Forbidden | Class::BadRequest
         | Class::Unsupported | Class::Exhausted | Class::Overtaken | Class::Absent | Class::Withdrawn | Class::NotYet
-        | Class::StateForbids => false,
+        | Class::StateForbids | Class::OwnRecord => false,
     }
 }
