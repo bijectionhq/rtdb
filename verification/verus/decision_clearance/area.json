@@ -1,0 +1,86 @@
+{
+  "summary": "What a decision may rest on over a table that its caller does not read whole. AtCommit::clear asks basis for the support of a guard, and DecisionVisibility::clear asks cleared before any row is read. A cleared decision matches only rows that its caller reads and rows at keys that its request writes.",
+  "caller_sources": [
+    "rust/crates/typed/src/judge.rs",
+    "rust/crates/value/src/labels.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::clearance::basis": "rust/crates/value/src/labels/clearance.rs",
+    "proof::clearance::cleared": "rust/crates/value/src/labels/clearance.rs",
+    "proof::laws::a_cleared_decision_tells_of_no_other_row": "verification/verus/decision_clearance/laws.rs",
+    "proof::laws::a_reader_of_its_places_is_cleared": "verification/verus/decision_clearance/laws.rs"
+  },
+  "controls": {
+    "an_open_observation_is_cleared": {
+      "defect": "A decision over rows that nothing bounds is cleared, and its answer tells of a hidden row.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/clearance.rs",
+          "find": "        Basis::Written => true,\n        Basis::Open => false,\n    }\n}\n\n}",
+          "replace": "        Basis::Written => true,\n        Basis::Open => true,\n    }\n}\n\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/clearance.rs",
+          "function": "cleared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_labels_are_not_asked": {
+      "defect": "A decision over a named place is cleared for a caller who may not read it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/clearance.rs",
+          "find": "pub fn cleared(basis: Basis, whole: bool, readable: bool) -> bool {\n    whole || match basis {\n        Basis::Labels => readable,",
+          "replace": "pub fn cleared(basis: Basis, whole: bool, readable: bool) -> bool {\n    whole || match basis {\n        Basis::Labels => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/clearance.rs",
+          "function": "cleared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_label_column_counts_as_the_place": {
+      "defect": "A closed set of places bounds the labels of a table whose label is another column.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/clearance.rs",
+          "find": "    } else if by_place && closed {",
+          "replace": "    } else if closed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/clearance.rs",
+          "function": "basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_set_of_places_counts_as_closed": {
+      "defect": "A guard over a family counts as one over named places.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/labels/clearance.rs",
+          "find": "    } else if by_place && closed {",
+          "replace": "    } else if by_place {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/labels/clearance.rs",
+          "function": "basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

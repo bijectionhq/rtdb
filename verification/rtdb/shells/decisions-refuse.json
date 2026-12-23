@@ -37,7 +37,7 @@
         "rust/crates/value/src/labels.rs"
       ],
       "require": {
-        "a restricted decision clears only readable or written support": "_ if access == RowAccess::All => true,\\s*DecisionSupport::Labels\\(labels\\) => labels\\.iter\\(\\)\\.all\\(\\|label\\| access\\.admits\\(Some\\(label\\.as_slice\\(\\)\\)\\)\\),\\s*DecisionSupport::Written => true,\\s*DecisionSupport::Open => false,",
+        "a restricted decision clears only readable or written support": "DecisionSupport::Labels\\(labels\\) => \\(Basis::Labels, labels\\.iter\\(\\)\\.all\\(\\|label\\| access\\.admits\\(Some\\(label\\.as_slice\\(\\)\\)\\)\\)\\),\\s*DecisionSupport::Written => \\(Basis::Written, false\\),\\s*DecisionSupport::Open => \\(Basis::Open, false\\),\\s*\\};\\s*cleared\\(basis, access == RowAccess::All, readable\\)\\.then_some\\(\\(\\)\\)\\.ok_or\\(ProtectedRowUnreadable\\)",
         "a SQL decision read clears its whole table": "Self::Decision\\(visibility\\) => visibility\\.clear\\(governed, DecisionSupport::Open\\),"
       }
     },
@@ -55,7 +55,7 @@
       ],
       "require": {
         "a typed guard predicate is cleared before its rows are read": "\\.map_err\\(\\|_\\| match predicate\\.mistyped_operand\\(def\\) \\{[^;]*?None => Refusal::InvalidMutation \\{ mutation: index \\},\\s*\\}\\)\\?;\\s*view\\.clear\\(predicate, written\\)\\?;\\s*\\}",
-        "a typed guard discloses only readable places or authorized written keys": "_ if predicate\\.pinned_keys\\(\\)\\.is_some_and\\(\\|keys\\| written\\.covers\\(&predicate\\.table, &keys\\)\\) => DecisionSupport::Written,\\s*Some\\(places\\) if column == Some\\(crate::model::PLACE\\) => DecisionSupport::Labels\\(places\\),\\s*_ => DecisionSupport::Open,"
+        "a typed guard discloses only readable places or authorized written keys": "&& predicate\\.pinned_keys\\(\\)\\.is_some_and\\(\\|keys\\| written\\.covers\\(&predicate\\.table, &keys\\)\\);\\s*let support = match \\(basis\\(writes, column == Some\\(crate::model::PLACE\\), closed\\.is_some\\(\\)\\), closed\\) \\{\\s*\\(Basis::Written, _\\) => DecisionSupport::Written,\\s*\\(Basis::Labels, Some\\(places\\)\\) => DecisionSupport::Labels\\(places\\),\\s*\\(Basis::Labels \\| Basis::Open, _\\) => DecisionSupport::Open,\\s*\\};\\s*self\\.visibility\\.clear\\(column\\.is_some\\(\\), support\\)"
       }
     },
     {

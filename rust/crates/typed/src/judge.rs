@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use {rtdb_value::hash::Digest, rtdb_value::coord::Version};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind};
-use rtdb_value::{labels::{DecisionSupport, DecisionVisibility}, timestamp::Timestamp};
+use rtdb_value::{labels::{DecisionSupport, DecisionVisibility, clearance::{Basis, basis}}, timestamp::Timestamp};
 use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, ChangeError, Condition, Guard, Head, Instant, Key, Lineage, Mutation, Predecessor, PutRow, Recorded, Refusal, RetainedReceipt, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, SubmitSite, Term, VersionAt, Write, DeleteValidTime, ExpiryEntry};
 use crate::client_write::{self, Admitted};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
@@ -282,13 +282,13 @@ impl<'v, V: Predecessor> AtCommit<'v, V> {
     fn clear(&self, predicate: &Predicate, written: &WrittenKeys) -> Result<(), Refusal> {
         let refused = |_| Refusal::ProtectedRowUnreadable;
         let column = self.view.label_column(&predicate.table);
-        let support = match predicate.closed_places() {
-            _ if !self.visibility.restricts_table(column.is_some()) => DecisionSupport::Open,
-            // A closed place can be write-only. Check the narrower authorized
-            // key set before falling back to whole-place read authority.
-            _ if predicate.pinned_keys().is_some_and(|keys| written.covers(&predicate.table, &keys)) => DecisionSupport::Written,
-            Some(places) if column == Some(crate::model::PLACE) => DecisionSupport::Labels(places),
-            _ => DecisionSupport::Open,
+        let closed = predicate.closed_places();
+        let writes = self.visibility.restricts_table(column.is_some())
+            && predicate.pinned_keys().is_some_and(|keys| written.covers(&predicate.table, &keys));
+        let support = match (basis(writes, column == Some(crate::model::PLACE), closed.is_some()), closed) {
+            (Basis::Written, _) => DecisionSupport::Written,
+            (Basis::Labels, Some(places)) => DecisionSupport::Labels(places),
+            (Basis::Labels | Basis::Open, _) => DecisionSupport::Open,
         };
         self.visibility.clear(column.is_some(), support).map_err(refused)?;
         for (_, membership) in predicate.memberships() {

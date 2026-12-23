@@ -6,6 +6,9 @@ use crate::error::{Anomaly, ForbiddenKind, Kind};
 #[cfg(feature = "arrow")]
 use crate::value::Value;
 
+pub mod clearance;
+use clearance::{Basis, cleared};
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelScope {
     pub read: BTreeSet<Vec<u8>>,
@@ -298,13 +301,12 @@ impl DecisionVisibility {
     /// A cleared observation still requires each version it inspects.
     pub fn clear(&self, governed: bool, support: DecisionSupport<'_>) -> Result<(), ProtectedRowUnreadable> {
         let access = self.rows.for_table(governed);
-        let cleared = match support {
-            _ if access == RowAccess::All => true,
-            DecisionSupport::Labels(labels) => labels.iter().all(|label| access.admits(Some(label.as_slice()))),
-            DecisionSupport::Written => true,
-            DecisionSupport::Open => false,
+        let (basis, readable) = match support {
+            DecisionSupport::Labels(labels) => (Basis::Labels, labels.iter().all(|label| access.admits(Some(label.as_slice())))),
+            DecisionSupport::Written => (Basis::Written, false),
+            DecisionSupport::Open => (Basis::Open, false),
         };
-        cleared.then_some(()).ok_or(ProtectedRowUnreadable)
+        cleared(basis, access == RowAccess::All, readable).then_some(()).ok_or(ProtectedRowUnreadable)
     }
 
     pub fn is_unrestricted(&self) -> bool {
