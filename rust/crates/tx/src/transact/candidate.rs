@@ -1378,7 +1378,7 @@ mod registration_tests {
     #[test]
     fn an_untyped_put_cannot_name_a_unit() {
         let put = |units: Value| Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows: vec![Row {
-            id: EntityId::Binary(vec![1]), valid: None,
+            id: EntityId::Integer(1), valid: None,
             cells: StructFields::from([(rtdb_typed::model::UNITS.to_owned(), Cell::Value(units))]),
         }], if_absent: false }]);
         assert!(ClearedArm::of(&put(Value::Null)).is_ok(), "a SQL update copies a null");
@@ -1387,6 +1387,16 @@ mod registration_tests {
         let refused = ClearedArm::of(&effects).err().unwrap();
         assert_eq!(refused.code, reserved.code);
         assert!(refused.to_string().contains("delete it and put its content again through a typed submission"), "{refused}");
+    }
+
+    #[test]
+    fn an_untyped_put_cannot_name_a_byte_id() {
+        let put = |id| Effects::rows(vec![RowEffect::Put { table: TableRef::new("public", "docs"), rows: vec![Row {
+            id, valid: None, cells: StructFields::default(),
+        }], if_absent: false }]);
+        assert!(ClearedArm::of(&put(EntityId::Integer(1))).is_ok());
+        let refused = ClearedArm::of(&put(EntityId::Binary(vec![1]))).err().unwrap();
+        assert_eq!(refused.code, Value::Binary(vec![1]).entity_id().unwrap_err().code);
     }
 
     #[test]

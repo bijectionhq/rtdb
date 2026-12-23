@@ -7872,6 +7872,52 @@ async fn an_inherited_mask_is_recorded_only_after_the_family_erase_is_resolved()
     assert_eq!(named.len(), 1, "the resolution names the fork's own row");
 }
 
+/// A resolution of the writer's own refunds the bound of a row that it ends. A member that cannot stage the refund repeats the
+/// resolution and takes no write until it succeeds.
+#[tokio::test(start_paused = true)]
+async fn a_fork_takes_writes_again_once_a_family_erase_ended_its_bounded_row() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_typed::model::{IndexDef, IndexKind, TotalBound};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut root = cell.writer(DATABASE, 1).await;
+    let root_epoch = root.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.indexes.push(IndexDef { name: "seat_count".into(), kind: IndexKind::Total {
+        group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+        bound: Some(TotalBound::new(String::new(), 1, Vec::new())),
+    } });
+    let seat = |id: &[u8], units: &[&[u8]]| {
+        let adapter::Mutation::Put { table, mut row } = adapter_put(id, b"value", units) else { unreachable!("a put") };
+        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
+            group: adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() },
+            disposition: adapter::BoundDisposition::Refuse,
+        }]).unwrap();
+        adapter::Mutation::Put { table, row }
+    };
+    let define = submission(&cell, &root, 1, vec![], vec![adapter::Mutation::Define(definition)]);
+    assert!(matches!(submit(&mut root, root_epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+
+    let (mut fork, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let own = submission(&cell, &fork, 1, vec![], vec![seat(b"first", &[UNIT])]);
+    assert!(matches!(submit(&mut fork, epoch, own).await.adapter, Some(Evidence::Applied { .. })));
+    let full = submission(&cell, &fork, 2, vec![], vec![seat(b"second", &[])]);
+    assert!(matches!(submit(&mut fork, epoch, full).await.adapter, Some(Evidence::Refused(_))));
+    end_idle_hold(&fork).await;
+    let erase = submission(&cell, &root, 2, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let position = newest_erase(&root, DATABASE).await;
+
+    fork.erasure_work().hold_family_closure().await.unwrap();
+    assert!(resolution_of(&fork, CHILD, DATABASE, position).await.is_some());
+    let next = submission(&cell, &fork, 3, vec![], vec![seat(b"second", &[])]);
+    let applied = submit(&mut fork, epoch, next).await;
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "the erased row gave its seat back: {applied:?}");
+    let over = submission(&cell, &fork, 4, vec![], vec![seat(b"third", &[])]);
+    assert!(matches!(submit(&mut fork, epoch, over).await.adapter, Some(Evidence::Refused(_))), "one seat came back");
+}
+
 /// A flush resolves the family erase before it publishes, and only a flush makes room under the unpublished limit. So a
 /// fork that has none left still resolves, and its next flush can run.
 #[tokio::test(start_paused = true)]

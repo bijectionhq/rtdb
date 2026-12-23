@@ -2373,7 +2373,14 @@ impl BoundedSeats {
     async fn resolve_part(
         &self, granted_after: Option<Timestamp>, resolution: crate::request::FamilyResolution, position: u64,
     ) -> Result<crate::decide::Dispatched> {
-        use crate::{decide::{DecisionContext, Dispatched, dispatch_request}, model::Frame, request::Request};
+        self.dispatch(granted_after, crate::request::Request::Resolve(resolution), position).await
+    }
+
+    /// Decides a request of the writer's own.
+    async fn dispatch(
+        &self, granted_after: Option<Timestamp>, request: crate::request::Request, position: u64,
+    ) -> Result<crate::decide::Dispatched> {
+        use crate::{decide::{DecisionContext, Dispatched, dispatch_request}, model::Frame};
         use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
 
         let head = self.author.head();
@@ -2381,7 +2388,6 @@ impl BoundedSeats {
         let time = GrantedTime { predecessor: granted_after, request: crate::system_time::TimeReq::Observed(now.0), lead: None };
         let frame = Frame::at(rtdb_value::coord::Version(position)).granted(time).with_census_moment(now).with_witnessed_upper(now);
         let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
-        let request = Request::Resolve(resolution);
         let mut reads = ReadSet::empty(head.cut());
         let mut budget = read_admission(4 << 20)?;
         loop {
@@ -2566,6 +2572,48 @@ async fn a_family_erase_resolution_refuses_a_grant_from_before_its_head() -> Res
 
     assert_eq!(seats.resolve_after(Some(Timestamp(last.0 - 1)), &erase, 3).await.err(), Some(crate::errors::invalid_record()));
     assert!(seats.resolve_after(Some(last), &erase, 3).await.is_ok());
+    Ok(())
+}
+
+/// The writer's own record of held copies carries no frame, and its copies are typed rows. The writer stages them under their
+/// byte ids, and so does a follower.
+#[tokio::test]
+async fn a_record_of_held_copies_puts_them_under_their_byte_ids() -> Result<()> {
+    use crate::{decide::Dispatched, request::{HeldCopies, HeldCopiesWork, Request}};
+    use rtdb_typed::{model::{Row, ValidTime, Value, legal_hold_definition}, submit::{Hold, HoldAt, UnitVersion, VersionAt}};
+    use rtdb_value::unit_digest::{UnitDigest, held_preparation};
+
+    let mut seats = BoundedSeats::new().await?;
+    let closed = b"unit/subject".to_vec();
+    let image = Row {
+        id: vec![1], place: b"home".to_vec(), units: [closed.clone()].into(), valid: ValidTime::ALWAYS, expires: None,
+        columns: [("amount".into(), Value::Int64(1)), ("note".into(), Value::Int64(0))].into(),
+    };
+    let source = UnitVersion {
+        table: BoundedSeats::table(), key: image.key(), version: VersionAt { system_from: Timestamp(1), version: 1, ordinal: 0 },
+        units: image.units.clone(), row: None, origin: 1,
+    };
+    let hold = Hold { id: b"hold".to_vec(), at: HoldAt::Source };
+    let mark = held_preparation(&[3; 32]);
+    let unit = UnitDigest::of(&mark).0;
+    let mut copy = rtdb_typed::judge::held_copy(&hold, &source, &image, &[closed].into(), Some(BoundedSeats::DATABASE));
+    copy.units.insert(mark);
+    let key = copy.key();
+    let request = Request::HeldCopies(HeldCopies {
+        member: BoundedSeats::DATABASE.0, unit, part: 0, work: HeldCopiesWork::Write { copies: vec![copy], custody_edep: None },
+    });
+
+    let granted_after = seats.author.cut().predecessor_time();
+    let Dispatched::Decided(append) = seats.dispatch(granted_after, request, 2).await? else { panic!("the first part appends") };
+    let TransactionRecord::Tx(tx) = append.record();
+    let held = legal_hold_definition().table.table_ref();
+    let ids: Vec<_> = tx.effects().iter().filter_map(|effect| match effect {
+        Effect::Put { table, cells, .. } if *table == held => cells.get("_id").cloned(),
+        _ => None,
+    }).collect();
+    assert_eq!(ids, [Value::Binary(key)]);
+    seats.adopt_and_replay_prepared(append, 2).await?;
+    assert_eq!(seats.follower.head().meta.open_held_copies().map(|open| open.unit), Some(unit));
     Ok(())
 }
 

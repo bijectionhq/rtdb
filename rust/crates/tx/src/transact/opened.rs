@@ -60,12 +60,6 @@ impl ResolvedTransact {
         Ok(self.decoded_request()?.submission().and_then(|submission| rtdb_typed::submit::erase_requested(submission.kept_ops())))
     }
 
-    /// Whether the record puts rows under byte ids. Every typed batch does. The writer's own records carry no frame, and two of
-    /// them put typed rows: a family erase resolution refunds bounds, and a record of held copies writes copies.
-    pub(super) fn puts_byte_ids(&self) -> bool {
-        self.adapter_frame.is_some() || self.is_family_erase_resolution() || self.is_held_copies_record()
-    }
-
     /// Whether the record is one of RTDB's own expiry sweeps, read from the record alone: its sole submission is a sweep page
     /// under the principal that no client can submit as. [`check_sweep`](super::adapter_resolve) holds such a record to
     /// the removal of rows that had expired at its time. Its request is opened only where every write has a sweep's form.
