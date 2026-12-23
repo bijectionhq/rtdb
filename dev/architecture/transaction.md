@@ -792,7 +792,7 @@ An erase in flight beside a ledgered one of the same row refuses the same way.
 Such a refusal is permanent for that basis, so it is `BasisRetired` and names the predecessor judged, which is newer than the guard's basis (`judge_step::newer_basis`).
 A guard at the named basis is not refused for history before it, and the caller reads again there or later.
 The named basis is the only one that is always safe, because a caller cannot see when a row it selects was last erased.
-A basis is also safe when it is inside the readable window, not below the raised floor and not before the last erase or redaction of a selected row.
+A basis is also safe when it is inside the readable window, not below the raised floor, not before the last erase or redaction of a selected row and not before the last erase whose ledger entry is retired.
 A basis below the raised floor is refused for every guard, because compaction may have dropped the versions a change left behind.
 `EvidenceUnavailable` means that the evidence could not be gathered, and only then may the same request be sent again.
 Evidence that was read and contradicts itself is `StoredContradiction`, where a retry does not help.

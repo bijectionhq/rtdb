@@ -1856,6 +1856,9 @@ rule JudgeTypedGuards {
     -- whole table where it selects every place.
     -- Unchanged fails when a commit in (since, predecessor] wrote, deleted or erased a version whose before- or
     -- after-image satisfies the predicate.
+    -- Unchanged is refused with BasisRetired, for every table, where the ledger entry of an erase after since is retired: no entry names the rows that the erase took, so nobody can tell whether the guard selected one.
+    -- A witness or an answer read before such an erase is refused as invalid for the same reason.
+    -- The refusal records nothing, and a replay judges no guard again, so it never asks how far a ledger is retired.
     -- A before-image of a version already expired at since's time was absent to the predicate there, so removing it,
     -- as a sweep does, fails no guard.
     -- The persisted producer writes the change posting beside each indexed edit at its assigned position.

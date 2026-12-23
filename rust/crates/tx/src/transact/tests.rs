@@ -2446,6 +2446,47 @@ async fn a_replay_waits_for_its_turn_beyond_the_memory_of_the_node_and_gives_it_
     Ok(())
 }
 
+/// The ledger names no row of a retired erase, so a guard from before it reads again, whatever rows it asks for. The decision is
+/// in the record: a follower that knows of the retirement replays a write that the author accepted without it.
+#[tokio::test]
+async fn a_guard_from_before_a_retired_erase_reads_again_and_no_replay_asks() -> Result<()> {
+    use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{Evidence, Guard, Refusal}};
+
+    let retire = |owner: &TransactState, through| {
+        let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+        masks.retire_through(BoundedSeats::DATABASE.0, through);
+        TransactState::new(owner.head().with_lineage_erasures(Arc::new(masks)), Arc::clone(owner.memory()))
+    };
+    let guarded = |key: u8, since| {
+        let mut request = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionVisibility::unrestricted());
+        request.adapter.as_mut().unwrap().submit.guards = vec![Guard::Unchanged { since, predicate: Predicate {
+            table: BoundedSeats::table(), places: [b"elsewhere".to_vec()].into(), families: Default::default(),
+            valid: ValidSelect::All, filter: None,
+        } }];
+        request
+    };
+    let mut seats = BoundedSeats::new().await?;
+    for key in 2..=3 {
+        let put = BoundedSeats::request(key, vec![BoundedSeats::put(key, None, 0)], DecisionVisibility::unrestricted());
+        seats.adopt_and_replay(&put, u64::from(key)).await?;
+    }
+    seats.follower = retire(&seats.follower, 3);
+    let first = seats.adopt_and_replay(&guarded(4, 2), 4).await?;
+    assert_eq!(first.outcome, Outcome::Then);
+
+    seats.author = retire(&seats.author, 3);
+    let Resolved::Answered(retry) = resolve_typed(&seats.author, &seats.buffers, &guarded(4, 2), 5, None).await? else {
+        panic!("a retry decides nothing")
+    };
+    assert_eq!(retry, Receipt { replayed: true, ..first });
+    let Resolved::Answered(refused) = resolve_typed(&seats.author, &seats.buffers, &guarded(5, 2), 5, None).await? else {
+        panic!("a retired basis records nothing")
+    };
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::BasisRetired { guard: 0, floor: rtdb_value::coord::Version(4) })));
+    assert_eq!(seats.adopt_and_replay(&guarded(5, 3), 5).await?.outcome, Outcome::Then);
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_family_erase_resolution_refuses_a_grant_from_before_its_head() -> Result<()> {
     let mut seats = BoundedSeats::new().await?;

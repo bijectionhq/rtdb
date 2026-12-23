@@ -350,6 +350,9 @@ Receipts issued before retirement retain their existing canonical encoding.
 A retired entry no longer names the rows it erased, so no feed can tell a reader of them.
 Every feed cursor before the newest retired erase therefore expires, for every table, since the frontier names no table either.
 A follower that falls behind by more than the witness window has to read its tables again.
+A guard whose basis lies before that erase is refused as `BasisRetired`, and a witness or a recorded answer from before it as an invalid witness, also for every table.
+The refusal records nothing, so the client reads again and submits with the new basis.
+A guard whose basis is younger than the longest of the windows below never meets it, and neither does any guard of a domain without retirement.
 
 An entry retires only after its purge has settled and once it is older than each window that a reader can hold: the witness window, the decision lease with its clock skew, and the bound of a request in flight.
 A follower that lags by less than the longest of them never expires for this reason.

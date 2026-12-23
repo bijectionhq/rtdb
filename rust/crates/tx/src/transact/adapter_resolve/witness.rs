@@ -414,6 +414,7 @@ fn witness_part_at(
         || (!part && since > latest) || meta.raised_floor().is_some_and(|floor| since < floor.position)
         || rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()
         || meta.check_not_undone(since).is_err()
+        || before_a_retired_erase(view, Version(since))
         || (!part && rtdb_fold_persisted::index::require_read_owner(view.head, head.basis).is_err())
     {
         return Ok(None);

@@ -98,7 +98,7 @@ pub(super) use expiry::{expired_event, verify_expiry_transfers};
 use deadlines::{deadline_ranges, held_deadlines};
 use expiry::{expired_put, expiry_group, expiring_rows};
 use rows::{
-    change_basis_time, changed_rows, definition_at_or_before, entity_rows, family_members, place_changes,
+    before_a_retired_erase, change_basis_time, changed_rows, definition_at_or_before, entity_rows, family_members, place_changes,
     points, prefix_eligible, seeks, selected_rows, sought_rows, staged_absence_rows,
     staged_place_changes, standing, unmasked, unmasked_generation,
 };

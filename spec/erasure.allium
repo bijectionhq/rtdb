@@ -1708,6 +1708,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The hosted and collection setters and the eligibility check require that authority.
 -- A deployment retiring closed digests mints every incarnation once and admits reused units only with positive liveness.
 -- Its policy bounds must cover all outstanding witnesses and leases, including those admitted under earlier settings.
+-- A window that is too short makes a guard, a witness or a feed from before a retired erase read again. It never lets one pass over the rows that the erase took.
 
 ---- CU0 family subject discovery
 

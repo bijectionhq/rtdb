@@ -239,12 +239,19 @@ pub(super) fn staged_place_changes(
     place_changes(view, defined, predicate, since, commit)
 }
 
+/// Whether a ledger entry of an erase after `since` is retired. No entry names the rows that such an erase took, so nothing here
+/// can tell whether a reader at `since` saw one of them. The frontier names no table either.
+pub(super) fn before_a_retired_erase(view: &View<'_>, since: Version) -> bool {
+    view.head.erases_named_from().is_some_and(|named| since < named)
+}
+
 pub(super) fn change_basis_time(view: &View<'_>, since: Version) -> Result<std::result::Result<Timestamp, ChangeError>> {
     let head = view.cut;
     // Below the raised floor compaction may have dropped the versions that a change left behind.
     if let Some(floor) = view.meta().raised_floor().filter(|floor| since.0 < floor.position) {
         return Ok(Err(ChangeError::Retired { floor: Version(floor.position) }));
     }
+    if before_a_retired_erase(view, since) { return Ok(Err(ChangeError::Retired { floor: Version(head.basis.position()) })); }
     let after = match view.exact(Basis::new(head.basis.database_id(), since.0)) {
         Ok(cut) => cut.system_time,
         Err(error) if db_writer::needs_reads(&error) => return Err(error),
