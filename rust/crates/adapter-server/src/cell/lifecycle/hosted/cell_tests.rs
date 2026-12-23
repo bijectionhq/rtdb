@@ -143,7 +143,9 @@ struct PlaceInPool { desk: Arc<LifecycleDesk>, id_chosen: bool }
 
 #[async_trait::async_trait]
 impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
-    async fn create(&self, order: &ReceiptKey, request: rtdb_cell::lifecycle::placement::PlacedCreate) -> Result<LifecycleOutcome> {
+    async fn create(
+        &self, order: &ReceiptKey, request: rtdb_cell::lifecycle::placement::PlacedCreate, _: CallerProof,
+    ) -> Result<LifecycleOutcome> {
         let caller = CallerScope::Control { principal: order.principal.clone() };
         let now = rtdb_effects::system::wall().now().as_millis();
         self.desk.admit(&caller, order, now, LifecycleRequest::Create {
@@ -163,7 +165,7 @@ impl rtdb_cell::lifecycle::placement::BirthPlacement for PlaceInPool {
     }
 
     async fn attach(&self, request: rtdb_cell::lifecycle::placement::PlacedAttach) -> Result<LifecycleOutcome> {
-        let rtdb_cell::lifecycle::placement::PlacedAttachAudience::Inherited(audience) = request.audience else {
+        let rtdb_cell::lifecycle::placement::PlacedAttachAudience::Inherited { audience, .. } = request.audience else {
             panic!("the lifecycle fixture exercises inherited publication")
         };
         let order = ReceiptKey {
@@ -212,7 +214,10 @@ async fn an_order_under_a_key_without_a_time_records_nothing() {
 #[tokio::test]
 async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
     let (api, dispatcher, _) = api_harness();
-    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
+    let caller = assigned(
+        &api, 8, rtdb_trust::rights::RightSet::only(rtdb_trust::rights::Right::Read), rtdb_trust::access::Access::RECOVER,
+        rtdb_trust::capability::Coverage::Cell,
+    );
     let db = Uuid::from_u128(42);
     let req = proto::CreateRequest {
         name: "orders".into(),
@@ -223,15 +228,8 @@ async fn create_and_replay_via_hosted_desk_produce_identical_proto_replies() {
         ..Default::default()
     };
     let req = DecodedCreate::try_from(req).unwrap();
-    let creator = rtdb_domain::tenant::TenantSelector::Local {
-        realm: rtdb_domain::names::CellName::try_from(api.desk.cell().to_string()).unwrap(),
-        subject: caller.principal().to_owned(),
-        incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
-    };
-    let first = api.dispatch(&caller, Some(&creator), None, Request::Create(req.clone())).await.unwrap();
-    let second = api.dispatch(&caller, Some(&creator), None, Request::Create(req)).await.unwrap();
-    assert_eq!(first, second);
-    let Done::Created(created) = first else { panic!("expected birth") };
+    let created = caller.create(req.clone()).await.unwrap();
+    assert_eq!(caller.create(req).await.unwrap(), created);
     assert_eq!(created.scope.unwrap().pool, "chosen");
     assert_eq!(dispatcher.acts.lock().len(), 1, "idempotent replay does not re-dispatch");
 }
@@ -828,7 +826,7 @@ async fn a_caller_discards_the_fork_that_it_ordered() {
     };
     let forked = records.receipt_key(&Pool::new("pool-1"), &retry_key.receipt_key("alice")).unwrap();
     let receipt = ReceiptRecord {
-        request_fingerprint: [9; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None,
+        request_fingerprint: [9; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
         outcome: Some(LifecycleOutcome::Refused { code: "fork".into(), message: "The answer of the fork".into() }),
         issued_at_millis: 1,
     };
@@ -1081,13 +1079,50 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
     }
 }
 
+/// Control can verify no account, so an order of one stops at the node and says what is missing.
+#[tokio::test]
+async fn an_account_orders_no_birth_and_no_attach() {
+    use crate::protocol::decode::cell::{AttachAudience, DecodedAttach};
+
+    let (api, dispatcher, records) = api_harness();
+    let account = rtdb_domain::tenant::TenantSelector::Local {
+        realm: api.installation_realm().unwrap(), subject: "alice".into(),
+        incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]),
+    };
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("pool-1") };
+    let db = Db(Uuid::from_u128(42));
+    let create = DecodedCreate::try_from(proto::CreateRequest {
+        name: "orders".into(), pool_class: "installation".into(), database_id: Bytes::copy_from_slice(db.0.as_bytes()),
+        retry_key: issued_key(7), statement: Bytes::from_static(&[0x5a; 32]), ..Default::default()
+    }).unwrap();
+    let attach = DecodedAttach {
+        child: db, fork_retry_key: rtdb_cell_records::records::ForkRetryKey::from_wire(&[0; 32]).unwrap(), name: None,
+        audience: AttachAudience::Inherited(None), ceilings: Default::default(),
+    };
+    for order in [Request::Create(create), Request::Attach(attach)] {
+        let refused = api.dispatch(&caller, Some(&account), None, order).await;
+        assert!(matches!(refused, Err(Reason::LifecycleCapabilityRequired(_))));
+    }
+    assert!(dispatcher.acts.lock().is_empty());
+    assert!(records.named(api.desk.cell(), db).await.unwrap().is_none());
+}
+
+/// Another Control can have admitted the order before it stopped, so the refusal of this one decides nothing.
+#[test]
+fn a_refusal_after_an_unanswered_control_leaves_the_order_open() {
+    let refused = Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "not admitted");
+    let reason = placement_refusal(&refused);
+    assert!(matches!(reason, Reason::Forbidden(_) | Reason::Unauthorized(_)));
+    assert_eq!(placement_refusal(&refused.with_prior_use_unknown()), unavailable());
+}
+
 /// Records each attach that reaches the placement, and answers none.
 #[derive(Default)]
 struct AskedAttaches(Mutex<Vec<Db>>);
 
 #[async_trait::async_trait]
 impl rtdb_cell::lifecycle::placement::BirthPlacement for AskedAttaches {
-    async fn create(&self, _: &ReceiptKey, _: rtdb_cell::lifecycle::placement::PlacedCreate) -> Result<LifecycleOutcome> {
+    async fn create(&self, _: &ReceiptKey, _: rtdb_cell::lifecycle::placement::PlacedCreate, _: CallerProof) -> Result<LifecycleOutcome> {
         panic!("expected an attach")
     }
 

@@ -40,6 +40,7 @@ use rtdb_cell_records::extension::unsupported;
 use rtdb_history::lineage::DatabaseClass;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::dispatch_unavailable;
+use crate::lifecycle::placed_caller::{CallerProof, ChainJudge, Placed, PlacedOrder};
 use crate::lifecycle::placement::{InstallationCreate, PlacedAttach, PlacedAttachAudience, PlacedCreate};
 use crate::lifecycle::desk::{
     ActDispatcher, CallerScope, DropScope, FounderProvision, GenesisDatabase, IdClaim, LifecycleAct, LifecycleDesk,
@@ -335,7 +336,9 @@ impl ControlPlane {
         })
     }
 
-    async fn create_placed(&self, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
+    async fn create_placed(
+        &self, order: ReceiptKey, request: PlacedCreate, proof: &CallerProof, (pool, node): (&Pool, NodeId),
+    ) -> Result<LifecycleOutcome> {
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         self.desk.policy().resolve(request.history_window)?;
         let records = self.desk.records();
@@ -345,6 +348,8 @@ impl ControlPlane {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, "A placed database needs a nonzero id"));
         }
         request.ceilings.require_within(&request.audience)?;
+        let placed = PlacedOrder::Create { database: db, feed_key: &request.feed_key, name: &request.name };
+        self.desk.require_placed_caller(placed, &order, &request.audience, proof, self.chain_judge(pool)).await?;
         let canonical = serde_json::to_vec(&request)
             .map_err(|error| Anomaly::from_code(rtdb_cell_records::errors::REQUEST_FINGERPRINT, error.to_string()))?;
         let fingerprint = rtdb_value::ordered_hex::hex_bytes(&Sha256::digest(canonical));
@@ -391,21 +396,34 @@ impl ControlPlane {
             records.reserve_create_name(cell, &pool, request.name.as_str(), db).await?;
         }
         let caller = CallerScope::Control { principal: order.principal.clone() };
-        self.desk.admit(&caller, &order, now, LifecycleRequest::Create {
+        tracing::info!(node = node.as_str(), database = %db, principal = %order.principal, "A node brought a birth for its caller");
+        self.desk.admit_placed(&caller, &order, now, LifecycleRequest::Create {
             founder: FounderProvision::Reserved(reserved),
             name: request.name, pool, history_window: request.history_window, planned: db,
             class: request.class, statement: request.statement, census: request.census, custody_edep: request.custody_edep, audience: request.audience,
             ceilings: request.ceilings,
-        }).await
+        }, node).await
     }
 
-    async fn attach_placed(&self, request: PlacedAttach) -> Result<LifecycleOutcome> {
+    /// Judges a chain that a node of `pool` relays.
+    fn chain_judge<'a>(&'a self, pool: &'a Pool) -> ChainJudge<'a> {
+        ChainJudge {
+            pool, wall: self.wall.as_ref(), monotonic: self.dialer.monotonic(), grant_roots: &self.grant_roots,
+            proof_clock: &self.proof_clock,
+        }
+    }
+
+    async fn attach_placed(&self, request: PlacedAttach, (origin, node): (&Pool, NodeId)) -> Result<LifecycleOutcome> {
         let budget = &DispatchBudget::standard(self.dialer.monotonic());
         use rtdb_cell_records::records::ForkDisposition;
         let records = self.desk.records();
         let cell = self.desk.cell();
-        let (audience, copy_permit) = match request.audience {
-            PlacedAttachAudience::Inherited(audience) => (audience, None),
+        let (audience, copy) = match request.audience {
+            PlacedAttachAudience::Inherited { audience, proof } => {
+                let placed = PlacedOrder::Attach { child: request.child, name: request.name.as_ref() };
+                self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await?;
+                (audience, None)
+            }
             PlacedAttachAudience::Fresh { audience, proof } => {
                 let permit = self.desk.copy_export(
                     request.child, request.name.as_ref(), &request.reservation, &audience, &request.ceilings, proof,
@@ -436,10 +454,11 @@ impl ControlPlane {
         };
         let caller = CallerScope::Control { principal: order.principal.clone() };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        tracing::info!(node = node.as_str(), database = %request.child, principal = %order.principal, "A node brought an attach for its caller");
         self.desk.admit_publication(&caller, &order, now, LifecycleRequest::Attach {
             child: request.child, name: request.name, pool, placement,
             reservation_receipt: request.reservation, audience, ceilings: request.ceilings,
-        }, copy_permit, budget).await
+        }, Some(Placed { node, copy }), budget).await
     }
 
     /// `dialer` presents the process's control pool certificate; nodes refuse control-only acts
@@ -1269,7 +1288,7 @@ impl ControlHandler {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.plane.wall.as_ref());
-        request.admit(&self.plane.desk, pool, &order, now).await
+        request.admit(&self.plane.desk, pool, NodeId::new(peer.node.to_string()), &order, now).await
     }
 
     async fn receipt_birth(&self, peer: Certified, owner: ReceiptBirthOwner) -> Result<Option<ReceiptBirth>> {
@@ -1318,16 +1337,18 @@ impl ControlHandler {
         Err(crate::lifecycle::dispatch_unavailable())
     }
 
-    async fn create_placed(&self, peer: Certified, order: ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
+    async fn create_placed(
+        &self, peer: Certified, order: ReceiptKey, request: PlacedCreate, proof: CallerProof,
+    ) -> Result<LifecycleOutcome> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
-        self.plane.create_placed(order, request).await
+        self.plane.create_placed(order, request, &proof, (&pool, NodeId::new(peer.node.to_string()))).await
     }
 
     async fn attach_placed(&self, peer: Certified, request: PlacedAttach) -> Result<LifecycleOutcome> {
         let pool = rtdb_cell_records::pool_name::data_pool(peer.scope.pool())?;
         self.plane.require_live_node(&peer, &pool).await?;
-        self.plane.attach_placed(request).await
+        self.plane.attach_placed(request, (&pool, NodeId::new(peer.node.to_string()))).await
     }
 
     async fn append_routes(&self, peer: Certified, pool: Pool, request: JournalRequest) -> Result<JournalReply> {
@@ -1438,7 +1459,7 @@ impl Handler for ControlHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            peer::Request::CreatePlaced { order, request } => match boxed_send(self.create_placed(peer, order, request)).await {
+            peer::Request::CreatePlaced { order, request, proof } => match boxed_send(self.create_placed(peer, order, request, proof)).await {
                 Ok(outcome) => Answer::Acted(outcome),
                 Err(error) => Answer::refused(&error),
             },

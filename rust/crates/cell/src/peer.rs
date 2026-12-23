@@ -129,7 +129,11 @@ pub enum Request {
     /// One control process forwards an exact pending route intent or retirement to the pool's appender.
     AppendRoutes { pool: Pool, request: rtdb_cell_records::records::JournalRequest },
     CreateInstallation { order: rtdb_cell_records::standing::ReceiptKey, request: crate::lifecycle::placement::InstallationCreate },
-    CreatePlaced { order: rtdb_cell_records::standing::ReceiptKey, request: crate::lifecycle::placement::PlacedCreate },
+    CreatePlaced {
+        order: rtdb_cell_records::standing::ReceiptKey,
+        request: crate::lifecycle::placement::PlacedCreate,
+        proof: crate::lifecycle::placed_caller::CallerProof,
+    },
     AttachPlaced(crate::lifecycle::placement::PlacedAttach),
     FenceRecovery(crate::fence_recovery_wire::FenceRecoveryRequest),
     /// The control process asks its Cell's designated recovery node to open or bear a declared regional loss.
@@ -1011,21 +1015,29 @@ mod tests {
         let order = ReceiptKey { issued_at_millis: 1, principal: "assigned".to_owned(), key: "order".to_owned() };
         let database = Db(uuid::Uuid::from_u128(1));
         let name = DatabaseName::parse("orders").unwrap();
-        let create = Request::CreatePlaced { order: order.clone(), request: PlacedCreate {
+        let proof = crate::lifecycle::placed_caller::CallerProof {
+            actor: audience.selectors().next().unwrap().clone(), subject_key: [8; 32], signed_chain: vec![1],
+        };
+        let create = Request::CreatePlaced { order: order.clone(), proof: proof.clone(), request: PlacedCreate {
             statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
             custody_edep: None, ordering: rtdb_typed::reservation::DatabaseOrdering::Shared,
             stale_work_bound_micros: Some(2_592_000_000_000),
             pool_class: PoolClass::parse("default").unwrap(), name: name.clone(), database, history_window: None,
             class: DatabaseClass::Data, census: CensusRegister::ungrouped(), audience: audience.clone(), feed_key: Vec::new(), ceilings: Default::default(),
         } };
-        let attach = Request::AttachPlaced(PlacedAttach { child: database, name: Some(name), reservation: order, audience: PlacedAttachAudience::Inherited(audience), ceilings: Default::default() });
+        let attach = Request::AttachPlaced(PlacedAttach { child: database, name: Some(name), reservation: order, audience: PlacedAttachAudience::Inherited { audience, proof }, ceilings: Default::default() });
         for (request, path, selector) in [
             (create, "/CreatePlaced/request", "/audience/0/kind"),
-            (attach, "/AttachPlaced", "/audience/inherited/0/kind"),
+            (attach, "/AttachPlaced", "/audience/inherited/audience/0/kind"),
         ] {
             let mut wire = serde_json::to_value(&request).unwrap();
             assert_eq!(serde_json::from_value::<Request>(wire.clone()).unwrap(), request);
             assert_eq!(wire.pointer(&format!("{path}{selector}")).unwrap(), "capability_key");
+            // A sender that brings no proof of its caller is refused.
+            let mut unproved = wire.clone();
+            let holder = if path == "/CreatePlaced/request" { "/CreatePlaced" } else { "/AttachPlaced/audience/inherited" };
+            unproved.pointer_mut(holder).unwrap().as_object_mut().unwrap().remove("proof").unwrap();
+            assert!(serde_json::from_value::<Request>(unproved).is_err());
             let payload = wire.pointer_mut(path).unwrap().as_object_mut().unwrap();
             if path == "/CreatePlaced/request" {
                 assert_eq!(payload["stale_work_bound_micros"], serde_json::json!(2_592_000_000_000u64));

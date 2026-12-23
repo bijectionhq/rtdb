@@ -218,6 +218,7 @@ fn all_reasons() -> Vec<Reason> {
         Reason::ForkDiscardSelected(Empty {}),
         Reason::ForkIdSpent(Empty {}),
         Reason::BirthEndedUnborn(Empty {}),
+        Reason::LifecycleCapabilityRequired(Empty {}),
         Reason::RestoreGivenUp(Empty {}),
         Reason::PoolHeadReplayHistoryLoss(refusal::PoolHeadReplayHistoryLoss {
             interval: None,

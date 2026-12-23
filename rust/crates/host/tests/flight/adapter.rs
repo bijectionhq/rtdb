@@ -1391,6 +1391,7 @@ mod pool_desk {
     impl rtdb_cell::lifecycle::placement::BirthPlacement for TestPlacement {
         async fn create(
             &self, order: &rtdb_cell_records::standing::ReceiptKey, request: rtdb_cell::lifecycle::placement::PlacedCreate,
+            _: rtdb_cell::lifecycle::placed_caller::CallerProof,
         ) -> Result<LifecycleOutcome> {
             use rtdb_cell::lifecycle::desk::{CallerScope, LifecycleRequest};
             let caller = CallerScope::Control { principal: order.principal.clone() };
@@ -1412,7 +1413,7 @@ mod pool_desk {
             self.1.installations_at_control.lock().unwrap().push(request.clone());
             let pool = Pool::new("p");
             let now = rtdb_effects::system::wall().now().as_millis();
-            request.admit(&self.0, pool, order, now).await
+            request.admit(&self.0, pool, rtdb_store::register::NodeId::new("n"), order, now).await
         }
 
         async fn attach(&self, _: rtdb_cell::lifecycle::placement::PlacedAttach) -> Result<LifecycleOutcome> {
@@ -1453,7 +1454,7 @@ mod pool_desk {
         let order = rtdb_cell_records::standing::ReceiptKey {
             issued_at_millis: now, principal: rtdb_trust::actor::installation_principal(&actor("https://two.example")), key: "key".into(),
         };
-        let error = request.admit(&desk, Pool::new("p"), &order, now).await.unwrap_err();
+        let error = request.admit(&desk, Pool::new("p"), rtdb_store::register::NodeId::new("n"), &order, now).await.unwrap_err();
         assert_eq!(error.code, rtdb_cell_records::errors::ACCESS_DENIED);
         assert!(pool.acts.lock().unwrap().is_empty());
     }

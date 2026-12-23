@@ -9,13 +9,13 @@
     {
       "paths": ["rust/crates/cell/src/control.rs"],
       "require": {
-        "The receiving Control requires a live node and selects the pool from its certified identity": "(?s)async fn create_installation\\(&self, peer: Certified,.*?let pool = rtdb_cell_records::pool_name::data_pool\\(peer\\.scope\\.pool\\(\\)\\)\\?;\\s*self\\.plane\\.require_live_node\\(&peer, &pool\\)\\.await\\?;.*?request\\.admit\\(&self\\.plane\\.desk, pool, &order, now\\)\\.await"
+        "The receiving Control requires a live node and selects the pool from its certified identity": "(?s)async fn create_installation\\(&self, peer: Certified,.*?let pool = rtdb_cell_records::pool_name::data_pool\\(peer\\.scope\\.pool\\(\\)\\)\\?;\\s*self\\.plane\\.require_live_node\\(&peer, &pool\\)\\.await\\?;.*?request\\.admit\\(&self\\.plane\\.desk, pool, NodeId::new\\(peer\\.node\\.to_string\\(\\)\\), &order, now\\)\\.await"
       }
     },
     {
       "paths": ["rust/crates/cell/src/lifecycle/placement.rs"],
       "require": {
-        "The receiving Control binds founder access and settlement to the same current receipt actor": "(?s)impl InstallationCreate \\{.*?let principal = rtdb_trust::actor::installation_principal\\(&self\\.actor\\);\\s*if matches!\\(self\\.actor, TenantSelector::CapabilityKey \\{ \\.\\. \\}\\) \\|\\| order\\.principal != principal \\{\\s*return Err.*?records\\.require_current_actor\\(cell, &self\\.actor\\)\\.await\\?;\\s*let audience = TenantSelectors::provision\\(self\\.actor\\.clone\\(\\), None\\)\\?;\\s*let caller = CallerScope::Pool \\{ principal, pool: pool\\.clone\\(\\) \\};.*?let outcome = desk\\.admit\\(&caller, order, now, request\\)\\.await;\\s*records\\.require_current_actor\\(cell, &self\\.actor\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*outcome"
+        "The receiving Control binds founder access and settlement to the same current receipt actor": "(?s)impl InstallationCreate \\{.*?let principal = rtdb_trust::actor::installation_principal\\(&self\\.actor\\);\\s*if matches!\\(self\\.actor, TenantSelector::CapabilityKey \\{ \\.\\. \\}\\) \\|\\| order\\.principal != principal \\{\\s*return Err.*?records\\.require_current_actor\\(cell, &self\\.actor\\)\\.await\\?;\\s*let audience = TenantSelectors::provision\\(self\\.actor\\.clone\\(\\), None\\)\\?;\\s*let caller = CallerScope::Pool \\{ principal, pool: pool\\.clone\\(\\) \\};.*?let outcome = desk\\.admit_placed\\(&caller, order, now, request, node\\)\\.await;\\s*records\\.require_current_actor\\(cell, &self\\.actor\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*outcome"
       }
     },
     {

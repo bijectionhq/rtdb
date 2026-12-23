@@ -22,6 +22,8 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
+        "Control judges the chain of a placed birth before it records anything": "(?s)async fn create_placed\\(\\s*&self, order: ReceiptKey, request: PlacedCreate, proof: &CallerProof,.*?self\\.desk\\.require_placed_caller\\(placed, &order, &request\\.audience, proof, self\\.chain_judge\\(pool\\)\\)\\.await\\?;\\s*let canonical = serde_json::to_vec\\(&request\\).*?self\\.desk\\.reserve_birth\\(&pool, db, &record\\)",
+        "Control judges the chain of an inherited attach before it takes its audience": "PlacedAttachAudience::Inherited \\{ audience, proof \\} => \\{\\s*let placed = PlacedOrder::Attach \\{ child: request\\.child, name: request\\.name\\.as_ref\\(\\) \\};\\s*self\\.desk\\.require_placed_caller\\(placed, &request\\.reservation, &audience, &proof, self\\.chain_judge\\(origin\\)\\)\\.await\\?;\\s*\\(audience, None\\)",
         "Control passes its retained proof clock to Copy export admission": "(?s)self\\.desk\\.copy_export\\(\\s*request\\.child, request\\.name\\.as_ref\\(\\), &request\\.reservation, &audience, &request\\.ceilings, proof,\\s*&self\\.wall, self\\.dialer\\.monotonic\\(\\), &self\\.grant_roots, &self\\.proof_clock,\\s*\\)\\.await\\?"
       }
     },

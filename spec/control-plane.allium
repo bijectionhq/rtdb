@@ -22,7 +22,7 @@
 -- For a Copy leaf without cell coverage, preparation, replay and discard require full Read and Export at the requested parent birth in the serving pool.
 -- A confined replay also requires the named child to record the requested parent and cut.
 -- Fresh Attach resolves the parent from the prepared child and rechecks the signed leaf against that exact birth in its current pool.
--- Inherited Attach requires lifecycle access over the cell, or over the parent that the prepared child records. It requires no Read.
+-- Inherited Attach requires lifecycle access over the cell, or over the parent that the prepared child records. It requires no Read. Control checks it again by the caller's chain.
 -- Fork and loss-successor adoption read the exact root bytes and basis from the current registered fork birth.
 -- Fork deadline preparation reads the pinned Home catalog's placement version only after checking its retained-root registration.
 -- Control-plane subsystem: class-based registers, Standing in the head annex, LifecycleDesk
@@ -2279,6 +2279,17 @@ rule CreateChoosesOnePoolInTheRequestedClass {
     -- An invalid name is a Create refusal subject to lifecycle authority.
     -- The signed birth in a successful reply must bind the admitted database, class and feed key.
     -- Hosted Create requires Recover access over the cell, or over exactly the id and the birth key of the database to be born, and supplies a pool class.
+    -- Control verifies the caller of a hosted Create and of an Attach itself. The word of the data node that brings the order counts only for the node and its pool, which its certificate proves.
+    -- The threat is one compromised data node. It must not order as somebody else.
+    -- The node relays the caller's signed chain. Control admits it under the current grant roots of the node's pool, takes the member key from it, and requires that the receipt key is of that member and actor, that the grant orders the verb over the database or the parent of the fork, that it binds the name, and that the audience admits the actor.
+    -- A chain that is missing, expired, of another cell, not for the pool of the node, with more life left than a leaf may have, or of a revoked actor or authority is refused, and nothing is recorded.
+    -- The fingerprint of the order does not hold the chain. The caller repeats an order whose chain expired under the same retry key with a new chain, and the same receipt answers. An order that Control admitted goes on after its chain expired.
+    -- Open: the chain is no signature over the order. A compromised node that served a caller holds its chain and can bring other orders within its grant until the leaf expires, at most 5 minutes. The receipt names the node that first brought the order.
+    -- Open: a chain that an account bears proves the member key and not the account, which stays the word of the node.
+    -- Open: a node can hold an order back.
+    -- A caller without a chain, such as a configured account, orders no Create and no Attach. It is refused LifecycleCapabilityRequired at the node.
+    -- CreateInstallation has no chain. The certificate proves the pool, and the name of the account is the word of the node. The operator proves its own certificate to Control.
+    -- After a Control process that did not answer, another one's refusal of the caller is told as Unavailable, because the first can have acted.
     -- The control desk chooses an eligible Open pool by bounded-load rendezvous on the database id.
     -- A pool advertises its immutable provisioned class and must have fresh membership and enough free capacity to take placement.
     -- The birth reservation records the chosen pool and the exact request before dispatching the birth.

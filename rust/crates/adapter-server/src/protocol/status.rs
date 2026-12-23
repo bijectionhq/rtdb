@@ -114,6 +114,7 @@ fn class(reason: &Reason) -> Class {
         Reason::AppendEnvelopeExceeded(_) => Class::TooLarge,
         Reason::Unauthorized(_) => Class::Unauthenticated,
         Reason::FenceEnrolledCellMove(_) | Reason::ReactionAuthorityRevoked(_) | Reason::NoStableActor(_)
+        | Reason::LifecycleCapabilityRequired(_)
         | Reason::ConfigurationDrift(_) | Reason::Forbidden(_) | Reason::DatabaseIdTaken(_) | Reason::LedgerClass(_)
         | Reason::ConstraintAboveWriter(_) | Reason::GrantRootRotationNotAuthorized(_)
         | Reason::ProtectedRowUnreadable(_) => Class::Forbidden,

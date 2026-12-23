@@ -84,7 +84,7 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
     records.begin_receipt(&source, &owner, &ReceiptRecord {
         request_fingerprint: [0; 32],
         planned: Some(child),
-        fork_expires_at: None, drop_plan: None, loss_plan: None,
+        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
         outcome: Some(LifecycleOutcome::Forked {
             child, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: source.clone(), birth_bytes: birth_bytes.clone(),
         }),
@@ -188,7 +188,7 @@ async fn prepared_fork(ends_fork: bool) -> (LifecycleDesk, ControlRecords, impl 
     records.begin_receipt(&source, &owner, &ReceiptRecord {
         request_fingerprint: [0; 32],
         planned: Some(child),
-        fork_expires_at: None, drop_plan: None, loss_plan: None,
+        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
         outcome: Some(LifecycleOutcome::Forked { child, parent, writer_epoch: 1, pool: source.clone(), birth_bytes: Vec::new() }),
         issued_at_millis: owner.issued_at_millis,
     }).await.unwrap().unwrap();
@@ -977,7 +977,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
         if start == Start::Selected {
             records.begin_receipt(&source, &key, &ReceiptRecord {
                 request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
-                fork_expires_at: None, drop_plan: None, loss_plan: None,
+                fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
                 outcome: None, issued_at_millis: key.issued_at_millis,
             }).await.unwrap().unwrap();
             let reservation = records.reserve_route_move(
@@ -1052,7 +1052,7 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
     };
     records.begin_receipt(&source, &retry, &ReceiptRecord {
         request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
-        fork_expires_at: None, drop_plan: None, loss_plan: None,
+        fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
         outcome: None, issued_at_millis: retry.issued_at_millis,
     }).await.unwrap().unwrap();
     let winning_intent = Relocation::Balance(Uuid::from_u128(13));

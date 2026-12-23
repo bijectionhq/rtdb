@@ -4095,6 +4095,14 @@ verification/verus/cold_offload/laws.rs	-	verus	keep	r-w7-erase	the runs that ma
 verification/verus/cold_offload/laws.rs	cold_offload	verus	keep	r-w7-erase	the runs that may leave the hot catalog: none that a rewrite is owed or can fall due for	design	active
 verification/verus/cold_offload/proof.rs	-	verus	keep	r-w7-erase	the runs that may leave the hot catalog: none that a rewrite is owed or can fall due for	design	active
 verification/verus/cold_offload/proof.rs	cold_offload	verus	keep	r-w7-erase	the runs that may leave the hot catalog: none that a rewrite is owed or can fall due for	design	active
+rust/crates/cell/src/lifecycle/placed_step.rs	placed_caller	verus	keep	r-w1-core	Control admits an order that a data node relays only as the holder of the relayed chain and within its grant [rtdb-cell]	design	active
+rust/crates/cell/src/lifecycle/placed_caller.rs	placed_caller	verus	keep	r-w1-core	Control admits an order that a data node relays only as the holder of the relayed chain and within its grant [rtdb-cell]	design	active
+verification/verus/placed_caller/area.json	-	verus	keep	r-w1-core	Control admits an order that a data node relays only as the holder of the relayed chain and within its grant [rtdb-cell]	design	active
+verification/verus/placed_caller/area.json	placed_caller	verus	keep	r-w1-core	Control admits an order that a data node relays only as the holder of the relayed chain and within its grant [rtdb-cell]	design	active
+verification/verus/placed_caller/laws.rs	-	verus	keep	r-w1-core	Control admits an order that a data node relays only as the holder of the relayed chain and within its grant [rtdb-cell]	design	active
+verification/verus/placed_caller/laws.rs	placed_caller	verus	keep	r-w1-core	Control admits an order that a data node relays only as the holder of the relayed chain and within its grant [rtdb-cell]	design	active
+verification/verus/placed_caller/proof.rs	-	verus	keep	r-w1-core	Control admits an order that a data node relays only as the holder of the relayed chain and within its grant [rtdb-cell]	design	active
+verification/verus/placed_caller/proof.rs	placed_caller	verus	keep	r-w1-core	Control admits an order that a data node relays only as the holder of the relayed chain and within its grant [rtdb-cell]	design	active
 rust/crates/typed/src/submit/label_ceiling.rs	label_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
 rust/crates/typed/src/submit.rs	label_ceiling	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active
 verification/verus/label_ceiling/area.json	-	verus	keep	r-w1-core	A write to state without a label needs every label [rtdb-typed]	design	active

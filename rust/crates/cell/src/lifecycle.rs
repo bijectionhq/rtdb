@@ -21,6 +21,8 @@ mod incident;
 mod ledger_loss;
 pub(crate) mod move_fence;
 pub mod node_heads;
+pub mod placed_caller;
+mod placed_step;
 pub mod placement;
 pub mod pool_heads;
 pub mod quarantine_bound;

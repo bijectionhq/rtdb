@@ -18,7 +18,7 @@ use logkeeper_contract::effects::WallClock;
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::lifecycle::{dispatch_unavailable, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
+use crate::lifecycle::{dispatch_unavailable, placed_caller::CallerProof, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
 use crate::peer::{self, Answer, CANDIDATES, Dialer};
 
 /// A pool's passive forwarding port to the control lifecycle desk.
@@ -144,14 +144,19 @@ impl ControlLifecycleClient {
         let ordered = budget.run(Membership::resolve_control(
             &self.records, self.wall.as_ref(), ControlQuery::Ranked(rank),
         )).await.ok_or_else(dispatch_unavailable)??;
+        // A Control that did not answer can have acted, and another one's refusal does not say that it did not.
+        let mut unanswered = false;
         for member in ordered.iter().take(CANDIDATES) {
             if budget.expired() { return Err(dispatch_unavailable()); }
             match budget.run(self.dialer.request_control_member(&self.records, member, &request)).await
                 .ok_or_else(|| dispatch_unavailable().with_prior_use_unknown())?
             {
-                Ok(Answer::Refused(error)) => return Err(error),
+                Ok(Answer::Refused(error)) => return Err(if unanswered { error.with_prior_use_unknown() } else { error }),
                 Ok(answer) => return Ok(answer),
-                Err(error) => tracing::debug!(code = %error.code, node = member.node().as_str(), "A control replica did not answer a lifecycle request"),
+                Err(error) => {
+                    unanswered = true;
+                    tracing::debug!(code = %error.code, node = member.node().as_str(), "A control replica did not answer a lifecycle request");
+                }
             }
         }
         Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "No live control replica answered the lifecycle request"))
@@ -160,9 +165,9 @@ impl ControlLifecycleClient {
 
 #[async_trait]
 impl BirthPlacement for ControlLifecycleClient {
-    async fn create(&self, order: &ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome> {
+    async fn create(&self, order: &ReceiptKey, request: PlacedCreate, proof: CallerProof) -> Result<LifecycleOutcome> {
         let key = request.database.to_string();
-        match self.ask(&key, peer::Request::CreatePlaced { order: order.clone(), request }).await? {
+        match self.ask(&key, peer::Request::CreatePlaced { order: order.clone(), request, proof }).await? {
             Answer::Acted(outcome) => Ok(outcome),
             other => Err(unexpected_control_answer(&other)),
         }

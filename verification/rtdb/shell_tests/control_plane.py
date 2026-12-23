@@ -3804,7 +3804,7 @@ class ControlPlaneShellTests(ShellCase):
              "self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(None), move |_, _| async move {",
              "work_without_receipt(move |_, _| async move {"),
             ("the lifecycle request and pool retirement dispatch only through the receipt wrapper",
-             "self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned), move |created_fresh, _| async move {",
+             "self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, claim, move |created_fresh, _| async move {",
              "work_without_receipt(move |created_fresh, _| async move {"),
             ("a loss key belongs to one statement and its plan is recorded before the first act",
              "ReceiptClaim::Loss(plan), move", "ReceiptClaim::Ordinary(None), move"),

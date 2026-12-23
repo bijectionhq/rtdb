@@ -252,6 +252,10 @@ pub struct ReceiptRecord {
     pub drop_plan: Option<DropPlan>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loss_plan: Option<LossPlan>,
+    /// The data node that first brought this order to Control for its caller, so that a node that misused a caller's
+    /// capability can be found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub brought_by: Option<rtdb_store::register::NodeId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<LifecycleOutcome>,
     pub issued_at_millis: i64,

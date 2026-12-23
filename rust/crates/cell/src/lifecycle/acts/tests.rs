@@ -757,7 +757,7 @@ async fn resume_keeps_its_order_across_a_seat_failure_and_a_lost_completion() {
     assert!(matches!(&replayed, LifecycleOutcome::Resumed { identity, successor_epoch: 23, resumed_position: 10, .. } if identity == &id));
     let pool = Pool::new("p1");
     let rival = rtdb_cell_records::records::ReceiptRecord {
-        request_fingerprint: [2; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None,
+        request_fingerprint: [2; 32], planned: None, fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
         outcome: None, issued_at_millis: order.key.issued_at_millis,
     };
     assert!(acts.records.begin_receipt(&pool, &order.key, &rival).await.unwrap().is_ok());

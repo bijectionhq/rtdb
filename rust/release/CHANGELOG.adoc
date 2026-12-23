@@ -683,6 +683,20 @@ Do not rely on such an answer.
 It refuses a proof that lacks any part of its binding, and `VerifiedAudit` no longer counts rows.
 A read without the field is answered as before.
 
+=== Create and Attach need a lifecycle capability
+
+Control now verifies the caller of every hosted `Create` and `Attach` by its capability chain, so one data node cannot order as somebody else.
+A password account has no chain. It gets the new refusal `lifecycle_capability_required` (170) with `NOT_APPLIED`, and nothing is recorded.
+Another account does not help. Present a chain with lifecycle access: Recover over the cell or over the database for `Create`, and Shape or Recover over the cell or Recover over the parent for `Attach`.
+For an installation without an authority of its own, commission a lifecycle authority under the assignment root and let it issue the chains.
+`CreateInstallation` and the operator's calls keep working as before.
+
+A `Create` or `Attach` whose chain expired is repeated under the same retry key with a new chain of the same key.
+A client of an earlier build reads the new refusal as one without a reason.
+
+A data node of an earlier build sends no chain, and Control of this release refuses its births and attaches. An earlier Control process does not understand the order of a new node. Clients see `Unavailable` until both are replaced.
+A process of an earlier build refuses the receipt of such an order, because the receipt names the node that brought it.
+
 === RetainedFootprint without a database
 
 A `RetainedFootprint` that names no database now asks whether the caller may read footprints at all.

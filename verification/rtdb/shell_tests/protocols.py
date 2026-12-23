@@ -174,6 +174,10 @@ class ProtocolsShellTests(ShellCase):
              "prepared != export.source || source.birth.feed_key != export.birth_key", "prepared != export.source"),
             ("the exact published Copy stores the evidence in the same disposition as its audience",
              "                    export,\n                };", "                    export: None,\n                };"),
+            ("Control judges the chain of a placed birth before it records anything",
+             "self.desk.require_placed_caller(placed, &order, &request.audience, proof, self.chain_judge(pool)).await?;", ""),
+            ("Control judges the chain of an inherited attach before it takes its audience",
+             "self.desk.require_placed_caller(placed, &request.reservation, &audience, &proof, self.chain_judge(origin)).await?;", ""),
             ("assigned lifecycle receipts bind both the stable member and exact actor",
              ".chain_update(member).chain_update(digest(Purpose::ReceiptOwner, actor))", ".chain_update(member)"),
         ):

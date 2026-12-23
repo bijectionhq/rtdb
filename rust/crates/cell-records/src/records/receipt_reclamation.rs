@@ -1033,7 +1033,7 @@ mod tests {
             planned: Some(db),
             fork_expires_at: None,
             drop_plan: None,
-            loss_plan: None,
+            loss_plan: None, brought_by: None,
             outcome: Some(LifecycleOutcome::Created {
                 database: db,
                 writer_epoch: 1,

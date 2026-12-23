@@ -7,11 +7,12 @@ use rtdb_cell_records::{name::DatabaseName, pool_class::PoolClass, records::Life
 use rtdb_history::lineage::{BirthStatement, DatabaseClass};
 use rtdb_domain::tenant::{TenantSelector, TenantSelectors};
 use rtdb_format::census::CensusRegister;
-use rtdb_store::register::{Db, Pool};
+use rtdb_store::register::{Db, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::copy_export::CopyExportProof;
+use super::placed_caller::CallerProof;
 use super::desk::{CallerScope, FounderProvision, LifecycleDesk, LifecycleRequest};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,7 +49,7 @@ impl<A> PlacedCreate<A> {
 
 #[async_trait]
 pub trait BirthPlacement: Send + Sync {
-    async fn create(&self, order: &ReceiptKey, request: PlacedCreate) -> Result<LifecycleOutcome>;
+    async fn create(&self, order: &ReceiptKey, request: PlacedCreate, proof: CallerProof) -> Result<LifecycleOutcome>;
     async fn create_installation(&self, order: &ReceiptKey, request: InstallationCreate) -> Result<LifecycleOutcome>;
     async fn attach(&self, request: PlacedAttach) -> Result<LifecycleOutcome>;
 }
@@ -65,8 +66,9 @@ pub struct InstallationCreate {
 }
 
 impl InstallationCreate {
-    /// Admits the exact founder request carried by an already authenticated installation placement port.
-    pub async fn admit(self, desk: &LifecycleDesk, pool: Pool, order: &ReceiptKey, now: i64) -> Result<LifecycleOutcome> {
+    /// Admits the exact founder request that `node`, a live member of `pool`, brought. The certificate proves the pool. The
+    /// account is the node's word, because it proved itself to the node alone.
+    pub async fn admit(self, desk: &LifecycleDesk, pool: Pool, node: NodeId, order: &ReceiptKey, now: i64) -> Result<LifecycleOutcome> {
         if self.database.0.is_nil() {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, "An installation needs a nonzero database ID"));
         }
@@ -93,7 +95,7 @@ impl InstallationCreate {
             // An installation's audience is its proved account, which takes Erase and Export from configured grants.
             ceilings: rtdb_domain::tenant::ExplicitCeilings::NONE,
         };
-        let outcome = desk.admit(&caller, order, now, request).await;
+        let outcome = desk.admit_placed(&caller, order, now, request, node).await;
         records.require_current_actor(cell, &self.actor).await.map_err(Anomaly::with_prior_use_unknown)?;
         outcome
     }
@@ -115,6 +117,6 @@ pub struct PlacedAttach {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlacedAttachAudience {
-    Inherited(TenantSelectors),
+    Inherited { audience: TenantSelectors, proof: CallerProof },
     Fresh { audience: TenantSelectors, proof: CopyExportProof },
 }

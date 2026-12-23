@@ -1,0 +1,68 @@
+{
+  "summary": "Control admits a birth or an attach that a data node brings only as the holder of the relayed chain: the receipt is of that member and actor, a key actor names the member key itself, and the grant orders the verb over the database, the name and an audience with the caller.",
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/placed_caller.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::placed_step::placed_step": "rust/crates/cell/src/lifecycle/placed_step.rs",
+    "proof::laws::a_node_never_orders_under_another_key": "verification/verus/placed_caller/laws.rs",
+    "proof::laws::a_node_never_takes_the_receipt_of_another": "verification/verus/placed_caller/laws.rs",
+    "proof::laws::a_chain_admits_only_what_it_grants": "verification/verus/placed_caller/laws.rs"
+  },
+  "controls": {
+    "another_key_is_admitted": {
+      "defect": "A node names another key than the one the chain proves.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_step.rs",
+          "find": "        Actor::Key { same: false } | Actor::AnotherCell => return PlacedStep::AnotherCaller,\n        Actor::Key { same: true } | Actor::Account => {}",
+          "replace": "        Actor::AnotherCell => return PlacedStep::AnotherCaller,\n        Actor::Key { .. } | Actor::Account => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_step.rs",
+          "function": "placed_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_foreign_receipt_is_taken": {
+      "defect": "A node replays the order of another caller under a chain that it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_step.rs",
+          "find": "if !shown.receipt {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_step.rs",
+          "function": "placed_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncovered_database_is_born": {
+      "defect": "A chain over one database creates another.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_step.rs",
+          "find": "if shown.ordered && shown.database && shown.name",
+          "replace": "if shown.ordered && shown.name"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/placed_step.rs",
+          "function": "placed_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

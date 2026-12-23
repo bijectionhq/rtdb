@@ -2,6 +2,8 @@
 
 use rtdb_cell_records::standing::ReceiptKey;
 use super::*;
+use crate::lifecycle::placed_caller::Placed;
+use rtdb_store::register::NodeId;
 use rtdb_cell_records::records::check_receipt_admission;
 use rtdb_value::error::{ForbiddenKind, Kind};
 
@@ -9,6 +11,8 @@ const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
 
 pub(super) enum ReceiptClaim {
     Ordinary(Option<Db>),
+    /// An order that this node brought to Control for its caller.
+    Placed(Option<Db>, NodeId),
     Move(Db),
     Drop(rtdb_cell_records::records::DropPlan),
     Loss(rtdb_cell_records::records::LossPlan),
@@ -17,7 +21,7 @@ pub(super) enum ReceiptClaim {
 impl ReceiptClaim {
     fn planned(&self) -> Option<Db> {
         match self {
-            Self::Ordinary(planned) => *planned,
+            Self::Ordinary(planned) | Self::Placed(planned, _) => *planned,
             Self::Move(database) => Some(*database),
             Self::Loss(plan) => Some(plan.successor),
             Self::Drop(_) => None,
@@ -208,6 +212,14 @@ impl LifecycleDesk {
         self.admit_until(caller, receipt_key, now_millis, request, &DispatchBudget::standard(&self.monotonic)).await
     }
 
+    /// Admits an order that `node` brought to Control, and whose caller Control has judged.
+    pub(crate) async fn admit_placed(
+        &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64, request: LifecycleRequest, node: NodeId,
+    ) -> Result<LifecycleOutcome> {
+        let budget = &DispatchBudget::standard(&self.monotonic);
+        self.admit_publication(caller, receipt_key, now_millis, request, Some(Placed { node, copy: None }), budget).await
+    }
+
     pub(crate) async fn admit_until(
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, now_millis: i64,
         request: LifecycleRequest, budget: &DispatchBudget,
@@ -221,10 +233,11 @@ impl LifecycleDesk {
         receipt_key: &ReceiptKey,
         now_millis: i64,
         request: LifecycleRequest,
-        copy: Option<crate::lifecycle::copy_export::CopyAttachPermit>,
+        placed: Option<Placed>,
         budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
         self.authorize(caller, receipt_key, &request)?;
+        let (brought_by, copy) = placed.map_or((None, None), |placed| (Some(placed.node), placed.copy));
         let pool = request.pool().clone();
         let mut fingerprint = request.fingerprint()?;
         let export = match (&request, copy) {
@@ -429,7 +442,11 @@ impl LifecycleDesk {
             self.free_attach_receipt(pool_ref, receipt_key, fingerprint, *child, name.as_ref(), reservation_receipt).await?;
         }
         let request_ref = &request;
-        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned), move |created_fresh, _| async move {
+        let claim = match brought_by {
+            Some(node) => ReceiptClaim::Placed(planned, node),
+            None => ReceiptClaim::Ordinary(planned),
+        };
+        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, claim, move |created_fresh, _| async move {
             // The reservation of a placed create was asked before its receipt.
             if let LifecycleRequest::Create { founder: FounderProvision::Declare { id_chosen: true, .. }, planned, .. } = request_ref {
                 let owner = rtdb_cell_records::records::RetryId::new(caller.principal(), receipt_key.key.as_bytes());
@@ -569,11 +586,15 @@ impl LifecycleDesk {
             fork_expires_at: None,
             drop_plan: match &claim {
                 ReceiptClaim::Drop(record) => Some(record.clone()),
-                ReceiptClaim::Ordinary(_) | ReceiptClaim::Move(_) | ReceiptClaim::Loss(_) => None,
+                ReceiptClaim::Ordinary(_) | ReceiptClaim::Placed(..) | ReceiptClaim::Move(_) | ReceiptClaim::Loss(_) => None,
             },
             loss_plan: match &claim {
                 ReceiptClaim::Loss(plan) => Some(plan.clone()),
-                ReceiptClaim::Ordinary(_) | ReceiptClaim::Move(_) | ReceiptClaim::Drop(_) => None,
+                ReceiptClaim::Ordinary(_) | ReceiptClaim::Placed(..) | ReceiptClaim::Move(_) | ReceiptClaim::Drop(_) => None,
+            },
+            brought_by: match &claim {
+                ReceiptClaim::Placed(_, node) => Some(node.clone()),
+                ReceiptClaim::Ordinary(_) | ReceiptClaim::Move(_) | ReceiptClaim::Loss(_) | ReceiptClaim::Drop(_) => None,
             },
             outcome: None,
             issued_at_millis: receipt_key.issued_at_millis,

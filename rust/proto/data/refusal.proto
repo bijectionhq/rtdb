@@ -796,6 +796,10 @@ message Refusal {
     // the caller that reserved the birth and repeats its request, under any retry key. It is final. Create under another id.
     // A DiscardFork gets it for the fork that its order names, where the expiry of the reservation came first.
     Empty birth_ended_unborn = 169;
+    // NOT_APPLIED: Create and Attach need a lifecycle capability; a password account cannot order this. Control verifies the
+    // caller of a birth by its capability chain, and an account has none. Another account does not help. Present a chain
+    // with lifecycle access. A caller whose chain does not admit the order gets forbidden.
+    Empty lifecycle_capability_required = 170;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

@@ -290,7 +290,6 @@ struct TestControl {
 /// A control desk wired directly to the fixture pool's node acts.
 pub struct ForkDesk {
     desk: LifecycleDesk,
-    control: rtdb_cell::peer::control_client::ControlLifecycleClient,
     pool: Pool,
     caller: CallerScope,
     audience: rtdb_domain::tenant::TenantSelectors,
@@ -343,27 +342,11 @@ impl ForkDesk {
     }
 
     pub async fn attach(&self, child: Db, name: &str, reservation_receipt: ReceiptKey) -> Result<LifecycleOutcome> {
-        use rtdb_cell::lifecycle::placement::{BirthPlacement, PlacedAttach, PlacedAttachAudience};
-
-        let request = PlacedAttach {
-            child,
-            name: Some(DatabaseName::parse(name)?),
-            reservation: reservation_receipt,
-            audience: PlacedAttachAudience::Inherited(self.audience.clone()), ceilings: Default::default(),
-        };
-        // Control discovers new pools on its census tick. Keep the same
-        // reservation while waiting for the fixture's pool to be admitted.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(16);
-        loop {
-            match self.control.attach(request.clone()).await {
-                Err(error) if matches!(error.kind, rtdb_value::error::Kind::Unavailable(_))
-                    && tokio::time::Instant::now() < deadline =>
-                {
-                    tokio::time::sleep(Duration::from_millis(100)).await;
-                }
-                result => return result,
-            }
-        }
+        let order = self.order();
+        self.desk.admit(&self.caller, &order, order.issued_at_millis, LifecycleRequest::Attach {
+            child, name: Some(DatabaseName::parse(name)?), pool: self.pool.clone(), placement: self.pool.clone(),
+            reservation_receipt, audience: self.audience.clone(), ceilings: Default::default(),
+        }).await
     }
 }
 
@@ -572,12 +555,6 @@ impl Cell {
         records.bind_pool_class(&pool, &class).await?;
         let domain = rtdb_identity::issuer_records::StorageBinding::in_memory(node.storage().domain_name());
         records.bind_pool_domain(&pool, &domain).await?;
-        let effects = rtdb_effects::system::effects();
-        let dialer = peer::Dialer::new(
-            Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone())),
-            node.identity().clone(), rtdb_cell_records::timing::ACT_TIMEOUT, Arc::clone(effects.wall()),
-        )?;
-        let control = rtdb_cell::peer::control_client::ControlLifecycleClient::new(records.clone(), dialer, Arc::clone(effects.wall()));
         let acts = LocalActs { pool: pool.clone(), acts: Arc::clone(node.acts()) };
         let principal = "rtdb".to_owned();
         let caller = CallerScope::Pool { principal: principal.clone(), pool: pool.clone() };
@@ -587,7 +564,7 @@ impl Cell {
             rtdb_store::register::Cell::new(CELL), records, Default::default(),
             60_000, Arc::new(acts), Duration::from_secs(60),
         );
-        Ok(ForkDesk { desk, control, pool, caller, audience })
+        Ok(ForkDesk { desk, pool, caller, audience })
     }
 
     /// Move the named database through the Control lifecycle desk and read

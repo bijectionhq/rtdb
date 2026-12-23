@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
+use rtdb_cell::lifecycle::placed_caller::CallerProof;
 use rtdb_cell::lifecycle::placement::InstallationCreate;
 use rtdb_cell::lifecycle::desk::{
     CallerScope, DeskReads, DropScope, ForkEntry, ForkState, ForksView, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest,
@@ -54,6 +55,25 @@ fn sender(caller: &CallerScope, capability: Option<&AdmittedCapability>) -> Susp
     match capability {
         Some(_) => SuspensionParty::caller(caller.principal()),
         None => SuspensionParty::operator(caller.principal()),
+    }
+}
+
+/// What Control verifies the caller by. An account proved itself to this node alone, so it can order no birth and no attach.
+fn caller_proof(capability: Option<&AdmittedCapability>, creator: Option<&TenantSelector>) -> Reply<CallerProof> {
+    let capability = capability.ok_or(Reason::LifecycleCapabilityRequired(Empty {}))?;
+    Ok(CallerProof {
+        actor: creator.cloned().ok_or(Reason::Forbidden(Empty {}))?,
+        subject_key: capability.subject_key(),
+        signed_chain: capability.signed_chain().to_vec(),
+    })
+}
+
+/// The refusal of an order that this node brought to Control. One Control's refusal of the caller does not say what an earlier
+/// one that did not answer has done.
+fn placement_refusal(error: &Anomaly) -> Reason {
+    match refusal(error) {
+        Reason::Forbidden(_) | Reason::Unauthorized(_) if error.prior_use_unknown() => unavailable(),
+        reason => reason,
     }
 }
 
@@ -243,7 +263,7 @@ impl LifecycleApi {
     async fn refused_birth(
         &self, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, database: Db, error: &Anomaly,
     ) -> Reason {
-        if !error.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) { return refusal(error); }
+        if !error.is(&Kind::Forbidden(ForbiddenKind::IdTaken)) { return placement_refusal(error); }
         match self.reads.require_reach(capability, actor, database).await {
             Ok(()) => Reason::DatabaseIdTaken(Empty {}),
             Err(refused) => refused,
@@ -378,12 +398,13 @@ impl LifecycleApi {
         };
         match request {
             Request::Create(req) => {
+                let proof = caller_proof(capability, creator)?;
                 Self::require_own_birth(capability, req.placement.database, &req.placement.feed_key)?;
                 Self::require_own_name(capability, Some(&req.placement.name))?;
                 let (_, key) = self.receipt_key(caller, &req.retry_key)?;
                 let database = req.placement.database;
                 let placement = req.placement.map_audience(audience).map_err(|error| refusal(&error))?;
-                match self.placement.create(&key, placement).await {
+                match self.placement.create(&key, placement, proof).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
                     Err(error) => Err(self.refused_birth(capability, creator, database, &error).await),
                 }
@@ -511,6 +532,7 @@ impl LifecycleApi {
                 use rtdb_cell::lifecycle::placement::PlacedAttachAudience;
                 use rtdb_cell::lifecycle::copy_export::CopyExportProof;
 
+                let proof = caller_proof(capability, creator)?;
                 Self::require_own_name(capability, req.name.as_ref())?;
                 let reservation = req.fork_retry_key.receipt_key(caller.principal());
                 // The order names no parent. A grant over one database attaches only a fork of that database.
@@ -529,13 +551,12 @@ impl LifecycleApi {
                     }
                 }
                 let audience = match req.audience {
-                    AttachAudience::Inherited(additional) => PlacedAttachAudience::Inherited(audience(additional)
-                        .map_err(|error| refusal(&error))?),
+                    AttachAudience::Inherited(additional) => PlacedAttachAudience::Inherited {
+                        audience: audience(additional).map_err(|error| refusal(&error))?, proof,
+                    },
                     AttachAudience::Fresh { audience, consent } => {
-                        let actor = creator.cloned().ok_or_else(|| Reason::Forbidden(Empty {}))?;
-                        let capability = capability.ok_or_else(|| Reason::Forbidden(Empty {}))?;
                         PlacedAttachAudience::Fresh { audience, proof: CopyExportProof {
-                            actor, subject_public_key: consent.subject_public_key, signed_chain: capability.signed_chain().to_vec(),
+                            actor: proof.actor, subject_public_key: consent.subject_public_key, signed_chain: proof.signed_chain,
                             signed_consent: consent.signed_statement,
                         } }
                     }
@@ -549,7 +570,7 @@ impl LifecycleApi {
                 };
                 match self.placement.attach(request).await {
                     Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e))),
-                    Err(error) => Err(refusal(&error)),
+                    Err(error) => Err(placement_refusal(&error)),
                 }
             }
             Request::Restore(req) => {

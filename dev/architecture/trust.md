@@ -302,7 +302,10 @@ An in-call chain lapses at its leaf's expiry.
 A feed renews one registered handle with a fresh chain through `RenewAuthority`.
 If the chain lapses, the handle and its interests end.
 
-A fresh-audience Attach is the one request whose chain Control admits after a host relays it, so the chain alone cannot say what the client asked for.
+Control admits the chain of every hosted Create and Attach itself, after a host relays it (`LifecycleDesk::require_placed_caller`).
+So a data node orders only as a caller whose live chain it holds.
+The chain alone cannot say what the client asked for, and for a Create and an inherited Attach that stays open until the leaf expires ([client consent](placement-consent-proposal.md)).
+A fresh-audience Attach closes it.
 The client signs a `rtdb_trust::copy_publication::CopyPublication` statement with the key its chain names, over the exact cell, child, fork retry key, name, fresh audience and explicit ceilings, and sends it with that key's SubjectPublicKeyInfo in `AttachRequest.fresh_publication_consent`.
 The hosting adapter relays both in `rtdb-cell`'s `CopyExportProof`, and `LifecycleDesk::copy_export` opens the consent against the requested publication before it admits the chain for the signing key.
 

@@ -25,7 +25,7 @@ async fn due_recovery_releases_a_recorded_move_loser_without_a_client_retry() {
     let order = Relocation::Lifecycle(retry.clone());
     let fingerprint = [7; 32];
     records.begin_receipt(&source, &retry, &crate::records::ReceiptRecord {
-        request_fingerprint: fingerprint, planned: Some(database), fork_expires_at: None, drop_plan: None, loss_plan: None,
+        request_fingerprint: fingerprint, planned: Some(database), fork_expires_at: None, drop_plan: None, loss_plan: None, brought_by: None,
         outcome: None, issued_at_millis: retry.issued_at_millis,
     }).await.unwrap().unwrap();
     assert!(matches!(records.reserve_route_move(
