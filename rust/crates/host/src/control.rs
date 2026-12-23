@@ -9,7 +9,7 @@ use rtdb_cell_membership::membership::{
 use rtdb_cell::peer::{self, Dialer};
 use rtdb_cell_records::records::{ControlRecords, MemberRole};
 use rtdb_cell_records::registers::Registers;
-use rtdb_adapter_server::admin::grant_roots::GrantRootAdmin;
+use rtdb_adapter_server::admin::grant_roots::{GrantRootAdmin, GrantRootReads};
 use rtdb_store::register::{Cell, NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
@@ -37,11 +37,14 @@ fn telemetry(
 struct RootAdmin(Arc<ControlPlane>);
 
 #[async_trait::async_trait]
-impl GrantRootAdmin for RootAdmin {
+impl GrantRootReads for RootAdmin {
     async fn current(&self) -> Result<rtdb_trust::capability::RootSet> {
         self.0.grant_root_set().await
     }
+}
 
+#[async_trait::async_trait]
+impl GrantRootAdmin for RootAdmin {
     async fn edit(&self, version: u64, transition: rtdb_trust::capability::RootTransition) -> Result<()> {
         self.0.edit_grant_root(version, transition).await
     }

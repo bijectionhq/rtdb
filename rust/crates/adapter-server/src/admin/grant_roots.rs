@@ -7,18 +7,23 @@ use rtdb_adapter_api::operator::v1 as proto;
 
 use crate::protocol::status::{RefusalEffect, internal_status};
 
+/// The published grant root set of the cell. `ReadGrantRoots` gets this port alone, which edits nothing.
+#[async_trait::async_trait]
+pub trait GrantRootReads: Send + Sync + 'static {
+    /// The cell's published root set; [`RootSet::genesis`] when it has published none.
+    async fn current(&self) -> rtdb_value::error::Result<RootSet>;
+}
+
 /// The cell control process's administration of the cell's grant root set (Pass M §3.2 `TrustRootAdmin`), as
 /// `rtdb.operator.v1` reaches it. Every pool of the cell admits chains under the one set.
 #[async_trait::async_trait]
-pub trait GrantRootAdmin: Send + Sync + 'static {
-    /// The cell's published root set; [`RootSet::genesis`] when it has published none.
-    async fn current(&self) -> rtdb_value::error::Result<RootSet>;
+pub trait GrantRootAdmin: GrantRootReads {
     async fn edit(&self, version: u64, transition: RootTransition) -> rtdb_value::error::Result<()>;
 }
 
 /// Answers `ReadGrantRoots`: the cell's published set, each root in root id order. Pool signers are each pool's own
 /// and are not in it.
-pub async fn read(backend: &dyn GrantRootAdmin, _: proto::ReadGrantRootsRequest) -> Result<proto::GrantRootSet, Status> {
+pub async fn read(backend: &dyn GrantRootReads, _: proto::ReadGrantRootsRequest) -> Result<proto::GrantRootSet, Status> {
     let roots = backend.current().await.map_err(rtdb_wire::grpc::anomaly)?;
     published(&roots)
 }
