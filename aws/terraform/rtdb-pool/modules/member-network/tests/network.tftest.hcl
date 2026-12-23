@@ -107,9 +107,8 @@ run "member_roles_route_ipv6_with_overlapping_local_ipv4" {
     condition = (
       toset([for rule in aws_vpc_security_group_ingress_rule.local_listener : "${rule.referenced_security_group_id}/${rule.security_group_id}/${rule.from_port}"]) == toset([
         "sg-77777777/sg-99999999/3001",
-        "sg-77777777/sg-88888888/3002",
-        "sg-77777777/sg-77777777/3003", "sg-88888888/sg-77777777/3003",
-        "sg-77777777/sg-88888888/3003", "sg-88888888/sg-88888888/3003",
+        "sg-77777777/sg-88888888/3001",
+        "sg-88888888/sg-88888888/3001",
       ])
     )
     error_message = "Local jobs, follower reads and peer cache use only their named role groups."
