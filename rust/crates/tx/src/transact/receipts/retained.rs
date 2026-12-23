@@ -23,6 +23,7 @@ pub(crate) enum Retained<T> {
     Expired { horizon: Timestamp },
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> Retained<T> {
     /// Only a perpetual key's answer follows the configured retention.
     /// A redaction keeps the original clock and prior expiry is final.

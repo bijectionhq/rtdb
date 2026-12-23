@@ -134,6 +134,7 @@ pub(super) proof fn recover(payload: Seq<u8>, fields: Fields)
 
 } // verus!
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Fields {
     /// Only a recorded adapter decision can carry a publication intent.
     /// An inline adapter decision still occupies its key without one.

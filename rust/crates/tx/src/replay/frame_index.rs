@@ -331,6 +331,7 @@ fn append(bytes: &mut Vec<u8>, data: &[u8]) {
     proof! { assert(bytes@ =~= old(bytes)@ + data@); }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Index {
     /// Gather a completely resident inclusive interval, even if an older
     /// recovered run abuts an independently prewarmed suffix. Fall back

@@ -61,6 +61,7 @@ impl Receipt {
 }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Receipt {
     /// Only a refusal without a recorded adapter result can supply
     /// derived evidence. Inspecting its kind needs no allocation.

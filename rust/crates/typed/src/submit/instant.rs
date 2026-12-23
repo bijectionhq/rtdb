@@ -35,6 +35,7 @@ pub open spec fn resolved(instant: Instant, time: Timestamp) -> i64 {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Instant {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == resolved(self, time)))]
     pub fn at_commit(self, time: Timestamp) -> i64 {

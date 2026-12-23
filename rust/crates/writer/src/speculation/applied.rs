@@ -18,6 +18,7 @@ pub(super) type Head = (Version, TimedCut, Option<TransactionKey>);
 
 pub(super) type Opening<'a> = (Option<TransactionKey>, TransactionKey, &'a Receipt, Option<[u8; 32]>);
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<B, M> Pending<B, M> {
     /// Before application the original receipt is still inside the batch.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

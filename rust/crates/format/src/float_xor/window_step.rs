@@ -151,13 +151,13 @@ impl Window {
             None => len == 0 || leading > MAX_LEADING || leading + len > 64,
         },
     ))]
-    pub fn named(leading: u64, len: u64) -> Option<Self> {
+    pub(super) fn named(leading: u64, len: u64) -> Option<Self> {
         if len == 0 || leading > MAX_LEADING || len > 64 - leading { return None; }
         Some(Self { leading, trailing: 64 - leading - len })
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => requires sized(self), ensures out == width(self), 1 <= out <= 64))]
-    pub fn len(self) -> u64 { 64 - self.leading - self.trailing }
+    pub(super) fn len(self) -> u64 { 64 - self.leading - self.trailing }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires xor != 0,

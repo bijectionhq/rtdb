@@ -70,6 +70,7 @@ verus! {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Rounds {
     /// The next state, and the round that starts.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

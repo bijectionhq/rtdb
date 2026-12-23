@@ -68,6 +68,7 @@ pub proof fn witness_interval_admissible(before: Option<i64>, horizon: Option<i6
 
 } // verus!
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl WitnessTime {
     /// The decision for the interval `[lower, ceiling]` ([`witness_time`]).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

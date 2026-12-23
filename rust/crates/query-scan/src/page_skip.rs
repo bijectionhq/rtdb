@@ -210,7 +210,7 @@ pub fn any<T>(tests: Vec<SkipTest<T>>) -> SkipTest<T> {
     requires
         forall|column: &T| #[trigger] call_requires(sees, (column,)),
         forall|column: &T, summary: C| #[trigger] call_requires(meets, (column, summary)),
-    ensures out matches Ok(may) && !may ==> refuted(*test, sees, meets),
+    ensures out matches Ok(may) ==> (!may ==> refuted(*test, sees, meets)),
     decreases *test,
 ))]
 pub fn may_match<T, C, E, S, M>(test: &SkipTest<T>, sees: S, meets: M) -> Result<bool, E>

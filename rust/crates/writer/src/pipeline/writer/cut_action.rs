@@ -153,6 +153,7 @@ impl CutPhase {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl CutAction {
     /// The action for `kind` in `phase` ([`cut_action`]).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

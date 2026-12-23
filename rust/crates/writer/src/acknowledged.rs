@@ -134,6 +134,7 @@ verus! {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<W> Acknowledged<W> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.frame_values()))]
     pub(crate) fn frames(&self) -> &[Frame<W>] {

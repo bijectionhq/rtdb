@@ -87,6 +87,7 @@ impl Question {
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Question {
     /// The question of a guard over the present of `present`, or over a fixed valid time, at a commit of time `commit`.
     /// `None` for a commit ordered before the read's present: the versions that the guard selects cannot judge it.

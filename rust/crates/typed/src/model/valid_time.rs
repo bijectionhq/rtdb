@@ -76,6 +76,7 @@ pub proof fn an_overwrite_leaves_the_rest(held: ValidTime, edit: ValidTime, at: 
 
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ValidTime {
     /// The open end is the last instant and is not part of the valid time, so a version that starts there holds nowhere.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == made(from, to)))]
