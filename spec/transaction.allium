@@ -920,6 +920,7 @@ entity TypedRecord {
     -- A deletion placed by another column must carry exactly the physical row identity derived from lineage keys and the lowered locality.
     -- Home and placement by id require an ordinary deletion.
     -- Clip each put at the inherited table TTL and emit a deletion for the remaining interval, even when the entire interval expired.
+    -- A table TTL ends the valid time of a row and removes nothing. No sweep and no merge takes a version because its valid time ended, so a read at an earlier valid time still returns the row, and its bytes stay until a delete of that valid time, a drop of the table or an erase takes them.
     -- Lower the frame at the applied version and clock against the predecessor placement.
     applied_frame: Boolean
     lowered_definitions: List<Bytes>

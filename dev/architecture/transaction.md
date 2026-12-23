@@ -190,6 +190,11 @@ Writer and whole replay use the same `typed_storage` and `dropped_storage` trans
 Widening preserves an existing table TTL and dropping resets it before a fresh declaration.
 Writer and replay share `candidate::put_intervals`, which clips the live interval at expiry and deletes the remaining interval.
 A put entirely beyond expiry emits only a delete.
+A table TTL only ends the valid time of a row.
+No sweep and no compaction removes the version afterwards: a merge drops a version when a newer one replaced it before the history floor, and not when its valid time ended.
+Reads at the present valid time no longer return the row, and reads at an earlier valid time still do.
+The bytes go with a delete that covers that valid time or a drop of the table, once the history floor has passed it, or with an erase.
+The expiry of a typed row (`_expires`) is another thing: its sweep commits a removal.
 Replay consumes application and index puts, closure markers and deletions in order with their exact intervals, keys, cells and written basis or carried units.
 Replay follows placement changes in lowering order from the predecessor snapshot.
 A Home or id-based deletion must address the logical key.

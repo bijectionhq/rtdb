@@ -1089,6 +1089,26 @@ Do not leave a release half done past the deadline of an open erase, and do not 
 
 An audit that an earlier build recorded no longer counts for an erase that rewrote or destroyed anything, so a new node audits such an erase once more before it publishes the receipt.
 
+=== Learned vector models that the writer takes back
+
+The writer now erases a learned vector model by itself (`431969c576`): once the history floor has passed its training and its table changed, and in a fork that trained it before it knew of an erase in its parent.
+The log record of that has a new shape, the taint of the model together with the erase of its versions.
+A follower or a writer of an earlier build refuses it with `rtdb/invalid-resolved-transaction` and applies nothing after it.
+A new writer can write such a record in its first maintenance pass, without a request.
+So in a database with a vector index, reads from the followers of the earlier build can stand still until those nodes are replaced. Finish the release without a pause.
+To go back to the earlier build, first let the new build flush each such database, as the order of an upgrade says: the earlier build then starts after the record.
+
+An erase of a row by its id now also takes the models of the places where the row stood, and its receipt waits for them.
+A receipt from before this release does not cover them. A model that such an erase left goes with the next erase of a row at its place, or once its table changed and the history window has passed.
+The receipt of a parent does not cover a model that a fork trained itself. The fork erases that one, after its resume if it is suspended.
+
+The place of a row in a table with a vector index must hold no personal data. With `PLACE BY (column)` the place is the value of that column, and the index keeps it in the clear after an erase.
+
+=== A held answer of the other build is read again
+
+A held answer is stored under a key of its lineage and under a new name (`382d312e7e`).
+A node of one build does not find the answers that the other build stored. While both builds run it refuses such a witness with `InvalidReadWitness`, and the caller reads again.
+
 === Bound counter adds
 
 `BoundedAdd.bindings` (field 12) orders unit bindings on a counter add as `PutBound.bindings` does on a put, under `typed.ordered-unit-binding-adds`.

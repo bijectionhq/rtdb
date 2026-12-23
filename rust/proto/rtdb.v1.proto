@@ -281,6 +281,8 @@ enum IndexKind {
   INDEX_KIND_VECTOR = 4;
 }
 message SearchIndexOptions { string analyzer = 1; bool history = 2; }
+// The place of a row must hold no personal data in a table with a vector index. For a table with PLACE BY it is the value of
+// that column. An index with many vectors at one place keeps the place in the clear, also after the rows are erased.
 message VectorIndexOptions { string method = 1; uint32 dimensions = 2; double recall = 3; }
 message Index {
   string name = 1;
@@ -292,6 +294,8 @@ message Index {
     VectorIndexOptions vector = 6;
   }
 }
+// Ends the valid time of each later put this long after its commit. It hides the row from reads at the present valid time and
+// removes nothing: a read at an earlier valid time still returns the row, and its bytes stay stored. To remove a row, erase it.
 message Ttl { optional uint64 duration_micros = 1; }
 message CountRangeConstraint {
   string index = 1;

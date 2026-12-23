@@ -132,6 +132,13 @@ The embedded memory backend supplies its own key and uses the same authenticated
   A model whose training data was erased no longer occupies the place's maintenance slot.
   The place is trained again after `RETRAIN_PAUSE_MICROS`.
   `overdue_model` finds the models that the writer erases by itself: those of a changed table that the history floor has passed, and those of a fork that missed an erase in an ancestor.
+  Nothing counts the deletes of a place, so in a table that is always written each place with a model is trained again once per history window, 7 days by default.
+  One round of one place takes an erase with its ledger entry and receipt, the retirement, a stage, an activation and a calibration, and reads up to 4,096 rows for the training and up to 1,024 for the calibration.
+  It takes at least three maintenance passes: the erase, the stage, and the activation with the calibration. A pass runs at most every 30 seconds (`AgentOptions::job_every`) while the table is written, and every 10 minutes otherwise.
+  So a database renews at most about 6,700 places in 7 days, and 10,000 places need at least 10 days a round, with 10,000 erases and up to 51 million row reads. The places that wait have no model, and their searches read the flat section.
+  Each pass also reads the lifecycle rows and the models of all places. A model of 1,536 dimensions from 4,096 samples has 43 kB, and 32 bytes more for each erasure unit of the samples. 10,000 of them are 430 MB, and the version before the calibration counts too while the history keeps it.
+  That comes near the 512 MiB that a node has for reads by default, and with a unit on every sampled row about 3,000 models already fill it. The pass then fails, and maintenance trains, activates and takes no model any more.
+  Plan for some hundreds of places with more than 256 vectors in one database, not for thousands.
   `committed_routers` also masks any router whose `training_units` contains a unit closed in `LineageErasures`, closing cross-fork and post-restore leaks before a descendant records its own model-row erase mark.
   Exact vector reads (`Nearness::Exact`, `recall == 1.0`, or label-scoped vector reads) seal `Sections::ExactVector`, keeping them quiet on router lifecycle transitions and calibrations while approximate reads and `NoActiveRouter` fallbacks continue watching routers.
   When coverage depends on a pending flush, the pass requests the existing flush policy and the paced backstop retries.

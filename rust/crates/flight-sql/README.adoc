@@ -259,6 +259,10 @@ These functions break ranking ties by internal row identity.
 `CREATE SEARCH INDEX name ON table (columns) WITH (analyzer = 'english', history = false)` indexes under that analyzer, and a search index serves only queries that name its analyzer.
 The analyzers are `simple`, `standard`, and `dutch`, `english`, `french`, `german`, `italian`, `portuguese` and `spanish` with their `_stop` forms; `spec/search.allium` specifies them.
 `CREATE VECTOR INDEX name ON table (column) PARTITION BY (columns) WITH (dimensions = n, method = 'ivf', recall = r)` declares an approximate index; `DROP VECTOR INDEX name` retires it.
+In a table with a vector index the place of a row must hold no personal data, such as a name, an e-mail address or the number of a person.
+For a table that was created with `PLACE BY (column)` the place is the value of that column.
+Once a place has more than 256 vectors, the index keeps the place in the clear in its own records, and it stays there after the rows are erased.
+Use a random identifier as the place.
 A query opts into the approximate route by adding `APPROXIMATE_NEAREST(column, vector, limit)` to the predicates of `ORDER BY COSINE_DISTANCE(column, vector), _iid LIMIT limit`.
 The route probes the published generations, ranks the rows above their frontier exactly, and returns exact distances for candidates that may omit true neighbours.
 Without an index, or when the filter is selective, the same query ranks exactly.

@@ -837,11 +837,13 @@ rule DescribeStages {
 -- A model of an earlier definition of the table goes whatever its place. A row with no readable version may have stood anywhere.
 -- The ledger entry of the erase names the models, so its receipt waits for their removal and for the retirement of the generations (SettleRouterPurge), and not for a new training.
 -- An erase in an ancestor names no model that a fork trained itself. The fork erases a model of a table of native rows that it staged before it recorded that it knows the erase (SketchesDropped), by a record of its own with its own deadline and receipt.
--- Open: the receipt of the ancestor's erase does not wait for that record. It can say purged while the fork still erases its own model.
+-- Open: the receipt of the ancestor's erase does not wait for that record. It can say purged while the fork still stores its own model, and it does not name the fork.
+-- A suspended fork runs no router maintenance, so such a model stays there until the resume.
 -- A delete, an expiry and the drop of a table erase nothing. But a model does not outlast the bytes of such a row: once the history floor has passed the stage of a model whose table was written since or is gone, maintenance erases the model by the same kind of record. The model then leaves storage as an erased row does.
--- An expired row counts from the record of its sweep, as its bytes do.
+-- An expired row counts from the record of its sweep, as its bytes do. A row of a table with a TTL has no sweep (transaction.allium), so its bytes stay and its end is no change of the table.
 -- After an erase took the model of a place, maintenance trains the place again once 15 minutes of the database's time have passed, and from standing rows only. A run of erases costs one training. Until then a search reads the flat section, as at a place without a model.
 -- A stage is decided at the exact head at which its samples were read, so no erase lies between the samples and the model.
+-- Whether a table changed is known for the table and not for a place. So a table that is always written has each of its places trained again once per history window.
 
 -- A SQL spatial declaration derives signed covering entries from tagged WKB using the geometry cover recipe.
 -- Its place prefix precedes the declared partition values and the cover key.
