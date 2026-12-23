@@ -1,4 +1,4 @@
-//! The N = 1 differential from SHARD-v1 §10 compares the current build with the qualified golden for four never-placed workloads.
+//! The N = 1 differential from SHARD-v1 §10 compares the current build with the qualified golden for never-placed workloads.
 //! The workloads must leave
 //!
 //! - the same application plaintext, entry framing and recorded time, subject to explicit format changes;
@@ -20,7 +20,20 @@
 //! [`capture`] runs the workload through the current writer on an in-memory cell and records it as JSON.
 //! [`compare`] checks that capture against the recorded fixture.
 //! The fixtures live in [`fixture_dir`].
+//!
+//! Each fixture names the fold encoder that wrote it.
+//! Other bytes under the same encoder mean that the fold changed and [`FOLD_ENCODER`] did not, so a node of this build would
+//! open a log that it folds otherwise. [`compare`] says so, and [`may_replace`] refuses such a capture as the new fixture.
+//! An encoder of 0 marks a fixture from before the encoders had numbers. It agrees with no build.
+//!
+//! What the workloads write: [`WORKLOADS`] write batches of plain puts and deletes, a flush cut, catalog pages and roots.
+//! [`WIDER`] adds a typed definition, typed rows with their index entries, an add, a named global, an erase by unit and a
+//! restore.
+//! No workload writes yet: a row that expires with its sweep and its carried totals, a fence, an owner counter, a census, a
+//! label, a hold or its copies, an instant series, a text index with its samples and corrections, a staged payload, a
+//! reaction, a pin or its release, a raised floor, a cold archive, a schema upgrade, a revocation, or anything of a fork.
 
+use rtdb_fold_persisted::sections::FOLD_ENCODER;
 use rtdb_keys::StorageDomain;
 use rtdb_observe::recording::IncidentRecorder;
 use rtdb_keys::names::LineageId;
@@ -68,6 +81,22 @@ pub enum Write {
     Flush,
     /// Parks the database: its writer publishes the parked root, so the store holds data files and catalog pages.
     Park,
+    /// One typed submission.
+    Submit(&'static [Typed]),
+    /// Restores the database to its state after the step of this index.
+    Restore(usize),
+}
+
+/// One operation of a typed submission on the one typed table of the workloads.
+#[derive(Clone, Copy, Debug)]
+pub enum Typed {
+    /// Defines the table, with valid time and an ordered index over its value.
+    Define,
+    Put { id: &'static str, value: &'static str, unit: Option<&'static str>, valid: Option<(i64, i64)> },
+    Add(&'static str, i64),
+    Delete(&'static str),
+    Erase(&'static str),
+    Global(&'static str),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -110,12 +139,82 @@ pub const WORKLOADS: &[Workload] = &[
     },
 ];
 
+const fn put(id: &'static str, value: &'static str) -> Typed { Typed::Put { id, value, unit: None, valid: None } }
+
+const fn held(id: &'static str, value: &'static str, unit: &'static str) -> Typed { Typed::Put { id, value, unit: Some(unit), valid: None } }
+
+/// Workloads over the record kinds that [`WORKLOADS`] leave out.
+pub const WIDER: &[Workload] = &[
+    Workload {
+        name: "typed-rows",
+        writes: &[
+            Write::Submit(&[Typed::Define, put("a", "one"), held("b", "two", "unit/b")]), Write::Submit(&[Typed::Add("n", 4)]), Write::Flush,
+            Write::Submit(&[Typed::Put { id: "a", value: "one for a while", unit: None, valid: Some((10, 20)) }, Typed::Add("n", -1)]),
+            Write::Submit(&[Typed::Delete("b"), Typed::Global("release")]), Write::Flush, Write::Submit(&[put("c", "tail")]),
+        ],
+    },
+    Workload {
+        name: "typed-erase",
+        writes: &[
+            Write::Submit(&[Typed::Define, held("a", "goes", "unit/gone"), held("b", "stays", "unit/kept")]), Write::Flush,
+            Write::Submit(&[Typed::Erase("unit/gone")]), Write::Submit(&[put("a", "again")]),
+        ],
+    },
+    Workload {
+        name: "restored",
+        writes: &[
+            Write::Put("docs", 1, "kept"), Write::Put("docs", 1, "taken back"), Write::Put("docs", 2, "taken back"), Write::Restore(0),
+            Write::Put("docs", 3, "after"),
+        ],
+    },
+];
+
 /// The clock reading of a workload's `index`-th step.
 pub fn at(index: usize) -> i64 {
     START_MICROS + 1_000 * (index as i64 + 1)
 }
 
-/// The request a write sends, `None` for a flush.
+/// The typed submission of `ops` at step `index`.
+fn submission(ops: &[Typed], index: usize) -> rtdb_typed::submit::Submit {
+    use rtdb_index::total::Overflow;
+    use rtdb_typed::model::{ColumnDef, ColumnType, IndexDef, IndexKind, TableDef, TableName, Value as CellValue};
+    use rtdb_typed::submit::{BoundedAdd, EraseUnits, Instant, Mutation, PutRow, Submit, Term};
+
+    const PLACE: &[u8] = b"home";
+    let table = TableName::new("app", "rows").unwrap();
+    let column = |name: &str, ty| ColumnDef { name: name.to_owned(), ty, nullable: true, backfill: None };
+    let ops = ops.iter().map(|op| match *op {
+        Typed::Define => Mutation::Define(TableDef {
+            table: table.clone(), columns: vec![column("value", ColumnType::Utf8), column("count", ColumnType::Int64)],
+            indexes: vec![IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } }],
+            valid_mode: true.into(), expires: false, place_by: None, domain: None,
+        }),
+        Typed::Put { id, value, unit, valid } => Mutation::Put {
+            table: table.clone(),
+            row: PutRow {
+                bound_debits: Default::default(), id: id.as_bytes().to_vec(), place: PLACE.to_vec(),
+                units: unit.iter().map(|unit| unit.as_bytes().to_vec()).collect(),
+                valid_from: valid.map(|(from, _)| Instant::At(from)), valid_to: valid.map(|(_, to)| Instant::At(to)), expires: None,
+                columns: [("value".to_owned(), Term::Value(CellValue::Utf8(value.into())))].into(),
+            },
+        },
+        Typed::Add(id, delta) => Mutation::Add(BoundedAdd {
+            bound_debits: Default::default(), table: table.clone(), place: PLACE.to_vec(), id: id.as_bytes().to_vec(), column: "count".into(),
+            delta, min: 0, max: 100, overflow: Overflow::Refuse, expires: None, units_on_create: Default::default(), bindings: Vec::new(),
+        }),
+        Typed::Delete(id) => Mutation::Delete { table: table.clone(), place: PLACE.to_vec(), id: id.as_bytes().to_vec(), units: Default::default() },
+        Typed::Erase(unit) => Mutation::Erase(EraseUnits { units: [unit.as_bytes().to_vec()].into(), permit: [7; 32], hold: None, requested_at: None }),
+        Typed::Global(key) => Mutation::SetGlobal { key: key.as_bytes().to_vec(), value_digest: [8; 32] },
+    }).collect();
+    Submit {
+        fence_lineage: None, blinding: None,
+        database_id: rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(DATABASE.into_bytes())).bytes(),
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([(index as u8).wrapping_add(1).max(1); 16]).unwrap(),
+        guards: Vec::new(), ops, alternative: None, within: None,
+    }
+}
+
+/// The request a write sends, `None` for a flush, a park and a restore.
 pub fn request(write: Write, index: usize) -> Option<GuardedWrite> {
     let row = |id: i64, text: &str| Row {
         id: EntityId::Integer(id), valid: None,
@@ -127,7 +226,8 @@ pub fn request(write: Write, index: usize) -> Option<GuardedWrite> {
             table: TableRef::new("public", table), rows: ids.iter().map(|&id| row(id, text)).collect(), if_absent: false,
         },
         Write::Delete(table, id) => RowEffect::Delete { table: TableRef::new("public", table), ids: vec![EntityId::Integer(id)], valid: None },
-        Write::Flush | Write::Park => return None,
+        Write::Submit(ops) => return Some(GuardedWrite::adapter([4; 32], submission(ops, index))),
+        Write::Flush | Write::Park | Write::Restore(_) => return None,
     };
     Some(GuardedWrite {
         adapter: None, request_digest: None, request_memory: None, client_admission_tag: None, write_admission: None, anchor: rtdb_value::id::Place::Home, key: rtdb_value::retry_identity::RetryIdentity::perpetual([(index as u8).wrapping_add(1).max(1); 16]).unwrap(), require: vec![],
@@ -360,7 +460,13 @@ async fn run(workload: &Workload) -> Result<(DifferentialCell, Vec<Json>)> {
         match (request(*write, index), write) {
             (Some(request), _) => {
                 requests.push(json!(hex(&rtdb_tx::transact::peer::encode(&request)?)));
-                pipeline.transact(request).await?;
+                let receipt = pipeline.transact(request).await?;
+                assert!(receipt.adapter.is_none() || matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })),
+                    "{}: step {index} was not applied: {receipt:?}", workload.name);
+            }
+            (None, Write::Restore(to)) => {
+                requests.push(json!(format!("restore {to}")));
+                pipeline.restore_to(Timestamp(at(*to))).await?;
             }
             (None, Write::Park) => {
                 requests.push(json!("park"));
@@ -442,6 +548,7 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
 
     Ok(json!({
         "baseline": BASELINE,
+        "encoder": FOLD_ENCODER,
         "ports": BASELINE_PORTS,
         "workload": workload.name,
         "database": DATABASE.to_string(),
@@ -499,7 +606,7 @@ fn masked(runs: &[Option<&str>]) -> std::result::Result<Json, String> {
 pub fn stabilise(runs: &[Json]) -> std::result::Result<Json, String> {
     let first = runs.first().ok_or("no run")?;
     for run in runs {
-        for name in ["baseline", "ports", "workload", "database", "requests"] {
+        for name in ["baseline", "encoder", "ports", "workload", "database", "requests"] {
             if run.get(name) != first.get(name) {
                 return Err(format!("{name} differs between runs"));
             }
@@ -571,8 +678,6 @@ fn entries(value: &Json, name: &str) -> Vec<Json> {
 /// The differences between a golden capture and a current one, empty when they agree.
 pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
     let mut differences = Vec::new();
-    // A masked byte (`xx`) agrees only with a masked byte, so plaintexts agree only as equal strings.
-    let plaintexts_agree = |golden: &Json, current: &Json| golden == current;
     if field(golden, "baseline") != &json!(BASELINE) {
         differences.push(format!("the golden fixture was captured on {}, not on {BASELINE}", field(golden, "baseline")));
     }
@@ -582,7 +687,28 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
     if field(golden, "requests") != field(current, "requests") {
         differences.push("the recorded request streams differ: the capture tool's workloads drifted from these".into());
     }
+    let (wrote, writes) = (field(golden, "encoder"), field(current, "encoder"));
+    if wrote != writes || wrote.is_null() {
+        differences.push(format!("the golden fixture was written by encoder {wrote} and this build folds with {writes}: capture it again"));
+    }
+    if let Err(unnamed) = may_replace(golden, current) { differences.push(unnamed); }
+    differences.extend(written(golden, current));
+    differences
+}
 
+/// Refuses `current` as the new fixture where it holds other bytes than `golden` under the encoder that wrote `golden`.
+/// A workload whose steps change is a new workload with a fixture of its own.
+pub fn may_replace(golden: &Json, current: &Json) -> std::result::Result<(), String> {
+    let encoder = field(golden, "encoder");
+    if encoder != field(current, "encoder") || written(golden, current).is_empty() { return Ok(()); }
+    Err(format!("encoder {encoder} wrote other bytes before: advance FOLD_ENCODER with this change, then capture the fixtures"))
+}
+
+/// The differences between the frames and units of a golden capture and a current one.
+fn written(golden: &Json, current: &Json) -> Vec<String> {
+    let mut differences = Vec::new();
+    // A masked byte (`xx`) agrees only with a masked byte, so plaintexts agree only as equal strings.
+    let plaintexts_agree = |golden: &Json, current: &Json| golden == current;
     let (golden_frames, current_frames) = (entries(golden, "frames"), entries(current, "frames"));
     if golden_frames.len() != current_frames.len() {
         differences.push(format!("{} frames before, {} now", golden_frames.len(), current_frames.len()));
