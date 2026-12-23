@@ -178,6 +178,9 @@ await_holding_refcell_ref = "deny"
 disallowed_methods = "allow"
 disallowed_types = "allow"
 
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

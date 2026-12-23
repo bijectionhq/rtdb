@@ -33,8 +33,6 @@ permissions:
 
 env:
   CARGO_INCREMENTAL: '0'
-  CARGO_PROFILE_DEV_DEBUG: '0'
-  CARGO_PROFILE_TEST_DEBUG: '0'
   RUST_MIN_STACK: '16777216'
 
 jobs:
@@ -99,18 +97,18 @@ jobs:
       - uses: ./.github/actions/setup-sccache
       - name: Set up Rust
         run: |
-          rustup toolchain install 1.94.1 --profile minimal
+          rustup toolchain install 1.100.0 --profile minimal
           sudo apt-get update
           sudo apt-get install -y protobuf-compiler
       - name: Check resolved crate boundaries
         run: python3 -I -B tools/crate-graph/ideal.py --check
         env:
-          RUSTUP_TOOLCHAIN: '1.94.1'
+          RUSTUP_TOOLCHAIN: '1.100.0'
       # Includes deterministic cost-counter gates (`rtdb-host` alloc_and_io_budgets and `rtdb-writer` future_size_tests).
       - name: Test every workspace crate
-        run: cargo +1.94.1 test --locked --workspace --no-fail-fast
+        run: cargo +1.100.0 test --locked --workspace --no-fail-fast
       - name: Verify allocation & I/O budget gate single-threaded
-        run: cargo +1.94.1 test --locked -p rtdb-host --test alloc_and_io_budgets -- --test-threads=1
+        run: cargo +1.100.0 test --locked -p rtdb-host --test alloc_and_io_budgets -- --test-threads=1
       - name: Report sccache stats
         if: always()
         run: sccache --show-stats || true
@@ -120,8 +118,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
-      - run: rustup toolchain install 1.94.1 --profile minimal --target wasm32-wasip1
-      - run: cargo +1.94.1 build --locked -p rtdb-typed --target wasm32-wasip1
+      - run: rustup toolchain install 1.100.0 --profile minimal --target wasm32-wasip1
+      - run: cargo +1.100.0 build --locked -p rtdb-typed --target wasm32-wasip1
       - name: Build the embedded backend on WASI
         run: |
           sdk_archive="$RUNNER_TEMP/wasi-sdk.tar.gz"
@@ -133,7 +131,7 @@ jobs:
           mkdir -p "$sdk_path"
           tar -xf "$sdk_archive" -C "$sdk_path" --strip-components=1
           CC_wasm32_wasip1="$sdk_path/bin/clang" AR_wasm32_wasip1="$sdk_path/bin/llvm-ar" \
-            cargo +1.94.1 build --locked -p rtdb-typed-memory --target wasm32-wasip1
+            cargo +1.100.0 build --locked -p rtdb-typed-memory --target wasm32-wasip1
 
   simulation:
     name: Deterministic simulation
@@ -145,10 +143,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - uses: ./.github/actions/setup-sccache
-      - run: rustup toolchain install 1.94.1 --profile minimal
+      - run: rustup toolchain install 1.100.0 --profile minimal
       - name: Run the simulations
         run: |
-          cargo +1.94.1 test --locked -p rtdb-host --test sim --test cell_media
+          cargo +1.100.0 test --locked -p rtdb-host --test sim --test cell_media
       - name: Report sccache stats
         if: always()
         run: sccache --show-stats || true
@@ -161,13 +159,13 @@ jobs:
       contents: read
       id-token: write
     env:
-      RUSTUP_TOOLCHAIN: '1.94.1'
+      RUSTUP_TOOLCHAIN: '1.100.0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - uses: ./.github/actions/setup-sccache
       - name: Set up Rust and protobuf
         run: |
-          rustup toolchain install 1.94.1 --profile minimal
+          rustup toolchain install 1.100.0 --profile minimal
           sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - name: Run the sharded fleet
         run: python3 dev/run-dst-fleet.py --profile dst --shards 4 --workers 4 --buggify --regression-corpus
@@ -217,10 +215,10 @@ jobs:
         env:
           FIXTURE: ${{ matrix.fixture || 'pgwire' }}
         run: |
-          rustup toolchain install 1.94.1 --profile minimal
+          rustup toolchain install 1.100.0 --profile minimal
           sudo apt-get update && sudo apt-get install -y protobuf-compiler
-          cargo +1.94.1 build --locked -p rtdb-acceptance
-          cargo +1.94.1 build --locked -p rtdb-host --example "acceptance_${FIXTURE}"
+          cargo +1.100.0 build --locked -p rtdb-acceptance
+          cargo +1.100.0 build --locked -p rtdb-host --example "acceptance_${FIXTURE}"
       - name: Install JavaScript driver fixture dependencies
         if: matrix.driver == 'js'
         run: |
@@ -258,14 +256,14 @@ jobs:
         working-directory: lang/rust
         env:
           RUST_DRIVER_TARGET: ${{ matrix.target }}
-        run: cargo +1.94.1 test --test "$RUST_DRIVER_TARGET" --no-run
+        run: cargo +1.100.0 test --test "$RUST_DRIVER_TARGET" --no-run
       - name: Run the driver contract against the fixture
         shell: bash
         env:
           ACCEPTANCE_CASE: ${{ matrix.case }}
           FIXTURE: ${{ matrix.fixture || 'pgwire' }}
           ISOLATED_DATABASES: ${{ matrix.databases }}
-          RUSTUP_TOOLCHAIN: '1.94.1'
+          RUSTUP_TOOLCHAIN: '1.100.0'
           RTDB_ACCEPTANCE_ISOLATION: '1'
         run: |
           set -euo pipefail
@@ -305,18 +303,18 @@ jobs:
         env:
           PACKAGES: ${{ matrix.packages }}
         run: |
-          rustup toolchain install 1.94.1 --profile minimal
+          rustup toolchain install 1.100.0 --profile minimal
           sudo apt-get update && sudo apt-get install -y protobuf-compiler
           # shellcheck disable=SC2086 # PACKAGES is a word list of -p flags.
-          cargo +1.94.1 build --locked $PACKAGES
+          cargo +1.100.0 build --locked $PACKAGES
       - name: Build the SQL fixture
         if: matrix.tier != 'recovery-lifecycle'
-        run: cargo +1.94.1 build --locked -p rtdb-host --example acceptance_pgwire
+        run: cargo +1.100.0 build --locked -p rtdb-host --example acceptance_pgwire
       - name: Install the keeper pinned by RTDB
         if: matrix.tier == 'recovery-lifecycle'
         run: |
           revision=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["dependencies"]["logkeeper"]["rev"])')
-          cargo +1.94.1 install --locked --debug --git https://github.com/bijectionhq/logkeeper.git \
+          cargo +1.100.0 install --locked --debug --git https://github.com/bijectionhq/logkeeper.git \
             --rev "$revision" --root target/recovery-keeper logkeeper-server
       - name: Run the tier
         env:
@@ -332,10 +330,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
-      - run: rustup toolchain install 1.94.1 --profile minimal
+      - run: rustup toolchain install 1.100.0 --profile minimal
       - name: Build rtdb
         run: |
-          cargo +1.94.1 build --release --locked -p rtdb-cli
+          cargo +1.100.0 build --release --locked -p rtdb-cli
           target/release/rtdb --build-info
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -354,7 +352,7 @@ jobs:
       - name: Install the build tools
         run: |
           dnf install -y --setopt=install_weak_deps=False gcc gcc-c++ make cmake perl-core git tar gzip zip findutils
-          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.94.1
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.100.0
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - name: Build and package the issuance function

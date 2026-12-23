@@ -34,4 +34,6 @@ runs:
           echo "SCCACHE_S3_KEY_PREFIX=rust-v1/"
           echo "SCCACHE_S3_USE_SSL=true"
           echo "SCCACHE_S3_RW_MODE=${rw_mode}"
+          echo "SCCACHE_BASEDIRS=${GITHUB_WORKSPACE}"
+          echo "SCCACHE_CACHE_ZSTD_LEVEL=3"
         } >> "$GITHUB_ENV"

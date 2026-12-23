@@ -7,3 +7,6 @@ rustflags = ["--cfg", "tokio_unstable"]
 # writer on the 2 MiB default test thread. See holistic-rtdb status/stack-fix.md.
 [env]
 RUST_MIN_STACK = "16777216"
+
+[net]
+git-fetch-with-cli = true
