@@ -232,8 +232,9 @@ pub(super) fn list<T>(input: &mut Decoder<'_>, read: fn(&mut Decoder<'_>) -> Opt
     Some(list)
 }
 
+/// The id of a database, an issuer or a loss. The nil one names none, and no certificate, image or birth is written with it.
 pub(super) fn uuid(input: &mut Decoder<'_>) -> Option<Uuid> {
-    Some(Uuid::from_bytes(fixed(input)?))
+    Some(Uuid::from_bytes(fixed(input)?)).filter(|id| !id.is_nil())
 }
 
 pub(super) fn nonzero(input: &mut Decoder<'_>) -> Option<NonZeroU64> {
@@ -242,4 +243,26 @@ pub(super) fn nonzero(input: &mut Decoder<'_>) -> Option<NonZeroU64> {
 
 pub(super) fn fixed<const N: usize>(input: &mut Decoder<'_>) -> Option<[u8; N]> {
     input.bytes().ok()?.try_into().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_replacement_birth_that_names_a_nil_id_does_not_open() {
+        let birth = |[operation, source, replacement]: [u128; 3]| BirthBinding {
+            fence: WriterFence {
+                loss: RegionLoss {
+                    operation: Uuid::from_u128(operation), source_cell: "source".into(), replacement_cell: "replacement".into(),
+                    partner_region: "west".into(), manifest_digest: [17; 32], expected_writer_generation: NonZeroU64::MIN,
+                },
+                generation: NonZeroU64::MIN, reader_expires_at: Timestamp(60),
+            },
+            source_database: Uuid::from_u128(source), covered_position: 7, covered_version: 7,
+            database_certificate_digest: [1; 32], replacement_database: Uuid::from_u128(replacement), replacement_birth_digest: [2; 32],
+        }.encode_cbor();
+        assert!(BirthBinding::decode_cbor(&birth([1, 2, 3])).is_some());
+        for nil in [[0, 2, 3], [1, 0, 3], [1, 2, 0]] { assert!(BirthBinding::decode_cbor(&birth(nil)).is_none(), "{nil:?}"); }
+    }
 }

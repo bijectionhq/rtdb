@@ -73,5 +73,22 @@ fn fixed<const N: usize>(bytes: &[u8]) -> Result<[u8; N], Status> {
 /// The edit generation repeats the event id, so a reply in which they differ states something that was never recorded.
 fn armed(wire: &proto::ArmedRowDeadline) -> Result<Armed, Status> {
     if wire.edit_generation != wire.event_id { return Err(invalid("a deadline's edit generation is its event id")); }
-    Ok(Armed { at_micros: wire.at_micros, event_id: uuid::Uuid::from_bytes(fixed(&wire.event_id)?) })
+    let event_id = uuid::Uuid::from_bytes(fixed(&wire.event_id)?);
+    if event_id.is_nil() { return Err(invalid("an armed deadline names its event")); }
+    Ok(Armed { at_micros: wire.at_micros, event_id })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_armed_deadline_without_an_event_is_refused() {
+        let wire = |id: [u8; 16]| {
+            let id = bytes::Bytes::copy_from_slice(&id);
+            proto::ArmedRowDeadline { event_id: id.clone(), edit_generation: id, at_micros: 5 }
+        };
+        assert!(armed(&wire([1; 16])).is_ok());
+        assert!(armed(&wire([0; 16])).is_err());
+    }
 }

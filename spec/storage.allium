@@ -567,6 +567,7 @@ entity PublicationReceipt {
 -- A replacement takes its birth facts only from the certified base, with each stable assigned key renamed into the replacement Cell's realm and keeping exactly its rights.
 -- Each suffix object holds the committed batches of a contiguous keeper position range above the base, each with its logical version and system time.
 -- The checked image decodes only exact encodings, and its database, base position and suffix extents must equal the certificate's inventory entries.
+-- A certificate, an image or a replacement birth that names a nil id for a database, an issuer or a loss does not decode.
 -- The image's keeper position and logical cut after the suffix must equal the certified database cut.
 -- Each shipment attempt writes under its own scope of the Cell prefix, so a fresh seal never meets an earlier attempt's immutable bytes.
 -- The source Cell's designated node reserves a witness barrier with the exact selected park certificates, obtains the serving cuts from their current writer holders and publishes only after confirming every cut in both regions.

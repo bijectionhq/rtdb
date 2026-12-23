@@ -764,7 +764,8 @@ Nothing in the database tells the two apart, so nothing is refused. Each writer 
 An operator looks for objects below `data/<domain>/erase-ledger/<database>/` in an older version of the bucket and in the recovery copy.
 If there are any, and the ledger still lists no entry, put them back with their pages. The next writer then finds an entry without a mark, and puts the mark back by itself.
 If a later erase was entered meanwhile, do not put them back: its entry took the first number, the mark counts one entry, and every reader would refuse. RTDB has no command that joins the two.
-If there are none, nothing was lost. The incident ends with the next erase that is entered. Do not drop the database for it.
+If there are none, nothing shows that an entry ever existed. The incident ends with the next erase that is entered. Do not drop the database for it.
+The registers of a root carry the descriptor that they were written under, and `registers.proto` last changed on 2026-12-23. A root from before that does not open at all. So for a database that opens, a lost ledger is the likelier explanation.
 
 A regional replacement whose birth root retired is not compared, because nothing shows any more which erases are its own.
 
