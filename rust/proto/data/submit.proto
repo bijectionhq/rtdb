@@ -544,7 +544,8 @@ message Applied {
   // commit bound and signature can differ from the first reply's.
   // The receipt is retained for the shorter of 24 hours and the history window
   // after the decision, or until the horizon a bounded key names. A later retry
-  // is refused KeyExpired with effect MAY_HAVE_APPLIED. If an erasure or a
+  // is refused KeyExpired with effect MAY_HAVE_APPLIED, and never decided
+  // again under a perpetual key. If an erasure or a
   // restore removed the answer first, the retry is answered AnswerErased.
   // Neither says that nothing was applied.
   // A read at cut.position returns the rows there with the same frame
@@ -688,7 +689,8 @@ message AnswerErased {
 // after that cut returns the erased rows. The reply comes too late to certify
 // that every answer captured before the erase was visible is released by the
 // erase's in-flight deadline. It is final. Do not retry it to obtain Applied:
-// a retry under the same key answers the same decision, and answers it late.
+// a retry under the same key answers the same decision, and answers it late,
+// until the key's answer lapses and the retry is refused KeyExpired.
 // Purge has its own deadline, which erase_status reports.
 //
 // Only a request of erases by unit that cancelled no row deadline can hear it.

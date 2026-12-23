@@ -55,7 +55,9 @@ message BoundedRetryKey {
 // Typed retry identity carrying its lifetime class explicitly on the wire.
 message RetryKey {
   oneof kind {
-    // Perpetual payload, 16 to 63 non-zero bytes. Never expires.
+    // Perpetual payload, 16 to 63 non-zero bytes. The key has no horizon, and RTDB decides it at most once, for good.
+    // Its answer lapses: later than the shorter of 24 hours and the history window after the decision, a retry is
+    // refused KeyExpired with MAY_HAVE_APPLIED. That does not say whether the original was applied.
     bytes perpetual = 1;
     BoundedRetryKey bounded = 2;
   }

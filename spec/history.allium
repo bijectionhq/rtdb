@@ -987,7 +987,7 @@ rule PinLeaseSettlement {
     -- A placement under an identity derived from a record it committed first needs no arming: its retries reuse the key, and the append that ends that record releases it.
     -- The append that carries a placement settles it: committed or unknown keeps the key for the record that names it, refused releases it.
     -- The append that ends a record (release, closure, replacement, retraction, supersession, terminal settlement, verification or retirement) frees the key that record names once it commits, and only then.
-    -- An unknown append is settled by its own retry key: once the keeper-witnessed lower bound passes the batch's before fence, a resend under the same key returns its recorded receipt if it was ordered (ReplayRecordedReceipt), and no grant at or past before orders it (TimeWindowFilledAtGrant).
+    -- An unknown append is settled by its own retry key: once the keeper-witnessed lower bound passes the batch's before fence, a resend under the same key returns its recorded receipt if it was ordered and its answer is still retained (ReplayRecordedReceipt), and no grant at or past before orders it (TimeWindowFilledAtGrant).
     -- A receipt settles the append as committed, and a refusal the Store recorded under the key settles it as refused.
     -- Any other refusal of the resend (unavailable, busy, moved, deposed, not the seat, a fence refusal) answers only the resend, so the append stays unknown and keeps its placements; an expired or unverifiable key leaves it unknown for good.
     -- The resend's timing is pacing only: an early resend may order the batch once, under its one key, and a late one cannot order it.
