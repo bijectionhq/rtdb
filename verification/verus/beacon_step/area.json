@@ -1,0 +1,88 @@
+{
+  "summary": "When an idle writer appends a Beacon to witness time. asks_owner_time says whether a waiting reader needs a record, moves_witness whether the keepers' lower bound moves the head's, and horizon_step whether a Beacon reaches the horizon of a receipt, is tried again, or is not due. reaches_horizon compares a committed or published bound with the horizon.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::beacon_step::asks_owner_time": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+    "proof::beacon_step::moves_witness": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+    "proof::beacon_step::horizon_step": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+    "proof::beacon_step::reaches_horizon": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+    "proof::laws::a_beacon_reaches_its_horizon": "verification/verus/beacon_step/laws.rs",
+    "proof::laws::a_horizon_that_may_have_passed_is_not_dropped": "verification/verus/beacon_step/laws.rs",
+    "proof::laws::the_recorded_bound_reaches_the_horizon": "verification/verus/beacon_step/laws.rs"
+  },
+  "controls": {
+    "a_beacon_repeats_the_bound": {
+      "defect": "A Beacon is appended that witnesses nothing new.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "    floor < lower && lower < i64::MAX - 1",
+          "replace": "    floor <= lower && lower < i64::MAX - 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "function": "moves_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncertain_horizon_is_dropped": {
+      "defect": "A horizon inside the keepers' interval is answered as not due.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "if horizon <= upper { HorizonStep::RetrySoon } else",
+          "replace": "if horizon < lower { HorizonStep::RetrySoon } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "function": "horizon_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unwitnessed_head_reaches": {
+      "defect": "A head that witnessed no time reaches every horizon.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "        None => false,",
+          "replace": "        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "function": "reaches_horizon",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_served_reader_asks": {
+      "defect": "A Beacon is appended for a reader whose version is already there.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "find": "    after <= top && top < through\n}",
+          "replace": "    after <= top\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/beacon_step.rs",
+          "function": "asks_owner_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

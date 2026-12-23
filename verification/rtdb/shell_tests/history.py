@@ -4001,7 +4001,7 @@ class HistoryShellTests(ShellCase):
         )
         for law, original, mutant in (
             ("A reported idle time advances the HeadWitness and the current line time",
-             "if projection.lower <= head_floor || projection.lower >= Timestamp(i64::MAX - 1)", "if projection.lower < head_floor"),
+             "if !moves_witness(floor.0, projection.lower.0) { return Ok(None); }", "let _ = floor;"),
             ("the Beacon verifies its fresh segment round and the maximum of the signed minima",
              "if !fresh.check(genesis, at, verifier)", "if false"),
             ("the Beacon verifies its fresh segment round and the maximum of the signed minima",

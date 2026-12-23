@@ -1,3 +1,4 @@
+mod beacon_step;
 mod confirmed;
 mod cut_action;
 mod cut_attempt;
@@ -15,6 +16,7 @@ mod submission_time;
 mod turns;
 mod witness_time;
 
+use beacon_step::{HorizonStep, asks_owner_time, horizon_step, moves_witness, reaches_horizon};
 use cut_action::{CutAction, CutEvent, CutPhase, CutSubmissionKind};
 use cut_attempt::{CheckpointWork, CutIntake, checkpoint_intake, closes_intake};
 use decisions::resolve_prefetched;
@@ -3499,72 +3501,90 @@ impl Writes<'_> {
             .and_then(|head| head.witnessed_lo()))
     }
 
-    async fn ensure_horizon_published(
-        &mut self,
-        epoch: AppendAuthority,
-        horizon: Timestamp,
-    ) -> Result<Option<ReceiptWitness>> {
-        if !self.database.require_prefix()?.transactions.head().meta.witnessed_lo().is_some_and(|lo| lo >= horizon) {
-            return Ok(None);
-        }
-        if self.published_witnessed_lo()?.is_some_and(|lo| lo >= horizon) {
-            return Ok(Some(ReceiptWitness::NotDue));
-        }
-        let mut flush = self.database.settled_flush(epoch)?;
-        while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
-        let published_at = flush.publish_current_root(epoch).await?;
-        let at = self.database.require_prefix()?.stream.version(published_at)?;
-        if self.published_witnessed_lo()?.is_some_and(|lo| lo >= horizon) {
-            Ok(Some(ReceiptWitness::Advanced(at)))
-        } else {
-            Ok(Some(ReceiptWitness::RetrySoon))
-        }
+    fn committed_reaches(&self, horizon: Timestamp) -> Result<bool> {
+        let lo = self.database.require_prefix()?.transactions.head().meta.witnessed_lo();
+        Ok(reaches_horizon(lo.map(|lo| lo.0), horizon.0))
     }
 
-    async fn advance_idle_owner_time(&mut self, after: Version, through: Version) -> Result<Option<Version>> {
-        self.database.refresh_for_write().await?;
-        let epoch = self.database.settled_prefix()?.authority;
-        let state = self.database.require_prefix()?;
-        let top = state.stream.version(state.head)?;
-        if after > top || through <= top {
-            return Ok(None);
-        }
-        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
-        const IDLE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
-        if self.database.options.monotonic.now() - writer.idle_since < IDLE_INTERVAL {
-            return Ok(None);
-        }
+    fn published_reaches(&self, horizon: Timestamp) -> Result<bool> {
+        Ok(reaches_horizon(self.published_witnessed_lo()?.map(|lo| lo.0), horizon.0))
+    }
+
+    /// Flushes every live row and publishes a root at the head.
+    async fn publish_head(&mut self, epoch: AppendAuthority) -> Result<Lsn> {
+        let mut flush = self.database.settled_flush(epoch)?;
+        while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
+        flush.publish_current_root(epoch).await
+    }
+
+    /// Asks the keepers for the time, and refuses where another writer took the seat before they answered.
+    async fn sample_under(&mut self, epoch: AppendAuthority) -> Result<rtdb_log::segment_log::IdleTimeSample> {
         let sample = self.database.db_log.sample_idle_time().await?;
-        if self.database.settled_prefix()?.authority.epoch != epoch.epoch {
-            return Err(no_writer());
-        }
-        let state = self.database.require_prefix()?;
-        let top = state.stream.version(state.head)?;
-        if after > top || through <= top {
-            return Ok(None);
-        }
-        let head = state.transactions.head();
-        let head_floor = head.meta.witnessed_lo().unwrap_or(Timestamp::MIN).max(head.cut().system_time);
-        let projection = self.database.db_log.project_idle_beacon(&sample)?;
-        if projection.lower <= head_floor || projection.lower >= Timestamp(i64::MAX - 1) {
-            return Ok(None);
-        }
+        self.database.require_settled_epoch(epoch)?;
+        Ok(sample)
+    }
+
+    /// The latest time that the committed head witnesses.
+    fn head_floor(&self) -> Result<Timestamp> {
+        let head = self.database.require_prefix()?.transactions.head();
+        Ok(head.meta.witnessed_lo().unwrap_or(Timestamp::MIN).max(head.cut().system_time))
+    }
+
+    /// Appends a Beacon that witnesses a time above `floor` and answers its version, or `None` where a clock bound that
+    /// was raised meanwhile superseded the sample.
+    async fn append_idle_beacon(
+        &mut self, epoch: AppendAuthority, sample: rtdb_log::segment_log::IdleTimeSample, floor: Timestamp,
+    ) -> Result<Option<Version>> {
         let mut write = self.reserve_control(epoch, Record::Beacon)?;
         let at = write.version;
-        write.idle_time = Some(sample.with_min_strict_floor(head_floor));
+        write.idle_time = Some(sample.with_min_strict_floor(floor));
         match self.commit_one(epoch, write).await {
             Ok(_) => {}
             Err(error) if error.code == rtdb_log::errors::IDLE_BEACON_SUPERSEDED => return Ok(None),
             Err(error) => return Err(error),
         }
         self.database.seat.phase.writer_mut().ok_or_else(no_writer)?.idle_since = self.database.options.monotonic.now();
+        Ok(Some(at))
+    }
+
+    async fn ensure_horizon_published(
+        &mut self,
+        epoch: AppendAuthority,
+        horizon: Timestamp,
+    ) -> Result<Option<ReceiptWitness>> {
+        if !self.committed_reaches(horizon)? { return Ok(None); }
+        if self.published_reaches(horizon)? { return Ok(Some(ReceiptWitness::NotDue)); }
+        let published_at = self.publish_head(epoch).await?;
+        let at = self.database.require_prefix()?.stream.version(published_at)?;
+        Ok(Some(if self.published_reaches(horizon)? { ReceiptWitness::Advanced(at) } else { ReceiptWitness::RetrySoon }))
+    }
+
+    /// Whether a reader at `after` that waits for `through` needs one more record on the head.
+    fn asks_owner_time(&self, after: Version, through: Version) -> Result<bool> {
+        let state = self.database.require_prefix()?;
+        Ok(asks_owner_time(after.0, state.stream.version(state.head)?.0, through.0))
+    }
+
+    async fn advance_idle_owner_time(&mut self, after: Version, through: Version) -> Result<Option<Version>> {
+        self.database.refresh_for_write().await?;
+        let epoch = self.database.settled_prefix()?.authority;
+        if !self.asks_owner_time(after, through)? { return Ok(None); }
+        let writer = self.database.seat.phase.writer().ok_or_else(no_writer)?;
+        const IDLE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1);
+        if self.database.options.monotonic.now() - writer.idle_since < IDLE_INTERVAL {
+            return Ok(None);
+        }
+        let sample = self.sample_under(epoch).await?;
+        if !self.asks_owner_time(after, through)? { return Ok(None); }
+        let floor = self.head_floor()?;
+        let projection = self.database.db_log.project_idle_beacon(&sample)?;
+        if !moves_witness(floor.0, projection.lower.0) { return Ok(None); }
+        let Some(at) = self.append_idle_beacon(epoch, sample, floor).await? else { return Ok(None) };
 
         // Declared loss starts at a checkpoint even if no keeper can supply the committed log tail.
-        let mut flush = self.database.settled_flush(epoch)?;
-        while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
-        flush.publish_current_root(epoch).await?;
+        self.publish_head(epoch).await?;
         let committed_lo = self.database.require_prefix()?.transactions.head().meta.witnessed_lo();
-        Ok(committed_lo.is_some_and(|lo| lo > head_floor).then_some(at))
+        Ok(committed_lo.is_some_and(|lo| lo > floor).then_some(at))
     }
 
     async fn advance_receipt_witness(&mut self, horizon: Timestamp) -> Result<ReceiptWitness> {
@@ -3573,47 +3593,21 @@ impl Writes<'_> {
         if let Some(outcome) = self.ensure_horizon_published(epoch, horizon).await? {
             return Ok(outcome);
         }
-        let sample = self.database.db_log.sample_idle_time().await?;
-        if self.database.settled_prefix()?.authority.epoch != epoch.epoch {
-            return Err(no_writer());
-        }
+        let sample = self.sample_under(epoch).await?;
         if let Some(outcome) = self.ensure_horizon_published(epoch, horizon).await? {
             return Ok(outcome);
         }
-        let head = self.database.require_prefix()?.transactions.head();
-        let head_floor = head.meta.witnessed_lo().unwrap_or(Timestamp::MIN).max(head.cut().system_time);
+        let floor = self.head_floor()?;
         let projection = self.database.db_log.project_idle_beacon(&sample)?;
-        if projection.lower >= Timestamp(i64::MAX - 1) {
-            return Ok(ReceiptWitness::NotDue);
+        match horizon_step(horizon.0, floor.0, projection.lower.0, projection.upper.0) {
+            HorizonStep::Append => {}
+            HorizonStep::RetrySoon => return Ok(ReceiptWitness::RetrySoon),
+            HorizonStep::NotDue => return Ok(ReceiptWitness::NotDue),
         }
-        if projection.lower < horizon || projection.lower <= head_floor {
-            return Ok(if projection.upper >= horizon {
-                ReceiptWitness::RetrySoon
-            } else {
-                ReceiptWitness::NotDue
-            });
-        }
-        let mut write = self.reserve_control(epoch, Record::Beacon)?;
-        let at = write.version;
-        write.idle_time = Some(sample.with_min_strict_floor(head_floor));
-        match self.commit_one(epoch, write).await {
-            Ok(_) => {}
-            Err(error) if error.code == rtdb_log::errors::IDLE_BEACON_SUPERSEDED => {
-                return Ok(ReceiptWitness::RetrySoon);
-            }
-            Err(error) => return Err(error),
-        }
-        self.database.seat.phase.writer_mut().ok_or_else(no_writer)?.idle_since = self.database.options.monotonic.now();
-        let mut flush = self.database.settled_flush(epoch)?;
-        while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
-        flush.publish_current_root(epoch).await?;
-        let committed_ok = self.database.require_prefix()?.transactions.head().meta.witnessed_lo().is_some_and(|lo| lo >= horizon);
-        let published_ok = self.published_witnessed_lo()?.is_some_and(|lo| lo >= horizon);
-        if committed_ok && published_ok {
-            Ok(ReceiptWitness::Advanced(at))
-        } else {
-            Ok(ReceiptWitness::RetrySoon)
-        }
+        let Some(at) = self.append_idle_beacon(epoch, sample, floor).await? else { return Ok(ReceiptWitness::RetrySoon) };
+        self.publish_head(epoch).await?;
+        let (committed_ok, published_ok) = (self.committed_reaches(horizon)?, self.published_reaches(horizon)?);
+        Ok(if committed_ok && published_ok { ReceiptWitness::Advanced(at) } else { ReceiptWitness::RetrySoon })
     }
 
     pub(super) async fn append_genesis(
