@@ -18,6 +18,7 @@ use rtdb_value::{
     coord::{Cut, DatabaseId, LogCut, LogId, TimedCut, Version},
     error::{Anomaly, IncorrectKind, Kind, Overload},
     labels::{DecisionVisibility, ReaderScope, RowAccess, Visibility},
+    order_time::OrderTime,
     timestamp::Timestamp,
     unit_digest::UnitDigest,
 };
@@ -106,6 +107,9 @@ pub struct ReadOptions {
 /// A finished read and its authenticated witnesses, in query order.
 pub struct MemoryRead {
     pub cut: TimedCut,
+    /// The time at which the caller judges expiry over this answer ([`MemoryDatabase::order_time`]), where `cut` holds the
+    /// time of the data.
+    pub order_time: Option<OrderTime>,
     pub result: ReadResult,
     pub witnesses: Vec<Option<Vec<u8>>>,
     pub recorded_answers: Vec<Option<AnswerObservation>>,
@@ -1029,6 +1033,10 @@ impl MemoryDatabase {
     }
 
     pub fn cut(&self) -> TimedCut { self.timed_cut(self.head, &self.state) }
+
+    /// The order time of this head: no entry of the retained history is later, those that a restore took back included.
+    /// No later cut takes an earlier time, a restore marker included. `None` where no entry has a time.
+    pub fn order_time(&self) -> Option<OrderTime> { self.state.time.map(OrderTime::of_head) }
 
     /// Projects the global register from the same retained state that answers row reads.
     pub fn global_generations_at(

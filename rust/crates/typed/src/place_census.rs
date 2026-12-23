@@ -11,6 +11,7 @@ use rtdb_value::{
     id::TableRef,
     index_key::KeyRange,
     labels::{ReaderScope, RowAccess},
+    order_time::OrderTime,
     timestamp::Timestamp,
 };
 use sha2::{Digest, Sha256};
@@ -53,6 +54,8 @@ pub struct Page {
 /// One sealed occupancy page and the evidence of the owners and masks that produced it.
 pub struct ObservedPage {
     pub page: Page,
+    /// The order time of the head that produced the page, where `page.cut` holds the time of the data.
+    pub order_time: Option<OrderTime>,
     pub custody_edep: Option<u64>,
 }
 

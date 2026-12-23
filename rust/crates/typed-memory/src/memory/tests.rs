@@ -7955,6 +7955,23 @@ fn embedded_basis_fork_and_restore_agree_on_surviving_restore_endpoints() {
 }
 
 #[test]
+fn an_embedded_read_reports_the_order_time_of_its_head_at_every_cut() {
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    assert_eq!(db.order_time(), None);
+    apply(&mut db, 10, vec![definition()]);
+    let kept = db.cut();
+    apply(&mut db, 20, vec![put(1, "undone", b"unit/one")]);
+    let times = |db: &MemoryDatabase, at| {
+        let read = complete(db.read(&[], Some(at), &ReaderScope::Unrestricted, 1 << 20, Timestamp(5), None)).unwrap();
+        (read.cut.system_time, read.order_time.map(|time| time.timestamp()))
+    };
+
+    assert_eq!(times(&db, kept.basis.position()), (Timestamp(10), Some(Timestamp(20))));
+    db.restore(kept.basis.position(), Timestamp(21)).unwrap();
+    assert_eq!(times(&db, kept.basis.position()), (Timestamp(10), Some(Timestamp(21))));
+}
+
+#[test]
 fn memory_reclaim_honors_witnessed_expiry_and_linked_fork_birth() {
     use rtdb_history::history_pin::FeedPinRequest;
 

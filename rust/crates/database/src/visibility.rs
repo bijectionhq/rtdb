@@ -57,7 +57,7 @@ pub async fn admit_scoped(
     if let Some(id) = hold {
         check_hold(head, storage, labels, receipt_namespace, id, now, raw, basis).await?;
     }
-    Ok((HeldRead::from(admitted), ReadCut { basis, ..raw }, raw.basis))
+    Ok((HeldRead::from(admitted), raw.projected_at(basis), raw.basis))
 }
 
 pub async fn check_hold(

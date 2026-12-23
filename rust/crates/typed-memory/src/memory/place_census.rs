@@ -81,7 +81,7 @@ impl MemoryDatabase {
                 sealer.seal::<DerivedReadToken>(0, &self.key, &bytes).map(|seal| seal.into_bytes())
             })),
         ).await?;
-        Ok(ObservedPage { page, custody_edep: report.evidence().cover })
+        Ok(ObservedPage { page, order_time: self.order_time(), custody_edep: report.evidence().cover })
     }
 
     fn census_hold(&self, name: String) -> Result<PlaceCensusHold> {

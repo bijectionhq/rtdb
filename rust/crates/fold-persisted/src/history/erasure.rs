@@ -786,7 +786,7 @@ mod tests {
         let at = |position| Cut { basis: Basis::new(INC, position), system_time: Timestamp(position as i64) };
         let deadline = Timestamp(5000);
         for position in 1..=1024 { history.record(at(position), deadline); }
-        let held = crate::read::ReadCut::row_fold(at(1024));
+        let held = at(1024);
         let next = at(1025);
         assert!(history.erases_above(held.basis.position())?.is_empty());
         history.record(next, deadline);

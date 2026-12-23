@@ -105,7 +105,7 @@ pub(crate) async fn page(
         |cursor| async move { tokens.seal_place_census_cursor(&cursor).await },
         |evidence| async move { tokens.seal_witness(&evidence).await?.ok_or_else(DerivedReadToken::invalid) },
     ).await?;
-    Ok(ObservedPage { page, custody_edep: report.evidence().cover })
+    Ok(ObservedPage { page, order_time: head.order_time(cut), custody_edep: report.evidence().cover })
 }
 
 #[test]

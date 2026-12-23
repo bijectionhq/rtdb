@@ -400,6 +400,7 @@ impl NativeService {
         let trailer = proto::QueryTrailer {
             basis: Some(page.basis.into()),
             system_time_micros: cut.0,
+            order_time_micros: read_cut.order_time().map(|time| time.as_micros()),
             ..Default::default()
         };
         Ok(OpenedQuery {
@@ -591,6 +592,7 @@ impl NativeService {
             next: None,
             applied_position,
             ranked_ivf: None,
+            order_time_micros: view_cut.order_time().filter(|_| disclose_progress).map(|time| time.as_micros()),
         };
         let labels = admitted.scope().map(|scope| scope.labels.clone());
         Ok(OpenedQuery {

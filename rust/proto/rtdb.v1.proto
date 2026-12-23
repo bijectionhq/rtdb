@@ -125,12 +125,17 @@ message QueryTrailer {
   reserved 5, 6, 7, 9;
   reserved "receiver_clock", "follower_progress";
   Basis basis = 1;
+  // The time of the data at basis. An in-place restore takes it back to the time of the cut it restored.
   sint64 system_time_micros = 2;
   Claim claim = 3;
   optional bytes next = 4;
   // Compare positions only within the same database id and branch.
   optional uint64 applied_position = 8;
   RankedIvfResult ranked_ivf = 10;
+  // The time at which to judge expiry over this answer: the order time of the head that answered, never below
+  // system_time_micros. No batch that head has applied is later, those that an in-place restore took back included.
+  // Absent where the head has recorded no time yet, and for a reader restricted by row labels, who is told no progress.
+  optional sint64 order_time_micros = 11;
 }
 message QueryFrame {
   oneof frame {

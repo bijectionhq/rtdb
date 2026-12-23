@@ -660,6 +660,7 @@ pub async fn typed_read_page(
         witnessed_lo_micros: read.witnessed_lo.map(|lower| lower.0),
         witnessed_hi_micros: None,
         signed_cut: None,
+        order_time_micros: read.order_time.map(|time| time.as_micros()),
     })
 }
 

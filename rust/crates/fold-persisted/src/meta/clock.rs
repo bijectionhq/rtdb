@@ -29,6 +29,14 @@ verus! {
             },
         }
     }
+
+    /// The order time that a read's cut carries (Lean `WriterClock.readOrder`).
+    // lean-link: batch_clock = RTDB.System.Compose.WriterClock.readOrder
+    pub(super) open spec fn read_order(
+        recorded: Option<i64>, head: Option<i64>, witness: Option<i64>, restore: Option<i64>, moment: Option<i64>,
+    ) -> Option<i64> {
+        later(later(later(later(head, witness), restore), moment), recorded)
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -77,6 +85,26 @@ pub(super) fn grant_predecessor(
     predecessor(latest(decision, erased), witness, restore)
 }
 
+/// The order time of a read whose data has the time `recorded`, from the clocks of the head that answers it: the time of
+/// its newest batch, its folded witness, its last restore and its census moment. A restore lowers none of them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        bound(out) >= bound(recorded),
+        bound(out) >= bound(head),
+        bound(out) >= bound(witness),
+        bound(out) >= bound(restore),
+        bound(out) >= bound(moment),
+        out == recorded || out == head || out == witness || out == restore || out == moment,
+        micros(out) == read_order(micros(recorded), micros(head), micros(witness), micros(restore), micros(moment)),
+))]
+pub(super) fn order_time(
+    recorded: Option<Timestamp>, head: Option<Timestamp>, witness: Option<Timestamp>, restore: Option<Timestamp>,
+    moment: Option<Timestamp>,
+) -> Option<Timestamp> {
+    let ordered = latest(predecessor(head, witness, restore), moment);
+    latest(ordered, recorded)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,6 +117,18 @@ mod tests {
         assert_eq!(grant_predecessor(None, erased, decision, decision), erased);
         assert_eq!(grant_predecessor(erased, decision, None, None), erased);
         assert_eq!(grant_predecessor(decision, None, None, None), decision);
+    }
+
+    /// Negative control: the restored data time alone is 10, below the batch at 20 that the restore took back.
+    #[test]
+    fn a_read_takes_the_latest_clock_of_its_head_and_never_less_than_its_data_time() {
+        let (restored, undone) = (Some(Timestamp(10)), Some(Timestamp(20)));
+        assert_eq!(order_time(restored, undone, None, None, None), undone);
+        assert_eq!(order_time(undone, restored, None, None, None), undone);
+        assert_eq!(order_time(restored, restored, undone, None, None), undone);
+        assert_eq!(order_time(restored, restored, None, undone, None), undone);
+        assert_eq!(order_time(restored, restored, None, None, undone), undone);
+        assert_eq!(order_time(None, None, None, None, None), None);
     }
 
     #[test]

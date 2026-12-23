@@ -24,8 +24,8 @@
         "rust/crates/fold-persisted/src/meta/fold_meta.rs"
       ],
       "require": {
-        "A later grant includes the durable folded HeadWitness": "super::clock::predecessor\\(decision, self\\.witnessed_lo\\(\\), self\\.last_restore_commit\\(\\)\\)",
-        "Publication adds the census to every ordered clock": "self\\.ordering_predecessor\\(Some\\(self\\.head\\(\\)\\.system_time\\)\\)\\s*\\.unwrap_or\\(Timestamp::MIN\\)\\.max\\(self\\.census_fold\\(\\)\\.moment_time\\(\\)\\)"
+        "A later grant includes the durable folded HeadWitness": "super::clock::grant_predecessor\\(decision, erased, self\\.witnessed_lo\\(\\), self\\.last_restore_commit\\(\\)\\)",
+        "Publication adds the census to every ordered clock": "self\\.read_order_time\\(None\\)\\.map_or\\(Timestamp::MIN, OrderTime::timestamp\\)[\\s\\S]*?super::clock::order_time\\(\\s*recorded, known\\(self\\.head\\(\\)\\.system_time\\), self\\.witnessed_lo\\(\\), self\\.last_restore_commit\\(\\),\\s*known\\(self\\.census_fold\\(\\)\\.moment_time\\(\\)\\),\\s*\\)\\.map\\(OrderTime::of_head\\)"
       }
     },
     {

@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 pub(crate) type Map<K, V> = imbl::OrdMap<K, V>;
 
 use {
-    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
+    rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, ordered::StructFields, order_time::OrderTime, timestamp::Timestamp, value::Value, coord::Version, coord::Cut as Basis},
     rtdb_catalog::publish::ForkEdge, rtdb_value::coord::EraseBy, rtdb_keys::names::LineageId,
 };
 use rtdb_fold_core::ancestry::Ancestor;
@@ -361,12 +361,6 @@ impl DbHead {
 
     pub fn census_fold(&self) -> &crate::census::CensusFold { self.index.live.census() }
 
-    /// The latest clock of this durable prefix and `decision`, which may be speculative.
-    /// Private: a grant also follows the erases it reads under, so it takes [`Self::grant_predecessor`].
-    fn ordering_predecessor(&self, decision: Option<Timestamp>) -> Option<Timestamp> {
-        super::clock::predecessor(decision, self.witnessed_lo(), self.last_restore_commit())
-    }
-
     /// Strict predecessor of a grant that also reads under erases inherited through `erased`.
     pub fn grant_predecessor(&self, decision: Option<Timestamp>, erased: Option<Timestamp>) -> Option<Timestamp> {
         super::clock::grant_predecessor(decision, erased, self.witnessed_lo(), self.last_restore_commit())
@@ -374,8 +368,17 @@ impl DbHead {
 
     /// Time known from the accepted prefix, including its timed metadata, restore and idle records.
     pub fn publication_order_time(&self) -> Timestamp {
-        self.ordering_predecessor(Some(self.head().system_time))
-            .unwrap_or(Timestamp::MIN).max(self.census_fold().moment_time())
+        self.read_order_time(None).map_or(Timestamp::MIN, OrderTime::timestamp)
+    }
+
+    /// The order time of a read that this head answers, whose data has the time `recorded`. A client judges expiry at it.
+    /// `None` where no clock has been recorded yet.
+    pub fn read_order_time(&self, recorded: Option<Timestamp>) -> Option<OrderTime> {
+        let known = |time: Timestamp| (time != Timestamp::MIN).then_some(time);
+        super::clock::order_time(
+            recorded, known(self.head().system_time), self.witnessed_lo(), self.last_restore_commit(),
+            known(self.census_fold().moment_time()),
+        ).map(OrderTime::of_head)
     }
 
     pub fn census_fold_mut(&mut self) -> &mut crate::census::CensusFold { self.index_mut().live.census_mut() }

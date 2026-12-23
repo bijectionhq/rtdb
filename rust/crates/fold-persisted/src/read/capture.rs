@@ -191,7 +191,7 @@ fn temporal_basis_for(cut: Option<Timestamp>, seen: Option<Timestamp>) -> Result
 /// the snapshot's transaction basis and cap.
 pub fn temporal_basis_for_read(read: &Read) -> Result<TemporalBasis> {
     let cut = read.cut();
-    let seen = ReadCut::row_fold(read.head().cut());
+    let seen = ReadCut::row_fold(read.head(), read.head().cut());
     if read.snapshot().has_overlays() && let Some(top) = read.snapshot().tx_basis() {
         let time = top.system_time;
         return temporal_basis_for(Some(time), seen.recorded_time);
@@ -225,8 +225,10 @@ impl AdmittedCut {
     pub fn from_basis(
         opened: rtdb_history::basis::OpenedBasis<&HeadState>, cap: Option<Timestamp>,
     ) -> Result<Self> {
-        let cut = ReadCut { basis: opened.cut(), recorded_time: opened.recorded_time() };
-        Self::new(opened.into_coverage().clone(), cut, cap)
+        let (basis, recorded_time) = (opened.cut(), opened.recorded_time());
+        let head = opened.into_coverage().clone();
+        let cut = ReadCut::answered_by(&head, basis, recorded_time);
+        Self::new(head, cut, cap)
     }
 
     /// Admits a selected cut against `head`, enforcing floor and restore checks before consumption.
@@ -239,7 +241,7 @@ impl AdmittedCut {
     }
 
     fn new(head: HeadState, cut: ReadCut, cap: Option<Timestamp>) -> Result<Self> {
-        let basis = temporal_basis_for(cut.recorded_time, ReadCut::row_fold(head.cut()).recorded_time)?;
+        let basis = temporal_basis_for(cut.recorded_time, ReadCut::row_fold(&head, head.cut()).recorded_time)?;
         Ok(Self { head, selected: cut.basis, basis, cap })
     }
 
@@ -248,7 +250,7 @@ impl AdmittedCut {
     }
 
     pub fn cut(&self) -> ReadCut {
-        ReadCut { basis: self.selected, recorded_time: self.basis.cut() }
+        ReadCut::answered_by(&self.head, self.selected, self.basis.cut())
     }
 
     pub fn basis(&self) -> TemporalBasis {
@@ -563,7 +565,7 @@ mod tests {
     #[test]
     fn admitted_cut_and_database_capture_construct_at_genesis() {
         let (head, storage) = empty_head();
-        let cut = ReadCut::row_fold(head.cut());
+        let cut = ReadCut::row_fold(&head, head.cut());
         let admitted = AdmittedCut::from_head(head.clone(), cut, None).unwrap();
         assert_eq!(admitted.cut(), cut);
         assert_eq!(admitted.basis().cut(), None);
@@ -589,6 +591,7 @@ mod tests {
             for capture in [unloaded, opened] {
                 assert_eq!(capture.cut().basis.version(), Version(2));
                 assert_eq!(capture.cut().recorded_time, None);
+                assert_eq!(capture.cut().order_time(), None);
                 assert_eq!(capture.basis().cut(), None);
                 let snapshot = capture.read().snapshot();
                 assert_eq!(snapshot.tx_basis(), None);
@@ -601,6 +604,50 @@ mod tests {
             snapshot.with_system_time_cap(Some(Timestamp(100))).unwrap_err().code,
             crate::errors::FUTURE_READ_BASIS,
         );
+        Ok(())
+    }
+
+    /// Negative control: the recorded time at the restore marker is 10, below the batch at 20 that a client may have seen.
+    #[tokio::test]
+    async fn a_restore_lowers_the_recorded_time_and_not_the_order_time() -> Result<()> {
+        use rtdb_value::order_time::OrderTime;
+
+        let (head, storage) = empty_head();
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let state = crate::PartitionState::empty(Default::default(), head.snapshot().lineage_keys().clone())?;
+        let mut meta = head.meta.as_ref().clone();
+        for (version, time) in [(2, Timestamp(10)), (3, Timestamp(20))] {
+            let tx = TransactionKey { tx_id: TxId(version as i64), system_time: time };
+            let buffer = TransactionBuffer::new(state.snapshot(), tx, Arc::clone(&memory))?;
+            state.apply(&buffer.stage()?)?;
+            meta = meta.advance(Cut { basis: rtdb_value::coord::Cut { version: Version(version), ..head.cut().basis }, system_time: time })?;
+        }
+        let snapshot = state.snapshot().with_system_time_cap(None)?;
+        let head = head.with_snapshot(snapshot);
+        let restore = |marker_commit| crate::history::restore::Restore {
+            position: 2, cap: Timestamp(10), marker_commit, at: 4, through: 3,
+            root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+        };
+        let before = head.clone().with_meta(Arc::new(meta.clone())).with_applied_version(Version(3));
+        let restored = |marker_commit| -> Result<HeadState> {
+            Ok(head.clone().with_meta(Arc::new(meta.restored(restore(marker_commit))?)).with_applied_version(Version(4)))
+        };
+        for (head, version, recorded, order) in [
+            (before.clone(), 1, None, 20),
+            (before.clone(), 2, Some(10), 20),
+            (before, 3, Some(20), 20),
+            (restored(None)?, 2, Some(10), 20),
+            (restored(None)?, 4, Some(10), 20),
+            (restored(Some(Timestamp(30)))?, 4, Some(10), 30),
+        ] {
+            let opened = open_basis(
+                &head, &storage, head.basis_head(), BasisRequest::Exact(Version(version)), Version(0),
+                head.catalog().fold().read_floor(), None, &head,
+            ).await?;
+            let cut = AdmittedCut::from_basis(opened, None)?.cut();
+            assert_eq!((cut.basis.version(), cut.recorded_time), (Version(version), recorded.map(Timestamp)));
+            assert_eq!(cut.order_time().map(OrderTime::timestamp), Some(Timestamp(order)));
+        }
         Ok(())
     }
 
@@ -654,7 +701,7 @@ mod tests {
     #[tokio::test]
     async fn an_admitted_read_binds_unloaded_and_opens_only_its_statement_tables() {
         let (head, storage) = empty_head();
-        let cut = ReadCut::row_fold(head.cut());
+        let cut = ReadCut::row_fold(&head, head.cut());
         let admitted = AdmittedCut::from_head(head, cut, None).unwrap();
         assert_eq!(admitted.cut(), cut);
         let unloaded = admitted.unloaded(Arc::clone(&storage)).unwrap();

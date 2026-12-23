@@ -239,6 +239,10 @@ Version admission precedes time admission for tied instants.
 A missing manifest key under live coverage is a fault, while release of the last session root, session termination and a replacement database incarnation have distinct refusal paths.
 A primary SQL scan takes its label declaration and committed assertions from the captured version, while continuing to apply admitted erases.
 History selects the applied Home version and supplies its recorded data time as an option.
+`ReadCut::order_time` stands beside it: the latest clock of the head that answers (`DbHead::read_order_time`), never below the recorded time.
+A client judges expiry at the later of it and its own clock, because an in-place restore lowers the recorded time and not the order time.
+It is computed from registers that the head image already holds, so a reopened head answers the same time.
+`ReadPage`, `PlaceCensusReply` and the native `QueryTrailer` carry it as `order_time_micros`, and the embedded store as `MemoryRead::order_time`.
 `HeldRead` passes the same `AdmittedCut` through the session to `DatabaseSnapshot::admitted` for binding and `opened` for statement execution.
 `HeadState::make_resident` replaces the snapshot through `with_snapshot`, preserving the captured metadata even if a writer has advanced.
 `read_prefix` derives `RowPrefix::Whole` at or above that metadata's row-fold version on each committed open.

@@ -1303,8 +1303,8 @@ class ProtocolsShellTests(ShellCase):
             ("Ok(Verdict::Embedded)",))
         self.check_rejected_replacements(
             "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
-            "Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded })",
-            ("Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::SingleLog(Box::new(todo!())) })",))
+            "Ok(MemoryRead { cut, order_time: self.order_time(), result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded })",
+            ("Ok(MemoryRead { cut, order_time: self.order_time(), result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::SingleLog(Box::new(todo!())) })",))
         self.check_rejected_replacements(
             "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
             "custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded,",

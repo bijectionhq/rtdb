@@ -18,7 +18,7 @@ pub use capture::{AdmittedCut, CapturePins, DatabaseCapture, HeldOwner, OwnerPin
 
 use std::{ops::Deref, sync::Arc};
 
-use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{coord::{Cut, TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, order_time::OrderTime, timestamp::Timestamp};
 
 use crate::HeadState;
 use crate::live::TransactionBuffer;
@@ -43,14 +43,29 @@ pub struct Read {
     cut: ReadCut,
 }
 
-/// A selected log cut and the recorded data time of that prefix.
+/// A selected log cut, the recorded data time of that prefix, and the order time of the head that answers the read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadCut {
     pub basis: Cut,
+    /// The time of the data. An in-place restore takes it back to the time of the restored cut.
     pub recorded_time: Option<Timestamp>,
+    /// Only a head supplies it.
+    order_time: Option<OrderTime>,
 }
 
 impl ReadCut {
+    /// The cut `basis`, whose data has the time `recorded_time`, as `head` answers it.
+    pub fn answered_by(head: &HeadState, basis: Cut, recorded_time: Option<Timestamp>) -> Self {
+        Self { basis, recorded_time, order_time: head.meta.read_order_time(recorded_time) }
+    }
+
+    /// The time at which a client judges expiry over the answer: never below [`Self::recorded_time`], nor below any batch
+    /// the head has applied, one that a restore took back included. Absent only where the head has recorded no clock.
+    pub fn order_time(self) -> Option<OrderTime> { self.order_time }
+
+    /// The same answer under the position that a label projection names for it.
+    pub fn projected_at(self, basis: Cut) -> Self { Self { basis, ..self } }
+
     /// Session progress is measured on the durable prefix even for a private overlay.
     pub fn require_floor(self, floor: Cut) -> Result<()> {
         if floor.database_id() != self.basis.database_id()
@@ -65,9 +80,9 @@ impl ReadCut {
         self.recorded_time.map(|system_time| TimedCut { basis: self.basis, system_time })
     }
 
-    /// Reads the time from the fold's stored frontier.
-    pub fn row_fold(cut: TimedCut) -> Self {
-        Self { basis: cut.basis, recorded_time: (cut.system_time != Timestamp::MIN).then_some(cut.system_time) }
+    /// `cut` as `head` answers it, with its time read as the fold's stored frontier holds it.
+    pub fn row_fold(head: &HeadState, cut: TimedCut) -> Self {
+        Self::answered_by(head, cut.basis, (cut.system_time != Timestamp::MIN).then_some(cut.system_time))
     }
 }
 
@@ -90,8 +105,9 @@ impl RowPrefix {
 
 /// Reads `root`, and `suffix` above it, at `cut`.
 /// A read over a suffix reads at its top, so `cut` is then the root's head.
+/// Its cut and order time are the root's: the suffix is not durable yet, and can be withdrawn.
 pub fn read(root: &HeadState, suffix: Option<Suffix<'_>>, cut: TimedCut) -> Result<Read> {
-    let selected = ReadCut::row_fold(cut);
+    let selected = ReadCut::row_fold(root, cut);
     check_read_floor(root, selected)?;
     if suffix.is_none() && cut != root.cut() {
         root.meta.check_not_undone(cut.basis.position())?;
@@ -329,7 +345,7 @@ fn check_read_floor(head: &HeadState, cut: ReadCut) -> Result<()> {
 /// Refuses `rtdb.adapter/cut-retired` for a cut the history floor of `root` has passed: the floor of [`read`], for
 /// evidence that names a cut and reads no row at it.
 pub fn require_retained_cut(root: &HeadState, cut: TimedCut) -> Result<()> {
-    check_read_floor(root, ReadCut::row_fold(cut)).map_err(|_| {
+    check_read_floor(root, ReadCut::row_fold(root, cut)).map_err(|_| {
         Anomaly::from_code(crate::errors::CUT_RETIRED, "The cut is below the history floor")
             .with_context("position", cut.basis.position().into())
             .with_context("system-time", cut.system_time.0.into())
@@ -434,9 +450,9 @@ mod tests {
         let root = root.with_meta(Arc::new(meta)).with_catalog(catalog);
 
         assert_eq!(read(&root, None, timed(1)).unwrap_err().code, crate::errors::CUT_RETIRED);
-        assert_eq!(AdmittedCut::from_head(root.clone(), ReadCut::row_fold(timed(1)), None).unwrap_err().code, crate::errors::CUT_RETIRED);
+        assert_eq!(AdmittedCut::from_head(root.clone(), ReadCut::row_fold(&root, timed(1)), None).unwrap_err().code, crate::errors::CUT_RETIRED);
         assert!(read(&root, None, timed(2)).is_ok());
-        assert!(AdmittedCut::from_head(root, ReadCut::row_fold(timed(2)), None).is_ok());
+        assert!(AdmittedCut::from_head(root.clone(), ReadCut::row_fold(&root, timed(2)), None).is_ok());
         Ok(())
     }
 

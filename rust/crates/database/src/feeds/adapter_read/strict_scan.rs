@@ -105,6 +105,7 @@ pub(crate) async fn read_strict_scan_at(
     Ok(AdapterRows {
         custody: None,
         witnessed_lo: head.witnessed_lo(),
+        order_time: head.order_time(cut),
         cut, incarnation: head.incarnation_at(version.0), local_sections: true, custody_edep: report.evidence().cover,
         register, answers, columnar_answers: BTreeMap::new(), recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, birth: None,
         read_bindings: vec![scan_binding(head, query, cut, *cells)?],

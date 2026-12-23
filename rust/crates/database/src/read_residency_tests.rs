@@ -80,7 +80,7 @@ async fn installed_head() -> HeadState {
 }
 
 fn admitted(head: HeadState) -> AdmittedCut {
-    let cut = ReadCut::row_fold(head.cut());
+    let cut = ReadCut::row_fold(&head, head.cut());
     AdmittedCut::from_head(head, cut, None).unwrap()
 }
 

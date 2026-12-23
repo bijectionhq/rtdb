@@ -29,7 +29,7 @@
         "rust/crates/typed-memory/src/memory/reads.rs"
       ],
       "require": {
-        "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)": "(?s)return Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+result,\\s+witnesses: vec!\\[None\\],\\s+recorded_answers: if options\\.omit_recorded_answers \\{ vec!\\[\\] \\} else \\{ vec!\\[None\\] \\},\\s+fuse_records: BTreeMap::new\\(\\),\\s+custody_edep: report\\.evidence\\(\\)\\.cover,\\s+evidence: CutEvidence::Embedded,?\\s+\\}\\);.*?Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+result,\\s+witnesses,\\s+recorded_answers,\\s+fuse_records,\\s+custody_edep: report\\.evidence\\(\\)\\.cover,\\s+evidence: CutEvidence::Embedded\\s+\\}\\)"
+        "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)": "(?s)return Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+order_time: self\\.order_time\\(\\),\\s+result,\\s+witnesses: vec!\\[None\\],\\s+recorded_answers: if options\\.omit_recorded_answers \\{ vec!\\[\\] \\} else \\{ vec!\\[None\\] \\},\\s+fuse_records: BTreeMap::new\\(\\),\\s+custody_edep: report\\.evidence\\(\\)\\.cover,\\s+evidence: CutEvidence::Embedded,?\\s+\\}\\);.*?Ok\\(MemoryRead\\s+\\{\\s+cut,\\s+order_time: self\\.order_time\\(\\),\\s+result,\\s+witnesses,\\s+recorded_answers,\\s+fuse_records,\\s+custody_edep: report\\.evidence\\(\\)\\.cover,\\s+evidence: CutEvidence::Embedded\\s+\\}\\)"
       }
     },
     {

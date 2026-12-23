@@ -20,14 +20,15 @@ time of the last batch in that history. Bijection takes both facts for its stora
   `Held::restored_to_its_end`). An in-place restore is such a slot: the log keeps the batches it undoes.
 * `reopened`: recovery and takeover. The head is the image of a prefix, and replay moves it to the time of each batch.
 
-Proved here: `Run.stamped`, `Run.clocked`, `order_time_clocked`, and `undone_is_later`, which says that the time of a prefix
+Proved here: `Run.stamped`, `Run.clocked`, `order_time_clocked`, `read_clocked`, and `undone_is_later`, which says that the time of a prefix
 does not bound the batches after it. A restored head answers a read with that earlier time (`trailing`), and the
 successor of a declared loss starts from it.
 
-Linked to production: `assign` (area `system_time`); `covers`, `later` and `trailing` (area `batch_clock`).
+Linked to production: `assign` (area `system_time`); `covers`, `later`, `readOrder` and `trailing` (area `batch_clock`).
 
 Read, not proved: that every batch frame is written through `for_cut` and `assigned`; that a stored head is read back
-with the time it was written with; and that replay folds every slot after its image.
+with the time it was written with; that replay folds every slot after its image; and that `DbHead::read_order_time` hands
+`clock::order_time` the clocks of the head that serves the read.
 -/
 
 namespace RTDB.System.Compose.WriterClock
@@ -222,8 +223,8 @@ theorem Run.clocked {h : List (Database.Slot V)} {held : Option Int} (run : Run 
   | none => exact False.elim covered
   | some clock => exact ⟨clock, rfl, covered⟩
 
-/-- `DbHead::publication_order_time` is `clock::predecessor` over the head's time, the folded witness and the last restore, so
-it bounds the last batch too. A restore does not lower it. -/
+/-- `DbHead::publication_order_time` is no earlier than `clock::predecessor` over the head's time, the folded witness and the
+last restore, so it bounds the last batch too. A restore does not lower it. -/
 theorem order_time_clocked {h : List (Database.Slot V)} {held : Option Int} (run : Run h held)
     (witness restore : Option Int) :
     ∀ g, (batchFrames h).getLast? = some g →
@@ -241,6 +242,38 @@ theorem order_time_clocked {h : List (Database.Slot V)} {held : Option Int} (run
     exact ⟨clock', rfl, covered⟩
 
 /-! ## The time a read answers -/
+
+/-- `clock::order_time`, the `ReadCut::order_time` of an answer whose data has the time `recorded`: the latest of that time and
+the clocks of the head that answers, which are its own time, its folded witness, its last restore and its census moment. -/
+def readOrder (recorded held witness restore moment : Option Int) : Option Int :=
+  later (later (later (later held witness) restore) moment) recorded
+
+/-- The order time is no earlier than the data it stands beside, nor than any clock of the head. -/
+theorem read_covers (recorded held witness restore moment : Option Int) :
+    covers (readOrder recorded held witness restore moment) recorded ∧
+      covers (readOrder recorded held witness restore moment) (later (later (later held witness) restore) moment) :=
+  ⟨(later_covers _ _).2, (later_covers _ _).1⟩
+
+/-- **A client that judges expiry at the later of an answer's order time and its own clock judges no earlier than the last
+batch** of the history the answering head has applied. It holds for every `recorded`, so also at an older cut and after an
+in-place restore, and for every `sample`, however slow the client's clock is. -/
+theorem read_clocked {h : List (Database.Slot V)} {held : Option Int} (run : Run h held)
+    (witness restore moment recorded : Option Int) (sample : Int) :
+    ∀ g, (batchFrames h).getLast? = some g →
+      ∃ clock, readOrder recorded held witness restore moment = some clock ∧ frameTime g ≤ max clock sample := by
+  intro g found
+  have covered := covers_trans (covers_trans (covers_trans (covers_trans
+    (read_covers recorded held witness restore moment).2
+    (later_covers (later (later held witness) restore) moment).1)
+    (later_covers (later held witness) restore).1) (later_covers held witness).1) run.sound.2
+  rw [lastTime_eq, found] at covered
+  cases order : readOrder recorded held witness restore moment with
+  | none =>
+    rw [order] at covered
+    exact False.elim covered
+  | some clock =>
+    rw [order] at covered
+    exact ⟨clock, rfl, Int.le_trans covered (Int.le_max_left clock sample)⟩
 
 /-- `basis_head.rs` `TrailingTime`: what knows the time of a version at or above the newest batch. -/
 inductive Answering where
@@ -282,6 +315,8 @@ theorem undone_is_later {h : List (Database.Slot V)} {held : Option Int} (run : 
 #print axioms Run.survives
 #print axioms Run.clocked
 #print axioms order_time_clocked
+#print axioms read_covers
+#print axioms read_clocked
 #print axioms undone_is_later
 
 end RTDB.System.Compose.WriterClock

@@ -199,6 +199,11 @@ impl CapturedHead {
     /// The head's keeper-witnessed lower bound on now ([`rtdb_fold_persisted::history::DbHead::witnessed_lo`]).
     pub fn witnessed_lo(&self) -> Option<rtdb_value::timestamp::Timestamp> { self.0.meta.witnessed_lo() }
 
+    /// The order time of this head's answer at `cut`, whichever cut that is ([`ReadCut::order_time`]).
+    pub fn order_time(&self, cut: Cut) -> Option<rtdb_value::order_time::OrderTime> {
+        ReadCut::row_fold(&self.0, cut).order_time()
+    }
+
     pub async fn live_witness(
         &self, storage: &DatabaseFiles, witness: &rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, now: rtdb_value::timestamp::Timestamp,
@@ -420,9 +425,8 @@ fn within_residency(loading: usize, budget: usize) -> Result<()> {
 /// and `rtdb/history-window` below `head`'s history floor.
 /// `ReadPoint::Linearizable` is the head: the caller has already confirmed it.
 pub async fn resolve(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<ReadCut> {
-    open(head, storage, selector).await.map(|opened| ReadCut {
-        basis: opened.cut(),
-        recorded_time: opened.recorded_time(),
+    open(head, storage, selector).await.map(|opened| {
+        ReadCut::answered_by(head.fold(), opened.cut(), opened.recorded_time())
     })
 }
 

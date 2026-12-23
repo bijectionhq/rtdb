@@ -19,5 +19,12 @@
     "find": "if newest <= at || committed_before { TrailingTime::Restore }",
     "replace": "if committed_before { TrailingTime::Restore }",
     "theorem": "link_trailing"
+  },
+  {
+    "name": "a_read_orders_by_its_data_alone",
+    "file": "rust/crates/fold-persisted/src/meta/clock.rs",
+    "find": "later(later(later(later(head, witness), restore), moment), recorded)",
+    "replace": "later(later(later(later(recorded, witness), restore), moment), recorded)",
+    "theorem": "link_read_order"
   }
 ]

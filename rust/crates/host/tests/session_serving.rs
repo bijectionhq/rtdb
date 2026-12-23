@@ -3775,6 +3775,46 @@ async fn an_exact_adapter_read_proves_a_cold_restore_marker() {
 }
 
 #[tokio::test]
+async fn an_adapter_read_reports_an_order_time_that_no_restore_or_reopening_lowers() {
+    use rtdb_database::feeds::AdapterReadEvidence;
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let mut writer = cell.writer(id, 1).await;
+    clock.advance_by(10);
+    let kept = writer.transact(note(1, 1, "kept")).await.unwrap();
+    clock.advance_by(10);
+    let undone = writer.transact(note(2, 2, "undone")).await.unwrap();
+    assert!(kept.system_time < undone.system_time);
+
+    let cancel = CancellationToken::new();
+    let read = |at| {
+        let (cell, cancel) = (&cell, &cancel);
+        async move {
+            let reader = HostedDatabase::new(DatabaseHandle::open(Arc::new(cell.reader(id).await)), Arc::clone(&cell.memory));
+            let (read, _) = reader.adapter_read(vec![], at, AdapterReadEvidence::None, &rtdb_value::labels::ReaderScope::Unrestricted, cancel, false).await.unwrap();
+            (read.cut.system_time, read.order_time.unwrap().timestamp())
+        }
+    };
+    let (data, before) = read(Some(kept.basis.position())).await;
+    assert_eq!(data, kept.system_time);
+    assert!(before >= undone.system_time);
+
+    clock.advance_by(10);
+    writer.restore_to(kept.system_time).await.unwrap();
+    let (data, restored) = read(None).await;
+    assert_eq!(data, kept.system_time);
+    assert!(restored >= before);
+
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+    let (data, reopened) = read(None).await;
+    assert_eq!(data, kept.system_time);
+    assert!(reopened >= restored);
+}
+
+#[tokio::test]
 async fn adapter_readback_keeps_exact_rows_and_receipt_across_a_pinned_segment_drop() {
     use rtdb_database::feeds::AdapterReadEvidence::Exact;
     use rtdb_typed::submit::Evidence;
@@ -5347,6 +5387,7 @@ async fn hosted_as_of_restore_interval_agrees_across_read_fork_and_reopened_hist
         let at_marker = rtdb_database::read_capture::resolve(&head, &files, cut_at(commit)).await.unwrap();
         assert!(at_marker.basis.position() >= marker.at);
         assert_eq!(at_marker.recorded_time, Some(cap.system_time));
+        assert!(at_marker.order_time().unwrap().timestamp() >= undone.system_time);
         let exact_marker = Basis::new(db.into_bytes(), marker.at);
         assert_eq!(rtdb_database::read_capture::exact(&head, &files, exact_marker).await.unwrap().basis, exact_marker);
     };

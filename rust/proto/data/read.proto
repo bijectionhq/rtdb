@@ -41,6 +41,8 @@ message PlaceCensusReply {
   EdepEvidence edep_evidence = 8;
   // Authenticated conservative X-7 keeper clock bounds in force for this census cut.
   ClockBoundsEvidence clock_bounds = 9;
+  // The time at which to judge expiry over this page, as ReadPage.order_time_micros. cut.time_micros is the time of the data.
+  optional sint64 order_time_micros = 10;
 }
 
 // Capabilities takes Empty and returns Capabilities with no rows.

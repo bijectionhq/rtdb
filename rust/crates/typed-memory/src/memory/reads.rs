@@ -247,7 +247,7 @@ impl MemoryDatabase {
             report.observe_cover(family.mask_cover(id)?)?;
             observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;
             return Ok(MemoryRead {
-                cut, result, witnesses: vec![None], recorded_answers: if options.omit_recorded_answers { vec![] } else { vec![None] }, fuse_records: BTreeMap::new(),
+                cut, order_time: self.order_time(), result, witnesses: vec![None], recorded_answers: if options.omit_recorded_answers { vec![] } else { vec![None] }, fuse_records: BTreeMap::new(),
                 custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded,
             });
         }
@@ -292,7 +292,7 @@ impl MemoryDatabase {
                 }
             }
         }
-        Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded })
+        Ok(MemoryRead { cut, order_time: self.order_time(), result, witnesses, recorded_answers, fuse_records, custody_edep: report.evidence().cover, evidence: CutEvidence::Embedded })
     }
 
     pub async fn read(

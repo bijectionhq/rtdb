@@ -73,6 +73,7 @@ pub mod numeric;
 pub mod numeric_list;
 pub mod object;
 pub mod order;
+pub mod order_time;
 pub mod ordered;
 pub mod ordered_hex;
 pub mod outcome;

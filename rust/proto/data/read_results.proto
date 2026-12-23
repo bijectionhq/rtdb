@@ -517,6 +517,15 @@ message ReadPage {
   // epoch-bound reads a follower serves under the writer's certificate. A follower that answers a caller's own bound
   // holds no writer signature and omits it; ask for cut evidence there.
   SignedCut signed_cut = 22;
+  // The time at which to judge expiry over this page (grants, sessions, receipt windows), as max(this, own clock).
+  // It is the order time of the head that answered, whatever the page's cut: no batch that head has applied is later,
+  // those that an in-place restore took back included. It is never below cut.time_micros, which is the time of the data.
+  // It never falls between two committed answers of one head, nor over its restore, recovery or takeover. A follower that lags or a
+  // view of an older root answers with its own, and a speculative one can fall when its generation is withdrawn.
+  // A commit can be timed ahead of true time, so this is no keeper witness: see witnessed_lo_micros.
+  // Absent where the head has recorded no time yet, on a FamilySubjects page, which names no cut, and from a server
+  // that predates the field. RTDB vouches for it; no seal covers it.
+  optional sint64 order_time_micros = 23;
 }
 
 message ReadReply {

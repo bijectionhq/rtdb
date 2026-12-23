@@ -971,7 +971,7 @@ impl DataService {
             Some(place_census_request::Start::At(at)) => Start::At(at),
             Some(place_census_request::Start::Continuation(token)) => Start::Resume(token.to_vec()),
         };
-        let (ObservedPage { page, custody_edep }, delivery) = run_until(
+        let (ObservedPage { page, order_time, custody_edep }, delivery) = run_until(
             &admitted, self.0.monotonic.as_ref(), controls.deadline,
             call.place_census(table, start, limit, body.pin_id, report), RefusalEffect::NotApplied,
         ).await?.map_err(refused)?;
@@ -993,6 +993,7 @@ impl DataService {
             range_witness,
             edep_evidence: edep::encode(custody_edep, edep::Opening::SingleLog, page.cut.basis.position()).map_err(pre)?,
             clock_bounds,
+            order_time_micros: order_time.map(|time| time.as_micros()),
         });
         let cutoff = if admitted.routed_delivery() {
             let cutoff = routed_answer_cutoff(grant.transport().transport_deadline(), true,

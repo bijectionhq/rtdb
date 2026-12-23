@@ -332,6 +332,18 @@ use "./history.allium" as history
 -- A direct session query binds against its admitted catalog.
 -- Prepared protocol execution keeps the same admitted catalog, pins, observation and delivery guard through rebinding.
 -- History supplies the selected log cut and its optional recorded data time.
+-- The head that answers supplies the order time of the read beside it, and the two have distinct types.
+-- The recorded time is the time of the data, and an in-place restore takes it back to the time of the restored cut.
+-- The order time is the time at which a client judges expiry, as the later of it and the client's own clock.
+-- It is never below the recorded time, nor below any batch that head has applied, those that a restore took back included.
+-- At an older cut it is the order time of the answering head, and a held read keeps that of the head it was opened on.
+-- A follower and a cut view answer with their own head's, which bounds only the history that head has applied.
+-- A read over a private suffix answers with its durable root's, because the suffix can be withdrawn.
+-- A read of a speculative head answers with that head's, which can fall when the speculation is withdrawn.
+-- It never falls between two reads of a database's durable head, over a restore, a recovery or a takeover.
+-- The successor of a declared loss is another database, and its order time does not bound the batches that were lost.
+-- It is absent only while the head has recorded no time.
+-- It is not a keeper witness, and nothing is released or destroyed by it.
 -- The admitted temporal basis supplies the selected optional time, including absence before the first data batch.
 -- The database and version remain independent of time even when two versions tie or only control records advance.
 -- A Home capture takes its durable coordinate from its filtered read, including when private writes advance the transaction clock.
