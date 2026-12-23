@@ -183,6 +183,7 @@ fn a_census_leaves_out_the_versions_of_an_earlier_table() -> Result<()> {
     assert!(!present.end_earlier_tables([(Iid::MIN, 5)])?);
     assert!(recorded.same_rows(&present));
     assert!(recorded.aggregate().groups().eq(present.aggregate().groups()));
+    assert!(!counting(&[(3, 0)])?.end_earlier_tables([(Iid::MIN, 5)])?);
     Ok(())
 }
 

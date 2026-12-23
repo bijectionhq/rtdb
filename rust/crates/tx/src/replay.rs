@@ -3353,15 +3353,23 @@ mod stream_index_tests {
         };
         let none = LineageErasures::default();
         let earlier = counting(&[(4, 1), (5, 2)])?;
-        let recorded = earlier.census_for_lineage_masks(Timestamp(31), &none)?;
+        let names = catalogs.lineage_keys.object_names();
+        let mut recorded = earlier.census_for_lineage_masks(Timestamp(31), &none)?;
         assert_eq!(recorded.aggregate().ungrouped().live_keys, 2);
-        let (digest, _) = write_census_snapshot(database, &recorded, catalogs.lineage_keys.object_names(), &catalogs.store).await?;
+        let (digest, _) = write_census_snapshot(database, &recorded, names, &catalogs.store).await?;
         let snapshot = CensusSnapshot::base(digest);
 
         let census = counting(&[(5, 2)])?.load_lineage_mask_census(&snapshot, &none).await?;
         assert_eq!(census.aggregate().ungrouped().live_keys, 1);
         let other = counting(&[(6, 2)])?.load_lineage_mask_census(&snapshot, &none).await;
         assert_eq!(other.err().unwrap().code, rtdb_fold_persisted::errors::SNAPSHOT_MISMATCH);
+
+        recorded.apply_measured_delete((id, Iid([4; 16])), at, Interval::ALL)?;
+        assert_eq!(recorded.aggregate().ungrouped(), census.aggregate().ungrouped());
+        assert_ne!(recorded.aggregate(), census.aggregate(), "the ended row was weighed until it ended");
+        let (digest, _) = write_census_snapshot(database, &recorded, names, &catalogs.store).await?;
+        let later = counting(&[(5, 2)])?.load_lineage_mask_census(&CensusSnapshot::base(digest), &none).await?;
+        assert_eq!(later.aggregate(), census.aggregate());
 
         let state = Committed::over(earlier, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await?;
         assert_eq!(state.transactions.head().meta.census_aggregate().ungrouped().live_keys, 1);

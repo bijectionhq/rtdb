@@ -1277,8 +1277,8 @@ fn keyed_row_address_uses_the_logical_place_and_the_r73_row_coordinate() {
 }
 
 
-/// The tables `metadata` redeclares after their drop, each of which takes a fresh oid, so that what named the dropped
-/// table by its oid, a custody address or an erasure notice, names no table rather than the redeclared one.
+/// The tables `metadata` redeclares after their drop in an earlier commit, each of which takes a fresh oid, so that what
+/// named the dropped table by its oid, the publication address of a hold, names no table rather than the redeclared one.
 fn renewed_tables(before: &DbHead, metadata: &super::Metadata) -> BTreeSet<TableRef> {
     metadata.defines().iter().filter(|(table, definition)| {
         !definition.dropped && before.definition(table, before.head().basis).is_some_and(|previous| previous.dropped)

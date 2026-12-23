@@ -349,11 +349,12 @@ impl CensusFold {
     }
 
     /// Takes out what this fold still counts of an earlier table of each name of `generations`, and says whether it counted
-    /// any. A build before this one kept those rows where one commit dropped a table and defined it again.
+    /// any. An earlier build kept those rows where one commit dropped a table and defined it again. A version of an event that
+    /// names no transaction has version zero, which does not tell its table, so it stays.
     pub(crate) fn end_earlier_tables(&mut self, generations: impl IntoIterator<Item = (Iid, u64)>) -> Result<bool> {
         let mut counted = false;
         for (table, generation) in generations {
-            let earlier = |version: Contribution| super::predates_generation(generation, Some(version.version));
+            let earlier = |row: Contribution| row.version > 0 && super::predates_generation(generation, Some(row.version));
             let rows: Vec<Iid> = self.rows.range((table, Iid::MIN)..=(table, Iid::MAX))
                 .filter(|(_, row)| row.timeline.holds(earlier)).map(|((_, iid), _)| *iid).collect();
             counted |= !rows.is_empty();

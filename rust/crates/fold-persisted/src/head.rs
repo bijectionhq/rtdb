@@ -653,18 +653,20 @@ impl HeadState {
         }
         let derived = self.census_for_lineage_masks(census.moment_time(), masks)?;
         if let Err(mismatch) = BoundedCatalog::check_census_digest(&derived, digest) {
-            return self.same_census_without_earlier_tables(census, derived)?.ok_or(mismatch);
+            return self.census_of_the_same_rows(census, derived)?.ok_or(mismatch);
         }
         Ok(derived)
     }
 
-    /// The `derived` census, where the `recorded` one differs from it only by rows of an earlier table of a name. The writer
-    /// of the record counted those rows still, and what the two weighed them for differs, so only their rows are compared.
-    fn same_census_without_earlier_tables(
+    /// The `derived` census, where the `recorded` one counts the same versions of the same rows once neither counts a row of
+    /// an earlier table of a name. The writer of the record may have counted such rows, or have ended them at another moment
+    /// than this head did, so the moments of the two may differ after the rows are gone, and they are not compared.
+    fn census_of_the_same_rows(
         &self, mut recorded: crate::census::CensusFold, mut derived: crate::census::CensusFold,
     ) -> Result<Option<crate::census::CensusFold>> {
-        let counted = recorded.end_earlier_tables(self.generations())? | derived.end_earlier_tables(self.generations())?;
-        Ok((counted && recorded.same_rows(&derived)).then_some(derived))
+        recorded.end_earlier_tables(self.generations())?;
+        derived.end_earlier_tables(self.generations())?;
+        Ok(recorded.same_rows(&derived).then_some(derived))
     }
 
     /// Each table defined now whose name an earlier table had, by its census id, with its generation.

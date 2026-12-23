@@ -1458,7 +1458,9 @@ rule InheritedCensusMaskBindsTheAppliedPredecessor {
     -- Refuse a missing or retired suffix, an uncommitted upper bound or a frame that does not advance each named issuer once.
     -- Replay uses the persisted summary's census moment and the applied predecessor's rows to derive the canonical replacement root.
     -- Refuse a digest mismatch before publishing the census or the mask, even when the substituted snapshot has equal data time, declaration and totals.
-    -- One mismatch is no fault: an earlier build recorded a census that still counted rows of an earlier table of a name. Without those rows both must count the same versions of the same rows, and replay then publishes the derived census.
+    -- One mismatch is no fault: an earlier build counted rows of an earlier table of a name, and each process ends that count when it opens the database.
+    -- Without those rows both must count the same versions of the same rows, and replay then publishes the derived census.
+    -- The moments are not compared then, since they keep what such a row weighed until its count ended.
     when: InheritedCensusMaskReplayed(fold, predecessor, entry, derived)
     requires: fold.head = predecessor
         and (derived.root_digest = entry.census_root_digest
