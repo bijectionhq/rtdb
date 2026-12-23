@@ -1,0 +1,83 @@
+//! Where one page of a feed starts, and how far it may read.
+//!
+//! The scan of an index starts at [`PageStart::first`], and `rtdb_typed::changes::within` judges what it finds. Verus area
+//! `feed_delivery` shows that both name the same versions.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use rtdb_typed::changes::is_within;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// The cursor of a page: the end of the commit at `after`, or an event `inside` it.
+#[derive(Clone, Copy)]
+pub(crate) struct PageStart {
+    pub(crate) after: u64,
+    pub(crate) inside: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PageStart {
+    /// The first version that the page can hold an event of.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.inside || self.after < u64::MAX ==> forall|at: u64, through: u64|
+            #[trigger] is_within(at, self.after, through, self.inside) == (out <= at && at <= through),
+    ))]
+    pub(super) fn first(self) -> u64 {
+        if self.inside || self.after == u64::MAX { self.after } else { self.after + 1 }
+    }
+
+    /// The reader has seen nothing of the feed yet.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.after == 0 && !self.inside)))]
+    pub(super) fn is_empty(self) -> bool { self.after == 0 && !self.inside }
+
+    /// Whether the cursor lies inside the commit that a restore went back to, at `cap`. The page then ends with that commit,
+    /// and the next one meets the restore.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.inside && cap == Some(self.after))))]
+    pub(super) fn finishes(self, cap: Option<u64>) -> bool {
+        match cap {
+            Some(cap) => self.inside && cap == self.after,
+            None => false,
+        }
+    }
+
+    /// How far the page may read. A version after the cursor is in reach if the reader asked for it, the head holds it, no
+    /// copy in it is hidden until a later record, and it lies within the `most` versions of one page.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.after <= out,
+        forall|at: u64| self.after < at ==> (#[trigger] is_within(at, self.after, out, self.inside) == (
+            at <= seen && at <= settled && at <= self.after + most && (asked matches Some(end) ==> at <= end))),
+    ))]
+    pub(super) fn reach(self, asked: Option<u64>, seen: u64, settled: u64, most: u64) -> u64 {
+        let mut end = if u64::MAX - self.after < most { u64::MAX } else { self.after + most };
+        if seen < end { end = seen; }
+        if settled < end { end = settled; }
+        let asked = match asked {
+            Some(asked) => asked,
+            None => end,
+        };
+        if asked < end { end = asked; }
+        if end < self.after { self.after } else { end }
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_starts_after_its_cursor_and_reads_to_the_nearest_end() {
+        let commit = PageStart { after: 7, inside: false };
+        let event = PageStart { after: 7, inside: true };
+        assert_eq!((commit.first(), event.first()), (8, 7));
+        assert_eq!(PageStart { after: u64::MAX, inside: false }.first(), u64::MAX);
+        assert!(PageStart { after: 0, inside: false }.is_empty() && !PageStart { after: 0, inside: true }.is_empty());
+        assert!(event.finishes(Some(7)) && !event.finishes(Some(8)) && !commit.finishes(Some(7)));
+        assert_eq!(commit.reach(None, 20, 30, 5), 12);
+        assert_eq!(commit.reach(None, 20, 30, u64::MAX), 20);
+        assert_eq!(commit.reach(Some(9), 20, 30, 5), 9);
+        assert_eq!(commit.reach(None, 20, 10, 5), 10);
+        assert_eq!(commit.reach(None, 20, 3, 5), 7);
+    }
+}

@@ -813,8 +813,8 @@ class ReadShellTests(ShellCase):
              "Some(window.through.basis.position()),",
              "Some(through),"),
             ("hosted registry windows use the retained floor and restore bound before opening the registry",
-             "false, Some(through), min_floor, None, Follows::Every(&[scope])).await?",
-             "false, Some(through), 0, None, Follows::Every(&[scope])).await?"),
+             "inside: false }, Some(through), min_floor, Follows::Every(&[scope])).await?",
+             "inside: false }, Some(through), 0, Follows::Every(&[scope])).await?"),
         ):
             self.check_rejected_replacements("sealed-changes", law, original, (replacement,))
 

@@ -5,6 +5,7 @@ mod adapter_read;
 #[cfg(any(test, feature = "test-support"))]
 pub use adapter_read::engine_equivalence;
 mod adapter_changes;
+mod page_start;
 pub mod events {
     //! Feed positions and address-only markers exchanged with the typed read and placed runtimes.
     pub use rtdb_typed::changes::events::{Access, EventPosition, Marker, admits_reader};

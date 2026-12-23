@@ -3371,6 +3371,7 @@ verification/verus/request_limit/proof.rs	request_limit	verus	keep	r-w11-adapter
 rust/crates/typed/src/changes/coverage.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): a change page says that it is whole only where it gives all that was asked	design	active
 rust/crates/typed/src/changes/scoped_number.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.EraseNotice.one_position_one_snapshot: the number of a scope's cut names one snapshot, also across a restore	design	active
 rust/crates/typed/src/changes/delivery.rs	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): the pages of a feed give each change once and in order, and none that a restore undid	design	active
+rust/crates/database/src/feeds/page_start.rs	feed_delivery	verus	keep	r-w2-fold	Where one page of a feed starts and how far it may read; the scan of an index names the versions that the page admits	design	active
 verification/verus/feed_delivery/area.json	-	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): the pages of a feed give each change once and in order, and none that a restore undid	design	active
 verification/verus/feed_delivery/area.json	feed_delivery	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): the pages of a feed give each change once and in order, and none that a restore undid	design	active
 verification/verus/feed_delivery/laws.rs	-	verus	keep	r-w11-adapter	RTDB.Read.WholeAnswer (Reads): the pages of a feed give each change once and in order, and none that a restore undid	design	active

@@ -3,7 +3,8 @@
 // (`fields::change_groups`) use it.
 use crate::coverage::{Coverage, Interval, end_spec};
 use crate::scoped_number::scoped_number;
-use crate::delivery::{Keep, RestoreStep, examined, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear};
+use crate::delivery::{Keep, RestoreStep, examined, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear, within};
+use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
 use crate::signed_line::{Coverage as Addresses, begun, coverage, covers, latest, possible, trimmed};
 use vstd::prelude::*;
@@ -249,6 +250,31 @@ fn a_restore_gives_no_number_again(first: u64, early: u64, early_seen: u64, reco
     ensures out.0 <= early < record <= out.1 <= late,
 {
     (scoped_number(first, early_seen), scoped_number(record, late_seen))
+}
+
+/// The scan of an index and the judgment of what it finds name the same versions. At the last version of all a commit cursor
+/// leaves nothing, and the judgment alone says so.
+fn the_scan_starts_where_the_page_does(start: PageStart, through: u64, at: u64) -> (out: (bool, bool))
+    requires start.inside || start.after < u64::MAX,
+    ensures out.0 == out.1,
+{
+    let first = start.first();
+    assert(is_within(at, start.after, through, start.inside) == (first <= at && at <= through));
+    (first <= at && at <= through, within(at, start.after, through, start.inside))
+}
+
+/// A page goes past its cursor whenever a version after it is in reach, and never past the head.
+fn a_page_with_a_version_in_reach_advances(start: PageStart, asked: Option<u64>, seen: u64, settled: u64, most: u64) -> (out: u64)
+    requires start.after < seen, start.after < settled, 0 < most, asked matches Some(end) ==> start.after < end,
+    ensures start.after < out <= seen,
+{
+    let out = start.reach(asked, seen, settled, most);
+    proof {
+        let next = (start.after + 1) as u64;
+        assert(is_within(next, start.after, out, start.inside));
+        assert(is_within(out, start.after, out, start.inside));
+    }
+    out
 }
 
 /// The page holds the least of the receipts it has seen, and all of them while it has room. A receipt is a number here:

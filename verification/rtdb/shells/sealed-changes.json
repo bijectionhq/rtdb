@@ -111,7 +111,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "hosted registry windows use the retained floor and restore bound before opening the registry": "let through = match change_window\\(head, storage, after, false, Some\\(through\\), min_floor, None, Follows::Every\\(&\\[scope\\]\\)\\)\\.await\\? \\{\\s*ChangeWindow::Stopped\\(stopped\\) => return Ok\\(Err\\(stopped\\)\\),[\\s\\S]*?indexed_change_window\\(after, through, expected, &mut history\\)\\.await"
+        "hosted registry windows use the retained floor and restore bound before opening the registry": "let through = match change_window\\(head, storage, PageStart \\{ after, inside: false \\}, Some\\(through\\), min_floor, Follows::Every\\(&\\[scope\\]\\)\\)\\.await\\? \\{\\s*ChangeWindow::Stopped\\(stopped\\) => return Ok\\(Err\\(stopped\\)\\),[\\s\\S]*?indexed_change_window\\(after, through, expected, &mut history\\)\\.await"
       }
     },
     {

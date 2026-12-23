@@ -19,7 +19,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
 use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
-use super::{cursor_expired, events::{Access, EventPosition, Marker, admits_reader}};
+use super::{cursor_expired, events::{Access, EventPosition, Marker, admits_reader}, page_start::PageStart};
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
@@ -114,6 +114,8 @@ impl AdapterChangesRequest {
     fn retains_event(&self, at: u64, receipt: [u8; 32]) -> bool {
         rtdb_typed::changes::owed(at, self.after, self.after_event.map(|after| receipt >= after))
     }
+
+    fn start(&self) -> PageStart { PageStart { after: self.after, inside: self.after_event.is_some() } }
 
     /// Where the request itself stands, beside any lane.
     fn stands_at(&self) -> WriterChangeCursor {
@@ -405,7 +407,7 @@ pub async fn read_adapter_changes_from_floor(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
 ) -> Result<AdapterChanges> {
     let (after, through) = (request.after, request.through);
-    let (after_time, mut through, mut through_time) = match change_window(head, storage, after, request.after_event.is_some(), through, min_floor, None, Follows::Rows(request)).await? {
+    let (after_time, mut through, mut through_time) = match change_window(head, storage, request.start(), through, min_floor, Follows::Rows(request)).await? {
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
     };
@@ -442,9 +444,7 @@ pub(crate) async fn read_adapter_keyed_changes(
     if head.state().meta.placed() {
         return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires certified historical owner coverage"));
     }
-    let (after_time, through, through_time) = match change_window(
-        head, storage, request.after, request.after_event.is_some(), request.through, min_floor, None, Follows::Rows(request),
-    ).await? {
+    let (after_time, through, through_time) = match change_window(head, storage, request.start(), request.through, min_floor, Follows::Rows(request)).await? {
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
     };
@@ -514,7 +514,7 @@ pub async fn read_sealed_registry_window(
     selections: &BTreeMap<u64, IndexedSelection>, scope: &ReaderScope, expected: Option<[u8; 32]>,
 ) -> Result<std::result::Result<(IndexedChangeWindow, ReadBudget), AdapterChanges>> {
     certify_home_history(head)?;
-    let through = match change_window(head, storage, after, false, Some(through), min_floor, None, Follows::Every(&[scope])).await? {
+    let through = match change_window(head, storage, PageStart { after, inside: false }, Some(through), min_floor, Follows::Every(&[scope])).await? {
         ChangeWindow::Stopped(stopped) => return Ok(Err(stopped)),
         ChangeWindow::Open { through, .. } => through,
     };
@@ -592,7 +592,7 @@ pub async fn read_adapter_owner_changes(
     let time = |position| owner_time(owner, storage, line, position);
     // The row page of `change_window` says why neither a hidden copy nor one that was hidden at the cursor is passed over.
     let settled = home.fold().meta.held_copies_settled();
-    let upper = request.through.unwrap_or(complete).min(complete).min(settled).min(after.saturating_add(CHANGE_WINDOW));
+    let upper = request.start().reach(request.through, complete, settled, CHANGE_WINDOW);
     let history = FeedHistory::from_head(home);
     let heads = || [owner, home].into_iter();
     let min_floor = heads().filter_map(CapturedHead::raised_floor).map(|floor| floor.position)
@@ -609,7 +609,7 @@ pub async fn read_adapter_owner_changes(
         return expired_floor(&history, shown, &time).await;
     }
     let restore = history.restore(after);
-    let finishes_cap = request.after_event.is_some() && restore.is_some_and(|mark| mark.position == after);
+    let finishes_cap = request.start().finishes(restore.map(|mark| mark.position));
     if let Some(mark) = restore.filter(|_| !finishes_cap) {
         let Some(past) = past_restore(owner, home.fold(), storage, after, mark, Follows::Rows(request), cells).await? else {
             return expired_floor(&history, complete.max(mark.at), &time).await;
@@ -623,7 +623,7 @@ pub async fn read_adapter_owner_changes(
     if cursor_is_expired(home, storage, after, min_floor, after_time, floor_time).await? {
         return expired_floor(&history, floor().await?, &time).await;
     }
-    let through = if finishes_cap { after } else { history.bound(after, upper.max(after))?.through };
+    let through = if finishes_cap { after } else { history.bound(after, upper)?.through };
     let scan = request.scan_events.map(|requested| {
         scan_owner_addresses(owner.fold().meta.index().as_ref(), request, Version(through), requested, cells)
     });
@@ -653,7 +653,7 @@ pub async fn read_adapter_owner_changes(
     }
     let markers = match scan {
         Some(scan) if request.ranges.is_empty() => {
-            let first = Version(request.after.saturating_add(u64::from(request.after_event.is_none())));
+            let first = Version(request.start().first());
             let mut markers = if first <= Version(through) {
                 collect_address_markers(
                     index.row_addresses(first..=Version(through))
@@ -727,7 +727,7 @@ impl Nomination {
         let table = &request.table;
         let Some(places) = places_of_ranges(&request.ranges) else { return Ok(None); };
         let meta = &head.fold().meta;
-        let first = request.after.saturating_add(u64::from(request.after_event.is_none()));
+        let first = request.start().first();
         if head.cut().basis != order.cut().basis || meta.placed()
             || !rtdb_typed::model::typed_table(&table.schema, &table.table)
             || meta.instant_series().is_instant_series_table(table)
@@ -796,7 +796,7 @@ fn series_change_key(iids: &TableIids, ordinal: u64, edit: &rtdb_typed::instant:
 fn local_slot_frontier(
     index: &IndexHead, iids: &TableIids, request: &AdapterChangesRequest, through: u64, requested: usize,
 ) -> Option<EventPosition> {
-    let first = request.after.saturating_add(u64::from(request.after_event.is_none()));
+    let first = request.start().first();
     if first > through { return None; }
     let manifest = index.instant_series();
     if manifest.is_instant_series_table(&request.table) {
@@ -831,7 +831,7 @@ fn scan_owner_addresses(
     head: &IndexHead, request: &AdapterChangesRequest, through: Version, requested: usize,
     cells: Option<rtdb_domain::cell::CellRange>,
 ) -> OwnerAddressPage {
-    let first = Version(request.after.saturating_add(u64::from(request.after_event.is_none())));
+    let first = Version(request.start().first());
     let mut events = BTreeMap::new();
     if first > through {
         return OwnerAddressPage { events: Vec::new(), through: None, exhausted: true };
@@ -860,7 +860,7 @@ fn read_address_markers(
     cells: Option<rtdb_domain::cell::CellRange>,
 ) -> Result<Vec<Marker>> {
     // A routing cell cannot prove membership in a requested row-key range.
-    let first = request.after.saturating_add(u64::from(request.after_event.is_none()));
+    let first = request.start().first();
     if !request.ranges.is_empty() || first > through {
         return Ok(Vec::new());
     }
@@ -952,7 +952,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         for (place, at) in manifest.erased_places(table).filter(|(place, at)| includes(at.0) && reaches_place(ranges, place)) {
             let visibility = crate::visibility::visibility_at_cut(head, table, Basis::new(current.basis.database_id(), at.0));
             let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility, place);
-            let starts_empty = request.after == 0 && request.after_event.is_none();
+            let starts_empty = request.start().is_empty();
             if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
                 return Err(cursor_expired());
             }
@@ -1376,9 +1376,9 @@ async fn past_restore(
     mark: rtdb_history::lineage::RestoreMark, follows: Follows<'_>, cells: Option<rtdb_domain::cell::CellRange>,
 ) -> Result<Option<PastRestore>> {
     if let Some(past) = PastRestore::inside(after, mark.position, mark.at) { return Ok(Some(past)); }
-    let starts_empty = after == 0 && match follows {
-        Follows::Rows(request) => request.after_event.is_none(),
-        Follows::Every(_) => true,
+    let starts_empty = match follows {
+        Follows::Rows(request) => request.start().is_empty(),
+        Follows::Every(_) => after == 0,
     };
     let erases = interval_erases(head, order, storage, mark, follows, cells).await?;
     Ok(PastRestore::new(starts_empty, &erases))
@@ -1449,28 +1449,16 @@ fn copies_shown_after(head: &CapturedHead, table: &TableRef, after: u64) -> Opti
     head.fold().meta.held_copies_shown_after(Version(after)).map(|shown| shown.0)
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn change_window(
-    head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
-    line: Option<(&dyn LineClock, rtdb_value::coord::TimedCut)>, follows: Follows<'_>,
+    head: &CapturedHead, storage: &DatabaseFiles, start: PageStart, through: Option<u64>, min_floor: u64, follows: Follows<'_>,
 ) -> Result<ChangeWindow> {
-    let current = match line {
-        Some((_, cut)) => cut,
-        None => applied_cut(head, storage).await?,
-    };
+    let after = start.after;
+    let current = applied_cut(head, storage).await?;
     let seen = current.basis.position();
     // Copies that no closing record keeps yet are hidden here, and a page past them would never show them.
     let settled = head.fold().meta.held_copies_settled();
-    let upper = through.unwrap_or(seen).min(seen).min(settled).min(after.saturating_add(CHANGE_WINDOW));
-    let time = |position: u64| async move {
-        if position != 0 && position != seen
-            && let Some((line, _)) = line
-            && let Some(time) = line.time_at(position).await?
-        {
-            return Ok(time);
-        }
-        batch_time_at(head, storage, current, position).await
-    };
+    let upper = start.reach(through, seen, settled, CHANGE_WINDOW);
+    let time = |position: u64| batch_time_at(head, storage, current, position);
     let history = FeedHistory::from_head(head);
     let raised = head.raised_floor();
     let min_floor = min_floor.max(raised.map_or(0, |floor| floor.position));
@@ -1491,7 +1479,7 @@ async fn change_window(
         return expired_floor(&history, shown, &time).await.map(ChangeWindow::Stopped);
     }
     let restore = history.restore(after);
-    let finishes_cap = include_after && restore.is_some_and(|mark| mark.position == after);
+    let finishes_cap = start.finishes(restore.map(|mark| mark.position));
     if let Some(mark) = restore.filter(|_| !finishes_cap) {
         let Some(past) = past_restore(head, head.fold(), storage, after, mark, follows, None).await? else {
             return expired_floor(&history, seen.max(mark.at), &time).await.map(ChangeWindow::Stopped);
@@ -1514,7 +1502,7 @@ async fn change_window(
         }
         Err(error) => return Err(error),
     };
-    let through = if finishes_cap { after } else { history.bound(after, upper.max(after))?.through };
+    let through = if finishes_cap { after } else { history.bound(after, upper)?.through };
     Ok(ChangeWindow::Open { after_time, through, through_time: time(through).await? })
 
 }
@@ -1525,7 +1513,7 @@ pub(crate) async fn read_adapter_progress(
     head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
     scopes: &[&ReaderScope],
 ) -> Result<AdapterChanges> {
-    match change_window(head, storage, after, include_after, through, min_floor, None, Follows::Every(scopes)).await? {
+    match change_window(head, storage, PageStart { after, inside: include_after }, through, min_floor, Follows::Every(scopes)).await? {
         ChangeWindow::Stopped(stopped) => Ok(stopped),
         ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
             seen: applied_position(head),
@@ -1591,7 +1579,7 @@ async fn erase_ends_feed(
         || may_have_read(head, storage, &request.table, &request.scope, scratch, batches, key, time, erase).await?;
     Ok(erase_notice(ErasedRow {
         reads: visible, may_read, named: true,
-        starts_empty: request.after == 0 && request.after_event.is_none(),
+        starts_empty: request.start().is_empty(),
     }) == EraseNotice::End)
 }
 
@@ -2579,10 +2567,10 @@ mod tests {
         )));
 
         for (after, min_floor, expected) in [(1, 0, 2), (2, 3, 3)] {
-            assert!(matches!(change_window(&head, &storage, after, false, None, min_floor, None, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
+            assert!(matches!(change_window(&head, &storage, PageStart { after, inside: false }, None, min_floor, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
                 ChangeWindow::Stopped(AdapterChanges::Expired { floor, floor_time: Some(Timestamp(20)), .. }) if floor == expected));
         }
-        assert!(matches!(change_window(&head, &storage, 2, true, None, 2, None, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
+        assert!(matches!(change_window(&head, &storage, PageStart { after: 2, inside: true }, None, 2, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
             ChangeWindow::Open { after_time: Timestamp(20), .. }));
     }
 
@@ -2611,7 +2599,7 @@ mod tests {
                     basis: Basis::new([1; 16], 4), system_time: Timestamp(30),
                 }).unwrap())));
             // A fork and an import record no position floor of their own.
-            let window = change_window(&head, &storage, 0, false, None, 0, None, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
+            let window = change_window(&head, &storage, PageStart { after: 0, inside: false }, None, 0, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
             match expired {
                 None => assert!(matches!(window, ChangeWindow::Open { after_time: Timestamp::MIN, through: 4, .. }), "{floor_time}"),
                 Some(first) => assert!(matches!(window,
@@ -2647,7 +2635,7 @@ mod tests {
             1 << 20, rtdb_effects::system::monotonic(),
         )));
 
-        assert!(matches!(change_window(&head, &storage, 1, false, None, 2, None, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
+        assert!(matches!(change_window(&head, &storage, PageStart { after: 1, inside: false }, None, 2, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap(),
             ChangeWindow::Stopped(AdapterChanges::Expired { floor: 4, .. })));
     }
 
