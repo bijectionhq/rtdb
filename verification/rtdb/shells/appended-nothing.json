@@ -21,6 +21,7 @@
         "rust/crates/writer/src/speculation.rs"
       ],
       "require": {
+        "a moved decision passes the check of its record before it is a candidate": "payload\\.finish_meta\\(self\\.meta\\(\\)\\)\\?;\\s*self\\.check_moved\\(&prepared\\)\\?;[\\s\\S]*?if let Err\\(refused\\) = self\\.check_moved\\(&prepared\\) \\{[^}]*return Ok\\(None\\);\\s*\\}\\s*self\\.unpublished\\(",
         "an append candidate marks its request before it exists": "fn unpublished\\([^{]*\\{\\s*if let Some\\(request\\) = request \\{ request\\.decide_append\\(\\); \\}[\\s\\S]*?UnpublishedDecision::of\\(self\\.generation\\(\\)",
         "a transaction's candidate names the write it orders": "let caller = match request \\{ Request::Write\\(write\\) => Some\\(&\\*\\*write\\), _ => None \\};\\s*self\\.unpublished\\(identity, frame, prepared, None, caller\\)"
       }

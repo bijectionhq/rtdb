@@ -1347,6 +1347,13 @@ impl ReboundAppend {
 }
 
 impl PreparedAppend {
+    /// Whether a holder of `before` accepts the record, as [`Checked`] says. A decision passes this where it is made. One that
+    /// moved to another position passes it again there, before it can be appended.
+    pub fn check_after(&self, before: &HeadState) -> Result<()> {
+        let TransactionRecord::Tx(tx) = self.record();
+        Checked::after(before, self.position(), tx).map(drop)
+    }
+
     pub fn position(&self) -> u64 { self.cut().basis.position() }
     pub fn record(&self) -> &TransactionRecord { self.judged.record() }
     /// The rows staged from the record.

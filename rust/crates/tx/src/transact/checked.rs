@@ -4,7 +4,8 @@
 //! different prefixes. Each frame of a group is checked against the head that the frame before it left, as one frame alone is.
 //!
 //! A decision passes the same check at the head it is made over, before it can be appended ([`super::state::prepare`]). A record
-//! that only the check after its append refuses is in the log, and no holder of the log can open it again.
+//! that only the check after its append refuses is in the log, and no holder of the log can open it again. A decision that moved
+//! to another position passes it there ([`super::PreparedAppend::check_after`]).
 //!
 //! What stays with the caller: that `before` is the head of the state that applies the record, and that the metadata handed to
 //! [`Checked::left`] is what folding the record gives. The cuts of both are compared again when the state installs the

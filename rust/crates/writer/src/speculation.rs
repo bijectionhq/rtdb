@@ -595,6 +595,7 @@ impl SpeculativeHead {
         self.require_append_room()?;
         self.require_after_decided(frame.position.0)?;
         let (prepared, footprint) = payload.finish_meta(self.meta())?;
+        self.check_moved(&prepared)?;
         self.unpublished(identity, frame, prepared, Some(footprint), Some(request))
     }
 
@@ -646,7 +647,19 @@ impl SpeculativeHead {
         )?
             else { return Ok(None) };
         if prepared.write().retained_batch_bytes() > staging_room { return Ok(None); }
+        // The request is decided afresh where its moved record would not replay.
+        if let Err(refused) = self.check_moved(&prepared) {
+            tracing::error!(target: "rtdb::writer::commit", code = refused.code.name, "a moved decision would not replay");
+            return Ok(None);
+        }
         self.unpublished(identity, context.frame, prepared, Some(footprint), Some(request)).map(Some)
+    }
+
+    /// The check of a moved record after the last decision in flight. It reads metadata and placements only, so the rows in
+    /// flight are left out: a moved decision writes tables whose placement the durable rows state.
+    fn check_moved(&self, prepared: &PreparedAppend) -> Result<()> {
+        let durable = self.durable.head();
+        prepared.check_after(&HeadState::new(durable.snapshot().clone(), Arc::clone(durable.catalog()), Arc::clone(self.predecessor_meta())))
     }
 
     /// Dispatches any closed [`Request`] and prepares transaction decisions without advancing the head.
