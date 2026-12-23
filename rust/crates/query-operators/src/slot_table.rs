@@ -212,13 +212,33 @@ impl SlotTable {
     ))]
     pub fn new() -> Self { Self::sized(FIRST_SIZE) }
 
+    /// How many cells hold `pairs` pairs and stay less than six tenths full, or `None` when a hash can not tell that
+    /// many homes apart.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out matches Some(size) ==> 0 < size <= most() && pairs + 1 < size,
+    ))]
+    pub fn size_for(pairs: u32) -> Option<usize> {
+        let mut size = FIRST_SIZE;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant FIRST_SIZE <= size <= most(),
+            decreases most() - size,
+        ))]
+        while size as u64 * 6 <= pairs as u64 * 10 {
+            if size as u64 > 0x8000_0000 { return None; }
+            let Some(more) = size.checked_mul(2) else { return None; };
+            size = more;
+        }
+        Some(size)
+    }
+
+    /// An empty table of `size` cells.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires 0 < size <= most(),
         ensures
             out.sound(), out.pairs() == 0, out.size() == size,
             forall|hash: u32, place: u32| !#[trigger] out.holds(hash, place),
     ))]
-    fn sized(size: usize) -> Self {
+    pub fn sized(size: usize) -> Self {
         let cells = vacant_cells(size);
         #[cfg(verus_keep_ghost)]
         proof! { counted_none(cells@, cells@.len()); }
@@ -481,6 +501,18 @@ mod tests {
             }
             assert!(table.find(hash(1), |place| kept[place as usize] == 1).is_err());
         }
+    }
+
+    #[test]
+    fn a_sized_table_takes_its_pairs_without_growth() {
+        assert_eq!([0, 38, 39, 76, 77].map(|pairs| SlotTable::size_for(pairs).unwrap()), [64, 64, 128, 128, 256]);
+        let mut table = SlotTable::sized(SlotTable::size_for(76).unwrap());
+        for place in 0..76 {
+            let Err(vacancy) = table.find(place % 9, |other| other == place) else { panic!("{place} was not stored") };
+            table.store(vacancy, place);
+            assert!(!table.crowded());
+        }
+        for place in 0..76 { assert_eq!(table.find(place % 9, |other| other == place).ok(), Some(place)); }
     }
 
     #[test]

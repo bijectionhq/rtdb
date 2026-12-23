@@ -1,7 +1,8 @@
 {
-  "summary": "The hash table behind GROUP BY over flat keys: a search answers with a stored place that its owner accepts, or it proves that no place under the hash is accepted, and growth keeps every pair without reading a key.",
+  "summary": "The hash table behind GROUP BY and equi-joins over flat keys: a search answers with a stored place that its owner accepts, or it proves that no place under the hash is accepted, and growth keeps every pair without reading a key.",
   "caller_sources": [
-    "rust/crates/query-operators/src/group_table.rs"
+    "rust/crates/query-operators/src/group_table.rs",
+    "rust/crates/query-operators/src/vectorized_join.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -28,7 +29,8 @@
     "proof::slot_table::joined_hash": "rust/crates/query-operators/src/slot_table.rs",
     "proof::slot_table::slot_hash": "rust/crates/query-operators/src/slot_table.rs",
     "proof::laws::a_stored_place_is_found": "verification/verus/slot_table/laws.rs",
-    "proof::laws::growth_forgets_nothing": "verification/verus/slot_table/laws.rs"
+    "proof::laws::growth_forgets_nothing": "verification/verus/slot_table/laws.rs",
+    "proof::slot_table::SlotTable::size_for": "rust/crates/query-operators/src/slot_table.rs"
   },
   "controls": {
     "a_place_of_another_hash_is_offered": {
@@ -129,6 +131,23 @@
         {
           "file": "rust/crates/query-operators/src/slot_table.rs",
           "function": "crowded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sized_table_is_too_small": {
+      "defect": "A table is sized for more pairs than it has cells.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "find": "while size as u64 * 6 <= pairs as u64 * 10 {",
+          "replace": "while size as u64 * 20 <= pairs as u64 * 10 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "size_for",
           "category": "postcondition not satisfied"
         }
       ]

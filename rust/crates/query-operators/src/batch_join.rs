@@ -1,6 +1,5 @@
 //! Equi-joins of batch inputs on column equalities.
 //! Build rows are indexed in input order and the probe gathers its matches from the saved column positions.
-use arrow_array::Array;
 use crate::{BatchInput, BatchShape};
 use rtdb_columnar::gather::{GatherCustody, gather_rows};
 use std::{borrow::Cow, collections::VecDeque, ops::{ControlFlow, Range}};
@@ -22,7 +21,7 @@ use crate::join_sides::{self, KeyFamily, Kept};
 use crate::join_spill::{BlockWriter, Partitions, ReplayStats};
 use crate::join_storage::HashIndex;
 use crate::morsel::{MorselConfig, ScopedMorselWork, run_morsels_ordered};
-use crate::vectorized_join::{BoundProbeCol, PrimitiveJoinIndex};
+use crate::vectorized_join::{BoundProbe, FlatJoinIndex};
 use crate::keys::combine_cell_hash;
 use crate::join_filters::{JoinProbe, PushdownBuilder, Pushdowns};
 use crate::spill::{SpillFile, SpillReader, SpillWriter};
@@ -246,7 +245,7 @@ enum State {
 }
 
 enum TableIndex {
-    Primitive(PrimitiveJoinIndex),
+    Flat(FlatJoinIndex),
     General(HashIndex),
 }
 
@@ -529,9 +528,9 @@ impl Spec {
             && self.probe_keys.len() == 1
             && self.theta.is_empty()
             && self.residual.is_none()
-            && let Some(prim) = PrimitiveJoinIndex::try_build(&batches, self.build_keys[0], rows, context)?
+            && let Some(flat) = FlatJoinIndex::try_build(&batches, self.build_keys[0], rows, context)?
         {
-            TableIndex::Primitive(prim)
+            TableIndex::Flat(flat)
         } else {
             TableIndex::General(self.build_general_index(&batches, rows)?)
         };
@@ -660,32 +659,23 @@ impl Spec {
     async fn probe_batch(&self, table: &mut Table, probe: ColumnBatch) -> Result<Vec<ColumnBatch>> {
         let context = self.work.as_ref();
         probe.validate_readable(context)?;
-        if matches!(table.index, TableIndex::Primitive(_)) {
-            if probe.len == 0 {
-                return Ok(Vec::new());
-            }
-            let bound_ok = {
-                let TableIndex::Primitive(prim) = &table.index else { unreachable!() };
-                prim.bind_probe(&probe, self.probe_keys[0]).is_some()
-            };
-            if bound_ok {
-                let TableIndex::Primitive(prim) = &table.index else { unreachable!() };
+        if let TableIndex::Flat(flat) = &table.index {
+            if probe.len == 0 { return Ok(Vec::new()); }
+            if let Some(bound) = flat.bind(&table.batches, &probe, self.probe_keys[0]) {
                 return match self.kind {
-                    JoinKind::Inner => {
-                        let bound = prim.bind_probe(&probe, self.probe_keys[0]).expect("verified primitive probe");
-                        self.probe_primitive_inner(prim, &table.batches, &probe, bound)
-                    }
-                    JoinKind::Semi | JoinKind::Anti => {
-                        self.probe_primitive_membership(prim, &table.batches, probe)
-                    }
+                    JoinKind::Inner => self.probe_flat_inner(bound, &probe),
+                    JoinKind::Semi | JoinKind::Anti => Ok(match self.probe_flat_members(bound, &probe)? {
+                        Some(kept) => kept,
+                        None => vec![probe],
+                    }),
                     JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Single => {
-                        let bound = prim.bind_probe(&probe, self.probe_keys[0]).expect("verified primitive probe");
-                        self.probe_primitive_outer(prim, &table.batches, &mut table.unmatched, &probe, bound)
+                        let unmatched = table.unmatched.as_ref().map(|(flags, _)| flags.as_slice());
+                        self.probe_flat_outer(bound, unmatched, &probe)
                     }
                     _ => unreachable!("JoinKind::Cross does not use BatchJoin"),
                 };
             }
-            // Probe batch has an incompatible type or layout: seamlessly materialize the general HashIndex.
+            // The probe batch has another key type or layout, so this and every later batch use the general index.
             table.index = TableIndex::General(self.build_general_index(&table.batches, table.rows)?);
         }
         let residual = self.residual.as_ref().map(|predicate| predicate.prepare(&self.execution)).transpose()?;
@@ -806,9 +796,7 @@ impl Spec {
 
     async fn probe_membership(&self, table: &Table, probe: ColumnBatch, residual: Option<&PreparedResidual<'_>>) -> Result<Option<ColumnBatch>> {
         let context = self.work.as_ref();
-        let memory = context.memory();
-        let mut span = 0..0;
-        let mut selected = JoinPositions::new();
+        let mut kept = KeptRows::new();
         let equality = self.execution.scope()?;
         let hashed = self.hash_probe(&probe)?;
         let candidates = match self.kind {
@@ -819,37 +807,12 @@ impl Spec {
         for row in 0..probe.len {
             context.check_cancelled_at(row)?;
             let matched = self.matching_build_rows(table, &probe, candidates, row, &equality, residual, |_, _| Ok(ControlFlow::Break(()))).await?;
-            if !join_sides::keeps_member(self.kind == JoinKind::Semi, matched) { continue; }
-            if span.is_empty() {
-                span = row..row + 1;
-            } else if selected.rows.is_empty() && row == span.end {
-                span.end += 1;
-            } else {
-                if selected.rows.is_empty() {
-                    for row in span.clone() {
-                        context.check_cancelled_at(row)?;
-                        selected.push((0, row), memory)?;
-                    }
-                }
-                selected.push((0, row), memory)?;
-            }
+            if join_sides::keeps_member(self.kind == JoinKind::Semi, matched) { kept.keep(row, context)?; }
         }
         drop(hashed);
-        if span.is_empty() { return Ok(None); }
         let width = self.widths[1];
-        if span == (0..probe.len) && width == probe.columns.len() {
-            return Ok(Some(probe));
-        }
-        let _columns = memory.reserve(width.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;
-        let columns = (0..width).collect::<Vec<_>>();
-        if selected.rows.is_empty() {
-            if let Some(output) = rtdb_columnar::gather::retain_scalar_span(&probe, span.clone(), &columns, memory)? { return Ok(Some(output)); }
-            for row in span {
-                context.check_cancelled_at(row)?;
-                selected.push((0, row), memory)?;
-            }
-        }
-        gather_rows(&[&probe], &selected.rows, &columns, GatherCustody::Compact, memory).map(Some)
+        if kept.is_whole(&probe, width) { return Ok(Some(probe)); }
+        kept.gather(&probe, width, context)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1039,558 +1002,103 @@ impl Spec {
         Ok(())
     }
 
-    fn probe_primitive_inner(
-        &self,
-        prim: &PrimitiveJoinIndex,
-        build_batches: &[ColumnBatch],
-        probe: &ColumnBatch,
-        bound: BoundProbeCol<'_>,
-    ) -> Result<Vec<ColumnBatch>> {
-        if matches!(bound, BoundProbeCol::AllNull) {
-            // Inner join uses NullEquality::Unknown: NULL never matches.
-            return Ok(Vec::new());
-        }
+    /// Joins the probe rows as one range on this thread, or as morsels whose results keep the row order.
+    fn probe_ranges<T: Send>(
+        &self, rows: usize, join: impl Fn(Range<usize>, &dyn BatchWork) -> Result<T> + Sync,
+    ) -> Result<Vec<T>> {
         let context = self.work.as_ref();
-        let memory = context.memory();
-
-        if self.morsel_config.should_parallelize(probe.len) {
-            let ranges = self.morsel_config.balanced_morsel_ranges(probe.len, 2, 1);
-            if self.count_only {
-                let counts = run_morsels_ordered(
-                    self.morsel_config,
-                    &ranges,
-                    || context.check_cancelled(),
-                    |_, range, aborted| -> Result<usize> {
-                        let work = ScopedMorselWork::new(context, aborted);
-                        let mut total = 0usize;
-                        match bound {
-                            BoundProbeCol::I64(vals, nulls) => {
-                                for row in range.start..range.end {
-                                    work.check_cancelled_at(row)?;
-                                    if !nulls.is_some_and(|n| !n.is_valid(row))
-                                        && let Some((_, count)) = prim.lookup_i64(vals[row])
-                                    {
-                                        total = total.checked_add(count as usize).ok_or_else(size_error)?;
-                                    }
-                                }
-                            }
-                            BoundProbeCol::Utf8(arr) => {
-                                let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                                for row in range.start..range.end {
-                                    work.check_cancelled_at(row)?;
-                                    if !nulls.is_some_and(|n| !n.is_valid(row))
-                                        && let Some((_, count)) = prim.lookup_bytes(arr.value(row).as_bytes(), build_batches)
-                                    {
-                                        total = total.checked_add(count as usize).ok_or_else(size_error)?;
-                                    }
-                                }
-                            }
-                            BoundProbeCol::Binary(arr) => {
-                                let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                                for row in range.start..range.end {
-                                    work.check_cancelled_at(row)?;
-                                    if !nulls.is_some_and(|n| !n.is_valid(row))
-                                        && let Some((_, count)) = prim.lookup_bytes(arr.value(row), build_batches)
-                                    {
-                                        total = total.checked_add(count as usize).ok_or_else(size_error)?;
-                                    }
-                                }
-                            }
-                            BoundProbeCol::AllNull => unreachable!(),
-                        }
-                        Ok(total)
-                    },
-                )?;
-                let mut total = 0usize;
-                for c in counts {
-                    total = total.checked_add(c).ok_or_else(size_error)?;
-                }
-                return if total == 0 {
-                    Ok(Vec::new())
-                } else {
-                    Ok(vec![ColumnBatch::settled(Vec::new(), total, memory.reserve(256)?)?])
-                };
-            }
-
-            let widths = self.widths;
-            let swapped = self.swapped;
-            let morsel_batches = run_morsels_ordered(
-                self.morsel_config,
-                &ranges,
-                || context.check_cancelled(),
-                |_, range, aborted| -> Result<Option<ColumnBatch>> {
-                    let work = ScopedMorselWork::new(context, aborted);
-                    let mut build = JoinPositions::new();
-                    let mut runs = ProbeRuns::new();
-                    let mut emit_match = |found: Option<(u32, u32)>, row: usize| -> Result<()> {
-                        if let Some((head, _)) = found {
-                            for ord in prim.chain(head) {
-                                build.push(prim.position(ord), memory)?;
-                            }
-                        }
-                        runs.end_row(row, build.rows.len(), memory)
-                    };
-                    match bound {
-                        BoundProbeCol::I64(vals, nulls) => {
-                            for row in range.start..range.end {
-                                work.check_cancelled_at(row)?;
-                                let found = if nulls.is_some_and(|n| !n.is_valid(row)) {
-                                    None
-                                } else {
-                                    prim.lookup_i64(vals[row])
-                                };
-                                emit_match(found, row)?;
-                            }
-                        }
-                        BoundProbeCol::Utf8(arr) => {
-                            let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                            for row in range.start..range.end {
-                                work.check_cancelled_at(row)?;
-                                let found = if nulls.is_some_and(|n| !n.is_valid(row)) {
-                                    None
-                                } else {
-                                    prim.lookup_bytes(arr.value(row).as_bytes(), build_batches)
-                                };
-                                emit_match(found, row)?;
-                            }
-                        }
-                        BoundProbeCol::Binary(arr) => {
-                            let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                            for row in range.start..range.end {
-                                work.check_cancelled_at(row)?;
-                                let found = if nulls.is_some_and(|n| !n.is_valid(row)) {
-                                    None
-                                } else {
-                                    prim.lookup_bytes(arr.value(row), build_batches)
-                                };
-                                emit_match(found, row)?;
-                            }
-                        }
-                        BoundProbeCol::AllNull => unreachable!(),
-                    }
-                    gather_matches_with(widths, swapped, &work, build.rows.len(), Some((probe, runs)), |position| {
-                        gather_column_rows(|batch| &build_batches[batch], &build.rows, position, memory)
-                    })
-                },
-            )?;
-            return Ok(morsel_batches.into_iter().flatten().collect());
-        }
-
-        let mut matches = InnerMatches::new(self.count_only);
-
-        let mut emit_match = |found: Option<(u32, u32)>, row: usize| -> Result<()> {
-            if let Some((head, count)) = found {
-                match &mut matches {
-                    InnerMatches::Count(total) => {
-                        *total = total.checked_add(count as usize).ok_or_else(size_error)?;
-                    }
-                    InnerMatches::Positions { build, .. } => {
-                        for ord in prim.chain(head) {
-                            build.push(prim.position(ord), memory)?;
-                        }
-                    }
-                }
-            }
-            matches.end_row(row, memory)
-        };
-
-        match bound {
-            BoundProbeCol::AllNull => unreachable!(),
-            BoundProbeCol::I64(vals, nulls) => {
-                for (row, &val) in vals.iter().enumerate() {
-                    context.check_cancelled_at(row)?;
-                    let found = if nulls.is_some_and(|n| !n.is_valid(row)) {
-                        None
-                    } else {
-                        prim.lookup_i64(val)
-                    };
-                    emit_match(found, row)?;
-                }
-            }
-            BoundProbeCol::Utf8(arr) => {
-                let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                for row in 0..probe.len {
-                    context.check_cancelled_at(row)?;
-                    let found = if nulls.is_some_and(|n| !n.is_valid(row)) {
-                        None
-                    } else {
-                        prim.lookup_bytes(arr.value(row).as_bytes(), build_batches)
-                    };
-                    emit_match(found, row)?;
-                }
-            }
-            BoundProbeCol::Binary(arr) => {
-                let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                for row in 0..probe.len {
-                    context.check_cancelled_at(row)?;
-                    let found = if nulls.is_some_and(|n| !n.is_valid(row)) {
-                        None
-                    } else {
-                        prim.lookup_bytes(arr.value(row), build_batches)
-                    };
-                    emit_match(found, row)?;
-                }
-            }
-        }
-
-        match matches {
-            InnerMatches::Count(0) => Ok(Vec::new()),
-            InnerMatches::Count(rows) => Ok(vec![ColumnBatch::settled(Vec::new(), rows, memory.reserve(256)?)?]),
-            InnerMatches::Positions { build, probe: runs } => {
-                self.gather_matches(build.rows.len(), Some((probe, runs)), |position| {
-                    gather_column_rows(|batch| &build_batches[batch], &build.rows, position, memory)
-                })
-                .map(|b| b.into_iter().collect())
-            }
-        }
-    }
-
-    fn probe_primitive_membership(
-        &self,
-        prim: &PrimitiveJoinIndex,
-        build_batches: &[ColumnBatch],
-        probe: ColumnBatch,
-    ) -> Result<Vec<ColumnBatch>> {
-        let context = self.work.as_ref();
-        let memory = context.memory();
-        let semi = self.kind == JoinKind::Semi;
-
-        if self.morsel_config.should_parallelize(probe.len) {
-            let bound = prim.bind_probe(&probe, self.probe_keys[0]).expect("verified primitive probe");
-            if !matches!(bound, BoundProbeCol::AllNull) {
-                let width = self.widths[1];
-                let _columns_res = memory.reserve(width.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;
-                let columns: Vec<usize> = (0..width).collect();
-                let ranges = self.morsel_config.balanced_morsel_ranges(probe.len, 2, 1);
-                let morsel_batches = run_morsels_ordered(
-                    self.morsel_config,
-                    &ranges,
-                    || context.check_cancelled(),
-                    |_, range, aborted| -> Result<Option<ColumnBatch>> {
-                        let work = ScopedMorselWork::new(context, aborted);
-                        let mut span = 0..0;
-                        let mut selected = JoinPositions::new();
-                        let mut record_row = |row: usize, matched: bool| -> Result<()> {
-                            if !join_sides::keeps_member(semi, matched) {
-                                return Ok(());
-                            }
-                            if span.is_empty() {
-                                span = row..row + 1;
-                            } else if selected.rows.is_empty() && row == span.end {
-                                span.end += 1;
-                            } else {
-                                if selected.rows.is_empty() {
-                                    for r in span.clone() {
-                                        work.check_cancelled_at(r)?;
-                                        selected.push((0, r), memory)?;
-                                    }
-                                }
-                                selected.push((0, row), memory)?;
-                            }
-                            Ok(())
-                        };
-                        match bound {
-                            BoundProbeCol::I64(vals, nulls) => {
-                                for row in range.start..range.end {
-                                    work.check_cancelled_at(row)?;
-                                    let matched = !nulls.is_some_and(|n| !n.is_valid(row))
-                                        && prim.lookup_i64(vals[row]).is_some();
-                                    record_row(row, matched)?;
-                                }
-                            }
-                            BoundProbeCol::Utf8(arr) => {
-                                let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                                for row in range.start..range.end {
-                                    work.check_cancelled_at(row)?;
-                                    let matched = !nulls.is_some_and(|n| !n.is_valid(row))
-                                        && prim.lookup_bytes(arr.value(row).as_bytes(), build_batches).is_some();
-                                    record_row(row, matched)?;
-                                }
-                            }
-                            BoundProbeCol::Binary(arr) => {
-                                let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                                for row in range.start..range.end {
-                                    work.check_cancelled_at(row)?;
-                                    let matched = !nulls.is_some_and(|n| !n.is_valid(row))
-                                        && prim.lookup_bytes(arr.value(row), build_batches).is_some();
-                                    record_row(row, matched)?;
-                                }
-                            }
-                            BoundProbeCol::AllNull => unreachable!(),
-                        }
-                        if span.is_empty() {
-                            return Ok(None);
-                        }
-                        if selected.rows.is_empty() {
-                            if let Some(output) = rtdb_columnar::gather::retain_scalar_span(&probe, span.clone(), &columns, memory)? {
-                                return Ok(Some(output));
-                            }
-                            for r in span {
-                                work.check_cancelled_at(r)?;
-                                selected.push((0, r), memory)?;
-                            }
-                        }
-                        gather_rows(&[&probe], &selected.rows, &columns, GatherCustody::Compact, memory).map(Some)
-                    },
-                )?;
-                return Ok(morsel_batches.into_iter().flatten().collect());
-            }
-        }
-
-        let mut span = 0..0;
-        let mut selected = JoinPositions::new();
-
-        {
-            let bound = prim.bind_probe(&probe, self.probe_keys[0]).expect("verified primitive probe");
-            let mut record_row = |row: usize, matched: bool| -> Result<()> {
-                if !join_sides::keeps_member(semi, matched) {
-                    return Ok(());
-                }
-                if span.is_empty() {
-                    span = row..row + 1;
-                } else if selected.rows.is_empty() && row == span.end {
-                    span.end += 1;
-                } else {
-                    if selected.rows.is_empty() {
-                        for r in span.clone() {
-                            context.check_cancelled_at(r)?;
-                            selected.push((0, r), memory)?;
-                        }
-                    }
-                    selected.push((0, row), memory)?;
-                }
-                Ok(())
-            };
-
-            match bound {
-                BoundProbeCol::AllNull => {
-                    // Both Semi and Anti use NullEquality::Unknown: NULL never matches.
-                    if join_sides::keeps_member(semi, false) {
-                        span = 0..probe.len;
-                    }
-                }
-                BoundProbeCol::I64(vals, nulls) => {
-                    for (row, &val) in vals.iter().enumerate() {
-                        context.check_cancelled_at(row)?;
-                        let matched = !nulls.is_some_and(|n| !n.is_valid(row)) && prim.lookup_i64(val).is_some();
-                        record_row(row, matched)?;
-                    }
-                }
-                BoundProbeCol::Utf8(arr) => {
-                    let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                    for row in 0..probe.len {
-                        context.check_cancelled_at(row)?;
-                        let matched = !nulls.is_some_and(|n| !n.is_valid(row))
-                            && prim.lookup_bytes(arr.value(row).as_bytes(), build_batches).is_some();
-                        record_row(row, matched)?;
-                    }
-                }
-                BoundProbeCol::Binary(arr) => {
-                    let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                    for row in 0..probe.len {
-                        context.check_cancelled_at(row)?;
-                        let matched = !nulls.is_some_and(|n| !n.is_valid(row))
-                            && prim.lookup_bytes(arr.value(row), build_batches).is_some();
-                        record_row(row, matched)?;
-                    }
-                }
-            }
-        }
-
-        if span.is_empty() {
-            return Ok(Vec::new());
-        }
-        let width = self.widths[1];
-        if span == (0..probe.len) && width == probe.columns.len() {
-            return Ok(vec![probe]);
-        }
-        let _columns = memory.reserve(width.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;
-        let columns = (0..width).collect::<Vec<_>>();
-        if selected.rows.is_empty() {
-            if let Some(output) = rtdb_columnar::gather::retain_scalar_span(&probe, span.clone(), &columns, memory)? {
-                return Ok(vec![output]);
-            }
-            for row in span {
-                context.check_cancelled_at(row)?;
-                selected.push((0, row), memory)?;
-            }
-        }
-        gather_rows(&[&probe], &selected.rows, &columns, GatherCustody::Compact, memory).map(|b| vec![b])
-    }
-
-    fn probe_primitive_outer(
-        &self,
-        prim: &PrimitiveJoinIndex,
-        build_batches: &[ColumnBatch],
-        unmatched: &mut Option<(Vec<AtomicU8>, Arc<MemoryReservation>)>,
-        probe: &ColumnBatch,
-        bound: BoundProbeCol<'_>,
-    ) -> Result<Vec<ColumnBatch>> {
-        let context = self.work.as_ref();
-        let memory = context.memory();
-        let preserves_probe = self.preserves_probe();
-        let is_single = self.kind == JoinKind::Single;
-
-        if self.morsel_config.should_parallelize(probe.len) {
-            let widths = self.widths;
-            let swapped = self.swapped;
-            let unmatched_flags: Option<&[AtomicU8]> = unmatched.as_ref().map(|(flags, _)| flags.as_slice());
-            let ranges = self.morsel_config.balanced_morsel_ranges(probe.len, 2, 1);
-            let morsel_batches = run_morsels_ordered(
-                self.morsel_config,
-                &ranges,
-                || context.check_cancelled(),
-                |_, range, aborted| -> Result<Option<ColumnBatch>> {
-                    let work = ScopedMorselWork::new(context, aborted);
-                    let mut build = JoinPositions::new();
-                    let mut runs = ProbeRuns::new();
-                    let handle_found = |row: usize,
-                                        found: Option<(u32, u32)>,
-                                        build: &mut JoinPositions<Option<(usize, usize)>>,
-                                        runs: &mut ProbeRuns|
-                     -> Result<()> {
-                        let mut matched = false;
-                        if let Some((head, count)) = found {
-                            if is_single && count > 1 {
-                                return Err(crate::cardinality_violation());
-                            }
-                            for ord in prim.chain(head) {
-                                matched = true;
-                                if let Some(flags) = unmatched_flags
-                                    && flags[ord as usize].load(Ordering::Relaxed) != 0
-                                {
-                                    flags[ord as usize].store(0, Ordering::Relaxed);
-                                }
-                                build.push_outer(Some(prim.position(ord)), memory)?;
-                            }
-                        }
-                        if join_sides::extends_probe(preserves_probe, matched) {
-                            build.push_outer(None, memory)?;
-                        }
-                        runs.end_row(row, build.rows.len(), memory)
-                    };
-
-                    match bound {
-                        BoundProbeCol::AllNull => {
-                            for row in range.start..range.end {
-                                work.check_cancelled_at(row)?;
-                                handle_found(row, None, &mut build, &mut runs)?;
-                            }
-                        }
-                        BoundProbeCol::I64(vals, nulls) => {
-                            for row in range.start..range.end {
-                                work.check_cancelled_at(row)?;
-                                if nulls.is_some_and(|n| !n.is_valid(row)) {
-                                    handle_found(row, None, &mut build, &mut runs)?;
-                                } else {
-                                    handle_found(row, prim.lookup_i64(vals[row]), &mut build, &mut runs)?;
-                                }
-                            }
-                        }
-                        BoundProbeCol::Utf8(arr) => {
-                            let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                            for row in range.start..range.end {
-                                work.check_cancelled_at(row)?;
-                                if nulls.is_some_and(|n| !n.is_valid(row)) {
-                                    handle_found(row, None, &mut build, &mut runs)?;
-                                } else {
-                                    let found = prim.lookup_bytes(arr.value(row).as_bytes(), build_batches);
-                                    handle_found(row, found, &mut build, &mut runs)?;
-                                }
-                            }
-                        }
-                        BoundProbeCol::Binary(arr) => {
-                            let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                            for row in range.start..range.end {
-                                work.check_cancelled_at(row)?;
-                                if nulls.is_some_and(|n| !n.is_valid(row)) {
-                                    handle_found(row, None, &mut build, &mut runs)?;
-                                } else {
-                                    let found = prim.lookup_bytes(arr.value(row), build_batches);
-                                    handle_found(row, found, &mut build, &mut runs)?;
-                                }
-                            }
-                        }
-                    }
-
-                    gather_matches_with(widths, swapped, &work, build.rows.len(), Some((probe, runs)), |position| {
-                        gather_nullable_column(|batch| &build_batches[batch], &build.rows, position, memory)
-                    })
-                },
-            )?;
-            return Ok(morsel_batches.into_iter().flatten().collect());
-        }
-
-        let mut build = JoinPositions::new();
-        let mut runs = ProbeRuns::new();
-
-        let handle_found = |row: usize, found: Option<(u32, u32)>, build: &mut JoinPositions<Option<(usize, usize)>>, runs: &mut ProbeRuns, unmatched: &mut Option<(Vec<AtomicU8>, Arc<MemoryReservation>)>| -> Result<()> {
-            let mut matched = false;
-            if let Some((head, count)) = found {
-                if is_single && count > 1 {
-                    return Err(crate::cardinality_violation());
-                }
-                for ord in prim.chain(head) {
-                    matched = true;
-                    if let Some((flags, _)) = unmatched.as_mut() {
-                        *flags[ord as usize].get_mut() = 0;
-                    }
-                    build.push_outer(Some(prim.position(ord)), memory)?;
-                }
-            }
-            if join_sides::extends_probe(preserves_probe, matched) {
-                build.push_outer(None, memory)?;
-            }
-            runs.end_row(row, build.rows.len(), memory)
-        };
-
-        match bound {
-            BoundProbeCol::AllNull => {
-                for row in 0..probe.len {
-                    context.check_cancelled_at(row)?;
-                    handle_found(row, None, &mut build, &mut runs, unmatched)?;
-                }
-            }
-            BoundProbeCol::I64(vals, nulls) => {
-                for (row, &val) in vals.iter().enumerate() {
-                    context.check_cancelled_at(row)?;
-                    if nulls.is_some_and(|n| !n.is_valid(row)) {
-                        handle_found(row, None, &mut build, &mut runs, unmatched)?;
-                    } else {
-                        handle_found(row, prim.lookup_i64(val), &mut build, &mut runs, unmatched)?;
-                    }
-                }
-            }
-            BoundProbeCol::Utf8(arr) => {
-                let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                for row in 0..probe.len {
-                    context.check_cancelled_at(row)?;
-                    if nulls.is_some_and(|n| !n.is_valid(row)) {
-                        handle_found(row, None, &mut build, &mut runs, unmatched)?;
-                    } else {
-                        let found = prim.lookup_bytes(arr.value(row).as_bytes(), build_batches);
-                        handle_found(row, found, &mut build, &mut runs, unmatched)?;
-                    }
-                }
-            }
-            BoundProbeCol::Binary(arr) => {
-                let nulls = arr.nulls().filter(|n| n.null_count() > 0);
-                for row in 0..probe.len {
-                    context.check_cancelled_at(row)?;
-                    if nulls.is_some_and(|n| !n.is_valid(row)) {
-                        handle_found(row, None, &mut build, &mut runs, unmatched)?;
-                    } else {
-                        let found = prim.lookup_bytes(arr.value(row), build_batches);
-                        handle_found(row, found, &mut build, &mut runs, unmatched)?;
-                    }
-                }
-            }
-        }
-
-        self.gather_matches(build.rows.len(), Some((probe, runs)), |position| {
-            gather_nullable_column(|batch| &build_batches[batch], &build.rows, position, memory)
+        if !self.morsel_config.should_parallelize(rows) { return Ok(vec![join(0..rows, context)?]); }
+        let ranges = self.morsel_config.balanced_morsel_ranges(rows, 2, 1);
+        run_morsels_ordered(self.morsel_config, &ranges, || context.check_cancelled(), |_, range, aborted| {
+            join(range.clone(), &ScopedMorselWork::new(context, aborted))
         })
-        .map(|b| b.into_iter().collect())
+    }
+
+    fn probe_flat_inner(&self, bound: BoundProbe<'_>, probe: &ColumnBatch) -> Result<Vec<ColumnBatch>> {
+        if bound.all_null() { return Ok(Vec::new()); }
+        if self.count_only {
+            let counts = self.probe_ranges(probe.len, |range, work| {
+                let mut total = 0usize;
+                for row in range {
+                    work.check_cancelled_at(row)?;
+                    if let Some(found) = bound.find(row) { total = total.checked_add(found.count()).ok_or_else(size_error)?; }
+                }
+                Ok(total)
+            })?;
+            let total = counts.into_iter().try_fold(0, usize::checked_add).ok_or_else(size_error)?;
+            if total == 0 { return Ok(Vec::new()); }
+            return Ok(vec![ColumnBatch::settled(Vec::new(), total, self.work.memory().reserve(256)?)?]);
+        }
+        let (widths, swapped) = (self.widths, self.swapped);
+        let outputs = self.probe_ranges(probe.len, |range, work| {
+            let memory = work.memory();
+            let mut build = JoinPositions::new();
+            let mut runs = ProbeRuns::new();
+            for row in range {
+                work.check_cancelled_at(row)?;
+                if let Some(found) = bound.find(row) {
+                    for (_, position) in found.rows() { build.push(position, memory)?; }
+                }
+                runs.end_row(row, build.rows.len(), memory)?;
+            }
+            gather_matches_with(widths, swapped, work, build.rows.len(), Some((probe, runs)), |position| {
+                gather_column_rows(|batch| &bound.batches()[batch], &build.rows, position, memory)
+            })
+        })?;
+        Ok(outputs.into_iter().flatten().collect())
+    }
+
+    /// The probe rows that a semi or anti join keeps, or `None` when the probe batch itself is the answer.
+    fn probe_flat_members(&self, bound: BoundProbe<'_>, probe: &ColumnBatch) -> Result<Option<Vec<ColumnBatch>>> {
+        let semi = self.kind == JoinKind::Semi;
+        let width = self.widths[1];
+        let members = |range: Range<usize>, work: &dyn BatchWork| -> Result<KeptRows> {
+            let mut kept = KeptRows::new();
+            for row in range {
+                work.check_cancelled_at(row)?;
+                if join_sides::keeps_member(semi, bound.find(row).is_some()) { kept.keep(row, work)?; }
+            }
+            Ok(kept)
+        };
+        if bound.all_null() || !self.morsel_config.should_parallelize(probe.len) {
+            let context = self.work.as_ref();
+            let kept = members(0..probe.len, context)?;
+            if kept.is_whole(probe, width) { return Ok(None); }
+            return Ok(Some(kept.gather(probe, width, context)?.into_iter().collect()));
+        }
+        let outputs = self.probe_ranges(probe.len, |range, work| members(range, work)?.gather(probe, width, work))?;
+        Ok(Some(outputs.into_iter().flatten().collect()))
+    }
+
+    fn probe_flat_outer(&self, bound: BoundProbe<'_>, unmatched: Option<&[AtomicU8]>, probe: &ColumnBatch) -> Result<Vec<ColumnBatch>> {
+        let (widths, swapped) = (self.widths, self.swapped);
+        let preserves_probe = self.preserves_probe();
+        let single = self.kind == JoinKind::Single;
+        let outputs = self.probe_ranges(probe.len, |range, work| {
+            let memory = work.memory();
+            let mut build = JoinPositions::new();
+            let mut runs = ProbeRuns::new();
+            for row in range {
+                work.check_cancelled_at(row)?;
+                let found = bound.find(row);
+                if let Some(found) = found {
+                    if single && found.count() > 1 { return Err(crate::cardinality_violation()); }
+                    for (ordinal, position) in found.rows() {
+                        // Morsels share the flags, so one that is already clear is not written again.
+                        if let Some(flags) = unmatched && flags[ordinal].load(Ordering::Relaxed) != 0 {
+                            flags[ordinal].store(0, Ordering::Relaxed);
+                        }
+                        build.push_outer(Some(position), memory)?;
+                    }
+                }
+                if join_sides::extends_probe(preserves_probe, found.is_some()) { build.push_outer(None, memory)?; }
+                runs.end_row(row, build.rows.len(), memory)?;
+            }
+            gather_matches_with(widths, swapped, work, build.rows.len(), Some((probe, runs)), |position| {
+                gather_nullable_column(|batch| &bound.batches()[batch], &build.rows, position, memory)
+            })
+        })?;
+        Ok(outputs.into_iter().flatten().collect())
     }
 
     fn equal_keys(&self, build: &Key<'_>, probe: &Key<'_>, equality: Option<&rtdb_budget::allocation::AllocationScope>) -> Result<bool> {
@@ -1603,6 +1111,60 @@ impl Spec {
             }
         }
         Ok(equal == Some(true))
+    }
+}
+
+/// The rows of a probe batch that a semi or anti join keeps, as one span while they are adjacent.
+struct KeptRows {
+    span: Range<usize>,
+    /// Every kept row, once two of them are not adjacent.
+    picks: JoinPositions<(usize, usize)>,
+}
+
+impl KeptRows {
+    fn new() -> Self { Self { span: 0..0, picks: JoinPositions::new() } }
+
+    fn keep(&mut self, row: usize, work: &dyn BatchWork) -> Result<()> {
+        if self.span.is_empty() {
+            self.span = row..row + 1;
+            return Ok(());
+        }
+        if self.picks.rows.is_empty() {
+            if row == self.span.end {
+                self.span.end += 1;
+                return Ok(());
+            }
+            self.pick_span(work)?;
+        }
+        self.picks.push((0, row), work.memory())
+    }
+
+    fn pick_span(&mut self, work: &dyn BatchWork) -> Result<()> {
+        for row in self.span.clone() {
+            work.check_cancelled_at(row)?;
+            self.picks.push((0, row), work.memory())?;
+        }
+        Ok(())
+    }
+
+    /// Every row is kept and `width` columns are all that the probe batch has.
+    fn is_whole(&self, probe: &ColumnBatch, width: usize) -> bool {
+        !self.span.is_empty() && self.span == (0..probe.len) && width == probe.columns.len()
+    }
+
+    /// The first `width` columns of the kept rows, or `None` when there is no row.
+    fn gather(mut self, probe: &ColumnBatch, width: usize, work: &dyn BatchWork) -> Result<Option<ColumnBatch>> {
+        if self.span.is_empty() { return Ok(None); }
+        let memory = work.memory();
+        let _columns = memory.reserve(width.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;
+        let columns = (0..width).collect::<Vec<_>>();
+        if self.picks.rows.is_empty() {
+            if let Some(output) = rtdb_columnar::gather::retain_scalar_span(probe, self.span.clone(), &columns, memory)? {
+                return Ok(Some(output));
+            }
+            self.pick_span(work)?;
+        }
+        gather_rows(&[probe], &self.picks.rows, &columns, GatherCustody::Compact, memory).map(Some)
     }
 }
 
