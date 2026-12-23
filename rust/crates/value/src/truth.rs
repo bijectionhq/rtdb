@@ -172,6 +172,15 @@ pub open spec fn absorbing(conjunctive: bool, left: Option<bool>) -> bool {
     }
 }
 
+/// Whether a predicate keeps its row: only where it is true, never where it is unknown.
+// lean-link: three_valued = RTDB.Query.Relational.admits
+pub open spec fn admitted(truth: Option<bool>) -> bool {
+    match truth {
+        Some(held) => held,
+        None => false,
+    }
+}
+
 pub open spec fn passes(test: Definite, truth: Option<bool>) -> bool {
     match test {
         Definite::IsTrue => truth == Some(true),

@@ -33,6 +33,8 @@
     "proof::truth_rows::Admits::bools": "rust/crates/query-operators/src/truth_rows.rs",
     "proof::laws::a_page_compares_as_its_rows": "verification/verus/truth_rows/laws.rs",
     "proof::laws::a_page_leaves_out_as_its_rows": "verification/verus/truth_rows/laws.rs",
+    "proof::laws::a_true_row_is_kept": "verification/verus/truth_rows/laws.rs",
+    "proof::laws::a_stage_keeps_the_rows_that_are_true": "verification/verus/truth_rows/laws.rs",
     "proof::laws::a_swapped_comparison_is_the_mirrored_one": "verification/verus/truth_rows/laws.rs",
     "proof::laws::negation_exchanges_the_connectives": "verification/verus/truth_rows/laws.rs",
     "proof::truth_rows::packed": "rust/crates/query-operators/src/truth_rows.rs"

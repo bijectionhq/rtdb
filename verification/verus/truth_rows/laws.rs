@@ -1,7 +1,7 @@
 //! What a page decides about a row is what the row path decides about that row alone.
 
 use crate::key_order::reversed;
-use crate::truth::{Definite, Order, Relation, comparison, holds, membership, negation};
+use crate::truth::{Definite, Order, Relation, admitted, comparison, holds, membership, negation, passes};
 use crate::truth_rows::{Admits, TruthRows, joined_truth, present};
 use crate::word_bits::{bit, needed, one_form};
 use vstd::prelude::*;
@@ -49,6 +49,34 @@ fn a_page_leaves_out_as_its_rows(matched: Vec<u64>, there: Option<Vec<u64>>, abs
         }
     }
     rows.negated().passing(Definite::IsTrue)
+}
+
+/// `IS TRUE` passes a truth exactly where a predicate keeps its row.
+proof fn a_true_row_is_kept(truth: Option<bool>)
+    ensures passes(Definite::IsTrue, truth) == admitted(truth),
+{
+    match truth {
+        Some(held) => { if held { assert(truth == Some(true)); } else { assert(truth == Some(false)); } }
+        None => {}
+    }
+}
+
+/// One stage of a filter keeps the rows of a page whose truth is true, and no other. Lean `RTDB.Read.Answer.filtered_is_where`
+/// carries it on: the stages in turn, over all groups of a scan, are the `WHERE` of their conjunction.
+fn a_stage_keeps_the_rows_that_are_true(page: TruthRows) -> (kept: Vec<u64>)
+    requires page.well(),
+    ensures
+        one_form(kept@, page.rows().len() as int),
+        forall|at: int| 0 <= at < page.rows().len() ==> #[trigger] bit(kept@, at) == admitted(page.rows()[at]),
+{
+    let ghost rows = page.rows();
+    let kept = page.passing(Definite::IsTrue);
+    proof {
+        assert forall|at: int| 0 <= at < rows.len() implies #[trigger] bit(kept@, at) == admitted(rows[at]) by {
+            a_true_row_is_kept(rows[at]);
+        }
+    }
+    kept
 }
 
 /// Swapping the operands of every comparison changes no answer.

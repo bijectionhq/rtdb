@@ -352,7 +352,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`table_commit`](areas/table_commit/Equivalences.lean) | `link_judged` |
 | [`take_once`](areas/take_once/Equivalences.lean) | `link_stands_for`, `link_taken_after` |
 | [`temporal`](areas/temporal/Equivalences.lean) | `link_admits_event`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_step`, `link_window`, `link_genesis_admits`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
-| [`three_valued`](areas/three_valued/Equivalences.lean) | `link_membership`, `link_and`, `link_or`, `link_not`, `link_absorbs`, `link_compared`, `link_absent_equality` |
+| [`three_valued`](areas/three_valued/Equivalences.lean) | `link_admitted`, `link_membership`, `link_and`, `link_or`, `link_not`, `link_absorbs`, `link_compared`, `link_absent_equality` |
 | [`transaction_basis`](areas/transaction_basis/Equivalences.lean) | `link_reads_at`, `link_confirms`, `link_stages`, `link_shapes` |
 | [`trie_insert`](areas/trie_insert/Equivalences.lean) | `link_cuts` |
 | [`trie_leaf_merge`](areas/trie_leaf_merge/Equivalences.lean) | `link_ordered`, `link_leaf_le` |
