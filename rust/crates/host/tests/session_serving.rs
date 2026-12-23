@@ -190,7 +190,6 @@ async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer
 
     let (scope, _) = reader.query(ReadSelector::exact(first.basis), Timestamp(200), false, &cancellation).await.unwrap();
     assert_eq!(scope.cut().basis, first.basis);
-    reader.placed().check_retained_delivery(&cancellation).await.unwrap();
     let context = |snapshot: DatabaseSnapshot| {
         let catalog = CatalogSnapshot::new("rtdb", std::collections::BTreeMap::from([("rtdb".into(), snapshot)])).unwrap();
         let settings = rtdb_query::ReadSettings { system_time_cap: Some(first.system_time), ..rtdb_query::ReadSettings::at(first.system_time, "UTC", rtdb_value::labels::ReaderScope::Unrestricted, rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Internal)) };

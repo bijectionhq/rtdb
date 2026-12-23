@@ -61,10 +61,6 @@ impl Attachment {
 pub struct FollowerQuery(HostedFollower);
 
 impl FollowerQuery {
-    pub fn matches_attachment(&self, attachment: &Attachment) -> bool {
-        self.0.matches_attachment(attachment.placed.as_ref())
-    }
-
     pub async fn query(
         &self, at: ReadSelector, _now: Timestamp, observe_progress: bool, cancellation: &CancellationToken,
     ) -> Result<(HeldRead, Option<MultiFollowerProgress>)> {
