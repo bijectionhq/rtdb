@@ -130,9 +130,9 @@ impl<'a> PredecessorView<'a> {
         let source = source::MemorySections::new(self.db, cut, self.scope, state, self.reflected, self.erased);
         let ranked = read::ServingRanked(&source);
         let mut budget = source::Budget::new(usize::MAX);
-        let mut replay = pin!(read::replay_ranked(&ranked, cut, defined, answer.query(), &places, &mut budget, access));
+        let mut replay = pin!(answer.replays(&ranked, cut, defined, &places, &mut budget, access));
         match replay.as_mut().poll(&mut Context::from_waker(Waker::noop())) {
-            Poll::Ready(Ok(current)) => answer.agrees_signed_answer(&current).map_err(|_| WitnessError::Invalid),
+            Poll::Ready(Ok(agrees)) => Ok(agrees),
             Poll::Ready(Err(_)) => Err(WitnessError::Invalid),
             Poll::Pending => Err(WitnessError::EvidenceUnavailable),
         }
@@ -688,7 +688,7 @@ impl Predecessor for PredecessorView<'_> {
             let signed = replay.answer(cut, Some(IndexRead::new(&sections, self.db.head, &mask))).map_err(invalid)?;
             return Ok(if answer.agrees_signed_answer(&signed).map_err(invalid)? { None } else { conflict() });
         }
-        if answer.requires_local_signed_replay() {
+        if answer.replays_sections(&table.def.def, access, label) {
             let places = members.unwrap_or_else(|| rtdb_typed::seek::PlaceSeeks::of(&query.predicate).with_members(
                 table.places().map(<[u8]>::to_vec),
             ));

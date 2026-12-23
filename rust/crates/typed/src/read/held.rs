@@ -14,7 +14,7 @@ use rtdb_value::{
     index_key::{KeyRange, KeyRanges, KeySpan, split_ordered_place},
 };
 
-use super::{OwnerSectionSource, ReadSections, SectionSource};
+use super::{OwnerSectionSource, RankedPageSource, ReadSections};
 
 /// How far a held window may reach beyond the read's sought ranges.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,7 +64,7 @@ pub(crate) struct Held<T> {
 
 impl<T: ReadSections> Held<T> {
     /// Opens one window per [`windows`] of `ranges`.
-    pub(crate) async fn open<S: SectionSource<Sections = T>>(
+    pub(crate) async fn open<S: RankedPageSource<Sections = T>>(
         captured: &S, key: &SectionKey, ranges: &[KeyRange], reach: Reach, budget: &mut S::Budget,
     ) -> Result<Self> {
         let mut held = Vec::new();

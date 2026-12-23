@@ -341,11 +341,14 @@ pub(super) fn answer_changed(
     } else {
         None
     };
-    if answer.requires_local_signed_replay() {
+    if answer.replays_sections(&defined.def, access, label) {
         let Some((replays, key)) = replay else { return Ok(WitnessCheck::Invalid); };
         let data = table.table_ref();
         let generation = view.meta().table(&data).map_or(0, |definition| definition.generation);
-        if answer.witness().footprint().sections().any(|key| key.table == data && key.generation != generation) {
+        // An ordered page of a table that was defined again is compared by its rows.
+        if answer.requires_local_signed_replay()
+            && answer.witness().footprint().sections().any(|key| key.table == data && key.generation != generation)
+        {
             return Ok(conflict(true));
         }
         let places = match members {

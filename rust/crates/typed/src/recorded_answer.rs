@@ -16,10 +16,9 @@ use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
     model::{Defined, F64, IndexKind, Row, TableDef, TableName, Value},
-    query::{AggregateFragment, Answer, Group, Nearness, Query, Rank, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe, effective_limit},
-    ordered_merge::{order_slices, ordered_position, page},
-    read::{Admission, KeyIndex, ReadSections, SECTION_PAGE_WORK, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, row_answer_with_staged, rows_with_staged},
-    seek::{self, OrderedPage},
+    query::{AggregateFragment, Answer, Group, Nearness, Query, Rank, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe},
+    read::{Admission, KeyIndex, RankedPageSource, ReadSections, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, replay_ordered, replay_ranked, row_answer_with_staged, rows_with_staged},
+    seek,
     total_basis::TotalBasis,
     total_rule::Carry,
     workspace::Workspace,
@@ -611,65 +610,42 @@ impl RecordedAnswer {
         if matches!(self.query.shape, Shape::Spatial { .. }) {
             return self.agrees_spatial(def, rows, time, access, visibility);
         }
-        if self.requires_local_signed_replay() { return Err(AnswerReadToken::invalid()); }
-        if let Some(plan) = self.ordered_rows(def, access, visibility) {
-            return Ok(self.replay_ordered_rows(def, &plan, rows)? == self.digest);
-        }
+        if self.replays_sections(def, access, visibility) { return Err(AnswerReadToken::invalid()); }
         if self.query.section_after.is_some() { return Ok(false); }
         let additions = admitted_staged_rows(&self.query.staged, time, access, visibility);
         let answer = row_answer_with_staged(&self.query, def, rows.map(|row| (row, &())), additions, &(), self.spans_places, &mut Workspace::unlimited())?;
         Ok(digest(&answer)? == Some(self.digest))
     }
 
-    fn ordered_rows(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> Option<OrderedPage> {
-        let Shape::Rows { order, after, .. } = &self.query.shape else { return None; };
-        if self.query.reads_expiry() || !self.query.staged.is_empty() || !crate::read::ordered_rows_admitted(&self.query.predicate, visibility, access) {
-            return None;
-        }
-        ordered_row_plan(def, &self.query, order, after.as_ref())
+    /// Whether the answer is a page of rows in the order of an index.
+    pub fn is_ordered_page(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+        let Shape::Rows { order, after, .. } = &self.query.shape else { return false; };
+        !self.query.reads_expiry() && self.query.staged.is_empty()
+            && crate::read::ordered_rows_admitted(&self.query.predicate, visibility, access)
+            && ordered_row_plan(def, &self.query, order, after.as_ref()).is_some()
+    }
+
+    /// Whether a comparison reads the answer again from index sections ([`Self::replays`]) and not from every selected row.
+    pub fn replays_sections(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
+        self.requires_local_signed_replay() || self.is_ordered_page(def, access, visibility)
+    }
+
+    /// Whether the sections of `source` give this answer at `cut`. An ordered page is read by the code that serves one, so
+    /// it costs what the page cost, and not what the places hold.
+    pub async fn replays<S: RankedPageSource>(
+        &self, source: &S, cut: TimedCut, defined: &Defined, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget, access: RowAccess<'_>,
+    ) -> Result<bool> {
+        let answer = match self.query.shape {
+            Shape::Rows { .. } => replay_ordered(source, cut, defined, &self.query, self.spans_places, places, budget, access).await?,
+            _ => replay_ranked(source, cut, defined, &self.query, places, budget, access).await?,
+        };
+        self.agrees_signed_answer(&answer)
     }
 
     /// Ordered section pages and spatial region pages count candidates before the residual predicate.
     pub fn reads_ordered_candidates(&self, def: &TableDef, access: RowAccess<'_>, visibility: Option<&str>) -> bool {
-        self.ordered_rows(def, access, visibility).is_some()
+        self.is_ordered_page(def, access, visibility)
             || matches!(self.query.shape, Shape::Spatial { area: SpatialArea::Within { .. } | SpatialArea::Intersects { .. }, .. })
-    }
-
-    fn replay_ordered_rows<'a>(
-        &self, def: &TableDef, plan: &OrderedPage, rows: impl Iterator<Item = &'a Row>,
-    ) -> Result<Digest> {
-        let Shape::Rows { project, order, limit, after } = &self.query.shape else { return Err(AnswerReadToken::invalid()) };
-        let mut candidates: Vec<_> = rows.filter(|row| self.query.predicate.valid.admits(&row.valid))
-            .filter_map(|row| plan.candidate_suffix(row).map(|suffix| (suffix, row))).collect();
-        // The held rows arrive in no index order, so replay sorts them by the merge's comparator.
-        candidates.sort_unstable_by(|(left, a), (right, b)| ordered_position(plan.reverse, left, &a.place, right, &b.place));
-        let mut page = Vec::new();
-        let limit = effective_limit(*limit);
-        let mut resume = None;
-        let mut previous = None;
-        for (examined, group) in candidates.chunk_by_mut(|(a, left), (b, right)| a == b && left.place == right.place).enumerate() {
-            // The group in hand is the candidate still pending when serving stops here.
-            if page::stops_short(examined, SECTION_PAGE_WORK, 1) {
-                let (suffix, place) = previous.ok_or_else(AnswerReadToken::invalid)?;
-                let position = SectionPosition::Rows { suffix, place };
-                let rows = page.iter().map(ProjectedRow::new).collect();
-                return value_digest(&AnswerValue::SectionRows { rows, position: &position });
-            }
-            order_slices(group, |(_, row)| row.valid.from);
-            for (_, row) in group.iter() {
-                if plan.matches_candidate(&self.query.predicate, order, after.as_ref(), row) {
-                    if page.len() == limit {
-                        let rows = page.iter().map(ProjectedRow::new).collect();
-                        return value_digest(&AnswerValue::Rows { rows, resume: &resume });
-                    }
-                    resume = Some(Keyset::of_page(order, row, self.spans_places, def.valid_time()));
-                    page.push(project.apply(Row::clone(row)));
-                }
-            }
-            previous = group.first().map(|(suffix, row)| (suffix.clone(), row.place.clone()));
-        }
-        let rows = page.iter().map(ProjectedRow::new).collect();
-        value_digest(&AnswerValue::Rows { rows, resume: &None })
     }
 
     fn agrees_spatial<'a>(

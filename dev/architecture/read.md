@@ -2150,6 +2150,8 @@ An empty text expression needs no posting range, but still goes through admissio
 A restricted window outside its selected place refuses even when no posting could prompt a point lookup.
 A flat vector probe takes its place from the selection and a routed cell takes it from its generation scope.
 `SignedRanks::sections` reads the sections of the one owner at the requested predecessor.
+A guard on a recorded page in index order goes the same way: `RecordedAnswer::replays` calls `ordered_answer`, the code that served the page, at the assigned time.
+A row without a live version then costs it no more than its index entries.
 The pin cannot be inferred from the first reply.
 `file_sections` drops a damaged advertised prefix and derives the entire file from row groups or propagates failure.
 

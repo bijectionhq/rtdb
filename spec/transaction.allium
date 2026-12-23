@@ -520,6 +520,7 @@ rule CommitTransaction {
 -- Its observed answer includes the number of admitted candidates scored, including candidates before the cursor.
 -- An ordered row section observation includes the result of the page work bound and its logical continuation position.
 -- Re-evaluation counts ordered candidates before applying residual filters and uses the original exclusive section boundary.
+-- It reads the page again from the sections of its index, as serving does, so its work follows the page and not the rows of the selected places.
 -- A total authenticates its count and finished sums over the selected valid window.
 -- Its replay includes the signed contribution of the current group and the admitted carries at the predecessor.
 -- When the total selects an indexed place set, current cleared membership restricts both signed contributions and carries.

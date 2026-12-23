@@ -461,7 +461,7 @@ pub trait ReadSections: Send + Sync {
     fn read(&self) -> IndexRead<'_>;
 }
 
-/// Signed inputs of a ranked page at its admitted cut and evaluation clock.
+/// Signed inputs of a ranked or ordered page at its admitted cut and evaluation clock.
 pub trait RankedPageSource: Sync {
     type Budget: Admission;
     type Sections: ReadSections;
@@ -483,7 +483,7 @@ pub trait RankedPageSource: Sync {
     fn vector_routing(&self) -> VectorRouting;
 }
 
-/// Adapts a captured section source to the signed ranked replay port.
+/// Adapts a captured section source to the port that a page and its replay both read through.
 pub struct ServingRanked<'a, S>(pub &'a S);
 
 impl<S: SectionSource> RankedPageSource for ServingRanked<'_, S> {
@@ -620,7 +620,7 @@ async fn unit_page<S: SectionSource>(
 pub(crate) async fn index_entries<S: SectionSource>(
     source: &S, key: &SectionKey, ranges: Vec<KeyRange>, reach: Reach, budget: &mut S::Budget, temporal: Option<(ValidSelect, i64)>,
 ) -> Result<Vec<Vec<u8>>> {
-    let held = Held::open(source, key, &ranges, reach, budget).await?;
+    let held = Held::open(&ServingRanked(source), key, &ranges, reach, budget).await?;
     let reads = held.reads();
     let temporal = temporal.map(|(valid, now)| (valid.section_window(), now));
     let mut entries = Vec::new();
@@ -1750,7 +1750,7 @@ async fn answer_at<S: SectionSource>(
                             let mut erasure = AnswerErasure::default();
                             let mut work = OrderedRowWork::section();
                             let answer = ordered_answer(
-                                captured, &page_cut, defined, query, plan, &places, access, &mut erasure, admission,
+                                &ServingRanked(&*captured), PageBoundary::Captured(&page_cut), defined, query, plan, &places, access, &mut erasure, admission,
                                 telemetry.as_deref_mut(), &mut work, max_page_bytes,
                             ).await?;
                             row_erasures[number] = Some(erasure.into());
@@ -2256,7 +2256,7 @@ pub async fn read_subject_candidates<S: SectionSource>(
     }
     let context = SectionPageCut { cut, scope: scope.read_fingerprint(), erasures, incarnation };
     let mut work = OrderedRowWork { limit: (limit.get() as usize).min(SECTION_PAGE_WORK), examined: 0, strict: true };
-    let (answer, _) = ordered_answer(source, &context, defined, query, &plan, &query.predicate.places,
+    let (answer, _) = ordered_answer(&ServingRanked(source), PageBoundary::Captured(&context), defined, query, &plan, &query.predicate.places,
         scope.for_table(source.visibility_column(&defined.def.table.table_ref()).is_some()),
         &mut AnswerErasure::default(), budget, None, &mut work, None).await?;
     let (rows, next) = match answer {
@@ -2343,7 +2343,7 @@ async fn aggregate_answer<S: SectionSource>(
     let key = section_key(&defined.def, plan.name, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered aggregate projection"))?;
     let context = at.check_after(query, &key)?;
     let ranges = aggregate_ranges(query, plan, places, |bytes| budget.charge(bytes))?;
-    let held = if ranges.is_empty() { None } else { Some(Held::open(captured, &key, &ranges, reach, budget).await?) };
+    let held = if ranges.is_empty() { None } else { Some(Held::open(&ServingRanked(captured), &key, &ranges, reach, budget).await?) };
     let reads = held.as_ref().map(Held::reads);
     aggregate_page(
         &defined.def, query, plan, key, ranges, at.cut,
@@ -2902,14 +2902,61 @@ impl PartialEq for LeafHead<'_> {
 }
 impl Eq for LeafHead<'_> {}
 
+/// Where an ordered page is read.
+#[derive(Clone, Copy)]
+enum PageBoundary<'a> {
+    /// At the cut of a read, whose cursors name that cut.
+    Captured(&'a SectionPageCut),
+    /// At the ordering of a guard, for a comparison with a recorded page. Its plan holds the position after which the page
+    /// began. `spans_places` is what the query of the recorded page said, whose selection names its members' places too.
+    Recorded { cut: Cut, spans_places: bool },
+}
+
+impl PageBoundary<'_> {
+    fn cut(self) -> Cut {
+        match self { Self::Captured(at) => at.cut, Self::Recorded { cut, .. } => cut }
+    }
+
+    fn spans_places(self, query: &Query) -> bool {
+        match self { Self::Captured(_) => query.predicate.spans_places(), Self::Recorded { spans_places, .. } => spans_places }
+    }
+
+    fn check_after(self, query: &Query, section: &SectionKey) -> Result<Option<[u8; 32]>> {
+        match self { Self::Captured(at) => at.check_after(query, section), Self::Recorded { .. } => Ok(None) }
+    }
+
+    /// The context of a cursor that the page hands out. A comparison leaves it out.
+    fn context(self, query: &Query, section: &SectionKey) -> [u8; 32] {
+        match self {
+            Self::Captured(at) => SectionCursor::context(query, section, at.scope, at.erasures, at.incarnation),
+            Self::Recorded { .. } => [0; 32],
+        }
+    }
+}
+
+/// The recorded page of `query` as the ordered sections of `source` give it at `cut`.
 #[allow(clippy::too_many_arguments)]
-async fn ordered_answer<S: SectionSource>(
-    captured: &S, at: &SectionPageCut, defined: &Defined, query: &Query, plan: &index::OrderedPage,
+pub(crate) async fn replay_ordered<S: RankedPageSource>(
+    source: &S, cut: Cut, defined: &Defined, query: &Query, spans_places: bool, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget,
+    access: RowAccess<'_>,
+) -> Result<Answer<AdapterRow>> {
+    let Shape::Rows { order, after, .. } = &query.shape else { return Err(crate::query::other_shape()) };
+    let plan = ordered_row_plan(&defined.def, query, order, after.as_ref())
+        .ok_or_else(|| invalid_predicate("No ordered index covers the recorded page"))?;
+    let (answer, _) = ordered_answer(source, PageBoundary::Recorded { cut, spans_places }, defined, query, &plan, places, access,
+        &mut AnswerErasure::default(), budget, None, &mut OrderedRowWork::section(), None).await?;
+    Ok(answer)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn ordered_answer<S: RankedPageSource>(
+    captured: &S, boundary: PageBoundary<'_>, defined: &Defined, query: &Query, plan: &index::OrderedPage,
     places: &BTreeSet<Vec<u8>>, access: RowAccess<'_>, erasure: &mut AnswerErasure, budget: &mut S::Budget,
     mut work: Option<&mut QueryWork>, row_work: &mut OrderedRowWork, max_page_bytes: Option<u64>,
 ) -> Result<(Answer<AdapterRow>, ReadFootprint)> {
     let Shape::Rows { project, order, limit, after } = &query.shape else { return Err(crate::query::other_shape()) };
-    let cut = at.cut;
+    let cut = boundary.cut();
+    let spans_places = boundary.spans_places(query);
     if let Some(work) = &mut work { work.path(AccessPath::OrderedIndexSeek, Some(&plan.index)); }
     let mut rows = Vec::new();
     let mut kept_page_bytes: u64 = 0;
@@ -2920,7 +2967,7 @@ async fn ordered_answer<S: SectionSource>(
     }
     let table = defined.def.table.table_ref();
     let section = section_key(&defined.def, &plan.index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No ordered projection"))?;
-    let context = at.check_after(query, &section)?;
+    let context = boundary.check_after(query, &section)?;
     if let Some(after) = &query.section_after && !matches!(&after.position, SectionPosition::Rows { .. }) {
         return Err(invalid_predicate("The section cursor names an aggregate page"));
     }
@@ -2953,7 +3000,7 @@ async fn ordered_answer<S: SectionSource>(
         {
             let stop = last_examined.ok_or_else(|| invalid_predicate("An ordered page stopped before its first candidate"))?;
             // A continuation also observes that at least one candidate remains after the work cap.
-            let context = context.unwrap_or_else(|| SectionCursor::context(query, &section, at.scope, at.erasures, at.incarnation));
+            let context = context.unwrap_or_else(|| boundary.context(query, &section));
             let footprint = observed(None);
             let resume = SectionCursor {
                 cut: cut.basis, context,
@@ -2972,7 +3019,7 @@ async fn ordered_answer<S: SectionSource>(
         }
         if batch.is_empty() { break; }
         row_work.examined += batch.len();
-        let found = captured.rows(defined, batch.iter().map(|(_, key)| index::row_point(key)).collect(), None, budget).await?;
+        let found = captured.rows(defined, batch.iter().map(|(_, key)| index::row_point(key)).collect(), budget).await?;
         require_point_groups(batch.iter().map(|(_, key)| key.as_slice()), &found)?;
         for ((candidate, _), histories) in batch.into_iter().zip(found) {
             {
@@ -2990,7 +3037,7 @@ async fn ordered_answer<S: SectionSource>(
                             if let Some(work) = &mut work { work.section(work.index_entries > 0); }
                             return Ok((Answer::Rows { rows, resume: last }, footprint));
                         }
-                        let next_key = Keyset::of_page(order, &row, query.predicate.spans_places(), defined.def.valid_time());
+                        let next_key = Keyset::of_page(order, &row, spans_places, defined.def.valid_time());
                         if let Some(cap) = max_page_bytes {
                             let row_bytes = crate::query::checked_projected_hit_bytes(&row, project)
                                 .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
@@ -3334,7 +3381,7 @@ fn vector_column(def: &TableDef, index: &str) -> Option<String> {
 }
 
 /// Replay the original logical cursor against the assigned clock and the predecessor's signed rank sources.
-pub async fn replay_ranked<S: RankedPageSource>(
+pub(crate) async fn replay_ranked<S: RankedPageSource>(
     source: &S, cut: Cut, defined: &Defined, query: &Query, places: &BTreeSet<Vec<u8>>, budget: &mut S::Budget, access: RowAccess<'_>,
 ) -> Result<Answer<AdapterRow>> {
     let visibility = source.visibility_column(&defined.def.table.table_ref());
@@ -3789,7 +3836,7 @@ async fn open_candidate<S: SectionSource>(
         let temporal = key.valid.map(|valid| (valid, now));
         return Ok(Opening::Direct(index_entries(captured, &key.section, ranges, Reach::Enclosing, budget, temporal).await?));
     }
-    let held = Held::open(captured, &key.section, &ranges, Reach::Enclosing, budget).await?;
+    let held = Held::open(&ServingRanked(captured), &key.section, &ranges, Reach::Enclosing, budget).await?;
     Ok(Opening::Window(held, ranges))
 }
 

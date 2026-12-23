@@ -33,8 +33,7 @@ pub(super) async fn compare(
     };
     let cut = TimedCut { system_time: time, ..head.cut() };
     let access = observation.scope.for_table(observation.visibility.is_some());
-    let answer = read::replay_ranked(&source, cut, &observation.defined, query, &observation.places, &mut Budget(admission), access).await?;
-    observation.answer.agrees_signed_answer(&answer)
+    observation.answer.replays(&source, cut, &observation.defined, &observation.places, &mut Budget(admission), access).await
 }
 
 struct SignedRanks<'a> {
