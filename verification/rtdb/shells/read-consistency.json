@@ -120,7 +120,7 @@
       ],
       "require": {
         "a replica read keeps its own bound and a certified one names this database": "fn replica_cut\\([^\\n]*\\{\\s*let min_cut = MinCut \\{ position: read\\.applied_through\\(\\), until \\};\\s*Ok\\(match read\\.cut\\(\\) \\{\\s*ReplicaCut::AtLeast\\(_\\) => TypedCut::AtLeast\\(min_cut\\),\\s*ReplicaCut::Exact\\(_\\) => TypedCut::ExactApplied\\(min_cut\\),\\s*ReplicaCut::Certified\\(basis\\) => \\{\\s*rtdb_fold_persisted::history::require_database\\(self\\.database_id\\(\\), basis\\)\\?;\\s*self\\.handle\\.push_certified\\(basis\\.position\\(\\)\\)\\?;\\s*TypedCut::CertifiedApplied\\(min_cut\\)\\s*\\}\\s*\\}\\)",
-        "a replica read answers at its own bound, never at the replica's head": "(?s)pub async fn adapter_read_replica<'a>\\(.*?let at = self\\.replica_cut\\(read, until\\)\\?;\\s+self\\.typed_read_with_epochs\\(queries,\\s+&\\[\\],\\s+at,"
+        "a replica read answers at its own bound, never at the replica's head": "(?s)pub async fn adapter_read_replica\\(.*?let at = self\\.replica_cut\\(read, until\\)\\?;\\s+self\\.typed_read_with_epochs\\(queries,\\s+&\\[\\],\\s+at,"
       }
     },
     {
@@ -148,7 +148,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a replica-bound call answers only the bounded read it was bound to": "(?s)let\\s*\\(read,\\s*view,\\s*observed_epochs, speculative\\) = match \\(&self\\.database, at\\) \\{\\s*\\(Reading::Replica \\{ \\.\\. \\}, typed_wire::ReadAt::Speculative\\) => return Err\\(Reason::NotSeat\\(proto::Empty \\{\\}\\)\\.into\\(\\)\\),.*?\\(Reading::Replica \\{ attachment, read, \\.\\. \\}, _\\) => \\{\\s*match\\s*attachment\\.adapter_read_replica_bounded\\(\\s*queries, \\*read, until, read_evidence, authority, &self\\.cancellation,\\s*request\\.work\\.clone\\(\\),\\s*request\\.max_page_bytes,\\s*expect_epochs\\.as_ref\\(\\),\\s*record_answers,\\s*\\)\\.await\\s*\\.map_err\\(retained_refusal\\)\\?\\s*\\{\\s*CommittedReadOutcome::Read\\(read\\)\\s*=>\\s*\\(read\\.rows,\\s*read\\.delivery,\\s*read\\.observed_epochs,\\s*None\\),\\s*CommittedReadOutcome::EpochMismatch\\s*\\{\\s*cut,\\s*mismatch,\\s*history_truncated,\\s*delivery\\s*\\}"
+        "a replica-bound call answers only the bounded read it was bound to": "(?s)let\\s*\\(read,\\s*view,\\s*observed_epochs, speculative\\) = match \\(&self\\.database, at\\) \\{\\s*\\(Reading::Replica \\{ \\.\\. \\}, typed_wire::ReadAt::Speculative\\) => return Err\\(Reason::NotSeat\\(proto::Empty \\{\\}\\)\\.into\\(\\)\\),.*?\\(Reading::Replica \\{ attachment, read, \\.\\. \\}, _\\) => \\{\\s*match\\s*attachment\\.adapter_read_replica_bounded\\(\\s*queries, \\*read, until, read_evidence, &scope, &self\\.cancellation,\\s*request\\.work\\.clone\\(\\),\\s*request\\.max_page_bytes,\\s*expect_epochs\\.as_ref\\(\\),\\s*record_answers,\\s*\\)\\.await\\s*\\.map_err\\(retained_refusal\\)\\?\\s*\\{\\s*CommittedReadOutcome::Read\\(read\\)\\s*=>\\s*\\(read\\.rows,\\s*read\\.delivery,\\s*read\\.observed_epochs,\\s*None\\),\\s*CommittedReadOutcome::EpochMismatch\\s*\\{\\s*cut,\\s*mismatch,\\s*history_truncated,\\s*delivery\\s*\\}"
       }
     },
     {

@@ -346,10 +346,6 @@ impl<D: Serves> Call<D> {
         Ok(())
     }
 
-    fn mark_principal(&self) -> Option<[u8; 32]> {
-        self.writer_epoch.is_none().then(|| submit_principal(&self.principal))
-    }
-
     pub(crate) fn database_id(&self) -> DatabaseId { DatabaseId(self.attachment().database_id()) }
 
     /// The database the call is bound to.
@@ -472,7 +468,7 @@ impl ReadCall {
             epoch: WriterEpoch(epoch),
             pool: self.principal.capability().map(|capability| capability.pool().as_str().to_owned()),
         });
-        self.attachment().adapter_read_index(scope, self.mark_principal()).await.map_err(|error| refusal_of(&error))
+        self.attachment().adapter_read_index(scope).await.map_err(|error| refusal_of(&error))
     }
 
     pub(crate) async fn confirmed_fences(&self) -> Outcome<(
@@ -511,10 +507,9 @@ impl ReadCall {
             // Subscribe before capture so a publication during the Describe is observed on the next turn.
             applied.mark_seen();
             let at = database.linearizable_head().await.map_err(|error| refusal_of(&error))?.cut().basis.position();
-            let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
             let (read, delivery) = database.adapter_read(
                 vec![Read::Describe { table: table.clone() }.into()], Some(at), AdapterReadEvidence::None,
-                authority, &self.cancellation, false,
+                &scope, &self.cancellation, false,
             ).await.map_err(|error| read_cut_refusal(self.database_id(), Some(at), &error))?;
             let [answer] = read.answers.as_slice() else { return Err(Reason::Unavailable(proto::Empty {})); };
             let Answer::Described(description) = &answer.answer else { return Err(Reason::Unavailable(proto::Empty {})); };
@@ -571,8 +566,7 @@ impl ReadCall {
         self.bound_scope().await?;
         let database = self.database_id();
         let scope = self.reader_scope();
-        let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
-        let reading = self.attachment().adapter_read_global_generations(records, at, authority, &self.cancellation)
+        let reading = self.attachment().adapter_read_global_generations(records, at, &scope, &self.cancellation)
             .await.map_err(|error| read_cut_refusal(database, at, &error))?;
         let answer = reading.render(|read| -> Outcome<_> {
             let cut = read_cut(database, &read)?;
@@ -697,7 +691,6 @@ impl ReadCall {
         };
         let until = self.monotonic.now().saturating_add(request.wait);
         let scope = self.reader_scope();
-        let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
         let record_answers = request.record_answers;
         let (read, view, observed_epochs, speculative) = match (&self.database, at) {
             (Reading::Replica { .. }, typed_wire::ReadAt::Speculative) => return Err(Reason::NotSeat(proto::Empty {}).into()),
@@ -712,7 +705,7 @@ impl ReadCall {
             }
             (Reading::Replica { attachment, read, .. }, _) => {
                 match attachment.adapter_read_replica_bounded(
-                    queries, *read, until, read_evidence, authority, &self.cancellation,
+                    queries, *read, until, read_evidence, &scope, &self.cancellation,
                     request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(), record_answers,
                 ).await.map_err(retained_refusal)? {
                     CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
@@ -736,7 +729,7 @@ impl ReadCall {
             (Reading::Catalog(_), typed_wire::ReadAt::AtLeast(position)) => {
                 let min_cut = MinCut { position, until };
                 match self.attachment().adapter_read_at_least_columnar_bounded(
-                    queries, min_cut, read_evidence, authority, &self.cancellation,
+                    queries, min_cut, read_evidence, &scope, &self.cancellation,
                     request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(), record_answers,
                 ).await.map_err(|error| read_cut_refusal(database, None, &error))? {
                     CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),
@@ -759,7 +752,7 @@ impl ReadCall {
             }
             (Reading::Catalog(_), typed_wire::ReadAt::Head | typed_wire::ReadAt::Exact(_)) => {
                 match self.attachment().adapter_read_columnar_bounded(
-                    queries, at.exact(), read_evidence, authority, &self.cancellation,
+                    queries, at.exact(), read_evidence, &scope, &self.cancellation,
                     request.work.clone(), request.max_page_bytes, expect_epochs.as_ref(), record_answers,
                 ).await.map_err(retained_refusal)? {
                     CommittedReadOutcome::Read(read) => (read.rows, read.delivery, read.observed_epochs, None),

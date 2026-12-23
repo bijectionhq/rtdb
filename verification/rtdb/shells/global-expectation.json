@@ -77,7 +77,7 @@
       ],
       "require": {
         "the retained projection uses the generation and incarnation at its cut (R94)": "(?s)fn global_generations_at\\(.*?let version = cut\\.basis\\.version\\(\\);.*?marker: Version\\(meta\\.incarnation_at\\(version\\.0\\)\\),.*?meta\\.global_generation_at\\(record, version\\)",
-        "only unrestricted readers can project Home generations (R94)": "(?s)pub async fn adapter_read_global_generations\\(.*?if \\*authority\\.scope != ReaderScope::Unrestricted \\{\\s*use .*?PermissionDenied.*?AdapterReadEvidence::Exact"
+        "only unrestricted readers can project Home generations (R94)": "(?s)pub async fn adapter_read_global_generations\\(.*?if \\*scope != ReaderScope::Unrestricted \\{\\s*use .*?PermissionDenied.*?AdapterReadEvidence::Exact"
       }
     },
     {

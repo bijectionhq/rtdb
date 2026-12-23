@@ -236,10 +236,6 @@ impl FamilySubjectGrant for OwnerGrant<'_> {
         self.authority.capability().reader_scope()
     }
 
-    fn mark_principal(&self) -> Option<[u8; 32]> {
-        Some(self.authority.capability().subject_key())
-    }
-
     async fn check(&self) -> rtdb_value::error::Result<()> {
         let capability = self.authority.capability();
         let account = self.authority.tenant_member();

@@ -2032,9 +2032,9 @@ class ProtocolsShellTests(ShellCase):
              ("ReadConsistency::of(None, exact, at_least) else {",)),
             ("a replica-bound call answers only the bounded read it was bound to",
              ("attachment.adapter_read_replica_bounded(\n"
-              "                    queries, *read, until, read_evidence, authority, &self.cancellation,"),
+              "                    queries, *read, until, read_evidence, &scope, &self.cancellation,"),
              (("attachment.adapter_read(\n"
-               "                    queries, request.at, read_evidence, authority, &self.cancellation,"),)),
+               "                    queries, request.at, read_evidence, &scope, &self.cancellation,"),)),
             ("a followed handle is handed out only for a bounded read",
              "pub async fn reader(&self, db_id: DatabaseId, _read: &ReplicaRead) -> Result<Arc<DatabaseHandle>> {",
              ("pub async fn reader(&self, db_id: DatabaseId) -> Result<Arc<DatabaseHandle>> {",)),
@@ -2257,8 +2257,8 @@ class ProtocolsShellTests(ShellCase):
               "        self.bound_scope().await?;",
               "    pub(crate) async fn certify_read_index(&self) -> Outcome<rtdb_value::coord::Cut> {")),
             ("the certifying call checks the caller and passes managed scope into its one round",
-             "self.attachment().adapter_read_index(scope, self.mark_principal()).await",
-             ("self.attachment().adapter_read_index(None, self.mark_principal()).await",
+             "self.attachment().adapter_read_index(scope).await",
+             ("self.attachment().adapter_read_index(None).await",
               "self.attachment().adapter_read_index(scope, None).await")),
             ("the relay rotates only inside the demand-sized follower prefix",
              "view.followers(key, now, None).into_iter().take(width)",

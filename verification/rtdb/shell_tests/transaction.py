@@ -5613,7 +5613,7 @@ class TransactionShellTests(ShellCase):
             ("the retained projection uses the generation and incarnation at its cut (R94)",
              "marker: Version(meta.incarnation_at(version.0)),", ("marker: Version(meta.incarnation_at(meta.head().basis.position())),",)),
             ("only unrestricted readers can project Home generations (R94)",
-             "if *authority.scope != ReaderScope::Unrestricted {", ("if false {",)),
+             "if *scope != ReaderScope::Unrestricted {", ("if false {",)),
             ("the pool seal authenticates the complete answer, its position and the records asked (R94)",
              "let answer = proto::ReadGlobalGenerationsReply { seal: Bytes::new(), ..reply.clone() };",
              ("let answer = proto::ReadGlobalGenerationsReply { cut: reply.cut.clone(), ..Default::default() };",)),

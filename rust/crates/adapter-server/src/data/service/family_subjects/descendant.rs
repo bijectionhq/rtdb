@@ -35,10 +35,6 @@ fn write_visibility(capability: &AdmittedCapability) -> DecisionVisibility {
 
 #[async_trait::async_trait]
 impl FamilyPointGrant for PointGrant<'_> {
-    fn mark_principal(&self) -> [u8; 32] {
-        self.authority.authority.capability().subject_key()
-    }
-
     async fn check_write(&self, ordinal: usize, binding: &BindingRef) -> rtdb_value::error::Result<()> {
         if self.bindings.get(ordinal) != Some(binding) || binding.intent.descendant() != Some(self.authority.member) {
             return Err(ProtectedRowUnreadable.into());

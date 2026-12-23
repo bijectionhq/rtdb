@@ -274,17 +274,6 @@ mod attachment_access_tests {
     }
 }
 
-/// Reader visibility and the identity that may start a Mark round under epoch-free authority.
-#[derive(Clone, Copy)]
-pub struct AdapterReadAuthority<'a> {
-    pub scope: &'a ReaderScope,
-    pub mark_principal: Option<[u8; 32]>,
-}
-
-impl<'a> From<&'a ReaderScope> for AdapterReadAuthority<'a> {
-    fn from(scope: &'a ReaderScope) -> Self { Self { scope, mark_principal: None } }
-}
-
 /// A typed read at a committed cut: its answers, the view that fences their delivery, and the structural epochs of the
 /// head that answered it, which commits made since cannot retire.
 pub struct CommittedRead {
@@ -769,19 +758,19 @@ impl HostedDatabase {
     /// fences their delivery. A head read is linearizable: it is captured only after the writer confirms its applied
     /// head holds every commit acknowledged before the call, and a followed attachment refuses it
     /// ([`DatabaseHandle::confirm_head_read`]).
-    pub async fn adapter_read<'a>(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+    pub async fn adapter_read(
+        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into(), false, None).await.map(CommittedRead::into_answer)
+        self.typed_read(queries, &[], at, evidence, scope, cancellation, work.into(), false, None).await.map(CommittedRead::into_answer)
     }
 
     /// Zero-copy columnar variant of [`Self::adapter_read`] used by wire protocol serving.
     #[cfg(any(test, feature = "test-support"))]
-    pub async fn adapter_read_columnar<'a>(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+    pub async fn adapter_read_columnar(
+        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_columnar_bounded(queries, at, evidence, authority, cancellation, work, None, None, true)
+        self.adapter_read_columnar_bounded(queries, at, evidence, scope, cancellation, work, None, None, true)
             .await
             .and_then(CommittedReadOutcome::into_read)
     }
@@ -789,14 +778,14 @@ impl HostedDatabase {
     /// Columnar typed read honoring an optional caller `max_page_bytes` output ceiling, pre-scan epoch expectation,
     /// and whether to record answers for `Guard::Answer` / `HeldAnswers`.
     #[allow(clippy::too_many_arguments)]
-    pub async fn adapter_read_columnar_bounded<'a>(
+    pub async fn adapter_read_columnar_bounded(
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence,
-        authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
         max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read_with_epochs(queries, &[], at, evidence, authority.into(), cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
+        self.typed_read_with_epochs(queries, &[], at, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
     }
 
     /// Plan a bounded multiway join order directly against cut-consistent snapshot
@@ -958,16 +947,16 @@ impl HostedDatabase {
     /// Projects the global register at the ordinary evidenced read cut.
     pub async fn adapter_read_global_generations(
         &self, records: &[rtdb_typed::submit::GlobalRef], at: Option<u64>,
-        authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken,
+        scope: &ReaderScope, cancellation: &CancellationToken,
     ) -> Result<crate::delivery::cleared::Answer<crate::feeds::AdapterRows>> {
-        if *authority.scope != ReaderScope::Unrestricted {
+        if *scope != ReaderScope::Unrestricted {
             use rtdb_value::error::{ForbiddenKind, Kind};
             return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
                 "Global generations require unrestricted database read authority"));
         }
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
         // A projection of the register, never presented back: a non-transactional read that holds no witness.
-        self.typed_read_with_epochs(Vec::new(), records, at, crate::feeds::AdapterReadEvidence::Exact, authority, cancellation, Default::default(), false, None, None, false)
+        self.typed_read_with_epochs(Vec::new(), records, at, crate::feeds::AdapterReadEvidence::Exact, scope, cancellation, Default::default(), false, None, None, false)
             .await
             .and_then(CommittedReadOutcome::into_read)
             .map(|read| crate::delivery::cleared::Answer::captured(read.rows, read.delivery))
@@ -1021,47 +1010,47 @@ impl HostedDatabase {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn adapter_read_at_least_columnar_bounded<'a>(
+    pub async fn adapter_read_at_least_columnar_bounded(
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
-        authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
         max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        self.typed_read_with_epochs(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
+        self.typed_read_with_epochs(queries, &[], TypedCut::AtLeast(min_cut), evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
     /// above its min cut, or at its exact position, once the replica has applied that cut, waiting for it until
     /// `until`. Refused `rtdb/basis-ahead` while the replica is still below it; never answered at the replica's own head.
-    pub async fn adapter_read_replica<'a>(
+    pub async fn adapter_read_replica(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
-        evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
+        evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, None, None, true)
+        self.adapter_read_replica_mode(queries, read, until, evidence, scope, cancellation, work.into(), true, None, None, true)
             .await
             .and_then(CommittedReadOutcome::into_read)
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub async fn adapter_read_replica_bounded<'a>(
+    pub async fn adapter_read_replica_bounded(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
-        evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken,
+        evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken,
         work: impl Into<rtdb_typed::read::ReadReport>, max_page_bytes: Option<u64>,
         expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        self.adapter_read_replica_mode(queries, read, until, evidence, authority.into(), cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
+        self.adapter_read_replica_mode(queries, read, until, evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
     }
 
     #[allow(clippy::too_many_arguments)]
     async fn adapter_read_replica_mode(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: logkeeper_contract::effects::Tick,
-        evidence: crate::feeds::AdapterReadEvidence, authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
+        evidence: crate::feeds::AdapterReadEvidence, scope: &ReaderScope, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
         let at = self.replica_cut(read, until)?;
-        self.typed_read_with_epochs(queries, &[], at, evidence, authority, cancellation, work, prefer_columnar, max_page_bytes, expect_epochs, record_answers).await
+        self.typed_read_with_epochs(queries, &[], at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, expect_epochs, record_answers).await
     }
 
     /// Answers at the existing writer snapshot without waiting for its staged writes to apply.
@@ -1126,10 +1115,10 @@ impl HostedDatabase {
     async fn typed_read(
         &self, queries: Vec<rtdb_typed::query::Query>, globals: &[rtdb_typed::submit::GlobalRef],
         at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
-        authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
+        scope: &ReaderScope, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
     ) -> Result<CommittedRead> {
-        self.typed_read_with_epochs(queries, globals, at, evidence, authority, cancellation, work, prefer_columnar, max_page_bytes, None, true)
+        self.typed_read_with_epochs(queries, globals, at, evidence, scope, cancellation, work, prefer_columnar, max_page_bytes, None, true)
             .await
             .and_then(CommittedReadOutcome::into_read)
     }
@@ -1138,7 +1127,7 @@ impl HostedDatabase {
     async fn typed_read_with_epochs(
         &self, queries: Vec<rtdb_typed::query::Query>, globals: &[rtdb_typed::submit::GlobalRef],
         at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
-        authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
+        scope: &ReaderScope, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
         prefer_columnar: bool, max_page_bytes: Option<u64>,
         expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
@@ -1213,14 +1202,14 @@ impl HostedDatabase {
                             return Err(crate::errors::broken_read("A strict scan is the only query of its Read"));
                         };
                         crate::feeds::read_strict_scan_at(
-                            &head, &storage, query, cut, register, authority.scope, work,
+                            &head, &storage, query, cut, register, scope, work,
                         ).await
                     } else {
                         let options = crate::feeds::TypedReadOptions {
                             record_answers, prefer_columnar, require_audit_proof: evidence == AdapterReadEvidence::Audit, max_page_bytes,
                         };
                         read_typed_at(
-                            &head, &storage, &queries, cut, register, authority.scope, options, Some(&self.tokens), work,
+                            &head, &storage, &queries, cut, register, scope, options, Some(&self.tokens), work,
                         ).await
                     };
                     if rows.is_err() && work.enabled()
@@ -1569,7 +1558,7 @@ impl HostedDatabase {
 
     /// Certifies a pool reader at the current home, retaining the single-log read index for a Never database.
     pub async fn adapter_read_index(
-        &self, scope: Option<rtdb_typed::read::ReadIndexScope>, _principal: Option<[u8; 32]>,
+        &self, scope: Option<rtdb_typed::read::ReadIndexScope>,
     ) -> Result<rtdb_value::coord::Cut> {
         self.serve(self.handle.certify_read_index(scope)).await
     }
@@ -2057,6 +2046,9 @@ impl HostedDatabase {
 
 /// The adapter's lifecycle verbs on this attachment's database, served only through a catalog attachment's
 /// [`AdapterLifecyclePort`] (`crate::node_runtime::Database::adapter_lifecycle`), never on a pool reader.
+///
+/// A verb here that ignores its `_cancellation` runs until the transport drops it: `DataService` runs every unary call under
+/// the call's token, and it alone knows whether a dropped verb may have applied.
 impl HostedDatabase {
     async fn pin_feed(
         &self, name: String, after: u64, until: Timestamp, class: rtdb_history::history_pin::PinClass,

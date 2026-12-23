@@ -68,7 +68,6 @@ impl FamilySubjectHistory {
 #[async_trait::async_trait]
 pub trait FamilySubjectGrant: Sync {
     fn reader_scope(&self) -> ReaderScope;
-    fn mark_principal(&self) -> Option<Digest>;
 
     /// Check the delegated grant's lifetime and current member audience, tenant and pool.
     async fn check(&self) -> Result<()>;
@@ -77,8 +76,6 @@ pub trait FamilySubjectGrant: Sync {
 /// Receiving authority for the signed Write delegation and its ordered binding keys.
 #[async_trait::async_trait]
 pub trait FamilyPointGrant: Sync {
-    fn mark_principal(&self) -> Digest;
-
     async fn check_write(&self, ordinal: usize, binding: &BindingRef) -> Result<()>;
 }
 

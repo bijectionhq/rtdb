@@ -1421,7 +1421,6 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     #[async_trait::async_trait]
     impl FamilySubjectGrant for Grant {
         fn reader_scope(&self) -> ReaderScope { self.0.clone() }
-        fn mark_principal(&self) -> Option<[u8; 32]> { Some([4; 32]) }
         async fn check(&self) -> Result<()> { Ok(()) }
     }
 
