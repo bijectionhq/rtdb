@@ -486,6 +486,8 @@ The segments of an ended database are retired without a puncture of any record. 
 The pack stays until that drop is settled, however far the restorable floor has moved: `Archive::evidence_bound` stops at the first pack of a segment in `CollectionRecords::segments_owed_a_drop`. Those are the segments that a head installed or names, and the unsettled rows of the drop journal.
 A segment that still keeps its pack a day after no retry can need it raises `rtdb_erasure_segment_undropped_total`, and each pass names it again until the drop is settled. The segment that a writer appends to is left out.
 
+An object that a pass has to delete can be damaged, or gone without a removal. Its header names the keyring entry to puncture, and that keyring names its replacements, so neither can be done for it. The pass sets the object aside with everything that leads to it, does its other work, keeps the record or the claim open, and raises `rtdb_erasure_object_unsettled_total`. A damaged file that a live root reaches still stops every deletion that depends on the walk, because its replacements are live and nothing else names them.
+
 A pending leaf retry keeps the original ordinary and final records while it settles independent work.
 The review intersects up to 8,192 requested keys with one birth index walk and sends the remainder through one historical walk, including erasure successors.
 Each hit moves a name out of the requested set, so early termination requires all requested names to have witnesses.

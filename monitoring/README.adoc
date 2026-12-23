@@ -347,6 +347,11 @@ With `rtdb.multi/erase-birth-under-way` the erase waits for a database whose bir
 The error log names the database and the segment. If one of its keepers is lost for good, record that with `rtdb destroyed-keeper-store`: the next visit of a writer then drops the segment. If all of them answer, look for the error of the drop in the log of the writer.
 |`RtdbErasureSegmentUndropped`
 
+|`rtdb_erasure_object_unsettled_total`
+|An object that collection has to delete does not decode, or is gone although no removal of it began. What replaced it is therefore unknown. The object and what leads to it stay, all other objects go, and each pass counts it again.
+The error log names the database and the object. Restore its bytes from a version that the provider keeps: the next pass then deletes it. Until then the disposal of a dropped database that owns the object does not finish.
+|`RtdbErasureObjectUnsettled`
+
 |`rtdb_erasure_drop_unreadable_late_total`
 |The disposal of a dropped database is unfinished within seven days of its legal deadline, after it, or while that deadline cannot be read.
 |`RtdbErasureDropUnreadableLate`

@@ -165,6 +165,10 @@ groups:
         expr: increase(rtdb_erasure_segment_undropped_total{job="rtdb"}[2d]) > 0
         annotations:
           summary: A log segment that no reader needs is not dropped, so its key lives and the archive of its database keeps growing. The log line names the database and the segment
+      - alert: RtdbErasureObjectUnsettled
+        expr: increase(rtdb_erasure_object_unsettled_total{job="rtdb"}[1h]) > 0
+        annotations:
+          summary: An object that has to be deleted does not decode, or is gone without a removal, so it and what leads to it stay. The log line names the database and the object
       - alert: RtdbErasureDropUnreadableLate
         expr: increase(rtdb_erasure_drop_unreadable_late_total{job="rtdb"}[15m]) > 0
         annotations:

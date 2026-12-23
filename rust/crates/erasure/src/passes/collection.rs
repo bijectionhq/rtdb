@@ -624,11 +624,15 @@ fn names_all(db: Uuid, walked: &Walked<super::erasure::Replaced, Anomaly>) -> bo
         Walked::Whole(_) => true,
         Walked::Gapped(_, gap) => {
             tracing::warn!(database = %db, code = %gap.code.name,
-                "Keeping a retirement record open because a retired object is gone and nothing records its removal");
+                "Keeping a retirement record open because a retired object does not decode, or is gone and nothing records its removal");
             false
         }
     }
 }
+
+/// Whether `error` says that an object is stored and does not decode. Reading it again answers the same until its bytes are
+/// restored, so a pass sets the object aside and does its other work.
+fn is_damaged(error: &Anomaly) -> bool { error.is(&Kind::Fault(FaultKind::CorruptObject)) }
 
 /// What the walk named, with the first gap kept for the answer of the whole visit.
 fn follow_past_gap(walked: Walked<Vec<ObjectKey>, Anomaly>, first: &mut Option<Anomaly>) -> Vec<ObjectKey> {
@@ -1876,7 +1880,11 @@ impl Reclamation<'_> {
         }
         rooted.extend(self.in_published_roots(family, db, candidates).await?);
         let keys: Vec<_> = rooted.iter().map(|held| held.object().clone()).collect();
-        let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&keys).await?.into_iter().collect();
+        let (seals, damaged) = self.read_seals(&keys).await?;
+        let seals: BTreeMap<ObjectKey, UnitSeal> = seals.into_iter().collect();
+        // Only a seal shows that the keyring covers the object, so the claim of a damaged one stays.
+        self.report_unsettled(db, &damaged);
+        rooted.retain(|held| !damaged.contains(held.object()));
         let writer_claims: Vec<(Rooted, Option<UnitSeal>, Vec<Claim>)> = rooted.into_iter()
             .map(|held| {
                 let key = held.object();
@@ -1903,6 +1911,7 @@ impl Reclamation<'_> {
             let added: BTreeSet<ObjectKey> = record.added_keys().into_iter().collect();
             let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded.clone(), &claims).await?;
             let (whole, expanded) = (names_all(db, &walked), walked.seen());
+            self.report_unsettled(db, &expanded.unfollowed);
             let Some(mut settlement) = collection.prepare_settlement(&record_key, &record, self.seals_of(&expanded.objects).await?).await? else {
                 collected.pending += 1;
                 continue;
@@ -1937,6 +1946,7 @@ impl Reclamation<'_> {
         }
         let walked = super::erasure::retirement_successors(store, self.storage.units(), recorded.clone(), &claims).await?;
         let (whole, expanded) = (names_all(db, &walked), walked.seen());
+        self.report_unsettled(db, &expanded.unfollowed);
         let seals = self.seals_of(&expanded.objects).await?;
         let (deleted, left) = self.settle_retired_objects(
             family, db, record.database, None, recorded, seals, expanded, &claims, &BTreeSet::new(), remains,
@@ -2152,15 +2162,29 @@ impl Reclamation<'_> {
         Ok(())
     }
 
-    /// The seals of those of `keys` stored and sealed under a keyring.
-    async fn seals_of(&self, keys: &[ObjectKey]) -> Result<Vec<(ObjectKey, UnitSeal)>> {
-        let mut seals = Vec::new();
+    /// The seals of those of `keys` stored and sealed under a keyring, for a caller that knows the damaged ones already.
+    async fn seals_of(&self, keys: &[ObjectKey]) -> Result<Vec<(ObjectKey, UnitSeal)>> { Ok(self.read_seals(keys).await?.0) }
+
+    /// The seals of those of `keys` stored and sealed under a keyring, and those of `keys` whose stored header does not
+    /// decode. No pass deletes one of these, because nothing says which keyring entry to puncture.
+    async fn read_seals(&self, keys: &[ObjectKey]) -> Result<(Vec<(ObjectKey, UnitSeal)>, BTreeSet<ObjectKey>)> {
+        let (mut seals, mut damaged) = (Vec::new(), BTreeSet::new());
         for key in keys {
-            if let Some(seal) = self.seal_of(key).await? {
-                seals.push((key.clone(), seal));
+            match self.seal_of(key).await {
+                Ok(Some(seal)) => seals.push((key.clone(), seal)),
+                Ok(None) => {}
+                Err(error) if is_damaged(&error) => { damaged.insert(key.clone()); }
+                Err(error) => return Err(error),
             }
         }
-        Ok(seals)
+        Ok((seals, damaged))
+    }
+
+    /// Tells an operator of each of `objects`, which this pass had to delete and could not.
+    fn report_unsettled<'o>(&self, database: Uuid, objects: impl IntoIterator<Item = &'o ObjectKey>) {
+        for object in objects {
+            super::erasure::ErasureIncident::ObjectUnsettled { database, object: object.clone() }.raise(self.storage.incidents());
+        }
     }
 
     /// The seal of `key` while it is stored, read before the collector deletes it: `None` for an object sealed under
@@ -2289,7 +2313,8 @@ impl Reclamation<'_> {
             for name in inventory.names().into_iter().flatten() {
                 match self.storage.store().head_fresh(&ObjectKey::new(name)?).await {
                     Err(StorageError::MissingObject(_)) => {}
-                    Ok(_) => { stored = true; break; }
+                    // A damaged object is stored all the same.
+                    Ok(_) | Err(StorageError::InvalidRange { .. } | StorageError::CorruptUnit { .. }) => { stored = true; break; }
                     Err(error) => return Err(error.into()),
                 }
             }
@@ -2431,7 +2456,14 @@ impl Reclamation<'_> {
                 continue;
             }
             // A header read before the probe could predate a completed upload.
-            let seal = self.seal_of(key).await?;
+            let seal = match self.seal_of(key).await {
+                Err(error) if is_damaged(&error) => {
+                    self.report_unsettled(db, [key]);
+                    pending += 1;
+                    continue;
+                }
+                seal => seal?,
+            };
             let evidence = if expired.contains(key) { &expired_claims } else { &claims };
             let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {
                 Ok(decision) => decision,
@@ -2675,7 +2707,14 @@ impl Reclamation<'_> {
         let mut leases = RetirementLeases::new(db);
         let mut probed = Vec::new();
         for key in candidates {
-            let Some(seal) = self.seal_of(&key).await? else { continue };
+            let seal = match self.seal_of(&key).await {
+                Err(error) if is_damaged(&error) => {
+                    self.report_unsettled(db, [&key]);
+                    continue;
+                }
+                seal => seal?,
+            };
+            let Some(seal) = seal else { continue };
             if self.storage.units().keys().settle(seal.ring()).await? != KeyringRegions::Retired {
                 continue;
             }
@@ -3171,8 +3210,11 @@ impl Reclamation<'_> {
         // whose files are missing. One that stays without a proof that a live database reads it keeps every file.
         roots_first(db_id, &mut listed);
         let mut root_remains = false;
-        let seals: BTreeMap<ObjectKey, UnitSeal> = self.seals_of(&listed).await?.into_iter().collect();
-        let (mut count, mut kept) = (0, ledger_kept);
+        let (seals, damaged) = self.read_seals(&listed).await?;
+        let seals: BTreeMap<ObjectKey, UnitSeal> = seals.into_iter().collect();
+        self.report_unsettled(db_id, &damaged);
+        listed.retain(|key| !damaged.contains(key));
+        let (mut count, mut kept) = (0, ledger_kept || !damaged.is_empty());
         let mut batch = RetirementBatch::new(db_id);
         let mut reached = Vec::new();
         for key in listed {
@@ -3266,7 +3308,15 @@ impl Reclamation<'_> {
         // deadline: the file is kept, so the next pass, which runs by the earliest `erase_by`, judges it again.
         let mut witnessed: Option<Option<Timestamp>> = None;
         for key in keys {
-            if self.seal_of(&key).await?.is_none() { continue; }
+            match self.seal_of(&key).await {
+                Ok(Some(_)) => {}
+                Ok(None) => continue,
+                Err(error) if is_damaged(&error) => {
+                    self.report_unsettled(db_id, [&key]);
+                    continue;
+                }
+                Err(error) => return Err(error),
+            }
             family.refresh(db_id).await?;
             if family.reader(db_id, &key, ReachReaders::Any).await?.is_none() { continue; }
             let Some(erase_by) = super::erasure::condemned_until(store, self.storage.units(), self.storage.domain_name(), &key).await? else { continue };

@@ -1324,9 +1324,9 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "reverse-birth",
             "puncture_retired aborts on unreadable keyring, claim or head evidence before retiring a keyring",
-            ("Ok(_) => { stored = true; break; }\n"
+            ("StorageError::CorruptUnit { .. }) => { stored = true; break; }\n"
              "                    Err(error) => return Err(error.into()),"),
-            (("Ok(_) => { stored = true; break; }\n"
+            (("StorageError::CorruptUnit { .. }) => { stored = true; break; }\n"
               "                    Err(error) => {},"),),
         )
 

@@ -146,6 +146,14 @@ impl Raw {
         assert!(self.0.delete_tagged(&at, &tag).await.unwrap().is_deleted());
     }
 
+    /// Puts `bytes` in the place of what is stored under `key`, and answers what was stored.
+    async fn overwrite(&self, key: &ObjectKey, bytes: Bytes) -> Bytes {
+        let (before, _) = self.0.get_tagged(&Self::at(key), &ReadContext::foreground()).await.unwrap().expect("the unit is stored");
+        self.remove(key).await;
+        self.plant(key, bytes).await;
+        before
+    }
+
     async fn holds(&self, key: &ObjectKey) -> bool {
         match self.0.head(&Self::at(key), &ReadContext::foreground()).await {
             Ok(_) => true,
@@ -1560,6 +1568,57 @@ async fn a_retired_object_lost_without_a_removal_keeps_its_record_open() {
     let claims = collection.claims(CHILD).await.unwrap();
     assert!(!retirement_successors(&store, &store, vec![unsent.clone()], &claims).await.unwrap().is_gapped());
     assert!(retirement_successors(&store, &store, vec![unsent], &none).await.unwrap().is_gapped());
+}
+
+#[tokio::test]
+async fn a_damaged_retired_object_holds_only_its_own_record_until_its_bytes_are_restored() {
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let collection = CollectionRecords::new(&store);
+    let object = |name: &str| ObjectKey::new(format!("~objects/{}/{name}", CHILD.simple())).unwrap();
+    let (damaged, beside, later) = (object("damaged"), object("beside"), object("later"));
+    for key in [&damaged, &beside, &later] { cell.publish_unit(CHILD, CHILD, key, Bytes::from_static(b"bytes")).await; }
+    let stored = cell.raw.overwrite(&damaged, Bytes::from_static(b"damaged")).await;
+    collection.write_retirement(CHILD, &Retirement::from_keys(1, [0; 32], [damaged.clone(), beside.clone()], []).unwrap()).await.unwrap();
+    collection.write_retirement(CHILD, &Retirement::from_keys(2, [1; 32], [later.clone()], []).unwrap()).await.unwrap();
+
+    let pass = cell.reclamation(DATABASE);
+    let collected = pass.collect_db(&cell.observer(CHILD)).await.unwrap();
+    assert_eq!((collected.deleted, collected.pending), (2, 1));
+    assert!(!cell.raw.holds(&beside).await && !cell.raw.holds(&later).await);
+    assert!(cell.raw.holds(&damaged).await, "nothing says which keyring entry to puncture");
+    assert_eq!(store.retirement_state(&damaged).await.unwrap(), RetirementState::Open);
+    assert_eq!(collection.retirements(CHILD).await.unwrap().len(), 1);
+    assert_eq!(cell.incidents.count(crate::incidents::OBJECT_UNSETTLED_TOTAL), 1);
+
+    cell.raw.overwrite(&damaged, stored).await;
+    let collected = pass.collect_db(&cell.observer(CHILD)).await.unwrap();
+    assert_eq!((collected.deleted, collected.pending), (1, 0));
+    assert!(!cell.raw.holds(&damaged).await);
+    assert!(collection.retirements(CHILD).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_damaged_upload_whose_claim_ended_does_not_keep_the_others() {
+    use rtdb_unit_store::publication::claims::Claimant;
+
+    let (cell, store) = fixture();
+    cell.create(CHILD).await;
+    let records = CollectionRecords::new(store.as_ref());
+    records.write_root_register(CHILD, 1, [], None).await.unwrap();
+    let object = |name: &str| ObjectKey::new(format!("~objects/{}/{name}", CHILD.simple())).unwrap();
+    let (damaged, whole) = (object("damaged"), object("whole"));
+    for key in [&damaged, &whole] {
+        cell.publish_unit(CHILD, CHILD, key, Bytes::from_static(b"file")).await;
+        records.claim(CHILD, Claimant::WriterEpoch { epoch: rtdb_value::coord::WriterEpoch(1), projected: rtdb_value::coord::Version(0), expires: 5 }, None, key.clone()).await.unwrap();
+    }
+    cell.raw.overwrite(&damaged, Bytes::from_static(b"damaged")).await;
+
+    let collected = cell.reclamation(CHILD).collect_after_head(CHILD, false, None, None).await.unwrap();
+    assert_eq!((collected.deleted, collected.pending), (1, 1));
+    assert!(cell.raw.holds(&damaged).await && !cell.raw.holds(&whole).await);
+    assert_eq!(records.claims(CHILD).await.unwrap().into_keys().collect::<Vec<_>>(), [damaged]);
+    assert_eq!(cell.incidents.count(crate::incidents::OBJECT_UNSETTLED_TOTAL), 1);
 }
 
 #[tokio::test]

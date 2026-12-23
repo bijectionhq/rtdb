@@ -398,16 +398,17 @@ pub(crate) struct Replaced {
     pub(crate) objects: Vec<ObjectKey>,
     /// Each link: an object, then the patch or replacement that it names.
     pub(crate) links: Vec<(ObjectKey, ObjectKey)>,
-    /// The objects that the walk could not look behind. A walk is gapped exactly when there is one.
+    /// The objects that the walk could not look behind: each is gone or damaged. A walk is gapped exactly when there is one.
     pub(crate) unfollowed: Vec<ObjectKey>,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum SuccessorWalk<'a> {
-    /// What keeps an object. Every object that is gone leaves a gap.
+    /// What keeps an object. Every object that is gone leaves a gap. A damaged one refuses the walk, because its replacements
+    /// are live and nothing else names them.
     Reach,
     /// What still has to go. An object that collection removed leaves none, because collection closes an original only
-    /// once no replacement of it waits.
+    /// once no replacement of it waits. A damaged object leaves a gap, so it holds only the objects that lead to it.
     Disposal(&'a Claims),
 }
 
@@ -418,6 +419,9 @@ impl SuccessorWalk<'_> {
         let Self::Disposal(claims) = self else { return Ok(false) };
         Ok(claims.contains_key(key) || removal_began(store, key).await?)
     }
+
+    /// Whether the walk goes on past an object that is stored and does not decode.
+    fn passes_damage(self) -> bool { matches!(self, Self::Disposal(_)) }
 
     /// Whether nothing is owed behind `key`, whose bytes or key are gone. An upload claim says nothing here: the
     /// keyring of another object names `key`, so it did arrive.
@@ -455,6 +459,11 @@ async fn follow_successors(
                 }
                 continue;
             }
+            Err(damaged @ (rtdb_blob::error::Error::CorruptUnit { .. } | rtdb_blob::error::Error::InvalidRange { .. })) if scope.passes_damage() => {
+                gap.get_or_insert(damaged.into());
+                unfollowed.push(key);
+                continue;
+            }
             Err(error) => return Err(error.into()),
         };
         let keyring = match units.keys().primary_keyring(&key, header.seal).await {
@@ -485,6 +494,11 @@ async fn follow_successors(
                                 gap.get_or_insert(error);
                                 unfollowed.push(patch);
                             }
+                            continue;
+                        }
+                        Err(damaged) if scope.passes_damage() && damaged.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::CorruptObject)) => {
+                            gap.get_or_insert(damaged);
+                            unfollowed.push(patch);
                             continue;
                         }
                         result => result?,
@@ -648,6 +662,9 @@ pub enum ErasureIncident {
     /// the margin of the collection. The archive keeps its packs from there on, since they alone describe the segment once
     /// its keepers are lost.
     SegmentUndropped { database: Uuid, segment: Uuid, committed: Option<Timestamp> },
+    /// `object`, which a collection of `database` has to delete, does not decode, or is gone although no removal of it began.
+    /// Its replacements are therefore unknown. The object and what leads to it stay, and every other object goes.
+    ObjectUnsettled { database: Uuid, object: ObjectKey },
     /// Within [`DEADLINE_MARGIN`] of `erase_by`, frames of `database` at or before the erase at `position` of `issuer` are
     /// not destroyed. `held` names what holds them, and `code` the refusal of the attempt to destroy them, if it had one.
     /// `damaged` names each root object of `database` that does not open: such a root bounds no frame and proves nothing, so
@@ -785,6 +802,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::SegmentUndropped.metric(), %database, %segment, committed = ?committed.map(|at| at.0),
                     "A log segment below the restorable floor is not dropped, so its key lives and the archive keeps its packs. If a keeper of it is lost for good, record that with `rtdb destroyed-keeper-store`");
                 (IncidentKind::SegmentUndropped, Some(*database))
+            }
+            Self::ObjectUnsettled { database, object } => {
+                tracing::error!(metric = IncidentKind::ObjectUnsettled.metric(), %database, %object,
+                    "Collection cannot delete an object because its stored header does not decode, or because it is gone without a removal. Restore its bytes from a version that the provider keeps");
+                (IncidentKind::ObjectUnsettled, Some(*database))
             }
             Self::FramesHeldLate { issuer, position, database, erase_by, held, damaged, code } => {
                 tracing::error!(metric = IncidentKind::FramesHeldLate.metric(), %issuer, position, %database, erase_by = erase_by.0,
