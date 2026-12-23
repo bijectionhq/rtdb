@@ -1919,6 +1919,54 @@ fn a_write_needs_a_label_that_the_caller_may_write() {
 }
 
 #[test]
+fn a_governed_row_needs_a_label_whoever_writes_it() {
+    let mut view = with_lifetime();
+    view.definitions.get_mut(&table()).unwrap().def.columns.push(rtdb_typed::model::ColumnDef {
+        name: "label".into(), ty: rtdb_typed::model::ColumnType::Binary, nullable: true, backfill: None,
+    });
+    let labelled = |label: Option<Value>| {
+        let Mutation::Put { table, mut row } = put(b"a", "ada") else { unreachable!() };
+        if let Some(label) = label { row.columns.insert("label".into(), Term::Value(label)); }
+        Mutation::Put { table, row }
+    };
+    let unlabelled = [None, Some(Value::Null), Some(Value::Binary(Vec::new()))].map(labelled);
+    let second = |op: &Mutation| {
+        let Mutation::Put { table, mut row } = labelled(Some(Value::Binary(b"team".to_vec()))) else { unreachable!() };
+        row.id = b"first".to_vec();
+        submit(vec![Mutation::Put { table, row }, op.clone()])
+    };
+    let created = Mutation::Add(counter(1, None));
+    let grouped = Submit {
+        alternative: Some(Alternative {
+            condition: Condition::Adds(BoundedAddGroup::new(vec![counter(1, None)]).unwrap()), on_false: vec![],
+        }),
+        ..submit(vec![])
+    };
+    for op in unlabelled.iter().chain([&created]) {
+        assert!(matches!(decide(&view, &submit(vec![op.clone()])), Ok(Resolution::Append(_))), "no column governs the table");
+    }
+    view.label_columns.insert(table(), "label".to_owned());
+    for op in unlabelled.iter().chain([&created]) {
+        assert_eq!(decide(&view, &second(op)).unwrap_err(), Refusal::InvalidMutation { mutation: 1 });
+    }
+    assert_eq!(decide(&view, &grouped).unwrap_err(),
+        Refusal::InvalidMutation { mutation: 0 }.at(rtdb_typed::submit::SubmitSite::Condition));
+
+    // A row stored without a label can be deleted and replaced by a row with one. An edit that keeps it without is refused.
+    let stored = counter_row(5, None);
+    view.rows.insert((table(), stored.key()), vec![stored]);
+    let removed = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"c".to_vec(), units: Default::default() };
+    let Mutation::Put { table: named, mut row } = labelled(Some(Value::Binary(b"team".to_vec()))) else { unreachable!() };
+    row.id = b"c".to_vec();
+    for op in [removed, Mutation::Put { table: named, row }] {
+        assert!(matches!(decide(&view, &submit(vec![op])), Ok(Resolution::Append(_))));
+    }
+    for op in [created, balance_delta(1)] {
+        assert_eq!(decide(&view, &submit(vec![op])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    }
+}
+
+#[test]
 fn a_change_to_a_definition_needs_a_caller_that_may_write_every_label() {
     let unlabelled = defined();
     let mut labelled = defined();

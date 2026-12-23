@@ -511,6 +511,8 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
 -- The filter of a commit by label does not rest on it: a commit names the label of every row that it writes, ends or erases.
 -- Typed read definitions report the catalog visibility at their read cut.
 -- A missing, empty, or invalid label on a governed table does not make its row public.
+-- A typed write that would leave a governed row without a label is refused InvalidMutation for every caller, by the judge that both engines share.
+-- A row that MemoryDatabase stored without a label earlier is hidden from every label scope, and only a writer of every label can delete, replace or erase it.
 -- Its reader must also hold ReadProtected in the admitted leaf or the configured database grant.
 -- Every delegation narrows rights, so a descendant cannot recover ReadProtected after an ancestor omits it.
 -- Label coverage further narrows which protected rows the reader may see.

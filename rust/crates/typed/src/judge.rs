@@ -1162,6 +1162,17 @@ fn unerased(view: &impl Predecessor, closing: &BTreeSet<Vec<u8>>, write: &Write,
     unclosed(view, closing, &row.units, mutation)
 }
 
+/// Refuses a put of a row without a label, null or empty, into a table that a visibility column governs. Every arm that
+/// writes a row comes here: a counter that an add creates states only its place. A row stored without a label stays
+/// readable to an unrestricted reader, and can be deleted, erased, or replaced by a row with one.
+fn labelled(overlay: &Overlay<'_, impl Predecessor>, write: &Write, mutation: usize) -> Result<(), Refusal> {
+    let Write::Put { table, row } = write else { return Ok(()) };
+    match overlay.label_column(table) {
+        Some(column) if row.visibility_label(column).is_none_or(<[u8]>::is_empty) => Err(Refusal::InvalidMutation { mutation }),
+        _ => Ok(()),
+    }
+}
+
 /// A scoped verdict first materializes only the edits that can change its indexed populations.
 enum Materialization<'a> {
     Ordinary,
@@ -1476,6 +1487,7 @@ fn materialize<'v, V: Predecessor>(
         })?;
         // A sweep page is one operation. Conditional adds contribute only puts.
         cancellations.removes(view, 0, &write)?;
+        labelled(&overlay, &write, mutation).map_err(|cause| if condition.is_empty() { cause } else { cause.at(SubmitSite::Condition) })?;
         append(&mut overlay, &mut writes, write)?;
     }
     let mut mutation_starts = Vec::with_capacity(ops.len());
@@ -1874,6 +1886,7 @@ fn materialize<'v, V: Predecessor>(
             Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) =>
                 return Err(Refusal::InvalidMutation { mutation }),
         }
+        emitted.iter().try_for_each(|write| labelled(&overlay, write, mutation))?;
         for write in emitted {
             // Held images carry the original generations as exact purge attachments.
             if let Write::Put { table, row } = &write && !table.is_legal_hold() {

@@ -5632,9 +5632,39 @@ fn an_unindexed_count_costs_ranges_and_candidates_at_the_cut() {
     let mut rows = vec![Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } }];
     rows.extend((1..=38).map(|id| row(id, "hot", "common")));
     rows.extend([row(39, "hot", "rare"), row(40, "hot", "rare"), row(41, "cold", "common"), row(42, "cold", "common")]);
+    for op in &mut rows {
+        if let Mutation::Put { row, .. } = op { row.columns.insert("label".into(), Term::Value(Value::Binary(b"y".to_vec()))); }
+    }
     apply(&mut governed, 1, rows);
     let scoped = ReaderScope::scoped(LabelScope { read: [b"x".to_vec()].into(), write: BTreeSet::new() });
     assert!(read(&governed, &scoped).iter().all(|(answer, (index, _))| *answer == Answer::Count(0) && index.as_deref() == Some("by_a")));
+}
+
+/// A database written before a put needed a label can hold a row without one.
+#[test]
+fn a_row_stored_without_a_label_is_hidden_from_scopes_and_can_be_deleted_and_erased() {
+    use rtdb_value::labels::LabelScope;
+
+    let count = |db: &MemoryDatabase, scope: &ReaderScope| {
+        let query = Query { shape: Shape::Count, ..text() };
+        complete(db.read(&[query], None, scope, 1 << 20, Timestamp(9), None)).unwrap().result.answers[0].answer.clone()
+    };
+    let scoped = ReaderScope::scoped(LabelScope { read: [b"team".to_vec()].into(), ..Default::default() });
+    let delete = Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1], units: Default::default() };
+    for removal in [delete, erase_unit(b"unit/ada")] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+        def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
+        let Mutation::Put { table: named, mut row } = put(2, "fox", b"unit/bob") else { panic!("a put") };
+        row.columns.insert("label".into(), Term::Value(Value::Binary(b"team".to_vec())));
+        apply(&mut db, 1, vec![Mutation::Define(def), put(1, "fox", b"unit/ada"), Mutation::Put { table: named, row }]);
+        let stored = Arc::make_mut(&mut db.state).tables.get_mut(&table()).unwrap();
+        Arc::make_mut(stored).visibility = Some(Visibility { column: "label".into() });
+
+        assert_eq!((count(&db, &ReaderScope::Unrestricted), count(&db, &scoped)), (Answer::Count(2), Answer::Count(1)));
+        apply(&mut db, 2, vec![removal]);
+        assert_eq!((count(&db, &ReaderScope::Unrestricted), count(&db, &scoped)), (Answer::Count(1), Answer::Count(1)));
+    }
 }
 
 #[test]
