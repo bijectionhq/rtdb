@@ -67,15 +67,17 @@ pub mod basis {
 #[path = "../../../rust/crates/fold-persisted/src/history/restore/chain.rs"]
 mod chain;
 
-mod admission;
+#[path = "../../../rust/crates/fold-persisted/src/history/restore/lookup.rs"]
 mod lookup;
+
+mod admission;
 mod pages;
 mod reclaim;
 mod settle;
 mod storage;
 mod width;
 
-use lookup::{spans, split};
+use lookup::{Asked, newest, spans};
 
 use interval::{RestoreLink, RestoreMark, UndoneSpan, clear, covers, wins};
 use timestamp::Timestamp;
@@ -196,11 +198,16 @@ fn nested_intervals(position: u64) {
     let older = [(None, a)];
     let newer = [(Some(4), b)];
     let order = [a.span(), b.span()];
-    let winner = split(&older, &newer, 2);
+    let id = |e: &chain::Named| -> (out: chain::Named)
+        ensures out == *e,
+    {
+        *e
+    };
+    let winner = newest(&older, &newer, id, id, Asked::Undone(2), Ghost(older@), Ghost(newer@));
     let at = first_surviving(&order, 2);
     assert(accepted && !covers(order@[0], b.cap.0));
     assert(wins(spans(older@ + newer@), 2, 1));
-    assert(winner == Some(&(Some(4), b)));
+    assert(winner == Some(b));
     assert(!covers(order@[1], at) && clear(order@, 6, 0));
     assert(at == 6);
     assert(covers(order@[0], position) ==> covers(order@[1], position));

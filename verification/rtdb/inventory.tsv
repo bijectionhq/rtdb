@@ -1247,8 +1247,7 @@ rust/crates/value/src/coord/line.rs	restore_spans	verus	keep	r-w1-core	Restore m
 rust/crates/value/src/timestamp.rs	restore_spans	verus	keep	r-w1-core	Restore membership, inherited receipt status and chronology [N-T, A9]	design	active
 verification/verus/restore_spans/admission.rs	-	verus	keep	r-w1-core	Exact observational equivalence for arbitrary restore admissions [N-T, A9]	design	active
 verification/verus/restore_spans/admission.rs	restore_spans	verus	keep	r-w1-core	Exact observational equivalence for arbitrary restore admissions [N-T, A9]	design	active
-verification/verus/restore_spans/lookup.rs	-	verus	keep	r-w1-core	Restore masks from evicted and live records [N-T, A9]	design	active
-verification/verus/restore_spans/lookup.rs	restore_spans	verus	keep	r-w1-core	Restore masks from evicted and live records [N-T, A9]	design	active
+rust/crates/fold-persisted/src/history/restore/lookup.rs	restore_spans	verus	keep	r-w1-core	Restore masks from evicted and live records [N-T, A9]	design	active
 verification/verus/restore_spans/pages.rs	-	verus	keep	r-w1-core	Reverse pages agree with forward admission and physical order at every split [N-T, A9]	design	active
 verification/verus/restore_spans/pages.rs	restore_spans	verus	keep	r-w1-core	Reverse pages agree with forward admission and physical order at every split [N-T, A9]	design	active
 verification/verus/restore_spans/width.rs	-	verus	keep	r-w1-core	Variable-length byte capacity bounds for every distinguishable family [N-T, A9]	design	active
@@ -2237,7 +2236,7 @@ rust/crates/tx/src/transact/answer_writer.rs	receipt_lifetime	verus	keep	r-w1-lo
 rust/crates/tx/src/transact/refusal_label.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/tx/src/transact/receipts/retained.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/value/src/retry_identity/slot.rs	receipt_lifetime	verus	keep	r-w1-log-link	RTDB.Core.Resolve.Retained complete slot equality after recovery	design	active
-verification/verus/restore_spans/lookup.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
+rust/crates/fold-persisted/src/history/restore/lookup.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact lease lapse and retained answers after checkpoints [P7-05]	design	active
 rust/crates/history/src/basis/marker_bytes.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact signed restore bytes and minimum worst-case control-field widths [N-T, A9]	design	active
 rust/crates/history/src/frame_header.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact signed restore bytes and minimum worst-case control-field widths [N-T, A9]	design	active
 verification/verus/restore_spans/width.rs	receipt_lifetime	verus	keep	r-w1-log-link	Exact signed restore bytes and minimum worst-case control-field widths [N-T, A9]	design	active

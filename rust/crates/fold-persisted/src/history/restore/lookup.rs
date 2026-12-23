@@ -1,0 +1,278 @@
+//! The search over the restores of a database: the compact records of the evicted ones, then the whole ones.
+//!
+//! Every question about them is one [`Asked`], and one search answers all, from the newest restore back. Neither the choice
+//! nor what is reported of the restore can tell where whole records give way to compact ones.
+
+#![allow(unexpected_cfgs)]
+
+use rtdb_history::basis::{RestoreLink, UndoneSpan};
+#[cfg(verus_keep_ghost)]
+use crate::interval::{clear, covers, wins};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+use super::chain::Named;
+#[cfg(verus_keep_ghost)]
+use super::chain::projects;
+
+/// Which restores a reader looks for.
+#[derive(Clone, Copy)]
+pub enum Asked {
+    /// Those that undid this version.
+    Undone(u64),
+    /// Those whose marker is at or below this version.
+    MarkedBy(u64),
+    /// Those whose cap a history cut at this version reaches.
+    ReachedBy(u64),
+    /// Those that can have undone a version between the two.
+    Within { first: u64, through: u64 },
+}
+
+impl Asked {
+    /// Every restore there is.
+    #[cfg(not(verus_keep_ghost))]
+    pub const ANY: Self = Self::MarkedBy(u64::MAX);
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl Asked {
+    pub open spec fn picks(self, span: UndoneSpan) -> bool {
+        match self {
+            Asked::Undone(version) => covers(span, version),
+            Asked::MarkedBy(version) => span.marker <= version,
+            Asked::ReachedBy(cut) => span.cap <= cut,
+            Asked::Within { first, through } => span.cap < through && first < span.marker,
+        }
+    }
+}
+
+pub open spec fn spans(rows: Seq<Named>) -> Seq<UndoneSpan> {
+    rows.map_values(|link: Named| UndoneSpan { cap: link.1.cap.0, marker: link.1.marker.0 })
+}
+
+/// None from `from` on is asked for.
+pub open spec fn unpicked(history: Seq<UndoneSpan>, asked: Asked, from: int) -> bool {
+    forall|i: int| from <= i < history.len() ==> !asked.picks(#[trigger] history[i])
+}
+
+/// `i` is the newest that is asked for.
+pub open spec fn chosen(history: Seq<UndoneSpan>, asked: Asked, i: int) -> bool {
+    &&& 0 <= i < history.len()
+    &&& asked.picks(history[i])
+    &&& unpicked(history, asked, i + 1)
+}
+
+/// The newest of a joined history is the newest whole one, and else the newest compact one.
+proof fn joined(first: Seq<Named>, last: Seq<Named>, asked: Asked)
+    ensures
+        unpicked(spans(first + last), asked, 0)
+            <==> unpicked(spans(first), asked, 0) && unpicked(spans(last), asked, 0),
+        forall|i: int| #[trigger] chosen(spans(first + last), asked, i) ==> {
+            if i < first.len() {
+                chosen(spans(first), asked, i) && unpicked(spans(last), asked, 0)
+            } else {
+                chosen(spans(last), asked, i - first.len())
+            }
+        },
+{
+    let a = spans(first);
+    let b = spans(last);
+    let full = spans(first + last);
+    assert(full =~= a + b);
+    if unpicked(full, asked, 0) {
+        assert forall|i: int| 0 <= i < a.len() implies !asked.picks(#[trigger] a[i]) by { assert(full[i] == a[i]); }
+        assert forall|i: int| 0 <= i < b.len() implies !asked.picks(#[trigger] b[i]) by {
+            assert(full[a.len() + i] == b[i]);
+        }
+    } else {
+        let i = choose|i: int| 0 <= i < full.len() && asked.picks(#[trigger] full[i]);
+        if i < a.len() { assert(full[i] == a[i]); } else { assert(full[i] == b[i - a.len()]); }
+    }
+    assert forall|i: int| #[trigger] chosen(full, asked, i) implies {
+        if i < first.len() {
+            chosen(a, asked, i) && unpicked(b, asked, 0)
+        } else {
+            chosen(b, asked, i - first.len())
+        }
+    } by {
+        if i < a.len() {
+            assert(full[i] == a[i]);
+            assert forall|j: int| i < j < a.len() implies !asked.picks(#[trigger] a[j]) by { assert(full[j] == a[j]); }
+            assert forall|j: int| 0 <= j < b.len() implies !asked.picks(#[trigger] b[j]) by {
+                assert(full[a.len() + j] == b[j]);
+            }
+        } else {
+            let at = i - a.len();
+            assert(full[i] == b[at]);
+            assert forall|j: int| at < j < b.len() implies !asked.picks(#[trigger] b[j]) by {
+                assert(full[a.len() + j] == b[j]);
+            }
+        }
+    }
+}
+
+/// To ask for the restores that undid a version is the search of read admission.
+proof fn undone_is_covered(history: Seq<UndoneSpan>, version: u64)
+    ensures
+        unpicked(history, Asked::Undone(version), 0) <==> clear(history, version, 0),
+        forall|i: int| #[trigger] wins(history, version, i) ==> chosen(history, Asked::Undone(version), i),
+{
+    let asked = Asked::Undone(version);
+    assert forall|i: int| 0 <= i < history.len() implies
+        asked.picks(#[trigger] history[i]) == covers(history[i], version) by {}
+    assert forall|i: int| #[trigger] wins(history, version, i) implies chosen(history, asked, i) by {
+        assert forall|j: int| i + 1 <= j < history.len() implies !asked.picks(#[trigger] history[j]) by {
+            assert(!covers(history[j], version));
+        }
+    }
+}
+
+}
+
+impl Asked {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.picks(span)))]
+    pub fn holds(self, span: UndoneSpan) -> bool {
+        match self {
+            Asked::Undone(version) => span.contains(version),
+            Asked::MarkedBy(version) => span.marker <= version,
+            Asked::ReachedBy(cut) => span.reaches(cut),
+            Asked::Within { first, through } => span.cap < through && first < span.marker,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires projects(records@, project, rows@),
+    ensures
+        out is None <==> unpicked(spans(rows@), asked, 0),
+        forall|i: int| #[trigger] chosen(spans(rows@), asked, i) ==> out == Some(rows@[i].1),
+))]
+fn scan<'a, E: 'a, Project: Fn(&'a E) -> Named>(
+    records: &'a [E], project: Project, asked: Asked,
+    #[cfg(verus_keep_ghost)] rows: Ghost<Seq<Named>>,
+) -> Option<RestoreLink> {
+    let mut i = records.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= records@.len(),
+            projects(records@, project, rows@),
+            unpicked(spans(rows@), asked, i as int),
+        decreases i,
+    ))]
+    while i > 0 {
+        i -= 1;
+        let link = project(&records[i]).1;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(spans(rows@)[i as int] == (UndoneSpan { cap: link.cap.0, marker: link.marker.0 })); }
+        if asked.holds(link.span()) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(chosen(spans(rows@), asked, i as int)); }
+            return Some(link);
+        }
+    }
+    None
+}
+
+/// The newest restore that is asked for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires projects(compact@, older, first@), projects(full@, recent, last@),
+    ensures
+        out is None <==> unpicked(spans(first@ + last@), asked, 0),
+        forall|i: int| #[trigger] chosen(spans(first@ + last@), asked, i) ==> out == Some((first@ + last@)[i].1),
+        asked matches Asked::Undone(version) ==> {
+            &&& out is None <==> clear(spans(first@ + last@), version, 0)
+            &&& forall|i: int| #[trigger] wins(spans(first@ + last@), version, i) ==> out == Some((first@ + last@)[i].1)
+        },
+))]
+pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&'b B) -> Named>(
+    compact: &'a [A], full: &'b [B], older: Older, recent: Recent, asked: Asked,
+    #[cfg(verus_keep_ghost)] first: Ghost<Seq<Named>>,
+    #[cfg(verus_keep_ghost)] last: Ghost<Seq<Named>>,
+) -> Option<RestoreLink> {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        joined(first@, last@, asked);
+        if let Asked::Undone(version) = asked { undone_is_covered(spans(first@ + last@), version); }
+    }
+    let whole = scan(full, recent, asked, #[cfg(verus_keep_ghost)] last);
+    if whole.is_some() { return whole; }
+    scan(compact, older, asked, #[cfg(verus_keep_ghost)] first)
+}
+
+/// Whether a restore that is asked for was done, here or in the history before the birth. The inherited ones add masks and
+/// hide none of this database's own.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires projects(compact@, older, first@), projects(full@, recent, last@),
+    ensures
+        out == (!unpicked(spans(first@ + last@), asked, 0) || !unpicked(inherited@, asked, 0)),
+        asked matches Asked::Undone(version) ==>
+            out == (!clear(spans(first@ + last@), version, 0) || !clear(inherited@, version, 0)),
+))]
+pub(super) fn done<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&'b B) -> Named>(
+    compact: &'a [A], full: &'b [B], older: Older, recent: Recent, inherited: &[UndoneSpan], asked: Asked,
+    #[cfg(verus_keep_ghost)] first: Ghost<Seq<Named>>,
+    #[cfg(verus_keep_ghost)] last: Ghost<Seq<Named>>,
+) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Asked::Undone(version) = asked {
+            undone_is_covered(spans(first@ + last@), version);
+            undone_is_covered(inherited@, version);
+        }
+    }
+    let own = newest(compact, full, older, recent, asked, #[cfg(verus_keep_ghost)] first, #[cfg(verus_keep_ghost)] last);
+    if own.is_some() { return true; }
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= inherited@.len(),
+            forall|j: int| 0 <= j < i ==> !asked.picks(#[trigger] inherited@[j]),
+        decreases inherited@.len() - i,
+    ))]
+    while i < inherited.len() {
+        if asked.holds(inherited[i]) { return true; }
+        i += 1;
+    }
+    false
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+    use rtdb_value::coord::Version;
+
+    fn link(cap: u64, marker: u64) -> RestoreLink {
+        RestoreLink { cap: Version(cap), cap_time: None, marker: Version(marker), marker_commit: None }
+    }
+
+    const NAMED: fn(&RestoreLink) -> Named = |link| (None, *link);
+
+    fn found(asked: Asked) -> Option<u64> {
+        newest(&[link(2, 5), link(1, 7)], &[link(7, 9), link(8, 12)], NAMED, NAMED, asked).map(|link| link.marker.0)
+    }
+
+    #[test]
+    fn one_search_finds_the_newest_restore_across_compact_and_whole_records() {
+        for (version, marker) in [(1, None), (3, Some(7)), (7, None), (8, Some(9)), (9, Some(12)), (12, None)] {
+            assert_eq!(found(Asked::Undone(version)), marker, "{version}");
+        }
+        for (version, marker) in [(4, None), (5, Some(5)), (8, Some(7)), (9, Some(9)), (12, Some(12))] {
+            assert_eq!(found(Asked::MarkedBy(version)), marker, "{version}");
+        }
+        assert_eq!((found(Asked::ReachedBy(0)), found(Asked::ReachedBy(1)), found(Asked::ReachedBy(7))), (None, Some(7), Some(9)));
+        assert_eq!(found(Asked::ANY), Some(12));
+        assert_eq!(found(Asked::Within { first: 12, through: 20 }), None);
+        assert_eq!(found(Asked::Within { first: 3, through: 7 }), Some(7));
+    }
+
+    #[test]
+    fn an_inherited_restore_adds_its_own_versions_only() {
+        let inherited = [UndoneSpan { cap: 20, marker: 23 }];
+        let done = |asked| done(&[link(2, 5)], &[link(7, 9)], NAMED, NAMED, &inherited, asked);
+        assert!(done(Asked::Undone(3)) && done(Asked::Undone(8)) && done(Asked::Undone(21)));
+        assert!(!done(Asked::Undone(6)) && !done(Asked::Undone(20)) && !done(Asked::Undone(23)));
+        assert!(done(Asked::Within { first: 10, through: 21 }) && !done(Asked::Within { first: 9, through: 20 }));
+    }
+}

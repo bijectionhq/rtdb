@@ -150,9 +150,12 @@
     "proof::admission::boundary": "verification/verus/restore_spans/admission.rs",
     "proof::admission::canonical_stack": "verification/verus/restore_spans/admission.rs",
     "proof::admission::exact_stack": "verification/verus/restore_spans/admission.rs",
-    "proof::lookup::local": "verification/verus/restore_spans/lookup.rs",
-    "proof::lookup::split": "verification/verus/restore_spans/lookup.rs",
-    "proof::lookup::masked": "verification/verus/restore_spans/lookup.rs",
+    "proof::lookup::Asked::holds": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+    "proof::lookup::joined": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+    "proof::lookup::undone_is_covered": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+    "proof::lookup::scan": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+    "proof::lookup::newest": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+    "proof::lookup::done": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
     "proof::interval::UndoneSpan::valid": "rust/crates/history/src/basis/interval.rs",
     "proof::chain::extension": "rust/crates/fold-persisted/src/history/restore/chain.rs",
     "proof::restore_debt::restore_debt": "rust/crates/log/src/scoped_head/restore_debt.rs",
@@ -1380,7 +1383,7 @@
       ]
     },
     "prune_equal": {
-      "defect": "Refuse a new restore at the signed tip’s own cap.",
+      "defect": "Refuse a new restore at the signed tip\u2019s own cap.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/marks.rs",
@@ -1743,15 +1746,15 @@
       "defect": "A descendant discloses an inherited undone answer.",
       "mutate": [
         {
-          "file": "verification/verus/restore_spans/lookup.rs",
-          "find": "|| UndoneSpan::newest(inherited, position, project, Ghost(inherited@)).is_some()",
-          "replace": "|| false"
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "if asked.holds(inherited[i]) { return true; }",
+          "replace": "if asked.holds(inherited[i]) { return false; }"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/restore_spans/lookup.rs",
-          "function": "masked",
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "done",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1760,15 +1763,15 @@
       "defect": "An entry in the evicted prefix can no longer mask an earlier receipt.",
       "mutate": [
         {
-          "file": "verification/verus/restore_spans/lookup.rs",
-          "find": "split(evicted, kept, position).is_some()",
-          "replace": "split(evicted, kept, 0).is_some()"
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "find": "    scan(compact, older, asked, #[cfg(verus_keep_ghost)] first)\n",
+          "replace": "    None\n"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/restore_spans/lookup.rs",
-          "function": "masked",
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "newest",
           "category": "postcondition not satisfied"
         }
       ]

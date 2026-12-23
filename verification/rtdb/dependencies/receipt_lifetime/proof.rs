@@ -113,7 +113,7 @@ mod opening;
 #[path = "../../../../rust/crates/fold-persisted/src/history/restore/chain.rs"]
 mod chain;
 
-#[path = "../../../../verification/verus/restore_spans/lookup.rs"]
+#[path = "../../../../rust/crates/fold-persisted/src/history/restore/lookup.rs"]
 mod lookup;
 
 #[path = "../../../../rust/crates/value/src/id/place.rs"]
@@ -364,10 +364,16 @@ fn retry_after_reopen<'a, U>(
     }
     let ghost projected = |time: Timestamp| deadline::due(time, span, initial);
     assert(delivery::projects(expiry, projected));
+    let named = |row: &chain::Named| -> (pair: chain::Named)
+        ensures pair == *row,
+    {
+        *row
+    };
     let mask = |p: u64| -> (hidden: bool)
         ensures hidden == restores.undone(p),
     {
-        lookup::masked(restores.older, restores.kept, restores.inherited, p)
+        lookup::done(restores.older, restores.kept, named, named, restores.inherited, lookup::Asked::Undone(p),
+            Ghost(restores.older@), Ghost(restores.kept@))
     };
     let ghost hidden = |p: u64| restores.undone(p);
     assert(delivery::observes(mask, hidden));

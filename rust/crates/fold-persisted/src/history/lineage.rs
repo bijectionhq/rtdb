@@ -11,7 +11,7 @@ use rtdb_fold_core::ancestry::Ancestor;
 use rtdb_catalog::ForkCap;
 use crate::meta::Map;
 
-use super::Restore;
+use super::{Restore, restore::Asked};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Lineage {
@@ -77,27 +77,23 @@ impl Lineage {
     /// The restore that a database born from this history at `cut` reports as inherited: the newest of this database whose cap
     /// the cut reaches, else the one that this database inherited itself.
     pub(crate) fn heritable_restore(&self, cut: u64) -> Option<UndoneSpan> {
-        self.restore_links().map(RestoreLink::span).find(|span| span.reaches(cut)).or(self.inherited_restore)
+        self.newest(Asked::ReachedBy(cut)).map(RestoreLink::span).or(self.inherited_restore)
     }
 
     /// Whether a restore undid the `rtdb$receipts` row recorded at `position`. The row itself is the evidence that its key
     /// was used: no restore hides it ([`Self::file_cap`]), and a lookup answers an undone one as a redacted one
     /// (`spec/history.allium` `UndoneReceiptReadsAsRedacted`).
     pub(crate) fn receipt_undone(&self, position: u64) -> bool {
-        self.undone_restore(position).is_some()
-            || UndoneSpan::newest(&self.inherited_undone, position, |span| *span).is_some()
+        self.was_restored(Asked::Undone(position))
     }
 
     /// Whether a restore, of this database or of the history it was born from, undid any version.
-    pub(crate) fn undid_versions(&self) -> bool { self.undone_spans().next().is_some() }
+    pub(crate) fn undid_versions(&self) -> bool { self.was_restored(Asked::ANY) || self.inherited_restore.is_some() }
 
     /// Whether a file whose rows lie between `first` and `through` can hold a version that a restore undid.
     pub(crate) fn may_hold_undone(&self, first: u64, through: u64) -> bool {
-        self.undone_spans().any(|span| span.cap < through && first < span.marker)
-    }
-
-    fn undone_spans(&self) -> impl Iterator<Item = UndoneSpan> + '_ {
-        self.restore_links().map(RestoreLink::span).chain(self.inherited_undone.iter().copied()).chain(self.inherited_restore)
+        let asked = Asked::Within { first, through };
+        self.was_restored(asked) || self.inherited_restore.is_some_and(|span| asked.holds(span))
     }
 
     pub(crate) fn clear_caps(&mut self, at: u64) {

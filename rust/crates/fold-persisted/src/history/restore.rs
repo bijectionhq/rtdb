@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use rtdb_history::basis::{RestoreLink, UndoneSpan};
+use rtdb_history::basis::RestoreLink;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 
@@ -28,6 +28,8 @@ use super::{Definitions, Head, HostRegisters, IndexHead, Lineage};
 
 mod chain;
 pub use chain::MAX_RESTORES;
+mod lookup;
+pub(super) use lookup::Asked;
 
 /// A restore folded at `at`, the position of its `Restored` record, back to the batch at `position` at system time
 /// `cap`: every batch in `(position, at)` reads as never written, and every file the catalog admitted before `at`
@@ -102,6 +104,12 @@ impl<K> Restore<K> {
     pub fn link(&self) -> RestoreLink {
         self.mark().link(self.marker_commit)
     }
+
+    fn named(&self) -> chain::Named { (self.previous_marker, self.link()) }
+}
+
+impl EvictedRestore {
+    fn named(&self) -> chain::Named { (self.previous_marker, self.link) }
 }
 
 impl DbHead {
@@ -286,11 +294,7 @@ impl Lineage {
     /// Reopen the original chain across the compact and full records.
     /// Later valid intervals either subsume an earlier interval or start at or beyond its marker.
     pub(super) fn validate_restore_chain(&self) -> Result<()> {
-        if !chain::valid(
-            &self.evicted_restore, &self.restores,
-            |entry| (entry.previous_marker, entry.link),
-            |entry| (entry.previous_marker, entry.link()),
-        ) {
+        if !chain::valid(&self.evicted_restore, &self.restores, EvictedRestore::named, Restore::named) {
             return Err(super::snapshots::invalid("The retained restores do not form a complete history"));
         }
         Ok(())
@@ -303,27 +307,32 @@ impl Lineage {
         self.restores.iter().rev().map(Restore::link).chain(self.evicted_restore.iter().rev().map(|entry| entry.link))
     }
 
+    /// The newest restore of this database that is asked for, kept or evicted alike.
+    pub(super) fn newest(&self, asked: Asked) -> Option<RestoreLink> {
+        lookup::newest(&self.evicted_restore, &self.restores, EvictedRestore::named, Restore::named, asked)
+    }
+
+    /// Whether a restore that is asked for was done, in this database or in the history it was born from.
+    pub(super) fn was_restored(&self, asked: Asked) -> bool {
+        lookup::done(
+            &self.evicted_restore, &self.restores, EvictedRestore::named, Restore::named, &self.inherited_undone, asked,
+        )
+    }
+
     /// What a change-feed cursor below `floor` missed of the restores: the newest whose record lies at or below
     /// `floor`, of those this fold keeps and the newest it dropped, or [`RestoreCoverage::None`] where it never folded one.
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage {
-        self.restore_links().map(RestoreLink::mark)
-            .find(|mark| mark.at <= floor)
-            .map_or(RestoreCoverage::None, RestoreCoverage::Last)
+        self.newest(Asked::MarkedBy(floor)).map(RestoreLink::mark).map_or(RestoreCoverage::None, RestoreCoverage::Last)
     }
 
     /// The newest in-place restore whose undone interval `(cap, marker)` strictly contains `position`, if any.
     pub fn undone_restore(&self, position: u64) -> Option<RestoreMark> {
-        UndoneSpan::newest(&self.restores, position, |entry| entry.link().span())
-            .map(Restore::link)
-            .or_else(|| UndoneSpan::newest(&self.evicted_restore, position, |entry| entry.link.span())
-                .map(|entry| entry.link))
-            .map(RestoreLink::mark)
+        self.newest(Asked::Undone(position)).map(RestoreLink::mark)
     }
 
     /// The marker position of the newest in-place restore folded into this lineage, if any.
     pub fn last_restore_marker(&self) -> Option<u64> {
-        self.restores.last().map(|restore| restore.at)
-            .or_else(|| self.evicted_restore.last().map(|entry| entry.link.marker.0))
+        self.newest(Asked::ANY).map(|link| link.marker.0)
     }
 
     /// The name the fork that keeps a kept restore's undone head is bound to.
