@@ -723,12 +723,16 @@ async fn an_erase_whose_audit_finds_a_leftover_readable_page_does_not_complete()
     assert!(!covered.contains_key(&DATABASE), "the issuer's coverage waits for an audit that passes: {covered:?}");
 
     let evidence = async || EraseProgressRecords::new(cell.units().as_ref(), "test").evidence(DATABASE, position).await.unwrap();
-    assert!(evidence().await.still_reached(), "the failure stays recorded until a later audit passes");
+    assert!(evidence().await.audits.still_reached(), "the failure stays recorded until a later audit passes");
+    let images = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE))
+        .review_images(&cell.logs.observer(DATABASE), DATABASE, position).await.unwrap();
+    assert!(matches!(images, rtdb_erasure::ImageStanding::Owed { held: rtdb_erasure::ImagesHeld::Unaudited, .. }),
+        "the audit that passed before proves no image retired: {images:?}");
     // The recorded coverage of the child was wrong. While an audit is owed nothing counts as covered, so the child is walked.
     let healed = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap();
     assert_eq!(healed[&position].audit, Some(EraseAudit::default()));
     let evidence = evidence().await;
-    assert!(!evidence.audit_owed() && !evidence.failed_audits.is_empty(), "answered, and never withdrawn");
+    assert!(!evidence.audit_owed() && !evidence.audits.failures().is_empty(), "answered, and never withdrawn");
 }
 
 #[tokio::test]
@@ -1510,7 +1514,7 @@ async fn a_fork_born_during_a_pass_on_a_root_from_before_the_erase_leaves_it_to_
     assert_eq!(outcomes.unwrap_err().code, rtdb_erasure::errors::ERASE_AUDIT_UNFINISHED);
     let progress = rtdb_erasure::progress::EraseProgressRecords::new(cell.units().as_ref(), "test");
     let evidence = progress.evidence(DATABASE, position).await.unwrap();
-    assert!(evidence.settled.is_none() && evidence.covered.is_empty(), "no settlement while a member was never walked");
+    assert!(evidence.audits.passed_at().is_none() && evidence.covered.is_empty(), "no settlement while a member was never walked");
     assert!(evidence.walks.contains_key(&DATABASE) && !evidence.walks.contains_key(&CHILD));
 
     let outcome = Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).run_erasures(DATABASE).await.unwrap().remove(&position).unwrap();

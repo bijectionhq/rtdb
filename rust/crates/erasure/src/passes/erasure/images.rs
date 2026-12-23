@@ -22,7 +22,8 @@ use crate::progress::{EraseProgress, EraseProgressRecords};
 /// What holds a member's state from before an erase.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ImagesHeld {
-    /// No audit of the erase has passed yet, so nothing proves what its patches left out.
+    /// No audit of the erase has passed yet, or one failed and no later one has answered it, so nothing proves what its
+    /// patches left out.
     Unaudited,
     /// The member names no root, so nothing bounds what it stored before the erase.
     Unpublished,
@@ -267,7 +268,7 @@ impl Collector {
         }
         let due = MemberDue::of(&entry, member);
         let now = self.time.witness_scope().await?;
-        if evidence.audited_masks.is_empty() {
+        if !evidence.audits.passed() {
             return Ok(Standing::owed(ImagesHeld::Unaudited, due, now));
         }
         if !evidence.reader_leases_expired(now.lower().0) {
@@ -493,12 +494,14 @@ impl Collector {
         if !super::joins::all_judged(&judged_before.judged(member, &retained.pending)) { return Ok(Err(ImagesHeld::Root)); }
         let mut unread = pending_roots(store.as_ref(), member).await?;
         let evidence = progress.evidence(issuer, position).await?;
+        // An audit can fail while the review reads.
+        if evidence.audits.still_reached() { return Ok(Err(ImagesHeld::Unaudited)); }
         // The roots above reflect the erase by their history. That says nothing of files written under older masks: a claim
         // of one is passed below because the root reaches it. So a pending root and an owed one hold the erase until an audit
         // read their files. The records are read after the register, and a root is owed before it is published.
         unread.extend(evidence.owed_of(member));
         if !super::joins::all_judged(&evidence.judged(member, &unread)) { return Ok(Err(ImagesHeld::Root)); }
-        let audit_failed = !evidence.failed_audits.is_empty();
+        let audit_failed = !evidence.audits.failures().is_empty();
         for (key, claims) in &claims {
             if holds_rows(key)? && !clean(claims, reflected_at, issuer, position, audit_failed) {
                 unproven.insert(key.clone(), ImagesHeld::Upload);

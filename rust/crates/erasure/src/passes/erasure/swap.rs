@@ -721,7 +721,7 @@ impl<'a> EraseSwap<'a> {
             if let Some(archive) = self.storage.purge_archive()
                 && archive.read(issuer, erased.position).await?.is_some()
                 && !EraseProgressRecords::new(self.storage.store().as_ref(), self.storage.domain_name())
-                    .evidence(issuer, erased.position).await?.still_reached()
+                    .evidence(issuer, erased.position).await?.audits.still_reached()
             {
                 return Err(rtdb_erase_ledger::retirement::erase_retired());
             }

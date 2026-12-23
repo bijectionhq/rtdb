@@ -719,7 +719,7 @@ rule EraseImageRetirement {
     -- Orphan collection samples its keeper lower bound strictly before listing upload claims so any upload lease judged lapsed had already expired before the listing began and no concurrent `Publish` or log-tail handoff can be missed.
     -- An unprojected log-tail or rewrite claim alone proves nothing, because a fenced writer can have stored an object for a position another record took.
     -- A census snapshot hands off from its temporary tracked writer-epoch claim to a log-tail claim carrying its publication keyring, and once its log record commits (lineage mask, census register edit, or restore) promotes that log-tail claim to record its committed projection version (`LogTail { position, projected }`) so post-erase reviews pass while collection reclaims superseded snapshots once a root covers `position`.
-    -- The image review waits for a passed audit of the erase.
+    -- The image review waits for a passed audit of the erase, and again after an audit failed until a later one that passed answers it.
     -- An erase job's upload at a strictly later erase position (`at > position`) is clean only if no audit of this erase ever failed (`AuditFailed`, recorded before the pass plans a later erase); the erase's own stopped unaudited upload (`at == position`) holds until reconciled or reclaimed after its keeper-witnessed attempt lease lapses (F13-6).
     -- The review reads the erase-job claims and unbounded retired-key leases of every database the member descends from, because an ancestor's job claims its patches of the member's files under the ancestor.
     -- Every upload of an erase job is claimed before it is written, its patch files included, under a bounded keeper-witnessed attempt lease.

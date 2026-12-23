@@ -398,7 +398,7 @@ class HistoryShellTests(ShellCase):
             ("a failed audit is recorded under its pass before the proposal is withdrawn",
              "ErasureIncident::AuditFailed { issuer, position, audit: audit.clone() }.raise(self.storage.incidents());", ""),
             ("archived retries resume closure and review without another rebuild",
-             " && !current.still_reached()", ""),
+             " && current.audits.failures() == evidence.audits.failures()", ""),
             ("the collector reads an archived receipt and publishes the retirement before deleting its entry",
              "let record = retirement::publish(store, domain, eligible).await?;\n            retirement::remove(store, objects, domain, issuer, position).await?;",
              "retirement::remove(store, objects, domain, issuer, position).await?;\n            let record = retirement::publish(store, domain, eligible).await?;"),

@@ -1170,7 +1170,7 @@ impl Collector {
             // An audit that failed after publication still owes its rewrite, although the answer stays.
             if let Some(archive) = self.storage.purge_archive()
                 && let Some(receipt) = archive.read(issuer, position).await?
-                && !prior.still_reached()
+                && !prior.audits.still_reached()
             {
                 if !self.settle_archived(&receipt, 0).await? {
                     *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_RECOVERY_BEHIND.name);
@@ -1187,7 +1187,7 @@ impl Collector {
             let closed_units = entry.units.as_slice();
             let family_mask_digest = erase_ledger::family_mask_digest(issuer, closed_units, &subjects);
             // While an audit is owed nothing counts as covered, so this pass walks and audits every member again.
-            let audited_mask = prior.audited_masks.contains(&family_mask_digest) && !prior.audit_owed();
+            let audited_mask = prior.audited_under(&family_mask_digest);
             let covered = plan::PassCoverage::of(&prior, audited_mask);
             let clean = std::mem::take(&mut prior.audited);
             let record = AuditRecord { store: Arc::clone(&marking), keys: marks.as_ref(), domain: &domain, issuer, position };
@@ -1583,7 +1583,7 @@ impl Collector {
         let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
         let evidence = records.evidence(issuer, position).await?;
         let Some(mask) = receipt.evidence.family_mask_digest else { return Ok(false) };
-        if !evidence.covered.contains_key(&issuer) || !evidence.audited_masks.contains(&mask) {
+        if !evidence.covered.contains_key(&issuer) || !evidence.audits.passed_under(&mask) {
             return Ok(false);
         }
         let digest = evidence.keyrings_digest();
@@ -1623,8 +1623,8 @@ impl Collector {
         Ok(current.keyrings_digest() == digest && current.recovery_settled()
             && current.recovery_in_step.get(&digest) == evidence.recovery_in_step.get(&digest)
             && current.reader_leases_expired(lower) && current.covered == evidence.covered && current_lost == lost
-            && current.covered_from == evidence.covered_from && current.audited_masks.contains(&mask)
-            && current.failed_audits == evidence.failed_audits && !current.still_reached()
+            && current.covered_from == evidence.covered_from && current.audits.passed_under(&mask)
+            && current.audits.failures() == evidence.audits.failures()
             && members.iter().all(|member| current.frames_destroyed(*member) && current.images_retired_for(*member, digest)))
     }
 

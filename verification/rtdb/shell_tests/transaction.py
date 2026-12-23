@@ -1817,7 +1817,7 @@ class TransactionShellTests(ShellCase):
             (work, "self.progress.keyrings.extend(member.progress.keyrings);", ""),
             (work, "self.progress.audited.extend(member.progress.audited);", ""),
             (work, "self.landings_judged &= member.landings_judged;", "self.landings_judged |= member.landings_judged;"),
-            (work, "self.progress.settled.zip(member.progress.settled).map(|(left, right)| left.max(right))", "self.progress.settled.max(member.progress.settled)"),
+            (work, "self.progress.audits.settle_with(&member.progress.audits);", ""),
             (logs, "records.issuer, position, erase_ledger::LoggingDatabase(database), progress.punctured,",
              "records.issuer, position, erase_ledger::LoggingDatabase(records.issuer), progress.punctured,"),
             (logs, "held.logged &= log.logged;", "held.logged |= log.logged;"),

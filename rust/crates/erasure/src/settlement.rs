@@ -184,7 +184,7 @@ impl<'a> ErasureRecords<'a> {
         let mut evidence = PurgeFacts {
             erased, databases,
             held: entry.held_losses.values().map(rtdb_typed::held_losses::HeldLosses::copies).fold(0, u64::saturating_add), backups: backups(erased.system_time), pages: evidence.patched,
-            derived: evidence.sketch_pages, sections: evidence.index_sections, settled: evidence.settled.map(Timestamp),
+            derived: evidence.sketch_pages, sections: evidence.index_sections, settled: evidence.audits.passed_at().map(Timestamp),
             audited: &evidence.audited, routers: &routers, routers_at, kept_totals,
             family_mask_digest: Some(family_mask_digest),
             durable: Some(DurablePurge {
@@ -286,7 +286,7 @@ impl<'a> ErasureRecords<'a> {
                 }
             }
             let progress = records.evidence(self.issuer, at).await?;
-            if !progress.reader_leases_expired(lower) || progress.settled.is_none() || progress.still_reached()
+            if !progress.reader_leases_expired(lower) || progress.audits.passed_at().is_none()
                 || members.iter().any(|&(db, discharge)| !discharge_current(&progress, db, at, discharge))
             {
                 return Ok(None);
@@ -333,7 +333,7 @@ impl<'a> ErasureRecords<'a> {
         }
         let (_, subjects) = erase_ledger::subjects(self.store, self.domain, self.issuer, position).await?;
         let family_mask_digest = erase_ledger::family_mask_digest(self.issuer, units, &subjects);
-        if !evidence.audited_masks.contains(&family_mask_digest) || evidence.audit_owed() {
+        if !evidence.audited_under(&family_mask_digest) {
             return Ok(Settlement::Pending);
         }
         let models = subjects.reach(&rtdb_index::generation::router_models_table()).unwrap_or_default();
@@ -408,7 +408,7 @@ impl<'a> ErasureRecords<'a> {
             if !units.is_subset(&closes) { continue; }
             let progress = EraseProgressRecords::new(self.store, self.domain).evidence(self.issuer, later).await?;
             // What an audit still reaches after a later rewrite is not proved rewritten.
-            if progress.still_reached() { continue; }
+            if progress.audits.still_reached() { continue; }
             read.insert(later, (closes, progress, committed.entry.recovery_bucket.as_deref() == self.store.recovery_bucket()));
         }
         let positions: BTreeMap<u64, Position<'_>> = std::iter::once((position, Position { units: &units, evidence }))
@@ -567,7 +567,7 @@ impl MemberPurge {
         self.progress.punctured = add(self.progress.punctured, member.progress.punctured)?;
         self.progress.sketch_pages = add(self.progress.sketch_pages, member.progress.sketch_pages)?;
         self.progress.index_sections = add(self.progress.index_sections, member.progress.index_sections)?;
-        self.progress.settled = self.progress.settled.zip(member.progress.settled).map(|(left, right)| left.max(right));
+        self.progress.audits.settle_with(&member.progress.audits);
         self.progress.audited.extend(member.progress.audited);
         self.progress.physical_reviews.extend(member.progress.physical_reviews);
         self.progress.keyrings.extend(member.progress.keyrings);
@@ -594,10 +594,10 @@ impl MemberPurge {
 /// A ledger that lost an entry is refused, because the line of the lost erase could not be named.
 pub struct ProgressCoverage;
 
-/// When the erase that `evidence` records was proved to cover `database`. The time of an audit that passed stays in the
-/// record, so a later audit that found a row takes the proof back until another one answers it.
+/// When the erase that `evidence` records was proved to cover `database`. A later audit that found a row takes the proof
+/// back until another one answers it.
 fn coverage_proof(evidence: &EraseEvidence, database: Uuid) -> Option<Timestamp> {
-    evidence.settled.filter(|_| evidence.covered.contains_key(&database) && !evidence.still_reached()).map(Timestamp)
+    evidence.audits.passed_at().filter(|_| evidence.covered.contains_key(&database)).map(Timestamp)
 }
 
 #[async_trait::async_trait]
@@ -644,16 +644,22 @@ mod tests {
         assert!(!discharge_current(&progress, db, 12, clear));
     }
 
+    fn settled_at(micros: i64) -> crate::progress::Audits {
+        let mut audits = crate::progress::Audits::default();
+        audits.record_passed(Some(micros), None, BTreeSet::new());
+        audits
+    }
+
     #[test]
     fn a_failed_audit_takes_the_coverage_proof_back_until_a_later_one_answers_it() {
         let db = Uuid::from_u128(1);
-        let mut progress = EraseEvidence { settled: Some(25), ..EraseEvidence::default() };
+        let mut progress = EraseEvidence { audits: settled_at(25), ..EraseEvidence::default() };
         assert_eq!(coverage_proof(&progress, db), None);
         progress.covered.insert(db, 9);
         assert_eq!(coverage_proof(&progress, db), Some(Timestamp(25)));
-        progress.failed_audits.insert([2; 16]);
+        progress.audits.record_failed([2; 16]);
         assert_eq!(coverage_proof(&progress, db), None);
-        progress.answered.insert([2; 16]);
+        progress.audits.record_passed(None, None, [[2; 16]].into());
         assert_eq!(coverage_proof(&progress, db), Some(Timestamp(25)));
     }
 
@@ -712,7 +718,7 @@ mod tests {
         };
         let mut purge = MemberPurge {
             progress: EraseEvidence {
-                patched: 1, punctured: 2, sketch_pages: 3, index_sections: 4, settled: Some(5),
+                patched: 1, punctured: 2, sketch_pages: 3, index_sections: 4, audits: settled_at(5),
                 audited: ["issuer".to_owned()].into(), keyrings: [ring(1)].into(),
                 landed: ["landing".to_owned()].into(), ..EraseEvidence::default()
             },
@@ -721,7 +727,7 @@ mod tests {
         };
         purge.include(MemberPurge {
             progress: EraseEvidence {
-                patched: 10, punctured: 20, sketch_pages: 30, index_sections: 40, settled: Some(50),
+                patched: 10, punctured: 20, sketch_pages: 30, index_sections: 40, audits: settled_at(50),
                 audited: ["child".to_owned()].into(), keyrings: [ring(1), ring(2)].into(),
                 landed: ["landing".to_owned()].into(), judged: ["landing".to_owned()].into(),
                 ..EraseEvidence::default()
@@ -734,10 +740,10 @@ mod tests {
         assert_eq!((progress.patched, progress.punctured, progress.sketch_pages, progress.index_sections), (11, 22, 33, 44));
         assert_eq!(progress.keyrings, BTreeSet::from([ring(1), ring(2)]));
         assert_eq!(progress.audited, BTreeSet::from(["child".to_owned(), "issuer".to_owned()]));
-        assert_eq!(progress.settled, Some(50));
+        assert_eq!(progress.audits.passed_at(), Some(50));
         assert!(!purge.landings_judged);
 
         purge.include(MemberPurge { progress: EraseEvidence::default(), logs: BTreeMap::new(), landings_judged: true }).unwrap();
-        assert_eq!(purge.progress.settled, None);
+        assert_eq!(purge.progress.audits.passed_at(), None);
     }
 }
