@@ -167,19 +167,27 @@ impl LeafStatistics<'_> {
         self.columns().filter(move |column| column.name() == Some(name))
     }
 
-    pub fn root_column(&self, name: &str) -> Option<ColumnStatistics<'_>> {
-        self.columns().find(|column| column.name() == Some(name) && column.flag("root-col?") == Some(true))
+    pub fn root_column(&self, name: &str) -> Option<ColumnStatistics<'_>> { self.placed_root(name).map(|(_, column)| column) }
+
+    fn placed_root(&self, name: &str) -> Option<(usize, ColumnStatistics<'_>)> {
+        (0..self.len()).filter_map(|position| Some((position, self.column_at(position)?)))
+            .find(|(_, column)| column.name() == Some(name) && column.flag("root-col?") == Some(true))
     }
 
     /// Resolves the element column summary of a root list or set column (such as `_units`), if one summary covers every
     /// element. A column that holds both lists and sets has two, and neither says what the other holds.
+    ///
+    /// A writer puts the element summary directly before the summary of its column, unless the column also holds structs.
+    /// A stored place that differs, as some rebuilt files hold, can name another column's summary, so it answers nothing.
     pub fn list_element_column(&self, name: &str) -> Option<ColumnStatistics<'_>> {
-        let column = self.root_column(name)?;
+        let (position, column) = self.placed_root(name)?;
+        if column.any_kind(|kind| kind == "struct") { return None; }
         let child = match (column.child_index("list"), column.child_index("set")) {
             (Some(child), None) | (None, Some(child)) => child,
             _ => return None,
         };
         let local = usize::try_from(child).ok()?.checked_sub(self.base_offset())?;
+        if local.checked_add(1) != Some(position) { return None; }
         self.column_at(local)
     }
 
@@ -1927,6 +1935,32 @@ mod metadata_wave_tests {
                 assert_eq!(units(&rebuilt), expected);
                 assert_eq!(units(&MetadataFile::read(rebuilt.write().unwrap().into()).unwrap()), expected);
             }
+        }
+    }
+
+    #[test]
+    fn an_element_summary_at_a_wrong_place_answers_nothing() {
+        let row = StructFields::from([
+            ("_units".to_owned(), Value::list(vec![Value::Binary(b"unit".to_vec())])),
+            ("a".to_owned(), Value::list(vec![Value::Binary(b"other".to_vec())])),
+        ]);
+        let fields = row.iter().map(|(name, value)| (name.clone(), value.logical_type())).collect::<StructFields<_>>();
+        let events = [StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+            iid: Iid([0x10; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
+            operation: StoredOperation::Put(row), recency: None,
+        }];
+        let page = crate::batch::build_event_batch(&events, Some(fields), None).unwrap();
+        let summaries = crate::statistics::columns_for_event_page(&page, true, StatsSeed::from_subkey(&[0x3c; 32])).unwrap();
+        let units = summaries.iter().position(|summary| summary.field("col-name") == Some(&Value::Utf8("_units".into()))).unwrap();
+        for place in 0..summaries.len() {
+            let mut stored = summaries.clone();
+            let Value::Struct(fields) = &mut stored[units] else { panic!("A summary is a struct") };
+            fields.insert("list".into(), Value::I32(place as i32));
+            let columns = LeafColumns::new(stored);
+            let statistics = columns.statistics().unwrap();
+            let bounds = statistics.list_element_column("_units").map(|element| element.byte_bounds().unwrap());
+            assert_eq!(bounds, (place + 1 == units).then_some((&b"unit"[..], &b"unit"[..])), "{place}");
         }
     }
 
