@@ -10,7 +10,7 @@ use rtdb_query::{PreparedQuery, QueryAdmission, QueryBinding, QueryContext, Quer
 use crate::shared_plans::{SharedPlan, SharedPlanKey, SharedPlans};
 use rtdb_sql::{DeferredStatementSyntax, ParsedStatement, PrepareOptions, RowUse, StatementKind, StatementSyntaxBatch};
 use rtdb_tx::{scheduled_operation::ScheduledWrite, values::{SqlArguments, TxOp}};
-use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, value::Value}, rtdb_budget::memory::MemoryBudget};
 use prepared_result::PreparedResult;
 use rebind_step::{Rebinds, plans_in_the_query, rebinds};
 
@@ -826,7 +826,7 @@ impl PreparedSql {
             Ok::<_, Anomaly>((query, recording.finish()))
         };
         let (kept, lookups) = match plan_in(budget) {
-            Err(error) if plans_in_the_query(error.is(&Kind::Busy(BusyKind::ResourceExhausted)), Arc::ptr_eq(budget, context.memory)) => {
+            Err(error) if plans_in_the_query(error.is_memory_exhausted(), Arc::ptr_eq(budget, context.memory)) => {
                 return Ok(plan_in(context.memory)?.0);
             }
             result => result?,
@@ -948,7 +948,7 @@ fn shared_plan(
     let (lookups, query, inferred, notices) = match plan_for_sharing(source, context, &plans.entry_budget(), prepare) {
         Ok(Some(plan)) => plan,
         Ok(None) => return Ok(None),
-        Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => return Ok(None),
+        Err(error) if error.is_memory_exhausted() => return Ok(None),
         Err(error) => return Err(error),
     };
     plans.insert(key, lookups, query, inferred, notices)
@@ -1822,7 +1822,7 @@ mod shared_plan_tests {
         let options = PrepareOptions::default();
         let error = super::shared_plan(source, context.binding(), &options, Some(&plans), |catalog, budget| rtdb_sql::prepare_in(source, catalog, &options, budget))
             .err().expect("a binder error must propagate instead of being swallowed and re-planned");
-        assert!(!error.is(&Kind::Busy(BusyKind::ResourceExhausted)));
+        assert!(!error.is_memory_exhausted());
 
         let tiny_node = MemoryBudget::new(1);
         let tiny_plans = Arc::new(SharedPlans::new(&tiny_node));

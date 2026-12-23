@@ -551,7 +551,7 @@ impl DistinctSeen {
                 if argument.is_some() {
                     match KeyColumns::projection(input.batch, &positions).bind_typed(execution) {
                         Ok(readers) => typed = readers,
-                        Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => {},
+                        Err(error) if error.is_memory_exhausted() => {},
                         Err(error) => return Err(error),
                     }
                 }

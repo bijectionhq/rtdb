@@ -1178,7 +1178,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             };
             let aggs = match init_worker_aggs(&specs, memory) {
                 Ok(a) => a,
-                Err(e) if is_resource_exhausted(&e) => return Ok(MorselOutcome::Fallback),
+                Err(e) if e.is_memory_exhausted() => return Ok(MorselOutcome::Fallback),
                 Err(e) => return Err(e),
             };
             Ok(MorselOutcome::Done(WorkerGroupState {
@@ -1195,7 +1195,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             let view = match slice_arrow_batch_readonly(batch, range.clone(), memory) {
                 Ok(Some(v)) => v,
                 Ok(None) => return Ok(MorselOutcome::Fallback),
-                Err(e) if is_resource_exhausted(&e) && spill_allowance.is_some() => {
+                Err(e) if e.is_memory_exhausted() && spill_allowance.is_some() => {
                     return Ok(MorselOutcome::Fallback);
                 }
                 Err(e) => return Err(e),
@@ -1212,7 +1212,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             match admit_res {
                 Ok(true) => {}
                 Ok(false) => return Ok(MorselOutcome::Fallback),
-                Err(e) if is_resource_exhausted(&e) && spill_allowance.is_some() => {
+                Err(e) if e.is_memory_exhausted() && spill_allowance.is_some() => {
                     return Ok(MorselOutcome::Fallback);
                 }
                 Err(e) => return Err(e),
@@ -1221,7 +1221,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             let lease = crate::sole(&mut state.first_row_res)?;
             if first_row_bytes > lease.bytes() {
                 if let Err(e) = lease.grow_to(first_row_bytes) {
-                    if is_resource_exhausted(&e) && spill_allowance.is_some() {
+                    if e.is_memory_exhausted() && spill_allowance.is_some() {
                         return Ok(MorselOutcome::Fallback);
                     }
                     return Err(e);
@@ -1236,7 +1236,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             let mapping = GroupMapping::Grouped(&state.mapping);
             for (agg, spec) in state.aggs.iter_mut().zip(&specs) {
                 if let Err(e) = agg.ensure(local_groups, memory) {
-                    if is_resource_exhausted(&e) && spill_allowance.is_some() {
+                    if e.is_memory_exhausted() && spill_allowance.is_some() {
                         return Ok(MorselOutcome::Fallback);
                     }
                     return Err(e);
@@ -1261,7 +1261,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
                         match res {
                             Ok(true) => {}
                             Ok(false) => return Ok(MorselOutcome::Fallback),
-                            Err(e) if is_resource_exhausted(&e) && spill_allowance.is_some() => {
+                            Err(e) if e.is_memory_exhausted() && spill_allowance.is_some() => {
                                 return Ok(MorselOutcome::Fallback);
                             }
                             Err(e) => return Err(e),
@@ -1383,9 +1383,4 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
     }
 
     Ok(true)
-}
-
-fn is_resource_exhausted(error: &Anomaly) -> bool {
-    use rtdb_value::error::{BusyKind, Kind};
-    error.is(&Kind::Busy(BusyKind::ResourceExhausted))
 }

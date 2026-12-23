@@ -259,7 +259,7 @@ async fn project_change_window<A>(
             let into_row = |valid, cells, budget: &mut rtdb_database::read_files::ReadBudget| {
                 rtdb_tx::typed::cells::projected_row(def.ok_or_else(incomplete)?, &touch.key, valid, cells, columns.as_ref(), |bytes| budget.charge(bytes))
                     .map(Arc::new).map_err(|error| {
-                        if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) {
+                        if error.is_memory_exhausted() {
                             crate::protocol::lifecycle::refusal(&error)
                         } else { incomplete() }
                     })

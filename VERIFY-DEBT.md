@@ -7047,3 +7047,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Premises that only call sites show: the resolved groups are the current events, `BatchFilter` runs each stage over each batch, Arrow gathers the marked rows, and the overlay.
   Ran: nothing but text checks.
   Owed: `lake build RTDB.Read.Answer`, link area `three_valued`, Verus areas `truth_rows` and `three_valued`.
+- **One name for "the memory budget had no room" (query lane, 2026-12-23).** `Kind::is_memory_exhausted` has a contract in Verus area `anomaly_kind`, and `Anomaly::is_memory_exhausted` forwards to it. The production sites that spelled the kind, and two private copies in `query-operators`, now ask it. Behaviour is the same.
+  Ran: nothing but text checks.
+  Owed: a build of the crates touched, Verus area `anomaly_kind`.

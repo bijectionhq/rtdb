@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use std::{future::Future, pin::Pin};
 use rtdb_budget::memory::MemoryReservation;
 use rtdb_plan::{Schema, WindowExpr, WindowNumericOrder, WindowNumericOrderColumn, WindowRowNumberLimit};
-use rtdb_value::error::{BusyKind, Kind, Result};
+use rtdb_value::error::Result;
 
 use super::{WindowPartitions, window_size};
 use crate::keys::KeyWork;
@@ -251,7 +251,7 @@ impl BatchCursor for TopKWindow {
                     output
                 }
                 Ok(None) => State::Ordinary(reopen().await?),
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => State::Ordinary(reopen().await?),
+                Err(error) if error.is_memory_exhausted() => State::Ordinary(reopen().await?),
                 Err(error) => return Err(error),
             };
         } else {

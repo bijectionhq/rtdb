@@ -823,7 +823,7 @@ impl<'a> Reachability<'a> {
         self.reset_graph();
         match self.project_member(db, self.disposed, roots).await {
             Ok(()) => Ok(()),
-            Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+            Err(error) if error.is_memory_exhausted() => {
                 self.reset_graph();
                 self.stream_only = true;
                 Ok(())
@@ -943,7 +943,7 @@ impl<'a> Reachability<'a> {
                 Ok(decision) => return Ok(decision),
                 Err(missing) => match self.supply(missing, key).await {
                     Ok(()) => {}
-                    Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+                    Err(error) if error.is_memory_exhausted() => {
                         self.reset_graph();
                         self.stream_only = true;
                         return self.decide_streaming(db, key, retirement_at, claims, ended, readers).await;
@@ -974,7 +974,7 @@ impl<'a> Reachability<'a> {
                 Ok(None) => return Ok(Reader::Absent(self.evidence.since().ok_or_else(reach_limit)?)),
                 Err(missing) => match self.supply(missing, key).await {
                     Ok(()) => {}
-                    Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+                    Err(error) if error.is_memory_exhausted() => {
                         self.reset_graph();
                         self.stream_only = true;
                         return Ok(streamed(&self.stream_reach(db, key, readers).await?));

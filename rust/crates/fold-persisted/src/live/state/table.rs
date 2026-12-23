@@ -651,7 +651,7 @@ impl BlockPages<'_> {
             });
             match result {
                 Ok(batch) => return Ok(batch),
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => (),
+                Err(error) if error.is_memory_exhausted() => (),
                 Err(error) => return Err(error),
             }
         }
@@ -659,7 +659,7 @@ impl BlockPages<'_> {
             match self.copy_relayout(rows) {
                 Ok(Some(batch)) => return Ok(batch),
                 Ok(None) => (),
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => (),
+                Err(error) if error.is_memory_exhausted() => (),
                 Err(error) => return Err(error),
             }
         }

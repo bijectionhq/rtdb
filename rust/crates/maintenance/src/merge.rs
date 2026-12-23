@@ -15,7 +15,7 @@ use rtdb_fold_persisted::{PartitionValue, index::Maintained, persisted::{data_to
 use rtdb_format::{batch::EventBatch, event::{EncodedEvent, EventPositionLayout, PageEvent}, ipc::ArrowFileWriter};
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion, ScratchWriter as SpillWriter};
 use rtdb_unit_store::{HeldView, ReadContext, unit_store::UnitStore};
-use rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::{BusyKind, Kind, Result}, id::StatsSeed, time::EventOp, timestamp::Timestamp};
+use rtdb_value::{calendar::CivilDate, coord::DatabaseId, error::Result, id::StatsSeed, time::EventOp, timestamp::Timestamp};
 use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use tokio_util::sync::CancellationToken;
 
@@ -267,7 +267,7 @@ impl SegmentCompactor {
         let merged = loop {
             let spill = SpillRegion::in_directory(&self.config.temporary_directory, self.config.temporary_byte_limit).map_err(crate::invalid)?;
             match self.merge_inputs(job, &basis, label_column.as_deref(), &spill, &retained_data, &retained_metadata, cancellation).await {
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted))
+                Err(error) if error.is_memory_exhausted()
                     && (retained_data.peak_bytes() > 0 || retained_metadata.peak_bytes() > 0) => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
                     retained_data = self.memory.scope_with_limit(0);
@@ -388,7 +388,7 @@ impl SegmentCompactor {
             }
             match self.merge_tasks(job, &mut inputs, &plan, initial, rebuild.as_ref(), cancellation).await {
                 // The next task can run out of scratch before it can spill the retained pages.
-                Err(error) if retain && retain_multiple && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+                Err(error) if retain && retain_multiple && error.is_memory_exhausted() => {
                     if cancellation.is_cancelled() { return Err(crate::closed()); }
                     retain = false;
                 }
@@ -855,7 +855,7 @@ impl MergeOutput {
                 Err(error) => error,
             };
             if cancellation.is_cancelled() { return Err(crate::closed()); }
-            if matches!(self.pages, MergePages::Retained(_)) && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) {
+            if matches!(self.pages, MergePages::Retained(_)) && error.is_memory_exhausted() {
                 self.start_spill(memory, cancellation)?;
                 self = self.finish(memory, cancellation)?;
             } else if target != otherwise && crate::failure::refused_by_cold_form(&error) {

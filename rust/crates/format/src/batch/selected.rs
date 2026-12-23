@@ -198,7 +198,7 @@ fn plain_primitive_column<E: EncodedEvent>(
     }
     match arrow_array::downcast_primitive!(ty => (primitive), _ => return Ok(None)) {
         Ok(col) => Ok(Some(Arc::clone(col.array()))),
-        Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => Ok(None),
+        Err(error) if error.is_memory_exhausted() => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -266,14 +266,14 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
             if i32::try_from(payload).is_err() { return Ok(None); }
             let mut output = match <$builder>::with_capacity(&credit, rows, payload) {
                 Ok(output) => output,
-                Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(None),
+                Err(error) if error.is_memory_exhausted() => return Ok(None),
                 Err(error) => return Err(error),
             };
             for cell in cells() {
                 let Some(cell) = cell else { return Ok(None); };
                 match output.append_option(cell) {
                     Ok(()) => (),
-                    Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(None),
+                    Err(error) if error.is_memory_exhausted() => return Ok(None),
                     Err(error) => return Err(error),
                 }
             }
@@ -294,14 +294,14 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
             if !cells().all(|cell| cell.is_some()) { return Ok(None); }
             let mut output = match FundedBooleanBuilder::with_capacity(&credit, rows) {
                 Ok(output) => output,
-                Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(None),
+                Err(error) if error.is_memory_exhausted() => return Ok(None),
                 Err(error) => return Err(error),
             };
             for cell in cells() {
                 let Some(cell) = cell else { return Ok(None); };
                 match output.append_option(cell) {
                     Ok(()) => (),
-                    Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(None),
+                    Err(error) if error.is_memory_exhausted() => return Ok(None),
                     Err(error) => return Err(error),
                 }
             }
@@ -316,7 +316,7 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
             if !cells().all(|cell| cell.is_some()) { return Ok(None); }
             let mut output = match FundedFixedSizeBinaryBuilder::with_capacity(&credit, rows, *width) {
                 Ok(output) => output,
-                Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(None),
+                Err(error) if error.is_memory_exhausted() => return Ok(None),
                 Err(error) => return Err(error),
             };
             for cell in cells() {
@@ -327,7 +327,7 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
                 };
                 match res {
                     Ok(()) => (),
-                    Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(None),
+                    Err(error) if error.is_memory_exhausted() => return Ok(None),
                     Err(error) => return Err(error),
                 }
             }
@@ -337,7 +337,7 @@ pub(super) fn plain_leaf_column<E: EncodedEvent>(
     };
     match built {
         Ok(col) => Ok(Some(Arc::clone(col.array()))),
-        Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => Ok(None),
+        Err(error) if error.is_memory_exhausted() => Ok(None),
         Err(error) => Err(error),
     }
 }

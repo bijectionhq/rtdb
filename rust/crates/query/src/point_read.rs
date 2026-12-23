@@ -15,7 +15,7 @@ use rtdb_plan::{Expr, Scan, Schema};
 use rtdb_query_scan::{IidScope, PointPages, PointRead as PointEventRead};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
-    error::{BusyKind, Kind, Result},
+    error::Result,
     id::Iid,
     time::{EventHeader, EventOrigin, RowVersion, TemporalBounds},
 };
@@ -138,7 +138,7 @@ impl PointRead<'_> {
         if rows.is_empty() { return Ok(PointOutcome::Empty); }
         let gathered = self.gatherer.gather_point_rows(scan, &rows, &visibility, pages.as_ref()).await;
         let mut batch = match (gathered, &pages) {
-            (Err(error), Some(pages)) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+            (Err(error), Some(pages)) if error.is_memory_exhausted() => {
                 pages.clear();
                 self.gatherer.gather_point_rows(scan, &rows, &visibility, None).await?
             }

@@ -15,7 +15,7 @@ use rtdb_format::{
     parquet::ParquetEventWriter,
 };
 use rtdb_catalog::SegmentUnits;
-use rtdb_value::{error::{BusyKind, Kind, Result}, id::{Iid, StatsSeed, TableRef}, time::EventOp, timestamp::Timestamp};
+use rtdb_value::{error::Result, id::{Iid, StatsSeed, TableRef}, time::EventOp, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 use crate::compact::cold_tier::ColdTarget;
 use super::{MergeOutput, MergePages, OutputSchema, row_bytes};
@@ -167,7 +167,7 @@ impl FinalWriter<'_> {
             match rtdb_format::batch::copy_spill_event_ranges(sources, self.memory) {
                 Ok(Some(batch)) => return self.page(batch.as_record_batch()),
                 Ok(None) => {}
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {}
+                Err(error) if error.is_memory_exhausted() => {}
                 Err(error) => return Err(error),
             }
         }

@@ -1342,7 +1342,7 @@ async fn buffered_primary_points_drain_pending_page_reservations_on_exhaustion()
     let result = tokio::time::timeout(std::time::Duration::from_secs(5),
         visit_buffered_pages([0, 1].into_iter(), read, |_, _| panic!("The first page failed")),
     ).await.unwrap();
-    assert!(result.unwrap_err().is(&Kind::Busy(BusyKind::ResourceExhausted)));
+    assert!(result.unwrap_err().is_memory_exhausted());
     assert!(finished.load(std::sync::atomic::Ordering::Relaxed));
     assert_eq!(memory.used_bytes(), 0);
 }

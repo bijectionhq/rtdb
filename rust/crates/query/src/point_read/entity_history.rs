@@ -6,7 +6,7 @@ use rtdb_format::entity_history::{self, HistoryRoot};
 use rtdb_format::metadata::iid_path::path_contains;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::{BufferPool, CacheLease};
-use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, id::Iid}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, Result}, id::Iid}, rtdb_budget::memory::MemoryBudget};
 
 use super::{LocatedHistoryEvent, PointRowLocation, ResolvedPointRow, ScanRequest, primary_point_events};
 
@@ -58,7 +58,7 @@ pub(crate) async fn table_point_rows_with_pages(
     }
     let read_ahead = request.memory.snapshot_budget().is_some();
     match read_history(request, keys, read_ahead, pages).await {
-        Err(error) if (read_ahead || pages.is_some()) && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+        Err(error) if (read_ahead || pages.is_some()) && error.is_memory_exhausted() => {
             if let Some(pages) = pages { pages.clear(); }
             read_history(request, keys, false, None).await
         }
@@ -128,7 +128,7 @@ async fn read_history(
             Ok(batch)
         });
         let Some((rows, _held, _)) = (match next {
-            Err(error) if read_ahead && error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+            Err(error) if read_ahead && error.is_memory_exhausted() => {
                 while reads.try_next().await.transpose().is_some() {}
                 return Err(error);
             }

@@ -14,7 +14,7 @@ use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanSource, visit_buffered_pages};
 
-use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, time::EventOp}, rtdb_format::table_keys::{TableSlug, TrieKey}};
+use {rtdb_value::{error::{Anomaly, Result}, time::EventOp}, rtdb_format::table_keys::{TableSlug, TrieKey}};
 
 struct IndexScanSource {
     storage: Arc<BufferPool>,
@@ -143,7 +143,7 @@ impl ScanSource for IndexScanSource {
             }).await;
             drop(buffering);
             match result {
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+                Err(error) if error.is_memory_exhausted() => {
                     loaded.truncate(reused_pages);
                     file.clear_layout();
                 }

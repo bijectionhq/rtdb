@@ -737,7 +737,7 @@ impl DecodedKeys {
         };
         match result {
             Ok(()) => Ok(true),
-            Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => Ok(false),
+            Err(error) if error.is_memory_exhausted() => Ok(false),
             Err(error) => Err(error),
         }
     }
@@ -991,7 +991,7 @@ impl BatchKeyIndex {
         let bytes = count.checked_mul(size_of::<(usize, usize)>()).ok_or_else(size_error)?;
         let _scratch = match context.memory().reserve(bytes) {
             Ok(scratch) => scratch,
-            Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => return Ok(()),
+            Err(error) if error.is_memory_exhausted() => return Ok(()),
             Err(error) => return Err(error),
         };
         let mut picks = Vec::with_capacity(count);
@@ -1008,7 +1008,7 @@ impl BatchKeyIndex {
                 }
                 Ok(())
             }
-            Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => Ok(()),
+            Err(error) if error.is_memory_exhausted() => Ok(()),
             Err(error) => Err(error),
         }
     }

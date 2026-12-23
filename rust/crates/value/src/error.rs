@@ -637,6 +637,9 @@ impl Anomaly {
 
     pub fn is(&self, kind: &Kind) -> bool { code::same_kind(&self.kind, kind) }
 
+    /// Whether a memory budget had no room ([`Kind::is_memory_exhausted`]).
+    pub fn is_memory_exhausted(&self) -> bool { self.kind.is_memory_exhausted() }
+
     pub fn category(&self) -> AnomalyCategory {
         self.kind.category()
     }

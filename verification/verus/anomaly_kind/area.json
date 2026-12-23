@@ -12,6 +12,7 @@
     "proof::kind::Kind::retry": "rust/crates/value/src/error/kind.rs",
     "proof::kind::Kind::effect": "rust/crates/value/src/error/kind.rs",
     "proof::kind::Kind::limit": "rust/crates/value/src/error/kind.rs",
+    "proof::kind::Kind::is_memory_exhausted": "rust/crates/value/src/error/kind.rs",
     "proof::laws::the_fate_of_a_kind": "verification/verus/anomaly_kind/laws.rs"
   },
   "controls": {
@@ -79,6 +80,23 @@
         {
           "file": "rust/crates/value/src/error/kind.rs",
           "function": "limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_busy_refusal_is_for_memory": {
+      "defect": "A full lane passes for a memory budget without room, so work goes on without memory that was never short.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "find": "        matches!(self, Self::Busy(BusyKind::ResourceExhausted))",
+          "replace": "        matches!(self, Self::Busy(_))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/error/kind.rs",
+          "function": "is_memory_exhausted",
           "category": "postcondition not satisfied"
         }
       ]

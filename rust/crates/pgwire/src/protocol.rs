@@ -1472,7 +1472,7 @@ fn cancellation_wins(token: &CancellationToken, failure: Failure) -> Failure {
 }
 
 fn invalid_argument(error: Anomaly, index: usize, format: Format) -> Anomaly {
-    if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) { return error; }
+    if error.is_memory_exhausted() { return error; }
     let (code, format) = match format {
         Format::Text => (crate::errors::INVALID_ARG_TEXT, "text"),
         Format::Binary => (crate::errors::INVALID_ARG_BINARY, "binary"),

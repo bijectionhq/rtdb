@@ -858,4 +858,11 @@ impl Kind {
             _ => None,
         }
     }
+
+    /// Whether a memory budget had no room. Work that can do without the memory, or with less of it, goes on; every
+    /// other refusal ends it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == Kind::Busy(BusyKind::ResourceExhausted))))]
+    pub fn is_memory_exhausted(&self) -> bool {
+        matches!(self, Self::Busy(BusyKind::ResourceExhausted))
+    }
 }

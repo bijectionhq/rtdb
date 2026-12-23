@@ -416,7 +416,7 @@ impl ApplyPages {
                     return Ok((field, Arc::clone(FundedColumn::admit_transport(array, charge, None)?.array())));
                 }
                 Ok(None) => {}
-                Err(error) if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) => {}
+                Err(error) if error.is_memory_exhausted() => {}
                 Err(error) => return Err(error),
             }
         }

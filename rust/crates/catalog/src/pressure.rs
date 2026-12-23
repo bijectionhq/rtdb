@@ -215,7 +215,7 @@ impl Admission {
             });
         };
         self.reservation.grow_to(target).map_err(|error| {
-            let exhausted = error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted));
+            let exhausted = error.is_memory_exhausted();
             if unpublished && exhausted { WritePressure::UnpublishedBytes.into_anomaly() } else { error }
         })
     }

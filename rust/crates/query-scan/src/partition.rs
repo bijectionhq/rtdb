@@ -947,7 +947,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
             drop(reservation);
             self.read.evaluator.check_cancelled()?;
             if resolved.iter().any(|(result, _, _)| result.as_ref().is_err_and(|error| {
-                error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted))
+                error.is_memory_exhausted()
             })) {
                 self.retry = tasks;
                 continue;

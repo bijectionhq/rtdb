@@ -30,7 +30,7 @@
     {
       "paths": ["rust/crates/text-epochs/src/lib.rs"],
       "require": {
-        "an unfunded or incomplete scoped corpus refuses with row visibility": "(?s)fn text_corpus_admission_error.*?if access != RowAccess::All && \\(error\\.code == rtdb_index::errors::SECTION_MISSING\\s*\\|\\| error\\.is\\(&Kind::Busy\\(BusyKind::ResourceExhausted\\)\\)\\).*?let kind = Kind::Unsupported\\(UnsupportedKind::Unsupported\\);\\s*return Anomaly::from_code\\(kind\\.code\\(\\), [^\\n]+\\)\\s*\\.with_context\\(\"feature\", \"row-visibility\"\\.into\\(\\)\\)"
+        "an unfunded or incomplete scoped corpus refuses with row visibility": "(?s)fn text_corpus_admission_error.*?if access != RowAccess::All && \\(error\\.code == rtdb_index::errors::SECTION_MISSING\\s*\\|\\| error\\.is_memory_exhausted\\(\\)\\).*?let kind = Kind::Unsupported\\(UnsupportedKind::Unsupported\\);\\s*return Anomaly::from_code\\(kind\\.code\\(\\), [^\\n]+\\)\\s*\\.with_context\\(\"feature\", \"row-visibility\"\\.into\\(\\)\\)"
       }
     }
   ]

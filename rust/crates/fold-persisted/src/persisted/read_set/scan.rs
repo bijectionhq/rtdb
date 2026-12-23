@@ -127,7 +127,7 @@ pub async fn rebuild_census(
                 events.push(event);
                 Ok(())
             }).await;
-            if visited.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::ResourceExhausted))) && lower < upper {
+            if visited.as_ref().is_err_and(|error| error.is_memory_exhausted()) && lower < upper {
                 let middle = lower + (upper - lower) / 2;
                 spans.extend([(middle + 1, upper), (lower, middle)]);
                 continue;
@@ -173,7 +173,7 @@ pub async fn folded_row_deadlines(
             events.push(event);
             Ok(())
         }).await;
-        if visited.as_ref().is_err_and(|error| error.is(&Kind::Busy(BusyKind::ResourceExhausted))) && lower < upper {
+        if visited.as_ref().is_err_and(|error| error.is_memory_exhausted()) && lower < upper {
             let middle = lower + (upper - lower) / 2;
             spans.extend([(middle + 1, upper), (lower, middle)]);
             continue;
@@ -514,12 +514,12 @@ pub fn file_row_groups<'a>(
             match file_rows(&reader, table, trie, span, &rows_budget).await {
                 Ok(rows) if rows.events.is_empty() => {}
                 Ok(rows) => return Ok(Some((rows, (reader, pending)))),
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) && lo < hi => {
+                Err(error) if error.is_memory_exhausted() && lo < hi => {
                     let mid = lo + (hi - lo) / 2;
                     pending.push((mid + 1, hi));
                     pending.push((lo, mid));
                 }
-                Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+                Err(error) if error.is_memory_exhausted() => {
                     return Err(Anomaly::from_code(crate::errors::SECTION_ROW_BUDGET,
                         format!("Index section cannot admit retained history for row {:?} of {table}", Iid(lo.to_be_bytes()))));
                 }

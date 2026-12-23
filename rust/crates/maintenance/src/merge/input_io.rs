@@ -17,7 +17,7 @@ use rtdb_format::{
 use rtdb_scratch::{ScratchFile as SpilledFile, ScratchRegion as SpillRegion};
 use rtdb_store::{ExpectedObject, ObjectRead};
 use rtdb_unit_store::{artefact_io::{download_to, read_input_bytes, try_reserve_input_read}, unit_store::UnitStore};
-use rtdb_value::{error::{BusyKind, Kind, Result}};
+use rtdb_value::error::Result;
 use logkeeper_contract::effects::{Monotonic, Task};
 use tokio_util::sync::CancellationToken;
 
@@ -83,7 +83,7 @@ pub(crate) const RETAINED_INPUT_METADATA_BYTES: usize = 1024 * 1024;
 pub(super) fn if_memory_available<T>(result: Result<T>) -> Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
-        Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => Ok(None),
+        Err(error) if error.is_memory_exhausted() => Ok(None),
         Err(error) => Err(error),
     }
 }

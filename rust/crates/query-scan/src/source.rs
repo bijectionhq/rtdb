@@ -7,7 +7,7 @@ use rtdb_format::batch::EventBatch;
 use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use crate::IidScope;
-use {rtdb_value::{error::{BusyKind, Kind, Result}, time::{EventHeader, EventOrigin}, id::Iid}, rtdb_format::table_keys::{TableSlug, TrieKey}};
+use {rtdb_value::{error::Result, time::{EventHeader, EventOrigin}, id::Iid}, rtdb_format::table_keys::{TableSlug, TrieKey}};
 
 use crate::OpenedRange;
 
@@ -70,7 +70,7 @@ pub async fn visit_buffered_pages<'a, T: 'a>(
                 Ok(true) => (),
                 Ok(false) => return Ok(false),
                 Err(error) => {
-                    if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) {
+                    if error.is_memory_exhausted() {
                         while reads.next().await.is_some() {}
                     }
                     return Err(error);

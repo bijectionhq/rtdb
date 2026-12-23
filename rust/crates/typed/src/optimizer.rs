@@ -144,7 +144,7 @@ impl Speculation {
         self.bytes = self.bytes.saturating_sub(used);
         match step {
             Ok(value) => Ok(Some((value, used))),
-            Err(error) if error.is(&Kind::Busy(BusyKind::ResourceExhausted)) => {
+            Err(error) if error.is_memory_exhausted() => {
                 budget.release(used);
                 self.exhausted = true;
                 Ok(None)

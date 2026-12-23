@@ -5,7 +5,7 @@ use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
 use rtdb_catalog::{ForkCap, io::{open_input, read_page}};
 use rtdb_format::{DataFormat, EventFile, batch::copy_compaction_batch, ipc::ArrowFile, metadata::MetadataFile, table_keys::TrieKey};
-use rtdb_value::{logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields};
+use rtdb_value::{error::Kind, logical::{LogicalType, RunEndWidth, ScalarType}, ordered::StructFields};
 use super::input_io::{INPUT_WINDOW_BYTES, PrimaryReader, if_memory_available};
 use rtdb_unit_store::artefact_io::create_file;
 use rtdb_format::event::StoredOperation;
