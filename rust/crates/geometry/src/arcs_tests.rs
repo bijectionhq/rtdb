@@ -62,6 +62,53 @@ fn directions_keep_meridians_the_equator_poles_and_the_seam_exact() {
 }
 
 #[test]
+fn the_box_of_a_short_arc_holds_its_middle() {
+    for micros in 1..2_000 {
+        let (a, b) = (
+            direction([140.208_270_062_765_8, 61.996_176_330_088_28]),
+            direction([140.208_270_062_765_8 + f64::from(micros) * 1e-6, 61.996_176_330_088_28]),
+        );
+        let middle = position([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+        assert!(arc_box(Rule::Sound, true, a, b)[3] >= middle[1], "{micros}");
+    }
+}
+
+/// The second line starts just under the first one's highest point and leaves it northward.
+#[test]
+fn lines_that_cross_under_the_highest_point_of_a_short_arc_intersect() {
+    use crate::predicates::TopologyPredicate as Predicate;
+    let pairs = [
+        ([[46.348349540071524, 51.536061632846135], [46.349249474763226, 51.536061633057]],
+         [[46.348799507417375, 51.5360616337984], [46.34881054344165, 51.54606163284613]]),
+        ([[130.06187800075384, 54.00218430486646], [130.0623962593896, 54.002184304958895]],
+         [[130.0621371300717, 54.00218430518332], [130.0621630853149, 54.01218430486646]]),
+        ([[-131.15377949727207, 44.81715606938348], [-131.1532430957175, 44.81715606946182]],
+         [[-131.1535112964948, 44.817156069729705], [-131.15350167372313, 44.82715606938348]]),
+        ([[-115.03663312228022, 33.36662338793465], [-115.03614475068473, 33.366623388002246]],
+         [[-115.03638893648248, 33.36662338820381], [-115.03638952132542, 33.37662338793465]]),
+    ];
+    for (first, second) in pairs {
+        let [a, b, c, d] = [first[0], first[1], second[0], second[1]].map(direction);
+        assert!(crossing_sign(a, b, c, d, &mut work()).unwrap() > 0, "{first:?}");
+        let line = |points: [Pos; 2]| {
+            crate::Geometry::new(crate::Kind::LineString, crate::Coords::Points(points.to_vec()), crate::GeometrySpace::wgs84_xy())
+        };
+        // The stored recipe's boxes stay as they are: apart.
+        let boxes = |rule| [arc_box(rule, true, a, b), arc_box(rule, true, c, d)];
+        let ([p, q], [r, s]) = (boxes(Rule::RecipeV2), boxes(Rule::Sound));
+        assert!(!crate::boxes_meet(&p, &q) && crate::boxes_meet(&r, &s), "{first:?}");
+        for (predicate, held) in [
+            (Predicate::Intersects, true), (Predicate::Crosses, true), (Predicate::Disjoint, false),
+            (Predicate::Covers, false), (Predicate::Touches, false),
+        ] {
+            let answer = crate::predicates::topology(&line(first), &line(second), predicate, &mut work()).unwrap();
+            assert_eq!(answer, held, "{first:?} {predicate:?}");
+        }
+        assert_eq!(crate::predicates::distance(&line(first), &line(second), &mut work()).unwrap(), 0.0, "{first:?}");
+    }
+}
+
+#[test]
 fn arc_bounds_preserve_tiny_westward_longitude_differences() {
     // This difference disappears when added to 540 degrees.
     let (a, b) = ([-90.0, -70.0], [-90.00000000000001, -69.0]);

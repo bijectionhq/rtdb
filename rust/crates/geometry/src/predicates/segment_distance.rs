@@ -34,12 +34,9 @@ const RESOLUTION_METRES: f64 = 1e-4;
 const MAX_STEPS: usize = 96;
 
 /// A lower bound in metres for the `angle` that `arcs::nearest_on_arc` gives
-/// for an arc of `arc` radians, with a margin for its rounding. The plane of a
-/// short arc is known only to a few units in the last place over its length,
-/// and the angle is off by as much.
+/// for an arc of `arc` radians, with a margin for its rounding.
 pub(crate) fn lower_bound(angle: f64, arc: f64) -> f64 {
-    let plane = if arc > 0.0 { 8.0 * f64::EPSILON / arc } else { 0.0 };
-    (SEMI_MINOR_AXIS_METRES * (angle - plane) * (1.0 - 1e-12) - 1e-6).max(0.0)
+    (SEMI_MINOR_AXIS_METRES * (angle - arcs::nearest_rounding(arc)) * (1.0 - 1e-12) - 1e-6).max(0.0)
 }
 
 /// The position `fraction` of the way along the geodesic from `a` to `b`.

@@ -48,7 +48,10 @@ rule SpatialCandidatesNarrowExactResolution {
     -- Equal reaches reuse a cell cover across accuracy classes while keeping distinct class prefixes.
     -- Unknown accuracy is a separate class for topology and distance.
     -- A cover preparation refusal falls back to the whole owned prefix and the exact predicate.
-    -- A region also seeks each cell that its cover drops although the region holds the middle of the cell, so the cover only grows.
+    -- Stored covers keep the rule of their recipe, which can miss a cell by a rounding, since a cover is retracted by the cells it is computed to have.
+    -- A region therefore seeks its cover by that rule and each further cell of a cover whose every bound counts its rounding.
+    -- The exact predicates and distances choose their edges by boxes that hold each arc whole, so they never miss a crossing.
+    -- Admission keeps the box of the stored recipe, because a stored shape is admitted again whenever it is read.
     -- An unpartitioned SQL spatial index with a usable cover seeks the covered half-open posting ranges and the residual prefix at each owned place.
     -- A partitioned SQL spatial index scans its owned places and filters covering postings after the partition keys.
     -- Only the first merged interval ending at or beyond the key can contain it.
@@ -83,7 +86,8 @@ rule TypedPointCoverSeeksEveryRankedMatch {
     -- A box is closed, holds both names of the antimeridian and holds a pole it reaches at every longitude.
     -- A geometry's edges are great elliptic arcs, and distances are geodesic on the WGS84 ellipsoid.
     -- A cover that exceeds the spatial work bound seeks every leaf.
-    -- A region also seeks points in each cell that its cover drops although the region holds the middle of the cell; a shape's place in leaf order rests on the cover alone, so ranks and continuations do not move.
+    -- A region also seeks points in each further cell of the sound cover; a shape's place in leaf order rests on the recipe's cover alone, so ranks and continuations do not move.
+    -- A distance read ranks by distance alone, so it seeks points and shapes in the cells of both covers.
     -- A distance read seeks growing rings from the larger of its first reach and its continuation distance, each ring seeking only leaves no earlier ring sought.
     -- It stops when its page holds its lookahead hit within the current ring, or when the ring reaches the radius.
     -- Over a geometry column a read also seeks, for each leaf range, the first leaf of every larger cell that reaches into the range from before it.

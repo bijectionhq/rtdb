@@ -85,11 +85,7 @@ pub fn shape_keys(
     work.scoped(|work| {
         let keys = MAX_SHAPE_CELLS * std::mem::size_of::<i64>();
         work.allocate(geometry.retained_bytes().saturating_add(keys))?;
-        let prepared = PreparedGeometry::new(
-            geometry.clone(),
-            geometry::predicates::prepared::Preparation::Topology,
-            work,
-        )?;
+        let prepared = PreparedGeometry::for_recipe_v2(geometry.clone(), work)?;
         let cover = cells::cover(
             &Near {
                 geometry: &prepared,
@@ -131,11 +127,10 @@ pub fn candidate_ranges(
             2 * MAX_QUERY_CELLS * (ACCURACY_BOUNDS.len() + 1 + CELL_LEVELS as usize + 1);
         work.allocate(2 * max_ranges * std::mem::size_of::<KeyRange>())?;
         let cover_of = |reach: f64, work: &mut GeometryWork| -> Result<Vec<cells::CellId>, GeometryRefusal> {
-            let near = Near { geometry: region, reach_m: reach.min(MAX_POINT_DISTANCE_METRES) };
-            let mut cover = region_cover(near, MAX_QUERY_CELLS, work)?;
+            let mut cover = region_cover(region, reach.min(MAX_POINT_DISTANCE_METRES), MAX_QUERY_CELLS, work)?;
             // One range for each class, and one for each level above.
-            work.allocate(cover.overlooked.len() * (CELL_LEVELS as usize + 3) * std::mem::size_of::<KeyRange>())?;
-            cover.cells.append(&mut cover.overlooked);
+            work.allocate(cover.further.len() * (CELL_LEVELS as usize + 3) * std::mem::size_of::<KeyRange>())?;
+            cover.cells.append(&mut cover.further);
             Ok(cover.cells)
         };
         let mut ranges = Vec::with_capacity(max_ranges);

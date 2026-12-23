@@ -70,7 +70,7 @@ pub struct SpatialProbe<'a> {
     /// A region's leaves before its continuation clips them: a shape stands in leaf order where its cover first meets
     /// these, so it is read once across pages.
     full: Vec<LeafRange>,
-    /// The leaves where a region reads points, before its continuation clips them: `full` and the leaves it overlooks.
+    /// The leaves where a region reads points, before its continuation clips them: `full` and the leaves that its cover misses.
     points: Vec<LeafRange>,
 }
 
@@ -102,12 +102,15 @@ impl<'a> SpatialProbe<'a> {
         // `new` admits no other shape.
         let after = if let Shape::Spatial { after, .. } = &self.query.shape { after.as_ref() } else { None };
         self.reach = self.area.first_reach(after.map(|after| after.position.score.0));
-        let sought = self.area.sought(None);
-        let mut every = if self.area.is_region() { sought.points() } else { sought.cover.clone() };
+        let mut every;
         if self.area.is_region() {
+            let sought = self.area.sought(None);
+            every = sought.points();
             self.full = sought.cover;
             self.points.clone_from(&every);
             if let Some(after) = after { every = clip(every, Some(LeafRange { first: after.position.cell, last: u64::MAX })); }
+        } else {
+            every = self.area.leaves(None);
         }
         self.envelope = every.first().zip(every.last()).map(|(first, last)| LeafRange { first: first.first, last: last.last });
         self.leaves = if self.reach.is_some() { clip(self.area.leaves(self.reach), self.envelope) } else { every };
@@ -333,7 +336,7 @@ impl SpatialRowScorer {
     /// Prepare a reusable passive scorer for one [`SpatialArea`] and geometry column.
     pub fn new(area: &SpatialArea, column: impl Into<String>) -> Result<Self, String> {
         let area = area.prepare()?;
-        let full_leaves = if area.is_region() { area.leaves(None) } else { Vec::new() };
+        let full_leaves = if area.is_region() { area.sought(None).cover } else { Vec::new() };
         Ok(Self { column: column.into(), area, full_leaves })
     }
 
@@ -489,18 +492,19 @@ impl Area {
         Some(radius_m.min(FIRST_REACH_M.max(after.unwrap_or(0.0))))
     }
 
-    /// The leaves of the area's cover, within `reach` metres for a distance area. A shape stands in leaf order by these.
-    fn leaves(&self, reach: Option<f64>) -> Vec<LeafRange> { self.sought(reach).cover }
+    /// The leaves of a distance area within `reach` metres. Its hits rank by distance alone, so it seeks points and shapes
+    /// in every leaf of both covers.
+    fn leaves(&self, reach: Option<f64>) -> Vec<LeafRange> { LeafRange::union(self.sought(reach).points()) }
 
-    /// The leaves holding every stored point this area can score, within `reach` metres for a distance area. A distance
-    /// area's origin is a point, whose cover overlooks nothing.
+    /// The leaves holding every stored point this area can score, within `reach` metres for a distance area. A shape stands
+    /// in a region's leaf order by the cover alone.
     fn sought(&self, reach: Option<f64>) -> SoughtLeaves {
         let near = |geometry: &PreparedGeometry, distance_m: f64| {
             let distance_m = distance_m.min(MAX_POINT_DISTANCE_METRES);
             point_leaves(PointRegion::Near { geometry, reach_m: CoverPredicate::Within { distance_m }.reach(0.0) })
         };
         match self {
-            Self::Empty => SoughtLeaves { cover: Vec::new(), overlooked: Vec::new() },
+            Self::Empty => SoughtLeaves { cover: Vec::new(), further: Vec::new() },
             Self::Box(area) => point_leaves(PointRegion::Box(*area)),
             Self::Distance { origin, radius_m, .. } => near(origin, reach.unwrap_or(*radius_m)),
             Self::Region { region, distance_m: Some(distance_m) } => near(region, *distance_m),

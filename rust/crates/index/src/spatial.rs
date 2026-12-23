@@ -3,7 +3,7 @@
 use rtdb_geometry::{
     Coords, Geometry, GeometryRefusal, GeometrySpace, GeometryWork, LARGE, boxes_meet,
     cells::{self, Cell, CellId, CellRelation, CellTarget},
-    predicates::{BoxRegion, prepared::{Near, Preparation, PreparedGeometry, region_cover}},
+    predicates::{BoxRegion, prepared::{Near, PreparedGeometry, region_cover}},
     spatial_index::{MAX_QUERY_CELLS, MAX_SHAPE_CELLS, empty_key, point_key, shape_keys},
     spatial_read::{Location, WORK_BYTES, WORK_STEPS, geometry_error, invalid},
     wkb::decode_with_work,
@@ -108,7 +108,7 @@ pub fn stored_shape(wkb: &[u8]) -> Option<Geometry> {
 /// where that cover exceeds the spatial work bound. Either holds every leaf the shape meets.
 pub fn shape_cover(geometry: &Geometry) -> Vec<CellId> {
     let mut work = GeometryWork::with_limits(WORK_STEPS, WORK_BYTES);
-    let cover = PreparedGeometry::new(geometry.clone(), Preparation::Topology, &mut work)
+    let cover = PreparedGeometry::for_recipe_v2(geometry.clone(), &mut work)
         .and_then(|prepared| cells::cover(&Near { geometry: &prepared, reach_m: 0.0 }, MAX_SHAPE_CELLS, &mut work));
     let mut cover = match cover {
         Ok(cover) if !cover.is_empty() => cover,
@@ -218,16 +218,16 @@ pub enum PointRegion<'a> {
 pub struct SoughtLeaves {
     /// The leaves of the region's cover. A shape stands where its own cover first meets these.
     pub cover: Vec<LeafRange>,
-    /// Further leaves of the region, which its cover overlooks. Only points are sought here: a shape's place in leaf
-    /// order, and so every continuation, rests on the cover alone.
-    pub overlooked: Vec<LeafRange>,
+    /// Further leaves of the region, which a cover by recipe v2 misses. A region read seeks only points here: a shape's
+    /// place in leaf order, and so every continuation, rests on the cover alone.
+    pub further: Vec<LeafRange>,
 }
 
 impl SoughtLeaves {
     /// Every leaf where a point can match, in leaf order. The two lists stay apart, since a read meets the shapes that
     /// reach into a range at the first leaf of that range.
     pub fn points(&self) -> Vec<LeafRange> {
-        let mut leaves = [self.cover.as_slice(), self.overlooked.as_slice()].concat();
+        let mut leaves = [self.cover.as_slice(), self.further.as_slice()].concat();
         leaves.sort_unstable();
         leaves
     }
@@ -247,16 +247,16 @@ pub fn point_leaves(region: PointRegion<'_>) -> SoughtLeaves {
                 .map(|(west, east)| [west, area.south, east, area.north]).collect());
             cells::cover(&target, MAX_QUERY_CELLS, &mut work).map(|cells| (cells, Vec::new()))
         }
-        PointRegion::Near { geometry, reach_m } => region_cover(Near { geometry, reach_m }, MAX_QUERY_CELLS, &mut work)
-            .map(|cover| (cover.cells, cover.overlooked)),
+        PointRegion::Near { geometry, reach_m } => region_cover(geometry, reach_m, MAX_QUERY_CELLS, &mut work)
+            .map(|cover| (cover.cells, cover.further)),
     };
     match cover {
-        Ok((cells, overlooked)) => {
+        Ok((cells, further)) => {
             let cover = ranges(cells);
-            let overlooked = uncovered(&ranges(overlooked), &cover);
-            SoughtLeaves { cover, overlooked }
+            let further = uncovered(&ranges(further), &cover);
+            SoughtLeaves { cover, further }
         }
-        Err(_) => SoughtLeaves { cover: vec![LeafRange::every()], overlooked: Vec::new() },
+        Err(_) => SoughtLeaves { cover: vec![LeafRange::every()], further: Vec::new() },
     }
 }
 
@@ -377,11 +377,26 @@ mod tests {
         assert_eq!(origin(2.0e7), vec![LeafRange::every()]);
     }
 
+    /// The edges of a leaf are a few centimetres long, and the rounding of their planes is not small beside the radius.
+    #[test]
+    fn a_read_of_a_small_radius_seeks_every_leaf_within_it() {
+        for (centre, radius_m, stored) in [
+            ([-101.5651208608, 14.3346607842], 0.1956, [-101.5651208608, 14.334659019443]),
+            ([108.3868469955, 7.2244420716], 0.1838, [108.3868469955, 7.224443730633]),
+            ([-18.7227897185, -14.3842674914], 0.2068, [-18.7227897185, -14.384269357726]),
+            ([73.3033098469, -31.5645867566], 0.2161, [73.303307601468, -31.5645864562]),
+        ] {
+            assert!(rtdb_geometry::predicates::point_distance(centre, stored) <= radius_m, "{centre:?}");
+            let reach_m = rtdb_geometry::predicates::distance_reach(radius_m);
+            assert!(holds(&near(Kind::Point, Coords::Point(centre), reach_m), stored), "{centre:?}");
+        }
+    }
+
     /// Each polygon holds a cell and starts where a corner of that cell rounds to, which can be just outside the cell.
     #[test]
-    fn a_region_seeks_the_points_that_its_cover_overlooks_and_its_cover_stays_as_stored_shapes_have_it() {
+    fn a_region_seeks_the_points_that_its_cover_misses_and_its_cover_stays_as_stored_shapes_have_it() {
         use rtdb_geometry::arcs;
-        let mut overlooked = 0;
+        let mut further = 0;
         for step in 1..40 {
             let shift = cells::MAX_LEVEL - 14;
             let id = CellId::from_face_ij(3, (step * 397) << shift, (step * 211) << shift).parent(14);
@@ -392,15 +407,15 @@ mod tests {
             let ring = vec![first, beyond(corners[1]), beyond(corners[2]), beyond(corners[3]), first];
             let region = Geometry::new(Kind::Polygon, Coords::Polygons(vec![vec![ring]]), GeometrySpace::wgs84_xy());
             let region = PreparedGeometry::new(region, Preparation::Topology, &mut GeometryWork::default()).unwrap();
-            let near = || Near { geometry: &region, reach_m: 0.0 };
+            let stored = PreparedGeometry::for_recipe_v2(Geometry::clone(&region), &mut GeometryWork::default()).unwrap();
             let sought = point_leaves(PointRegion::Near { geometry: &region, reach_m: 0.0 });
-            let stored = cells::cover(&near(), MAX_QUERY_CELLS, &mut GeometryWork::default()).unwrap();
+            let stored = cells::cover(&Near { geometry: &stored, reach_m: 0.0 }, MAX_QUERY_CELLS, &mut GeometryWork::default()).unwrap();
             assert_eq!(sought.cover, LeafRange::union(stored.into_iter().map(|cell| {
                 let (first, last) = cell.range();
                 LeafRange { first, last }
             }).collect()));
-            assert_eq!(uncovered(&sought.overlooked, &sought.cover), sought.overlooked);
-            overlooked += sought.overlooked.len();
+            assert_eq!(uncovered(&sought.further, &sought.cover), sought.further);
+            further += sought.further.len();
             let points = sought.points();
             assert!(points.windows(2).all(|pair| pair[0].last < pair[1].first));
             for across in 1..10 {
@@ -411,7 +426,7 @@ mod tests {
                 }
             }
         }
-        assert!(overlooked > 0, "no cover overlooks a cell");
+        assert!(further > 0, "no cover misses a cell");
     }
 
     #[test]

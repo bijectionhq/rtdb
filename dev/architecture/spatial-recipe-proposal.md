@@ -45,4 +45,4 @@
 ## Not known
 
 - How long the build takes, and how many bytes both recipes need: no archive was measured.
-- Whether the second defect should wait. It also makes `intersects` answer false for lines that cross within about ten micrometres of the arc's highest point, and that answer uses no section.
+- How much the second cover costs a query. The exact predicates no longer use the narrow box, and a query seeks the cover of recipe v2 and the cells of a sound cover, so points are found without the new recipe. Stored shapes can still lack a cell, which only the new recipe repairs.

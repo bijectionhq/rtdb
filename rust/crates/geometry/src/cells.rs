@@ -357,6 +357,13 @@ impl Cell {
         angle_to(self.id, &self.corners, p)
     }
 
+    /// How much `angle_to` can exceed the true angle: its edges are short arcs.
+    pub(crate) fn edge_rounding(&self) -> f64 {
+        (0..4)
+            .map(|k| arcs::nearest_rounding(arcs::angle(self.corners[k], self.corners[(k + 1) % 4])))
+            .fold(0.0, f64::max)
+    }
+
     /// A lower bound on the auxiliary angle from the arc a-b to the cell,
     /// once the arc is known not to meet it: two disjoint minor arcs are
     /// nearest at an end of one of them.

@@ -327,7 +327,8 @@ pub struct PackedEdges {
     past_seam: bool,
 }
 impl PackedEdges {
-    pub fn new(
+    pub(crate) fn new(
+        rule: crate::arcs::Rule,
         edges: Vec<(crate::Pos, crate::Pos)>,
         frame: &crate::CoordinateFrame,
         work: &mut GeometryWork,
@@ -335,7 +336,7 @@ impl PackedEdges {
         work.allocate(edges.len().saturating_mul(64))?;
         let boxes: Vec<_> = edges
             .iter()
-            .map(|(p, q)| crate::arcs::edge_bounds(frame, *p, *q))
+            .map(|(p, q)| crate::arcs::edge_bounds(rule, frame, *p, *q))
             .collect();
         let tree = PackedBoxes::new(&boxes, work)?;
         let past_seam =
