@@ -197,6 +197,11 @@ fn hot_delta_ordered_cuts() {
 }
 
 #[test]
+fn a_text_answer_ends_with_a_document_put_again_since_the_read() {
+    engine_equivalence::a_text_answer_ends_with_a_document_put_again_since_the_read::<Embedded>();
+}
+
+#[test]
 fn a_text_read_past_an_expiry_leaves_the_published_epochs() {
     engine_equivalence::a_text_read_past_an_expiry_leaves_the_published_epochs::<Embedded>();
 }

@@ -100,7 +100,7 @@ use expiry::{expired_put, expiry_group, expiring_rows};
 use rows::{
     change_basis_time, changed_rows, definition_at_or_before, entity_rows, family_members, place_changes,
     points, prefix_eligible, seeks, selected_rows, sought_rows, staged_absence_rows,
-    staged_place_changes, unmasked, unmasked_generation,
+    staged_place_changes, standing, unmasked, unmasked_generation,
 };
 pub use witness::{Owns, OwnsTablePlace, WitnessPart, indexed_guard_part, witness_part, witness_part_for_tables, live_witness};
 use witness::{WitnessCheck, witnessed_changes, indexed_guard_selection, answer_changed, ledger_erase_after, inherited_erase_since};

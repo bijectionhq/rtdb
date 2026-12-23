@@ -1714,6 +1714,41 @@ pub fn scoped_uniqueness_gets_one_decision<R: Reference>() {
     });
 }
 
+/// A document is put again with an expiry after the read. The same words keep the answer until the document ends, and no sweep
+/// and no other commit tells of its end.
+pub fn a_text_answer_ends_with_a_document_put_again_since_the_read<R: Reference>() {
+    use rtdb_typed::model::{IndexDef, IndexKind};
+
+    // Each submission takes one second, and the fifth is the first after this.
+    const END: i64 = 4_500_000;
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let mut def = labelled();
+        def.expires = true;
+        def.columns.push(ColumnDef { name: "body".into(), ty: ColumnType::Utf8, nullable: false, backfill: None });
+        def.indexes = vec![IndexDef { name: "body".into(), kind: IndexKind::Text {
+            column: "body".into(), analyzer: Default::default(), filter_fields: vec![],
+        } }];
+        let document = |id, body: &str, expires: Option<i64>| {
+            let Mutation::Put { table, mut row } = put_labelled(id, 0, PLACE) else { unreachable!() };
+            row.columns.insert("body".into(), Term::Value(Value::Utf8(body.into())));
+            row.expires = expires.map(Instant::At);
+            Mutation::Put { table, row }
+        };
+        pair.apply(vec![governed(def, "label")]).await;
+        pair.apply(vec![document(1, "fox", None), document(2, "owl wren", None)]).await;
+
+        let query = Query {
+            shape: Shape::Text { index: "body".into(), query: "fox".into(), project: Projection::All, limit: 2, after: None },
+            ..scan(2, None, false)
+        };
+        let one = reader(&[PLACE]);
+        let (_, held) = pair.held(&one, &query).await;
+        pair.apply(vec![document(2, "owl wren", Some(END))]).await;
+        assert!(pair.stands(&one, &held).await, "the document has the same words");
+        assert!(!pair.stands(&one, &held).await, "the scores no longer count the document");
+    });
+}
+
 /// One document expires at 3 s and no commit follows the one at 2 s. The published statistics still count it, so a reader at
 /// 3 s must sum the live postings instead, as the embedded engine always does.
 pub fn a_text_read_past_an_expiry_leaves_the_published_epochs<R: Reference>() {

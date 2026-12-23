@@ -58,17 +58,18 @@ pub(super) fn expiring_keys(view: &View<'_>, table: &TableName, predicate: &Pred
         .map(|(key, _)| super::rows::expiry_address(key)).collect()
 }
 
-/// Versions visible at a predicate's places at `basis` with an expiration after the read's evaluation time.
+/// Versions visible at a predicate's places that end after `live_at`: those of `basis`, or without one those of the head.
 pub(super) fn expiring_rows(
-    view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Cut, live_at: Timestamp,
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Option<Cut>, live_at: Timestamp,
 ) -> Result<Vec<(rtdb_index::projection::VersionId, typed::Row)>> {
     let def = &defined.def;
     let table = def.table.table_ref();
     let keys = expiring_keys(view, &def.table, predicate)?;
+    let histories = if basis.is_some() { points(view, &table, keys)? } else { standing(view, &table, keys)? };
     let mut rows = Vec::new();
-    for (id, events) in points(view, &table, keys)? {
+    for (id, events) in histories {
         let history = unmasked(view, &table, events);
-        let at_basis = history.iter().map(Cow::as_ref).filter(|event| !event_after(event, basis));
+        let at_basis = history.iter().map(Cow::as_ref).filter(|event| basis.is_none_or(|basis| !event_after(event, basis)));
         rows.extend(cells::visible_versions(defined, &id, at_basis, |_| true)?.into_iter()
             .filter(|(_, row)| predicate.admits_place(&row.place) && typed::ends_by_time(row.expires, live_at.0))
             .map(|(event, row)| (rtdb_fold_persisted::index::derive::version_of(event), row)));

@@ -1031,8 +1031,8 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "an owner's expiring rows and router changes are its own places' only",
-            "if !owned(&row.place) { return None; }",
-            ("if !owned(&row.place) { return Some(Timestamp(0)); }",),
+            "rows.retain(|(_, row)| owned(&row.place) &&",
+            ("rows.retain(|(_, row)|",),
         )
         self.check_rejected_replacements(
             shell, "an unsharded witness is still refused where the database is placed",
@@ -3241,10 +3241,10 @@ class TransactionShellTests(ShellCase):
              "if !expiry_live_at(expires, identity.time.0) { return Err(Refusal::Expired { mutation }); }", ""),
             ("an unchanged guard's changes carry the shown rows that were live at its basis and can expire",
              "changes.expiring = rows_that_can_expire(view, defined, predicate, after)?;", ""),
-            ("an unchanged guard's expiring inputs are live at its basis",
+            ("the rows that can end a witness are live at its basis",
              "typed::ends_by_time(row.expires, live_at.0)", "row.expires.is_some()"),
-            ("an unchanged guard's expiring inputs are live at its basis",
-             ".filter(|event| !event_after(event, basis));", ".filter(|event| event.system_from <= live_at);"),
+            ("the rows that can end a witness are live at its basis",
+             ".filter(|event| basis.is_none_or(|basis| !event_after(event, basis)));", ".filter(|event| event.system_from <= live_at);"),
             ("a typed change read drops a row expired at its batch's time",
              "let shown = visible && selects(after) && row(after).live_at(at);", "let shown = visible && selects(after);"),
             ("the hosted change projection takes its batch time from the touch position",
@@ -5153,9 +5153,13 @@ class TransactionShellTests(ShellCase):
             ("an answer without sections rechecks an admitted row that expires",
              "if footprint.is_place_selection() || footprint.row_scope().is_some() { return Some(Timestamp(expiry)); }",
              "if footprint.is_place_selection() { return Some(Timestamp(expiry)); }"),
-            ("a witness asks each admitted row for its expiry",
-             "if !predicate.valid.admits(&row.valid) || !access.admits(label) { return None; }",
-             "if !predicate.valid.admits(&row.valid) { return None; }"),
+            ("a witness asks the admitted rows of the judged head for their expiries",
+             "expiring_rows(view, defined, admitted_places, None, at.system_time)?",
+             "expiring_rows(view, defined, admitted_places, Some(at), at.system_time)?"),
+            ("a witness asks the admitted rows of the judged head for their expiries",
+             "&& access.admits(label.and_then(|column| row.visibility_label(column))));", ");"),
+            ("a witness asks the admitted rows of the judged head for their expiries",
+             "rows.sort_by_key(|(_, row)| row.expires);", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

@@ -631,7 +631,7 @@ fn witness_part_at(
             commits.entry(position).or_default().extend(writes);
         }
     }
-    let commits = commits.into_iter().map(|(position, writes)| {
+    let commits: BTreeMap<u64, (rtdb_index::section::IndexDelta, bool)> = commits.into_iter().map(|(position, writes)| {
         // An entry says that the selection takes its row. A row at a named place is judged by its images above.
         let asked = Asked { selected: true, timed: false, grows: predicate.grows() };
         let new_member = writes.values().flatten().any(|entry| {
@@ -703,7 +703,7 @@ fn witness_part_at(
                 }
                 rows
             } else if defined.def.expires {
-                expiring_rows(view, defined, admitted_places, at, live_at)?
+                expiring_rows(view, defined, admitted_places, Some(at), live_at)?
             } else {
                 Vec::new()
             };
@@ -727,13 +727,20 @@ fn witness_part_at(
     } else if let Some(time) = witness.footprint().total_time() {
         time.recheck_at
     } else if let Some(admitted_places) = &admitted_places && defined.def.expires && causes.is_empty() {
-        expiring_rows(view, defined, admitted_places, at, at.system_time)?.into_iter().filter_map(|(_, row)| {
-            if !owned(&row.place) { return None; }
-            let label = label.and_then(|column| row.visibility_label(column));
-            if !predicate.valid.admits(&row.valid) || !access.admits(label) { return None; }
-            let mut matcher = witness.footprint().matcher(use_as);
+        // The rows of the head: one put since the read can end before every row that the read saw.
+        let mut rows = expiring_rows(view, defined, admitted_places, None, at.system_time)?;
+        rows.retain(|(_, row)| owned(&row.place) && predicate.valid.admits(&row.valid)
+            && access.admits(label.and_then(|column| row.visibility_label(column))));
+        rows.sort_by_key(|(_, row)| row.expires);
+        // One matcher asks for the rows in the order of their ends, so it also finds when several of them together leave
+        // the bounds. A part does not hold every commit, so it does not count its own against the ends.
+        let mut matcher = witness.footprint().matcher(use_as);
+        if !part {
+            for (writes, _) in commits.values() { let _ = matcher.commit(writes, |_, _| true, |_| true); }
+        }
+        rows.into_iter().find_map(|(_, row)| {
             rtdb_typed::witness_expiry::ends_answer(witness.footprint(), &mut matcher, defined, generation, row, latest)
-        }).min()
+        })
     } else {
         None
     };

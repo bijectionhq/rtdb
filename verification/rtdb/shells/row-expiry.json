@@ -81,7 +81,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/expiry.rs"
       ],
       "require": {
-        "an unchanged guard's expiring inputs are live at its basis": "fn\\s+expiring_rows\\(\\s*view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Cut, live_at: Timestamp,\\s*\\)[\\s\\S]*?\\.filter\\(\\|event\\| !event_after\\(event, basis\\)\\)[\\s\\S]*?\\.filter\\(\\|\\(_, row\\)\\|\\s*predicate\\.admits_place\\(&row\\.place\\)\\s*&&\\s*typed::ends_by_time\\(row\\.expires,\\s*live_at\\.0\\)\\)"
+        "the rows that can end a witness are live at its basis": "fn\\s+expiring_rows\\(\\s*view: &View<'_>, defined: &Defined, predicate: &Predicate, basis: Option<Cut>, live_at: Timestamp,\\s*\\)[\\s\\S]*?\\.filter\\(\\|event\\| basis\\.is_none_or\\(\\|basis\\| !event_after\\(event, basis\\)\\)\\)[\\s\\S]*?\\.filter\\(\\|\\(_, row\\)\\|\\s*predicate\\.admits_place\\(&row\\.place\\)\\s*&&\\s*typed::ends_by_time\\(row\\.expires,\\s*live_at\\.0\\)\\)"
       }
     },
     {

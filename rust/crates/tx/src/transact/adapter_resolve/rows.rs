@@ -55,6 +55,14 @@ pub(super) fn points<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Ve
     }))
 }
 
+/// The events that stand at the head of the row at each storage key of `keys` of `table`, newest first.
+pub(super) fn standing<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
+    all_read(keys.into_iter().map(|key| {
+        let iid = view.reads.entity_iid(table, &entity_id(&key))?;
+        Ok((key, view.reads.believed(table, iid)?))
+    }))
+}
+
 /// The key ranges of a predicate's rows: each explicit place's, each family member's the places index names, or the
 /// whole table where it selects every place.
 pub(super) fn selected_rows(view: &View<'_>, table: &TableName, predicate: &Predicate) -> Result<Vec<KeyRange>> {
