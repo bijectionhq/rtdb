@@ -263,6 +263,14 @@ The shorter of it and the `grpc-timeout` of the call ends the call with `DEADLIN
 A `SET statement_timeout` in a Flight SQL session changes only the limit of its commits.
 * Watches, change feeds, typed Data calls and the C ABI have no such limit.
 
+=== A snapshot before the session's own commit is not retryable
+
+A session that asks for a snapshot time or a snapshot token before a transaction that it must see is refused with `rtdb/snapshot-before-floor`.
+The details name the position of the snapshot as `position` and the one that the session must see as `floor`.
+It used to be `rtdb/basis-ahead`, which says that a retry can help, and none did.
+Ask for a later snapshot, or read it on a session that did not make the later commit.
+`rtdb/basis-ahead` stays for a node that has not reached the position yet.
+
 === `COMMIT` of a failed transaction ends it
 
 `COMMIT` in a failed transaction is still an error with the code `rtdb.session/tx-failed`, and nothing is written.

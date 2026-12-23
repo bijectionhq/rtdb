@@ -30,6 +30,17 @@ pub enum CutSelection {
     Ahead,
 }
 
+/// Whether a read at a resolved cut covers the floor that its caller must see.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum FloorHeld {
+    Held,
+    /// The head is below the floor too, so the same read can succeed once the head reaches it.
+    HeadBehind,
+    /// The head covers the floor, and the caller asked for an earlier cut. The same read never succeeds.
+    AskedBefore,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -91,6 +102,22 @@ pub fn cut_ahead(head: u64, position: u64) -> bool {
     head < position
 }
 
+/// What a read resolved at `resolved` of a view whose head is `head` answers to a caller that must see `floor`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Held <==> floor <= resolved,
+    out is HeadBehind <==> resolved < floor && head < floor,
+    out is AskedBefore <==> resolved < floor && floor <= head,
+))]
+pub fn floor_held(head: u64, resolved: u64, floor: u64) -> FloorHeld {
+    if !cut_ahead(resolved, floor) {
+        FloorHeld::Held
+    } else if cut_ahead(head, floor) {
+        FloorHeld::HeadBehind
+    } else {
+        FloorHeld::AskedBefore
+    }
+}
+
 /// The one selection of a cut in `[floor, head]`: retired first, then ahead, else admitted.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == select_cut_spec(floor, head, position)))]
 pub fn select_cut(floor: u64, head: u64, position: u64) -> CutSelection {
@@ -120,6 +147,15 @@ mod tests {
         assert_eq!(select_cut(10, 20, 10), CutSelection::Admitted);
         assert_eq!(select_cut(10, 20, 20), CutSelection::Admitted);
         assert_eq!(select_cut(10, 20, 21), CutSelection::Ahead);
+    }
+
+    #[test]
+    fn a_floor_above_the_read_blames_the_head_only_where_the_head_is_below_it() {
+        assert_eq!(floor_held(20, 15, 15), FloorHeld::Held);
+        assert_eq!(floor_held(20, 15, 16), FloorHeld::AskedBefore);
+        assert_eq!(floor_held(20, 15, 20), FloorHeld::AskedBefore);
+        assert_eq!(floor_held(20, 15, 21), FloorHeld::HeadBehind);
+        assert_eq!(floor_held(20, 20, 21), FloorHeld::HeadBehind);
     }
 
     #[test]

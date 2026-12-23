@@ -2088,6 +2088,7 @@
    "rtdb/shard-frame-unsupported",
    "rtdb/shared-allocation-reservation",
    "rtdb/slice-bounds",
+   "rtdb/snapshot-before-floor",
    "rtdb/split-filter",
    "rtdb/stale-root",
    "rtdb/stale-work-bound-lowered",

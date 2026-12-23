@@ -1,5 +1,5 @@
 {
-  "summary": "A cut view admits a cut exactly inside the retained interval [floor, head]: retired below the floor in force, ahead past the replayed head. Freshness is the same view whose coordinate is the epoch: an expectation admits exactly the expected epoch.",
+  "summary": "A cut view admits a cut exactly inside the retained interval [floor, head]: retired below the floor in force, ahead past the replayed head. Freshness is the same view whose coordinate is the epoch: an expectation admits exactly the expected epoch. A read below the floor that its caller must see is refused as ahead only while the head is below that floor.",
   "flags": [
     "--no-external-by-default",
     "--verify-module",
@@ -18,21 +18,27 @@
     "proof::laws::below_the_floor_is_retired": "verification/verus/cut_view/laws.rs",
     "proof::laws::past_the_head_is_ahead": "verification/verus/cut_view/laws.rs",
     "proof::laws::inside_the_interval_is_admitted": "verification/verus/cut_view/laws.rs",
-    "proof::laws::an_epoch_is_admitted_exactly_at_the_expected_epoch": "verification/verus/cut_view/laws.rs"
+    "proof::laws::an_epoch_is_admitted_exactly_at_the_expected_epoch": "verification/verus/cut_view/laws.rs",
+    "proof::production::floor_held": "rust/crates/value/src/cut_selection.rs",
+    "proof::laws::a_covered_floor_is_no_reason_to_wait": "verification/verus/cut_view/laws.rs"
   },
   "controls": {
     "regrowth_admits_lost_receipt": {
       "defect": "A replacement admits receipts past the shared prefix.",
-      "mutate": [{
-        "file": "rust/crates/value/src/cut_selection.rs",
-        "find": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => position <= cap,",
-        "replace": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => true,"
-      }],
-      "expect": [{
-        "file": "rust/crates/value/src/cut_selection.rs",
-        "function": "on_history",
-        "category": "postcondition not satisfied"
-      }]
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "find": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => position <= cap,",
+          "replace": "pub fn on_history(local: bool, inherited: Option<u64>, position: u64) -> bool {\n    local || match inherited {\n        Some(cap) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "function": "on_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
     },
     "floor_admits_the_cut_below_it": {
       "defect": "The floor check admits the cut just below the floor in force.",
@@ -81,6 +87,23 @@
         {
           "file": "rust/crates/value/src/cut_selection.rs",
           "function": "select_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_snapshot_before_the_floor_is_retried": {
+      "defect": "A client retries for ever a snapshot that lies before its own commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "find": "    } else if cut_ahead(head, floor) {\n        FloorHeld::HeadBehind",
+          "replace": "    } else if cut_ahead(resolved, floor) {\n        FloorHeld::HeadBehind"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cut_selection.rs",
+          "function": "floor_held",
           "category": "postcondition not satisfied"
         }
       ]

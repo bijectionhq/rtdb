@@ -1,4 +1,4 @@
-use crate::production::{CutSelection, on_history, select_cut, select_epoch};
+use crate::production::{CutSelection, FloorHeld, floor_held, on_history, select_cut, select_epoch};
 use vstd::prelude::*;
 
 verus! {
@@ -51,6 +51,15 @@ pub fn an_epoch_is_admitted_exactly_at_the_expected_epoch(expected: u64, observe
     assert((out is Admitted) == (observed == expected));
     assert((out is Retired) == (observed < expected));
     assert((out is Ahead) == (expected < observed));
+}
+
+// A floor that the head covers is never refused as ahead: only a later head could cure that, and none does.
+pub fn a_covered_floor_is_no_reason_to_wait(head: u64, later: u64, resolved: u64, floor: u64)
+    requires floor <= head, head <= later,
+{
+    let now = floor_held(head, resolved, floor);
+    let then = floor_held(later, resolved, floor);
+    assert(!(now is HeadBehind) && then == now);
 }
 
 }

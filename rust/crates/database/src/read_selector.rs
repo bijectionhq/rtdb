@@ -1,7 +1,8 @@
 //! Statement read-cut selection (`ReadSelector`).
 //!
 //! The session is the sole producer of [`ReadSelector`], and the cell is its sole resolver against its held head:
-//! - a `floor` above the resolved point refuses `rtdb/basis-ahead`;
+//! - a `floor` above the head refuses `rtdb/basis-ahead`, and one between the resolved point and the head
+//!   `rtdb/snapshot-before-floor`;
 //! - a resolved point below the history floor refuses `rtdb/history-window`;
 //! - `AsOf` resolves through the retained batch and restore indexes;
 //! - `Exact` refuses undone versions, and `AsOf` refuses times strictly between the cap and marker commit instants.

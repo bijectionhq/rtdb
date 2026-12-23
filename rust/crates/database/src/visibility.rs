@@ -1,7 +1,7 @@
 use {
     rtdb_value::labels::Visibility,
     rtdb_fold_persisted::{
-        history::scoped_publication_version, persisted::{basis_ahead, visible_to_labels},
+        history::scoped_publication_version, persisted::visible_to_labels,
         read::ReadCut, scoped_hold::ScopedHold,
     },
 };
@@ -35,7 +35,7 @@ pub async fn admit_scoped(
             if let Some(floor) = at.floor {
                 storage.scoped_cut(head, memory, labels, floor).await?;
                 if rtdb_value::cut_selection::cut_ahead(projected.position(), floor.position()) {
-                    return Err(basis_ahead());
+                    return Err(read_capture::snapshot_before_floor(projected, floor));
                 }
             }
             let source = storage.source_cut(head, memory, labels, projected).await?;
@@ -54,6 +54,10 @@ pub async fn admit_scoped(
         Some(cut) => storage.projected(head, memory, labels, cut).await?,
         None => Basis::new(raw.basis.database_id(), 0),
     };
+    // The head covers the floor, so only a time that the caller asked for lies before it.
+    if let Some(floor) = at.floor && rtdb_value::cut_selection::cut_ahead(basis.position(), floor.position()) {
+        return Err(read_capture::snapshot_before_floor(basis, floor));
+    }
     if let Some(id) = hold {
         check_hold(head, storage, labels, receipt_namespace, id, now, raw, basis).await?;
     }

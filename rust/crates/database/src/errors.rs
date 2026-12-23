@@ -46,6 +46,11 @@ pub const NOT_A_TYPED_TABLE: Code = Code::new(
     "rtdb.adapter/not-a-typed-table",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// The read asks for a cut before one that its session must see, and the database holds both.
+pub const SNAPSHOT_BEFORE_FLOOR: Code = Code::new(
+    "rtdb/snapshot-before-floor",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const TRANSACTION_ORDER: Code = Code::new(
     "rtdb/transaction-order",
     Kind::Fault(FaultKind::Internal),

@@ -175,6 +175,8 @@ async fn a_followed_query_reads_the_replica_s_applied_cut_and_reports_the_writer
     assert_eq!(select(ReadSelector::exact(first.basis), false).await.unwrap().0.cut().basis, first.basis);
     let unwritten = Basis::new(*id.as_bytes(), second.basis.position() + 1);
     assert_eq!(select(ReadSelector::at_least(unwritten), false).await.err().unwrap().code.name, "rtdb/basis-ahead");
+    assert_eq!(select(ReadSelector::exact(first.basis).with_floor(Some(second.basis)), false).await.err().unwrap().code.name, "rtdb/snapshot-before-floor");
+    assert_eq!(select(ReadSelector::exact(first.basis).with_floor(Some(unwritten)), false).await.err().unwrap().code.name, "rtdb/basis-ahead");
     assert_eq!(select(ReadSelector::exact(Basis::new([5; 16], 0)), false).await.err().unwrap().code.name, "rtdb/foreign-basis");
 
     let (scope, _) = reader.query(ReadSelector::exact(first.basis), Timestamp(200), false, &cancellation).await.unwrap();

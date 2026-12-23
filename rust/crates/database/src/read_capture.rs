@@ -13,7 +13,7 @@ use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use rtdb_fold_persisted::persisted::{BasisRequest, open_basis};
 use super::read_files::DatabaseFiles;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
+use rtdb_value::{cut_selection::{FloorHeld, floor_held}, error::{Anomaly, AnomalyCategory, Result}, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
 
 /// A held head from which statements load their tables at the selected cut.
 #[derive(Clone, Debug)]
@@ -438,8 +438,9 @@ fn within_residency(loading: usize, budget: usize) -> Result<()> {
         format!("A read that names no tables would load {loading} tables, over its residency budget of {budget}")))
 }
 
-/// The cut `selector` resolves against `head`, refused `rtdb/basis-ahead` if `floor` exceeds the resolved point
-/// and `rtdb/history-window` below `head`'s history floor.
+/// The cut `selector` resolves against `head`, refused `rtdb/history-window` below `head`'s history floor. Below the
+/// selector's floor it is refused `rtdb/basis-ahead` while `head` is below that floor, and otherwise
+/// [`snapshot_before_floor`].
 /// `ReadPoint::Linearizable` is the head: the caller has already confirmed it.
 pub async fn resolve(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<ReadCut> {
     open(head, storage, selector).await.map(|opened| {
@@ -464,11 +465,20 @@ async fn open<'a>(
     ).await?;
     if let Some(floor) = selector.floor {
         head.fold().meta.require_database_id(floor)?;
-        if rtdb_value::cut_selection::cut_ahead(opened.cut().position(), floor.position()) {
-            return Err(basis_ahead());
+        match floor_held(head.fold().applied_version().0, opened.cut().position(), floor.position()) {
+            FloorHeld::Held => {}
+            FloorHeld::HeadBehind => return Err(basis_ahead()),
+            FloorHeld::AskedBefore => return Err(snapshot_before_floor(opened.cut(), floor)),
         }
     }
     Ok(opened)
+}
+
+/// The read asked for `asked`, before the `floor` that its session must see. Both are in the coordinates of the caller.
+pub(crate) fn snapshot_before_floor(asked: Basis, floor: Basis) -> Anomaly {
+    Anomaly::from_code(crate::errors::SNAPSHOT_BEFORE_FLOOR, "The snapshot is before a transaction that this session must see")
+        .with_context("position", asked.position().into())
+        .with_context("floor", floor.position().into())
 }
 
 pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -> Result<ReadCut> {
