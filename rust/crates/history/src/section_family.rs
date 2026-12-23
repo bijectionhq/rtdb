@@ -70,6 +70,16 @@ pub enum LogWork {
     Control,
 }
 
+/// A section that the binding of a staged batch may hold ahead of the batch, in the order that a record writes them.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum BoundSection {
+    StagingRootEdit,
+    RowAddresses,
+    EventAdmission,
+    DecisionBinding,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -126,6 +136,42 @@ pub open spec fn owed(family: SectionFamily) -> LogWork {
         LogWork::Deferrable
     } else {
         LogWork::Control
+    }
+}
+
+pub open spec fn typed_only(family: SectionFamily) -> bool {
+    family is TxBatch || family is EventAdmission || family is DecisionBinding || family is SetGlobals
+        || family is OwnerCounterEdit || family is FenceEdits || family is InstantSeriesDelta
+        || family is ReactionRetirements
+}
+
+pub open spec fn rereads(family: SectionFamily) -> bool {
+    family is SchemaAdmitted || family is Restored || family is CensusRegisterEdit || family is LineageMask
+}
+
+pub open spec fn bound_as(family: SectionFamily) -> Option<BoundSection> {
+    if family is StagingRootEdit {
+        Some(BoundSection::StagingRootEdit)
+    } else if family is RowAddresses {
+        Some(BoundSection::RowAddresses)
+    } else if family is EventAdmission {
+        Some(BoundSection::EventAdmission)
+    } else if family is DecisionBinding {
+        Some(BoundSection::DecisionBinding)
+    } else {
+        None
+    }
+}
+
+pub open spec fn number(section: BoundSection) -> u8 {
+    if section is StagingRootEdit {
+        1
+    } else if section is RowAddresses {
+        2
+    } else if section is EventAdmission {
+        3
+    } else {
+        4
     }
 }
 
@@ -289,5 +335,75 @@ impl SectionFamily {
             | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::ReactionRetirements | Self::CustodyEdep
             | Self::EdepHeadRestore => LogWork::Control,
         }
+    }
+
+    /// Whether only the owner of transactions can fold it. The fold of an index alone refuses an entry that carries it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == typed_only(self)))]
+    pub fn needs_transaction(self) -> bool {
+        match self {
+            Self::TxBatch | Self::EventAdmission | Self::DecisionBinding | Self::SetGlobals
+            | Self::OwnerCounterEdit | Self::FenceEdits | Self::InstantSeriesDelta | Self::ReactionRetirements => true,
+            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
+            | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
+            | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::RowAddresses
+            | Self::TextWriteUpdates | Self::TextEraseCorrections | Self::TableDefinitions
+            | Self::ScopedHoldEdit | Self::StagingRootEdit | Self::TextSamplePublished | Self::FencesEnrolled
+            | Self::LineageMask | Self::CustodyEdep | Self::EdepHeadRestore => false,
+        }
+    }
+
+    /// Whether the writer reads its fold again after a record that carries it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == rereads(self)))]
+    pub fn rereads_fold(self) -> bool {
+        match self {
+            Self::SchemaAdmitted | Self::Restored | Self::CensusRegisterEdit | Self::LineageMask => true,
+            Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized | Self::HistoryPin
+            | Self::HistoryPinReleased | Self::HistoryPinRequestRefused | Self::HistoryWindow
+            | Self::HistoryFloorRaised | Self::Punctured | Self::CensusSnapshot | Self::CatalogPublish
+            | Self::RootPublish | Self::RootCovered | Self::Removed | Self::FlushCut | Self::SketchesDropped
+            | Self::TxBatch | Self::RowAddresses | Self::TextWriteUpdates | Self::TextEraseCorrections
+            | Self::EventAdmission | Self::DecisionBinding | Self::TableDefinitions | Self::ScopedHoldEdit
+            | Self::StagingRootEdit | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit
+            | Self::FenceEdits | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::ReactionRetirements
+            | Self::CustodyEdep | Self::EdepHeadRestore => false,
+        }
+    }
+
+    /// The section it is in the binding of a staged batch, or `None` where a binding takes none of this family.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bound_as(self)))]
+    pub fn bound(self) -> Option<BoundSection> {
+        match self {
+            Self::StagingRootEdit => Some(BoundSection::StagingRootEdit),
+            Self::RowAddresses => Some(BoundSection::RowAddresses),
+            Self::EventAdmission => Some(BoundSection::EventAdmission),
+            Self::DecisionBinding => Some(BoundSection::DecisionBinding),
+            Self::SchemaAdmitted | Self::ForkPinned | Self::ForkReleased | Self::ForkMaterialized
+            | Self::Restored | Self::HistoryPin | Self::HistoryPinReleased | Self::HistoryPinRequestRefused
+            | Self::HistoryWindow | Self::HistoryFloorRaised | Self::Punctured | Self::CensusRegisterEdit
+            | Self::CensusSnapshot | Self::CatalogPublish | Self::RootPublish | Self::RootCovered
+            | Self::Removed | Self::FlushCut | Self::SketchesDropped | Self::TxBatch | Self::TextWriteUpdates
+            | Self::TextEraseCorrections | Self::TableDefinitions | Self::ScopedHoldEdit
+            | Self::TextSamplePublished | Self::SetGlobals | Self::OwnerCounterEdit | Self::FenceEdits
+            | Self::FencesEnrolled | Self::InstantSeriesDelta | Self::ReactionRetirements | Self::LineageMask
+            | Self::CustodyEdep | Self::EdepHeadRestore => None,
+        }
+    }
+}
+
+impl BoundSection {
+    /// Its number in the digest of a staged batch, when it stands after the section numbered `last`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (if number(self) > last { Some(number(self)) } else { None::<u8> }),
+    ))]
+    pub fn after(self, last: u8) -> Option<u8> {
+        let own = match self {
+            Self::StagingRootEdit => 1u8,
+            Self::RowAddresses => 2u8,
+            Self::EventAdmission => 3u8,
+            Self::DecisionBinding => 4u8,
+        };
+        if own > last { Some(own) } else { None }
     }
 }

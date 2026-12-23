@@ -37,7 +37,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "a write admission section cannot be replayed as a standalone operation": "if\\s*entry\\.section\\(TxBatch::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(GenerationFloorSection::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(InstantSeriesDelta::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(FenceEdits::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(SetGlobals::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(OwnerCounterEdit::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(EventAdmission::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(DecisionBinding::NAME\\)\\.is_some\\(\\)\\s*\\|\\|\\s*entry\\.section\\(ReactionRetirements::NAME\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s*Err\\(invalid\\(\"Transaction\\s*edits\\s*require\\s*typed\\s*replay"
+        "a write admission section cannot be replayed as a standalone operation": "if\\s*entry\\.any_in\\(SectionFamily::needs_transaction\\)\\s*\\|\\|\\s*entry\\.section\\(GenerationFloorSection::NAME\\)\\.is_some\\(\\)\\s*\\{\\s*return\\s*Err\\(invalid\\(\"Transaction\\s*edits\\s*require\\s*typed\\s*replay"
       }
     },
     {

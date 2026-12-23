@@ -11,7 +11,7 @@ use std::sync::Arc;
 use prost::Message;
 use rtdb_format::census::CensusRegister;
 use rtdb_value::schema::{Framed, Schema, SchemaId};
-use rtdb_history::{Register, Section};
+use rtdb_history::{Register, Section, SectionFamily};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
 use super::{Aggregate, CounterTotal, FilteredBirthCensus, GroupTotals, Moment, Totals};
@@ -111,13 +111,15 @@ impl Register<IndexHead> for CensusHostRegister {
 
     fn fold(&self, section: &Section, index: &IndexHead) -> Result<Self> {
         let mut next = self.clone();
-        match section.family() {
-            CensusRegisterEdit::NAME => {
+        match SectionFamily::of(section.family()) {
+            Some(SectionFamily::CensusRegisterEdit) => {
                 let cut = index.cut();
                 next.edit(section.decode()?, cut.basis.position(), cut.system_time)?;
             }
-            CensusSnapshot::NAME => next.persisted = section.decode::<CensusSnapshot>()?.entries,
-            family => return Err(Anomaly::from_code(crate::errors::INVALID_FOLD, format!("The census register does not claim {family}"))),
+            Some(SectionFamily::CensusSnapshot) => next.persisted = section.decode::<CensusSnapshot>()?.entries,
+            _ => return Err(Anomaly::from_code(
+                crate::errors::INVALID_FOLD, format!("The census register does not claim {}", section.family()),
+            )),
         }
         Ok(next)
     }

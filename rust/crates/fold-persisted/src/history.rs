@@ -1267,12 +1267,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
         }
         // A raw fold cannot interpret the canonical request and branch inside an opaque batch.
         // Application replay must go through the transaction owner before taking a snapshot.
-        if entry.section(TxBatch::NAME).is_some() || entry.section(GenerationFloorSection::NAME).is_some()
-            || entry.section(InstantSeriesDelta::NAME).is_some() || entry.section(FenceEdits::NAME).is_some()
-            || entry.section(SetGlobals::NAME).is_some() || entry.section(OwnerCounterEdit::NAME).is_some()
-            || entry.section(EventAdmission::NAME).is_some() || entry.section(DecisionBinding::NAME).is_some()
-            || entry.section(ReactionRetirements::NAME).is_some()
-        {
+        if entry.any_in(SectionFamily::needs_transaction) || entry.section(GenerationFloorSection::NAME).is_some() {
             return Err(invalid("Transaction edits require typed replay and generation snapshots require restore"));
         }
         if entry.section(CustodyEdep::NAME).is_some() && entry.section(Restored::NAME).is_none() {

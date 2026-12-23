@@ -1,10 +1,11 @@
 {
-  "summary": "What a section of a log entry is, by its family: a control record, one that leaves the metadata of the newest root as it is, a mask of older cuts, a commit beyond an erase, a change of what a read answers, a qualifier of a birth, a companion of a carried payload, a name of stored objects, and the work it owes the keepers' log.",
+  "summary": "What a section of a log entry is, by its family: a control record, one that leaves the metadata of the newest root as it is, a mask of older cuts, a commit beyond an erase, a change of what a read answers, a qualifier of a birth, a companion of a carried payload, a name of stored objects, a section that needs its transaction, one after which the writer reads its fold again, its place in the binding of a staged batch, and the work it owes the keepers' log.",
   "caller_sources": [
     "rust/crates/tx/src/replay.rs",
     "rust/crates/tx/src/log_entry.rs",
     "rust/crates/tx/src/transact/entry.rs",
     "rust/crates/fold-persisted/src/history.rs",
+    "rust/crates/fold-persisted/src/census/register.rs",
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/writer/src/pipeline/writer/append.rs"
   ],
@@ -20,7 +21,11 @@
     "proof::section_family::SectionFamily::qualifies_genesis": "rust/crates/history/src/section_family.rs",
     "proof::section_family::SectionFamily::stands_beside_payload": "rust/crates/history/src/section_family.rs",
     "proof::section_family::SectionFamily::names_stored_objects": "rust/crates/history/src/section_family.rs",
-    "proof::section_family::SectionFamily::log_work": "rust/crates/history/src/section_family.rs"
+    "proof::section_family::SectionFamily::log_work": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::SectionFamily::needs_transaction": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::SectionFamily::rereads_fold": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::SectionFamily::bound": "rust/crates/history/src/section_family.rs",
+    "proof::section_family::BoundSection::after": "rust/crates/history/src/section_family.rs"
   },
   "controls": {
     "a_restore_masks_nothing": {
@@ -104,6 +109,74 @@
         {
           "file": "rust/crates/history/src/section_family.rs",
           "function": "log_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_binding_takes_sections_in_any_order": {
+      "defect": "Two entries that hold the same sections in another order get one binding.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "if own > last { Some(own) } else { None }",
+          "replace": "if own >= last { Some(own) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_staging_edit_is_left_out_of_the_binding": {
+      "defect": "An entry with a staging edit is bound as an entry that no digest covers.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "            Self::StagingRootEdit => Some(BoundSection::StagingRootEdit),\n",
+          "replace": "            Self::StagingRootEdit => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_keeps_the_writers_fold": {
+      "defect": "The writer goes on over a fold that a restore changed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::SchemaAdmitted | Self::Restored | Self::CensusRegisterEdit | Self::LineageMask => true,",
+          "replace": "Self::SchemaAdmitted | Self::CensusRegisterEdit | Self::LineageMask => true,\n            Self::Restored => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "rereads_fold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admission_stands_alone": {
+      "defect": "A write admission without its transaction is folded as a record of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "find": "Self::TxBatch | Self::EventAdmission | Self::DecisionBinding | Self::SetGlobals\n",
+          "replace": "Self::EventAdmission => false,\n            Self::TxBatch | Self::DecisionBinding | Self::SetGlobals\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/section_family.rs",
+          "function": "needs_transaction",
           "category": "postcondition not satisfied"
         }
       ]

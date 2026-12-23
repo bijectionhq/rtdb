@@ -372,10 +372,11 @@ impl StagedBatch {
     fn digest(entry: &rtdb_history::Entry) -> Option<[u8; 32]> {
         use rtdb_fold_persisted::{history::StagingRootEdit, sections::{RowAddresses, TxBatch}};
         use rtdb_format::event::{DecisionBinding, EventAdmission};
+        use rtdb_history::BoundSection;
         use rtdb_value::schema::Schema;
 
-        // TransactionRecord emits owner sections in canonical order before the batch.
-        // Bind section count, family rank, lengths, and exact bytes for every allowed section.
+        // A record writes its owner sections in one order ahead of the batch. The digest takes the number of sections, and
+        // the number, length and bytes of each.
         let sections = entry.sections();
         let (batch, prefix) = sections.split_last()?;
         if batch.family() != TxBatch::NAME || batch.schema() != TxBatch::ID {
@@ -383,24 +384,20 @@ impl StagedBatch {
         }
         let mut hash = Sha256::new();
         hash.update((sections.len() as u64).to_le_bytes());
-        let mut last_rank = 0u8;
+        let mut last = 0u8;
         for section in prefix {
-            let rank = if section.family() == StagingRootEdit::NAME && section.schema() == StagingRootEdit::ID {
-                1
-            } else if section.family() == RowAddresses::NAME && section.schema() == RowAddresses::ID {
-                2
-            } else if section.family() == EventAdmission::NAME && section.schema() == EventAdmission::ID {
-                3
-            } else if section.family() == DecisionBinding::NAME && section.schema() == DecisionBinding::ID {
-                4
-            } else {
-                return None;
+            let bound = SectionFamily::of(section.family())?.bound()?;
+            let current = match bound {
+                BoundSection::StagingRootEdit => StagingRootEdit::ID,
+                BoundSection::RowAddresses => RowAddresses::ID,
+                BoundSection::EventAdmission => EventAdmission::ID,
+                BoundSection::DecisionBinding => DecisionBinding::ID,
             };
-            if rank <= last_rank {
+            if section.schema() != current {
                 return None;
             }
-            last_rank = rank;
-            hash.update([rank]);
+            last = bound.after(last)?;
+            hash.update([last]);
             hash.update((section.bytes().len() as u64).to_le_bytes());
             hash.update(section.bytes());
         }
@@ -2425,6 +2422,41 @@ fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
 
 pub(crate) fn invalid(message: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::MULTI_REPLAY, message)
+}
+
+#[cfg(test)]
+#[test]
+fn the_binding_of_a_staged_batch_keeps_its_bytes_and_takes_its_sections_in_one_order() -> Result<()> {
+    use rtdb_fold_persisted::{history::StagingRootEdit, sections::{RowAddresses, TxBatch}};
+    use rtdb_format::event::{DecisionBinding, EventAdmission};
+    use rtdb_value::schema::{Framed, Schema, SchemaId};
+
+    fn section<T: Schema>(bytes: &[u8]) -> Framed { Framed::from_parts(T::NAME.to_owned(), T::ID, bytes.to_vec()) }
+    let digest = |sections: &[Framed]| -> Result<Option<[u8; 32]>> {
+        Ok(StagedBatch::digest(&rtdb_history::Entry::new(sections.to_vec())?))
+    };
+    let batch = section::<TxBatch>(b"batch");
+    let owners = [
+        section::<StagingRootEdit>(b"a"), section::<RowAddresses>(b"bc"), section::<EventAdmission>(b"def"),
+        section::<DecisionBinding>(b"ghij"),
+    ];
+    let mut hash = Sha256::new();
+    hash.update(5u64.to_le_bytes());
+    for (number, bytes) in [(1u8, &b"a"[..]), (2, b"bc"), (3, b"def"), (4, b"ghij")] {
+        hash.update([number]);
+        hash.update((bytes.len() as u64).to_le_bytes());
+        hash.update(bytes);
+    }
+    hash.update(5u64.to_le_bytes());
+    hash.update(b"batch");
+    let [staging, rows, admission, decision] = owners;
+    assert_eq!(digest(&[staging.clone(), rows.clone(), admission.clone(), decision.clone(), batch.clone()])?, Some(hash.finalize().into()));
+    assert!(digest(&[rows.clone(), decision.clone(), batch.clone()])?.is_some());
+    assert_eq!(digest(&[decision, admission, batch.clone()])?, None);
+    assert_eq!(digest(&[batch.clone(), rows.clone()])?, None);
+    let other = Framed::from_parts(RowAddresses::NAME.to_owned(), SchemaId([9; 32]), b"bc".to_vec());
+    assert_eq!(digest(&[other, batch])?, None);
+    Ok(())
 }
 
 #[cfg(test)]

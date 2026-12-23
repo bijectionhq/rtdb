@@ -38,4 +38,18 @@ proof fn a_birth_masks_nothing(family: SectionFamily)
 {
 }
 
+// Two sections of one binding never carry the same number, so its digest says which section each part is.
+proof fn a_number_names_one_section(a: BoundSection, b: BoundSection)
+    requires number(a) == number(b),
+    ensures a == b, 0 < number(a),
+{
+}
+
+// What a binding holds is folded with its transaction or by the head itself, so no binding covers a mask or a publication.
+proof fn a_binding_holds_no_mask(family: SectionFamily)
+    requires bound_as(family) is Some,
+    ensures !masks(family), !stored(family), !rereads(family), !(family is TxBatch),
+{
+}
+
 } // verus!
