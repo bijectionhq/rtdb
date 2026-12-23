@@ -4822,6 +4822,17 @@ class TransactionShellTests(ShellCase):
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
+    def test_a_witness_reads_changed_rows_since_its_cut(self):
+        for law, original, replacement in (
+            ("a witness reads each changed row since its own cut",
+             "changed_points(view, &table, keys, at.basis.version())?", "points(view, &table, keys)?"),
+            ("a witness reads each changed row since its own cut",
+             "changed_points(view, &table, keys, at.basis.version())?", "changed_points(view, &table, keys, Version(latest))?"),
+            ("a membership reads each changed registry row since the cut of its witness",
+             "changed_points(view, table, keys, at.basis.version())?", "points(view, table, keys)?"),
+        ):
+            self.check_rejected_replacements("answer-guard", law, original, (replacement,))
+
     def test_temporal_signed_rank_replays_effective_slices_and_logical_boundaries(self):
         for law, original, replacement in (
             ("temporal ranked replay loads all admitted predecessor slices",

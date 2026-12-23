@@ -57,7 +57,7 @@ pub(super) fn points<'v>(view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Ve
 }
 
 /// The events of the row at each storage key of `keys` of `table` after `since`, and those that stood there, newest first.
-fn changed_points<'v>(
+pub(super) fn changed_points<'v>(
     view: &'v View<'_>, table: &TableRef, keys: BTreeSet<Vec<u8>>, since: Version,
 ) -> Result<Vec<(Vec<u8>, &'v [StoredEvent])>> {
     all_read(keys.into_iter().map(|key| {

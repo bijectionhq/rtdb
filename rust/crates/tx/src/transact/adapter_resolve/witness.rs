@@ -542,7 +542,7 @@ fn witness_part_at(
         None => BTreeSet::new(),
     };
     keys.retain(|key| owned_row(key));
-    let histories = points(view, &table, keys)?;
+    let histories = changed_points(view, &table, keys, at.basis.version())?;
     causes.extend(history_erases(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
     if use_as == Use::Unchanged && !causes.is_empty() { return stale(conflict); }
     let total = rtdb_typed::total_basis::TotalBasis::of_witness(witness, &predicate, &defined.def, generation, access, label);
@@ -879,7 +879,7 @@ fn membership_commits(
     keys.retain(|key| rtdb_value::place::split_key(key).is_some_and(|(place, _)| {
         owns.is_none_or(|owns| owns(table, place, Some(key)))
     }));
-    let histories = points(view, table, keys)?;
+    let histories = changed_points(view, table, keys, at.basis.version())?;
     let visibility = view.meta().visibility(table);
     erases.extend(history_erases(view, table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
     if !erases.is_empty() { return ended(erases); }

@@ -1435,7 +1435,8 @@ rule FailSessionTransaction {
 -- So a batch that reads a row and writes it back on the condition that it is unchanged costs the versions since its read, not the history of the row.
 -- A row whose versions leave some of valid time open is still read whole, as the rows of a table with valid time often do.
 -- An erase by unit after the basis that names only versions older than those is a change of nothing the guard selects.
--- A typed witness, a native claim and an indexed place set against an older cut still read every version.
+-- A guard on a recorded answer or a typed witness, and a live witness, read each changed row in the same way: the versions since the cut of the answer and those that stood there.
+-- A native claim and an indexed place set against an older cut still read every version.
 -- A put takes its coordinates from its own cells, so a put over a deleted row reads no history.
 -- An exact erase of a row whose newest version is a delete, a delete of a put that an erase by unit redacted, and the key of a deleted row with a folded deadline are read from the whole history, since the newest version hides the put that names them.
 -- An ordered record is never refused for the size of those histories: whatever the writer acknowledged applies at open,

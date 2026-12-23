@@ -85,7 +85,10 @@ pub(super) fn expiring_rows(
     let def = &defined.def;
     let table = def.table.table_ref();
     let keys = expiring_keys(view, &def.table, predicate, live_at, None)?;
-    let histories = if basis.is_some() { points(view, &table, keys)? } else { standing(view, &table, keys)? };
+    let histories = match basis {
+        Some(basis) => changed_points(view, &table, keys, basis.basis.version())?,
+        None => standing(view, &table, keys)?,
+    };
     let mut rows = Vec::new();
     for (id, events) in histories {
         let history = unmasked(view, &table, events);

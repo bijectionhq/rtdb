@@ -3,12 +3,18 @@
 
 use rtdb_fold_persisted::persisted::{ReadSet, prefetch, read_admission};
 use rtdb_typed::{
-    filter::{Column, Compare, Filter, Predicate, ValidSelect},
+    filter::{Column, Compare, Filter, Predicate, ValidSelect, WitnessSelection},
     model::{ColumnDef, ColumnType, TableDef, TableName, Value as Typed},
-    submit::{BoundedAdd, Guard, Instant, Mutation, PutRow, Submit, Term},
+    query::{Answer, Query, Shape},
+    read::TypedAnswer,
+    recorded_answer::RecordedAnswer,
+    submit::{BoundedAdd, EraseUnits, Evidence, Guard, Instant, Mutation, PutRow, Refusal, Submit, Term},
+    summary_witness::SummaryWitness,
 };
+use rtdb_index_witness::witness::WitnessEvidence;
 
 use super::*;
+use crate::model::OpenedWitness;
 
 const ID: &[u8] = &[1];
 
@@ -34,6 +40,58 @@ fn delete() -> Mutation {
     Mutation::Delete { table: table(), place: b"home".to_vec(), id: ID.to_vec(), units: Default::default() }
 }
 
+/// A put of another row, so that only the guard reads the first one.
+fn put_beside() -> Mutation {
+    Mutation::Put { table: table(), row: PutRow {
+        id: vec![2], place: b"home".to_vec(), units: Default::default(), valid_from: None, valid_to: None,
+        columns: Default::default(), expires: None, bound_debits: Default::default(),
+    } }
+}
+
+fn unit(at: u8) -> Vec<u8> { format!("unit/{at}").into_bytes() }
+
+/// The row as the commit `at` writes it, with a unit of its own.
+fn put_named(at: u8) -> Mutation {
+    let Mutation::Put { table, mut row } = put(i64::from(at), None) else { unreachable!("a put") };
+    row.units = [unit(at)].into();
+    Mutation::Put { table, row }
+}
+
+/// The row after the commits from the third to `last`, each version with its own unit.
+async fn named_row(last: u8) -> Result<BoundedSeats> {
+    let mut seats = hot_row(2, |_| None).await?;
+    for at in 3..=last {
+        assert_eq!(seats.adopt_and_replay(&request(at, vec![], vec![put_named(at)]), u64::from(at)).await?.outcome, Outcome::Then);
+    }
+    Ok(seats)
+}
+
+/// What a count of the row's place saw at the cut of `owner`, as the witness that a guard names.
+fn witness(owner: &TransactState) -> WitnessEvidence<WitnessSelection, SummaryWitness> {
+    let count = Query {
+        predicate: Predicate {
+            table: table(), places: [b"home".to_vec()].into(), families: Default::default(), valid: ValidSelect::All, filter: None,
+        },
+        shape: Shape::Count, staged: Default::default(), section_after: None,
+    };
+    let one = TypedAnswer {
+        def: Arc::new(definition()), visibility_column: None, uncovered_fields: Default::default(), answer: Answer::Count(1),
+        section_footprint: None, series_digest: None, row_erasure: None, count_contributors: None, row_system_from: None,
+    };
+    let cut = owner.cut();
+    RecordedAnswer::observed(
+        cut, owner.head().meta.incarnation_at(cut.basis.position()), &rtdb_value::labels::ReaderScope::Unrestricted, &count, &one,
+    ).unwrap().expect("a count is recorded").witness().clone()
+}
+
+/// A put beside the row on the condition that `witness` still holds.
+fn witnessed(key: u8, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>) -> GuardedWrite {
+    let sealed = vec![7; 24];
+    let mut request = request(key, vec![Guard::Witnessed { sealed: sealed.clone() }], vec![put_beside()]);
+    request.adapter.as_mut().unwrap().witnesses.insert(sealed, Ok(OpenedWitness::Derived(witness.clone())));
+    request
+}
+
 /// The condition that the row is as the read at the position `since` showed it.
 fn unchanged(since: u64) -> Guard {
     Guard::Unchanged {
@@ -52,14 +110,17 @@ fn request(key: u8, guards: Vec<Guard>, ops: Vec<Mutation>) -> GuardedWrite {
     }, DecisionVisibility::unrestricted())
 }
 
+fn definition() -> TableDef {
+    TableDef {
+        table: table(), columns: vec![ColumnDef { name: "note".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
+        indexes: vec![], valid_mode: false.into(), expires: true, place_by: None, domain: None,
+    }
+}
+
 /// A table whose rows may end, and one row that each commit from the third to `last` writes again.
 async fn hot_row(last: u8, expires: impl Fn(u8) -> Option<i64>) -> Result<BoundedSeats> {
     let mut seats = BoundedSeats::new().await?;
-    let define = Mutation::Define(TableDef {
-        table: table(), columns: vec![ColumnDef { name: "note".into(), ty: ColumnType::Int64, nullable: true, backfill: None }],
-        indexes: vec![], valid_mode: false.into(), expires: true, place_by: None, domain: None,
-    });
-    seats.adopt_and_replay(&request(2, vec![], vec![define]), 2).await?;
+    seats.adopt_and_replay(&request(2, vec![], vec![Mutation::Define(definition())]), 2).await?;
     for at in 3..=last {
         let written = request(at, vec![], vec![put(i64::from(at), expires(at))]);
         assert_eq!(seats.adopt_and_replay(&written, u64::from(at)).await?.outcome, Outcome::Then);
@@ -120,15 +181,79 @@ async fn a_row_read_changed_and_written_back_costs_the_versions_since_the_read()
 async fn a_row_that_ends_by_the_commit_after_its_read_conflicts_though_no_commit_wrote_it() -> Result<()> {
     // The last put is the commit 9, at 180, and the row that it leaves ends at 200.
     let seats = hot_row(9, |_| Some(200)).await?;
-    let guarded = request(10, vec![unchanged(9)], vec![Mutation::Put { table: table(), row: PutRow {
-        id: vec![2], place: b"home".to_vec(), units: Default::default(), valid_from: None, valid_to: None,
-        columns: Default::default(), expires: None, bound_debits: Default::default(),
-    } }]);
+    let guarded = request(10, vec![unchanged(9)], vec![put_beside()]);
     let (applies, reads) = decide(&seats, &guarded, 200).await?;
     assert!(!applies, "the row that was read has ended by the commit");
     let iid = seats.author.head().snapshot()
         .row_iid(&table().table_ref(), &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None)?;
     assert_eq!(reads.believed(&table().table_ref(), iid, Timestamp::MIN)?.len(), 1, "its image comes from the version that stands");
     assert!(decide(&seats, &guarded, 199).await?.0, "the row ends one microsecond after the commit");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_witness_of_a_changed_row_reads_the_versions_since_its_cut_and_the_one_that_stood_there() -> Result<()> {
+    let mut seats = named_row(6).await?;
+    let witness = witness(&seats.author);
+    assert!(decide(&seats, &witnessed(7, &witness), 140).await?.0, "no commit wrote the row since the witness");
+    for at in 7..=8 {
+        seats.adopt_and_replay(&request(at, vec![], vec![put_named(at)]), u64::from(at)).await?;
+    }
+    let (applies, reads) = decide(&seats, &witnessed(9, &witness), 180).await?;
+    assert!(!applies, "two commits wrote the row since the witness");
+    let iid = seats.author.head().snapshot()
+        .row_iid(&table().table_ref(), &EntityId::Binary(rtdb_value::place::row_key(b"home", ID)), None)?;
+    let held: Vec<_> = reads.since(&table().table_ref(), iid, 6)?.iter().map(|event| event.system_from.0).collect();
+    assert_eq!(held, [160, 140, 120]);
+    let dependencies = reads.dependencies();
+    let named: Vec<u8> = (3..=8).filter(|at| dependencies.contains(&unit(*at))).collect();
+    assert_eq!(named, [6, 7, 8], "the state at the cut and each change since, and no older version");
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_witness_ends_with_its_row_at_the_instant_of_the_commit() -> Result<()> {
+    let seats = hot_row(9, |_| Some(200)).await?;
+    let guarded = witnessed(10, &witness(&seats.author));
+    assert!(!decide(&seats, &guarded, 200).await?.0, "the row that was read has ended by the commit");
+    assert!(decide(&seats, &guarded, 199).await?.0, "the row ends one microsecond after the commit");
+    Ok(())
+}
+
+/// A receipt names the units of the versions that its decision judged. It also names each row, and an erase of an older version
+/// names that row, so it redacts the receipt too.
+#[tokio::test]
+async fn a_receipt_names_the_unit_of_the_version_at_the_basis_and_of_no_older_one() -> Result<()> {
+    for erased in [5, 3] {
+        let mut seats = named_row(5).await?;
+        let guarded = request(6, vec![unchanged(5)], vec![put_beside()]);
+        let append = prepare_typed(&seats.author, &seats.buffers, &guarded, 6, None).await?;
+        let TransactionRecord::Tx(tx) = append.record();
+        let named: Vec<u8> = (3..=5).filter(|at| tx.receipt_units().contains(&unit(*at))).collect();
+        assert_eq!(named, [5]);
+        assert_eq!(seats.adopt_and_replay_prepared(append, 6).await?.outcome, Outcome::Then);
+
+        let erase = Mutation::Erase(EraseUnits { units: [unit(erased)].into(), permit: [7; 32], hold: None, requested_at: None });
+        let append = prepare_typed(&seats.author, &seats.buffers, &request(7, vec![], vec![erase]), 7, None).await?;
+        // Each head takes the masks of the ledger entry, as a writer does before it answers again.
+        let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+        let TransactionRecord::Tx(tx) = append.record();
+        let at = tx.receipt.system_time;
+        masks.close_units(crate::record_effect::closed_by(tx.effects()).into_iter().map(|unit| unit.0), at);
+        for effect in tx.effects() {
+            let Effect::EraseVersions { table, iid, versions, .. } = effect else { continue };
+            for version in versions { masks.erase_version(table, *iid, *version, (at, 7)); }
+        }
+        assert_eq!(seats.adopt_and_replay_prepared(append, 7).await?.outcome, Outcome::Then);
+        let owner = TransactState::new(seats.author.head().with_lineage_erasures(Arc::new(masks)), Arc::clone(seats.author.memory()));
+
+        let claims = rtdb_unit_store::crypt::tokens::VerifiedClaims::default();
+        let mut budget = read_admission(4 << 20)?;
+        let reads = prefetch(owner.head(), &seats.buffers, &owner.read_keys(&guarded, None), owner.cut(), &mut budget).await?;
+        let Resolved::Answered(retry) = owner.resolve(&guarded, &reads, 8, Timestamp(180), &[], &claims)?
+            else { panic!("a retry decides nothing") };
+        assert!(matches!(retry.adapter, Some(Evidence::Unrecorded(Refusal::RetryUnverifiable { position: rtdb_value::coord::Version(6) }))),
+            "after an erase of the unit of version {erased}");
+    }
     Ok(())
 }

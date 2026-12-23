@@ -794,12 +794,16 @@ rule FamilyReadAdmitsCommittedErase {
 -- A retained receipt row of rtdb$receipts carries its erasure dependencies as its _units attachment, which the leader binds from the decision's read set and written effects (tx ResolvedTransact::bind_receipt_units).
 -- The transaction record carries the set as TransactionRecord.receipt_units, so every replica writes the same receipt row and fold.
 -- A dependency is one of these entries (fold-core erasure::dependency):
--- a unit, for every row its transaction writes and every row version its decision read or counted;
+-- a unit, for every row its transaction writes and every row version whose content went into the decision: the state at the basis of a guard, the state now, and each change since that basis which the judge looked at;
 -- a subject, the digest of a table and row IID, for every row its decision read, counted or looked for, so an erase that names the row without a unit of it reaches the receipt;
 -- an aggregate, the digest of a table, where the decision read a fold over that table whose contributing rows no bounded read lists: a bound's ledger rows, a constraint group's shared count, or a count of occupied places;
 -- the unresolved entry, beside every aggregate, since an inherited erase does not name a table of the member until the member resolves it;
 -- the lineage-wide entry, for a fold whose carrier does not name its table, which is a bound's lent block;
 -- the withheld entry, for an answer no retry may read.
+-- A version that is loaded and never judged adds no unit, and a read that loads fewer of them leaves its units out.
+-- A verdict about a superseded version judged that version, so its units stay.
+-- An erase by the unit of a superseded version still redacts the receipt while that version is retained, because the erase names the row, and the subject entry of the row does not tell its versions apart.
+-- Replay takes the set from the record and never forms it again, so a record of an earlier build keeps the units it has.
 -- The read half covers the guards, bounds, selected branch and refusal causes the decision judged.
 -- A count is a read of the rows it counts: a count guard, a grouped constraint, a unique-holder count and an ordered-prefix holder count add every row they counted (fold-persisted ReadSet counted).
 -- An erased router model is named by its row, so the subject entry covers the exact-version erase that a training unit digest selects.
