@@ -2401,7 +2401,7 @@ async fn an_unrooted_upload_holds_the_evidence_only_if_its_content_can_predate_t
     assert!(cell.stored(&dirty).await, "the review reports the hold and deletes nothing");
 
     let claims = records.claims(DATABASE).await.unwrap();
-    records.release_claims(&claims[&dirty]).await.unwrap();
+    records.release_claims(DATABASE, &claims[&dirty]).await.unwrap();
     assert_eq!(review().await, ImageStanding::Settled);
     assert!(cell.stored(&clean).await, "a live upload from after the erase survives the evidence");
 }
@@ -2500,7 +2500,7 @@ async fn an_ancestors_stopped_erase_job_holds_a_childs_image_evidence() {
     assert!(cell.stored(&patch).await, "the review deletes nothing");
 
     let claims = records.claims(DATABASE).await.unwrap();
-    records.release_claims(&claims[&patch]).await.unwrap();
+    records.release_claims(DATABASE, &claims[&patch]).await.unwrap();
     assert_eq!(review().await, ImageStanding::Settled, "nothing else held the child's evidence");
 }
 
@@ -4707,8 +4707,8 @@ async fn late_fenced_upload_blocked_by_absent_keyring_tombstone_live_ring_hold_a
 
     // Once the live-ring missing claim is cleared, review_images still holds on KeyLease until L_KEY elapses.
     let remaining = records.claims(DATABASE).await.unwrap();
-    records.release_claims(&remaining[&missing_on_live]).await.unwrap();
-    records.release_claims(&remaining[&live_key]).await.unwrap();
+    records.release_claims(DATABASE, &remaining[&missing_on_live]).await.unwrap();
+    records.release_claims(DATABASE, &remaining[&live_key]).await.unwrap();
     assert!(matches!(
         Collector::over(&cell.erasure(), cell.keeper_time(DATABASE)).review_images(&db_log, DATABASE, position).await.unwrap(),
         ImageStanding::Owed { held: ImagesHeld::KeyLease, .. },

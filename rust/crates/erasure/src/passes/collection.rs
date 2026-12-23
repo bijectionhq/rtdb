@@ -1863,7 +1863,7 @@ impl Reclamation<'_> {
         let batch: Vec<(&Rooted, Option<UnitSeal>, &[Claim])> = writer_claims.iter()
             .map(|(held, seal, writer)| (held, *seal, writer.as_slice()))
             .collect();
-        self.release_rooted(&collection, &batch).await?;
+        self.release_rooted(&collection, db, &batch).await?;
         let mut collected = Collected::default();
         for (record_key, record) in records {
             if family.root_set.holds_before(db, record.at) {
@@ -2134,7 +2134,7 @@ impl Reclamation<'_> {
     /// Reassert the stored seal's ownership before releasing any rooted claim.
     /// This also covers original uploads whose publisher died before naming them.
     async fn release_rooted(
-        &self, collection: &CollectionRecords<'_>, rooted: &[(&Rooted, Option<UnitSeal>, &[Claim])],
+        &self, collection: &CollectionRecords<'_>, db: Uuid, rooted: &[(&Rooted, Option<UnitSeal>, &[Claim])],
     ) -> Result<()> {
         for (held, _, claims) in rooted { require_claims_of(held.object(), claims)?; }
         if let Some((held, _, _)) = rooted.iter().find(|(held, seal, claims)| {
@@ -2151,7 +2151,7 @@ impl Reclamation<'_> {
         }
         for (_, _, claims) in rooted {
             if !claims.is_empty() {
-                collection.release_claims(claims).await?;
+                collection.release_claims(db, claims).await?;
             }
         }
         Ok(())
@@ -2195,7 +2195,7 @@ impl Reclamation<'_> {
         let db = leases.db;
         let keys = self.storage.units().keys();
         let releasing_claims: BTreeSet<_> = releases.iter().flat_map(|release| match release {
-            Release::Deleted(_, c) | Release::Missing(c) => c.iter().map(|claim| claim.key.clone()),
+            Release::Deleted(_, c) | Release::Missing(c) => c.iter().map(|claim| claim.key().clone()),
         }).collect();
         let mut retired = BTreeSet::new();
         let store = self.storage.store().as_ref();
@@ -2206,7 +2206,7 @@ impl Reclamation<'_> {
             BTreeSet::new()
         } else {
             collection.claims(db).await?.into_values().flatten()
-                .filter(|claim| !releasing_claims.contains(&claim.key))
+                .filter(|claim| !releasing_claims.contains(claim.key()))
                 .filter_map(|claim| claim.ring).collect()
         };
         for (ring, RingWork { scopes, objects }) in rings {
@@ -2271,7 +2271,7 @@ impl Reclamation<'_> {
                 }
             };
             require_claims_of(gone.object(), claims)?;
-            collection.release_claims(claims).await?;
+            collection.release_claims(db, claims).await?;
         }
         Ok(retired)
     }
@@ -2395,7 +2395,7 @@ impl Reclamation<'_> {
             let mut unneeded = match decision {
                 RemovalDecision::Keep(KeepReason::ReachableBy(reader)) => {
                     if let Some(held) = family.takes_custody(reader, key).await? {
-                        self.release_rooted(&collection, &[(&held, seal, claims_of_key)]).await?;
+                        self.release_rooted(&collection, db, &[(&held, seal, claims_of_key)]).await?;
                     }
                     continue;
                 }
@@ -2404,7 +2404,7 @@ impl Reclamation<'_> {
             };
             match self.root_custody(family, db, key).await? {
                 RootCustody::Covered(held) => {
-                    self.release_rooted(&collection, &[(&held, seal, claims_of_key)]).await?;
+                    self.release_rooted(&collection, db, &[(&held, seal, claims_of_key)]).await?;
                     continue;
                 }
                 RootCustody::Held => continue,
@@ -2427,7 +2427,7 @@ impl Reclamation<'_> {
             }
             if let Some(reader) = erase_reader {
                 if let Some(held) = family.takes_custody(reader, key).await? {
-                    self.release_rooted(&collection, &[(&held, seal, claims_of_key)]).await?;
+                    self.release_rooted(&collection, db, &[(&held, seal, claims_of_key)]).await?;
                 }
                 continue;
             }

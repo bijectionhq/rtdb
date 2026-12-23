@@ -515,7 +515,7 @@ async fn releasing_a_rooted_claim_covers_an_adopted_unit_on_its_sealing_keyring_
     let claims = collection.claims(DATABASE).await.unwrap().remove(&unit).expect("both uploads claimed the unit");
     assert_eq!(claims.len(), 2);
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));
-    reclamation.release_rooted(&collection, &[(&super::Rooted::assumed(unit.clone()), Some(seal), claims.as_slice())]).await.unwrap();
+    reclamation.release_rooted(&collection, DATABASE, &[(&super::Rooted::assumed(unit.clone()), Some(seal), claims.as_slice())]).await.unwrap();
     assert_eq!(keyrings.recorded_objects(seal.ring()).await.unwrap(), Some(vec![unit.to_string()]));
     assert!(!collection.claims(DATABASE).await.unwrap().contains_key(&unit));
 
@@ -2578,7 +2578,7 @@ mod erase_retirement {
         assert!(!cell.raw.holds(&second).await, "the gap holds nothing else");
 
         // Nothing is claimed any more, and the pass over the live database still finds the gap.
-        records.release_claims(&records.claims(DATABASE).await.unwrap()[&patch]).await.unwrap();
+        records.release_claims(DATABASE, &records.claims(DATABASE).await.unwrap()[&patch]).await.unwrap();
         let before = ledger_shorts(&cell);
         let refused = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE)).collect_db(&cell.observer(DATABASE)).await.unwrap_err();
         assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER, "the retirement of erases refuses it too");

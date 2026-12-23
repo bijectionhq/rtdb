@@ -790,14 +790,26 @@ impl FinalRetirement {
     }
 }
 
-/// One create-only upload claim protecting `object` under `claimant`.
+/// One create-only upload claim protecting `object` under `claimant`. Only a listing of the claims of `db` makes one, so
+/// its key is the name that states the other fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Claim {
     pub db: Uuid,
     pub claimant: Claimant,
     pub object: ObjectKey,
     pub ring: Option<KeyringId>,
-    pub key: ObjectKey,
+    key: ObjectKey,
+}
+
+impl Claim {
+    pub fn key(&self) -> &ObjectKey { &self.key }
+
+    /// A claim that no listing read, for a test.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn assumed(db: Uuid, claimant: Claimant, ring: Option<KeyringId>, object: ObjectKey) -> Result<Self> {
+        let key = CollectionKey::Claim { database: db, claimant, ring, object: object.clone() }.encode()?;
+        Ok(Self { db, claimant, object, ring, key })
+    }
 }
 
 /// One create-only disposal tombstone naming the disposed database's optional parent.
@@ -2315,10 +2327,14 @@ impl<'a> CollectionRecords<'a> {
         Ok(())
     }
 
-    /// Removes `claims` once collection read that a current root holds their object, or that the object is deleted.
-    pub async fn release_claims(&self, claims: &[Claim]) -> Result<()> {
-        for claim in claims {
-            delete_missing_ok(self.store, &claim.key).await?;
+    /// Removes `claims` of `database` once collection read that a current root holds their object, or that the object is
+    /// deleted. Refuses all of them, and deletes none, where one is a claim of another database: what one database reads
+    /// says nothing about the upload that another protects.
+    pub async fn release_claims(&self, database: Uuid, claims: &[Claim]) -> Result<()> {
+        let owned = ScopedObjectPath::directory(database, Self::claims_prefix(database))?;
+        let keys = claims.iter().map(|claim| owned.admit(claim.key.clone())).collect::<std::result::Result<Vec<_>, _>>()?;
+        for key in &keys {
+            delete_missing_ok(self.store, key).await?;
         }
         Ok(())
     }
@@ -4228,6 +4244,18 @@ mod tests {
 
         records.release_claim_key(ticket2.claim_key()).await.unwrap();
         assert_eq!(records.claims(db).await.unwrap()[&obj].len(), 1);
+
+        // The same object, claimed by two databases of one family: neither releases the claim of the other.
+        let sibling = Uuid::from_u128(4);
+        records.claim(sibling, Claimant::LogTail { position: 11, projected: Version(0) }, None, obj.clone()).await.unwrap();
+        let own = records.claims(db).await.unwrap().remove(&obj).unwrap();
+        let foreign = records.claims(sibling).await.unwrap().remove(&obj).unwrap();
+        assert!(records.release_claims(db, &[own.clone(), foreign.clone()].concat()).await.is_err());
+        assert_eq!(records.claims(db).await.unwrap()[&obj], own);
+        assert_eq!(records.claims(sibling).await.unwrap()[&obj], foreign);
+        records.release_claims(sibling, &foreign).await.unwrap();
+        assert!(records.claims(sibling).await.unwrap().is_empty());
+        assert_eq!(records.claims(db).await.unwrap()[&obj], own);
 
         let erase = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), db, 99);
         erase.tag(&obj, ring).await.unwrap();

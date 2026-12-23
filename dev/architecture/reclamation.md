@@ -293,6 +293,7 @@ The durable CAS ledger merges overlapping deadlines by maximum and collapses exc
 A pre-write covers interruption during mutation.
 The collector samples again after regional settlement because a reader may open during a long pass.
 Only successful refresh permits destructive claim release.
+A release names its database and refuses every claim, before any deletion, where one belongs to another database.
 A staged custody record or a sealed header can itself be the last durable retry marker.
 Those paths refresh immediately after regional settlement while that marker is still present.
 The writer, disposal and loss collectors all use the ledger's staged custody operation.

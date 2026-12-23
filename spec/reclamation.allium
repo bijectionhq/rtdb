@@ -732,6 +732,7 @@ rule EraseImageRetirement {
     -- Removal requires current recovery and image evidence after the terminal archive bars new swap admission.
     -- When collection retires an absent or emptied upload-claim keyring it tombstones and settles it in both key-home buckets (`KeyringRegions::Retired`) before releasing the claim; a missing sealed upload on a still-live keyring keeps its claim; and every puncture or keyring retirement records a keeper-witnessed L_KEY deadline (`RetiredKeyLeases`) both before the first destructive puncture/delete and monotonically after the final tombstone (`F13-Q13`), holding `ImagesHeld::KeyLease` until past (X08-3).
     -- Each database batch records every affected scope before its first destructive use and refreshes the union after regional settlement, before destructive claim release.
+    -- A claim release names its database, and removes none of the claims where one of them is another database's.
     -- If a stored header is the replay evidence, its puncture also requires a fresh witnessed deadline after regional follow before the header is removed.
     -- A failed sample, arm, CAS or regional follow leaves the claim or retirement record available for replay.
     -- Multiple roots and retrying passes merge deadlines by maximum per scope, with overflow covered by the unbounded maximum.

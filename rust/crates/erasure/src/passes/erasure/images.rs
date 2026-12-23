@@ -459,7 +459,7 @@ impl Collector {
             names.insert((kind, <[u8; 32]>::from(Sha256::digest(key.as_str().as_bytes()))));
         };
         for claim in claims.values().chain(inherited.iter().flat_map(|map| map.values())).flatten() {
-            record(0, &claim.key);
+            record(0, claim.key());
         }
         for key in &superseded { record(1, key); }
         let mut unproven = BTreeMap::new();
@@ -619,7 +619,7 @@ mod tests {
 
     fn claims(claimants: &[Claimant]) -> Vec<Claim> {
         let object = ObjectKey::new("catalog/ab/page").unwrap();
-        claimants.iter().map(|&claimant| Claim { db: DATABASE, claimant, object: object.clone(), ring: None, key: object.clone() }).collect()
+        claimants.iter().map(|&claimant| Claim::assumed(DATABASE, claimant, None, object.clone()).unwrap()).collect()
     }
 
     /// X08-2: the projection version tells a live writer's upload from before the erase from one after it.
