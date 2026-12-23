@@ -25,10 +25,16 @@ facts that rule that out for an ordered index, at one cut and one valid instant.
 `typed/src/seek/window.rs` `of` makes holds exactly the keys that every comparison leaves, and link area
 `ordered_postings` proves its `leaves` equal to the one here.
 
-The premises are facts of the code that are read and not proved here. Each run's section holds what `derive_event`
-writes for the run's events. One function, `rtdb_value::index_key`, gives the key of an entry and the key of a seek. The
-row test and the keys use one order `cmp`, across types too, because the tags of a key follow the variants of a value.
-A merge that drops versions drops them from `rows` as well (`PairedEntries.a_merge_keeps_every_count`).
+The row test and the keys are one order. Verus `values_compare_as_their_entries_sort` (READ-KEY-7) proves that
+`compare_scalars`, by which a row test compares two values that an index holds, is the order of their encoded keys, and
+link area `lex_order` proves that order of bytes equal to `Relational.bytesBefore`. `a_seek_by_keys_loses_no_row` takes
+the row test and the keys apart and needs of each only that it is the byte order of the keys.
+
+That each run's section holds what `derive_event` writes for the run's events is `RunDerivation`.
+
+The premises are facts of the code that are read and not proved here. One function, `rtdb_value::index_key`, gives the
+key of an entry and the key of a seek. A merge that drops versions drops them from `rows` as well
+(`PairedEntries.a_merge_keeps_every_count`).
 
 The pattern for another kind of index is the same four facts with that kind's keys in the place of the window.
 -/
@@ -262,6 +268,31 @@ theorem a_seek_loses_no_row {κ : Type} (cmp : κ → κ → Ordering) (terms : 
   rw [stands] at posted
   simp [finds, reads, posted]
 
+/-- An order of values that is the byte order of their keys. READ-KEY-7 says it of `compare_scalars`. -/
+structure ByKeys {κ : Type} (code : κ → List UInt8) (order : κ → κ → Ordering) : Prop where
+  lt : ∀ a b, order a b = .lt ↔ bytesBefore (code a) (code b)
+  gt : ∀ a b, order a b = .gt ↔ bytesBefore (code b) (code a)
+  eq : ∀ a b, order a b = .eq ↔ code a = code b
+
+theorem orders_by_one_key_are_one {κ : Type} {code : κ → List UInt8} {test keys : κ → κ → Ordering}
+    (tested : ByKeys code test) (sought : ByKeys code keys) : test = keys := by
+  funext a b
+  cases is : keys a b with
+  | lt => exact (tested.lt a b).mpr ((sought.lt a b).mp is)
+  | eq => exact (tested.eq a b).mpr ((sought.eq a b).mp is)
+  | gt => exact (tested.gt a b).mpr ((sought.gt a b).mp is)
+
+/-- A seek whose window follows the bytes of the keys finds each standing row that the row test selects. -/
+theorem a_seek_by_keys_loses_no_row {κ : Type} {code : κ → List UInt8} {test keys : κ → κ → Ordering}
+    (tested : ByKeys code test) (sought : ByKeys code keys) (terms : List (Comparison × κ))
+    (value : Version → Option κ) {generation : Nat} {rows : List (History Version)} {runs : List (Run Version)}
+    (table : Table generation rows runs) {served : List (Entry Version)} (answer : read generation runs = some served)
+    (cut : Nat) (row : History Version) (held : row ∈ rows) (stands : row.life.stands cut = true)
+    (selected : ∀ term ∈ terms, admits (compared test term.1 (value row.version) (some term.2)) = true) :
+    finds (fun version => window keys terms (value version)) cut served row.version = true := by
+  rw [orders_by_one_key_are_one tested sought] at selected
+  exact a_seek_loses_no_row keys terms value table answer cut row held stands selected
+
 /-- A seek finds no version that does not stand at the cut, whatever keys it reads. -/
 theorem a_seek_finds_no_ended_row (reads : Version → Bool) {generation : Nat} {rows : List (History Version)}
     {runs : List (Run Version)} (table : Table generation rows runs) {served : List (Entry Version)}
@@ -296,6 +327,7 @@ theorem an_unequal_bound_that_cuts_loses_a_row :
 #print axioms a_standing_row_is_posted_once
 #print axioms a_window_holds_every_selected_value
 #print axioms a_seek_loses_no_row
+#print axioms a_seek_by_keys_loses_no_row
 #print axioms a_seek_finds_no_ended_row
 
 end RTDB.Read.OrderedPostings

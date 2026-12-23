@@ -2388,6 +2388,8 @@ A count or a total adds the signs of the index entries in its ranges at the cut,
 | `Read.PairedEntries.every_write_keeps_the_pair` | A version's put and the later edits of its row write one assertion, and one retraction where it ended. | `derive_event` |
 | `Read.PairedEntries.a_merge_keeps_every_count` | A merge may drop only versions of which it owns both entries. | `keep_rows_held_outside`, `write_indexed_pages` |
 | `Read.OrderedPostings.a_seek_loses_no_row` | A served seek of an ordered index finds each standing row that the filter selects, and `a_seek_finds_no_ended_row` no other. | `derive_event`, `section_status`, `seek/window.rs` `of` |
+| `Read.OrderedPostings.a_seek_by_keys_loses_no_row` | The same where the row test and the window are each only the byte order of the keys, which Verus READ-KEY-7 says of `compare_scalars`. | `compare_values`, `append_scalar` |
+| `Read.RunDerivation.a_table_of_replayed_runs` | Runs whose sections a write derived, or a replay of the retained history, together hold every entry of the rows once. | `derive_write`, `derive_file` |
 
 These facts are read and not proved:
 

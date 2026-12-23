@@ -145,14 +145,16 @@ Every kind needs the same four facts: the write posts the entry, each run carrie
 The first two are common to all kinds.
 `typed/derive.rs` and `index_derive.rs` `derive_write` derive a write's entries, and `SectionDerivation::derive` a backfill's and a repair's; both use `Projection::derive`.
 `RTDB.Read.PairedEntries.every_write_keeps_the_pair` says that each version is asserted once and retracted where it ends, and `RTDB.Read.SectionStatus` that a run without the section refuses unless it predates the table.
+`RTDB.Read.RunDerivation.a_table_of_replayed_runs` says that a write and a replay of the retained history give a run the same entries.
+The row test compares two values as their keys sort (Verus READ-KEY-7, link `lex_order`).
 
 | Kind | Posts | Seeks | Both must agree on | Law that exists |
 | --- | --- | --- | --- | --- |
 | Ordered, typed | `Projection::derive` | `typed/src/seek.rs` `read_seeks`, `ordered_page`, `aggregate_index` | The order of the key tags and of `Value`, one float order, null as its own key | `RTDB.Read.OrderedPostings.a_seek_loses_no_row` (link `ordered_postings`), `RTDB.Query.IndexBounds.window_exact`, `RTDB.Recovery.OrderedIndex.serve_exact`, Verus `seek_window` |
 | Ordered, SQL | `SqlImage::append_ordered_field` | `sql-indexes/src/ordered.rs` `section_range` | The family of the column and of the bound; a bound of another family, a zero and a NaN bound no range | `RTDB.Query.IndexBounds.range_exact`, Verus and link `ordered_selection` |
-| Unique | The entries of the ordered index | `CountRange::OrderedPrefix` in `judge.rs` | The whole tuple, with a null compared as a value | The ordered posting laws, `RTDB.Read.SignedCount`, and Verus `adapter_submit_judge` for the rule of the count |
-| Counts | The signs of any section, and the family keys of a total | `IndexRead::count`, `total_group_range` | One position for each sign, `retained_field` for the key of a group | `RTDB.Read.SignedCount.a_count_is_the_number_of_standing_versions`, link `section_blocks`; none for the key of a total's group |
-| Covering | `Projection::filter_payload` | `CoveredFilter`, `ordered_value` | The names and backfills in the projection's identity | None; a test on the payload equals the test on the row by reading |
+| Unique | The entries of the ordered index | `CountRange::OrderedPrefix` in `judge.rs` | The whole tuple, with a null compared as a value | The ordered posting laws, `RTDB.Read.SignedCount`, Verus `adapter_submit_judge` for the rule of the count, and Verus READ-KEY-1 and READ-KEY-7: two tuples have one prefix exactly where their values tie |
+| Counts | The signs of any section, and the family keys of a total | `IndexRead::count`, `total_group_range` | One position for each sign, `retained_field` for the key of a group | `RTDB.Read.SignedCount.a_count_is_the_number_of_standing_versions`, link `section_blocks`; Verus `float_bits::retained_words` for the word of a float in the key of a group |
+| Covering | `Projection::filter_payload`, by `retained_field` | `CoveredFilter`, by its inverse `split_retained_field` | The names and backfills in the projection's identity | Verus `float_bits::retained_words`: a float is read back bit for bit. The other types have the ordered form |
 | Text | `analyze_document` over the declared columns | `TextRead`, by `TEXT_DOCUMENT` and `TEXT_TERM` | One analyzer and stop-word policy, and one split of long tokens | None for the seek |
 | Vector, flat | One entry for each vector that has a cosine distance | `vector_flat_range`, the whole place | A zero or non-finite vector has no distance on either side | None for the seek |
 | Vector, learned | The cell path of the committed model | The cells that the ranker opens | One model version for both; an answer that cannot be certified refuses | None for the seek |
@@ -164,6 +166,25 @@ Spatial areas are broken in rare cells: a stored area can lack a cell that it me
 No law is stated for them, because it would be false of the shipped recipe.
 
 The ordered law is the pattern for the other kinds: keep its facts about writes and runs, and replace `window` by the keys that the kind seeks.
+
+### What a text or vector read may leave out
+
+A read may leave out a row only where this table says so, and an answer that is not the exact one says so itself.
+Any other lost row is a defect.
+
+| Read | It may leave out, by intent | It never leaves out | Where the answer tells |
+| --- | --- | --- | --- |
+| Typed text | A row that the query does not match under the index's analyzer: a stop word is no term, a wildcard is tested against stems, and `simple` keeps composed and decomposed characters apart | A row that `matches_row` selects. A pattern that needs more memory than the budget refuses and drops no term | The page's cursor. `text_served.mode` names the statistics that gave the scores |
+| Typed text, by published statistics | Nothing. Scores use a sample in which each count is within 1/64 of the corpus, or within one, so a row can stand on a later page than exact statistics would give it | A row over all the pages, which share one cut and one sample | `text_served.mode` is `PublishedEpoch`. A page is silent about its sample where the table has visibility labels or expiry, or the read has a pattern or an indexed place set |
+| SQL `MATCH` and `SEARCH_SCORE` | As typed text | A row that the scalar selects: the postings only nominate, and a grammar that they cannot answer reads every document | Nothing says whether a score came from a published sample |
+| Typed vector, exact or recall one | A row whose vector is null, zero or not finite, as it has no cosine distance | Any other row. More than 65,536 candidates refuse with `VectorWork` | `exact` is true |
+| Typed vector, approximate (the default, 0.95 without a declared recall) | Up to the part of a page that the recall target leaves open, among rows at or beyond `bound`. A later page does not bring back a row that sorts before its cursor | A row nearer than `bound`. A page that cannot be certified refuses with `VectorWork`, and a router without its calibration with `VectorUncalibrated` | `exact` is false, with `mode`, `recall_target` and `bound`. `exact` is true where every cell was opened, or where the distance ceiling excludes the rest |
+| SQL order by cosine distance | Nothing. The declared recall sets only how many cells it opens first | A row among the first offset plus fetch, at most 128. It stops where that many live rows are strictly nearer than each unopened cell, and any other statement reads the whole section | Not needed |
+| Fused | A row outside the best 128 of every component, and what an approximate component leaves out | A row within the best 128 of a component | `truncated` and the vector report of each component |
+
+`exact` speaks of its page alone: a page after an approximate one can be exact and still follow a page that left a row out.
+The router's bound for a cell is lowered by a slack above the rounding of the projections at 4,096 dimensions (`split_distance`), and SQL lowers it again for the rounding to float32 (`sql_lower_bound`).
+No proof covers either slack.
 
 ## Physical maintenance (`rtdb-fold-persisted::index`)
 
@@ -198,7 +219,7 @@ It nets that read's transaction-local events with the retained sections and appl
 
 The shared point law in `RTDB.Read.Sections.Posting.native_residual` preserves the resolved sequence under a conservative posting predicate.
 For SQL flat cosine, numeric, null and residual ranges together exhaust the projection.
-Calibrated partial probes offer recall only, and exact distance evaluation inside a probe cannot establish completeness outside it.
+The calibration alone certifies nothing outside the opened cells, so a SQL read stops early only at the strict distance certificate of `FirstPageRecall`.
 For SQL spatial search, residual keys survive even an empty cover and an unavailable cover scans the whole place.
 With a usable cover, geometric containment of exact matches remains a kernel premise.
 Bounds must preserve equal-score contenders until the complete tie key decides them.
