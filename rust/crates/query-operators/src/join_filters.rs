@@ -4,7 +4,7 @@ use rtdb_columnar::ArrowCell;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::{SelectionWalk, bloom::BloomFilter, selection_meets};
 use rtdb_value::ordered::StructFields;
-use rtdb_plan::{ColumnId, Expr, Field, NamedExpr, Relation, Schema, pushdown::{join_key_bound, probe_scan, visit_join_keys}};
+use rtdb_plan::{ColumnId, Expr, Field, Relation, Schema, pushdown::{FilterCarry, join_key_bound, probe_scan, visit_join_keys}};
 use rtdb_columnar::EntityIdRef;
 use rtdb_value::{id::{Iid, StatsSeed, TableIids}, logical::{LogicalType, ScalarType}, error::Result, value::Value};
 use {rtdb_columnar::{Column, ColumnBatch}, crate::{keys::{BloomKey, direct_bloom_hashes}}, crate::invalid};
@@ -210,19 +210,23 @@ impl Pushdowns {
         }
         Ok(Some(Arc::new(Self { columns, _reservation: reservation })))
     }
-    pub fn project(self: &Arc<Self>, expressions: &[NamedExpr], memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
+    /// The filters that an operator passes to one of its inputs, whose columns are `input`'s.
+    pub fn carried(self: &Arc<Self>, carry: &FilterCarry<'_>, input: &Schema, memory: &Arc<MemoryBudget>) -> Result<Option<Arc<Self>>> {
+        let place = |id: ColumnId| match carry {
+            FilterCarry::Nothing => None,
+            FilterCarry::Same => Some(id),
+            FilterCarry::Renamed(expressions) => expressions.iter().find(|named| named.field.id == id)?.expr.direct_column_id(),
+        }.filter(|id| input.get(*id).is_some());
+        if self.columns.iter().all(|(id, _)| place(*id) == Some(*id)) { return Ok(Some(Arc::clone(self))); }
         let reservation = memory.reserve(map_bound(self.columns.len())?)?;
         let mut columns: Vec<(ColumnId, Arc<ColumnFilter>)> = Vec::with_capacity(self.columns.len());
         for (id, filter) in &self.columns {
-            let id = match expressions.iter().find(|expr| expr.field.id == *id) {
-                Some(NamedExpr { expr: Expr::Column { id, .. }, .. }) => *id,
-                Some(_) => continue,
-                None => *id,
-            };
+            let Some(id) = place(*id) else { continue; };
             if let Some(existing) = columns.iter_mut().find(|(key, _)| *key == id) { existing.1 = Arc::clone(filter); }
             else { columns.push((id, Arc::clone(filter))); }
         }
-        Ok(Arc::new(Self { columns, _reservation: reservation }))
+        if columns.is_empty() { return Ok(None); }
+        Ok(Some(Arc::new(Self { columns, _reservation: reservation })))
     }
     pub fn needs_entity_iid_proof(&self, schema: &[Field]) -> bool {
         if self.iid_filter(schema, false).is_some() { return false; }

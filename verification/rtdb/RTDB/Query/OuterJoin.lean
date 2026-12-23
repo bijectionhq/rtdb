@@ -403,6 +403,15 @@ def JoinKind.conditionMoves : JoinKind → Bool → Bool
   | .single, _ => false
   | kind, isLeft => conditionPushesInto kind.conditionKeeps isLeft
 
+/-- Whether a key filter from a join above passes to the left side (`true`) or to the right side of a join of this kind.
+A semi or anti join emits no right column, and a single-row join refuses a second match, so it must see each one.
+Rust `join_push::filter_passes`; `Semantics.filter_on_left` and `filter_on_right` prove the passes sound. -/
+def JoinKind.filterPasses : JoinKind → Bool → Bool
+  | .semi, isLeft => isLeft
+  | .anti, isLeft => isLeft
+  | .single, isLeft => isLeft
+  | _, _ => true
+
 /-! ## The four modes of a typed join
 
 A typed equality join asks two questions of its mode: whether a match gives a pair that names its right row

@@ -41,6 +41,11 @@ theorem link_condition_moves (kind : RTDB.Query.OuterJoin.JoinKind) (left : Bool
     RTDB.Link.join_push.condition_moves kind left = RTDB.Query.OuterJoin.JoinKind.conditionMoves kind left := by
   cases kind <;> cases left <;> rfl
 
+/-- `join_push::filter_passes` is `JoinKind.filterPasses`. -/
+theorem link_filter_passes (kind : RTDB.Query.OuterJoin.JoinKind) (left : Bool) :
+    RTDB.Link.join_push.filter_passes kind left = RTDB.Query.OuterJoin.JoinKind.filterPasses kind left := by
+  cases kind <;> cases left <;> rfl
+
 #print axioms link_null_extends
 #print axioms link_pushes_into
 #print axioms link_condition_pushes_into
@@ -48,5 +53,6 @@ theorem link_condition_moves (kind : RTDB.Query.OuterJoin.JoinKind) (left : Bool
 #print axioms link_condition_keeps
 #print axioms link_selection_moves
 #print axioms link_condition_moves
+#print axioms link_filter_passes
 
 end RTDB.Link.join_push

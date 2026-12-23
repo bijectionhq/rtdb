@@ -1,6 +1,41 @@
 use rtdb_value::error::Result;
 
-use crate::{BinaryOp, Expr, Field, Relation, RelationNode, Scan, Schema};
+use crate::{BinaryOp, Expr, Field, NamedExpr, PhysicalOperator, Relation, RelationNode, Scan, Schema};
+use crate::join_push::filter_passes;
+
+/// The key filters of a join above that one input of an operator may use.
+pub enum FilterCarry<'a> {
+    Nothing,
+    /// Those on the columns that the input itself has.
+    Same,
+    /// Those on columns that these expressions copy from the input.
+    Renamed(&'a [NamedExpr]),
+}
+
+/// Which key filters pass from an operator's output to its input `child`.
+///
+/// Such a filter leaves out rows that cannot meet an equality of a join above. It passes where the operator's remaining
+/// output is what it would be without those rows, and where no row left out hides an error that the operator owes.
+/// `join_push::filter_passes` decides it for a join. A row bound, a window, a row number and a mark read rows for the
+/// sake of other rows. A group is left out whole, because a filter on a group key drops each of its rows.
+pub fn filter_carry<'a>(operator: &PhysicalOperator<'a>, child: usize) -> FilterCarry<'a> {
+    use PhysicalOperator as Op;
+    match operator {
+        Op::Join { kind, .. } if filter_passes(*kind, child == 0) => FilterCarry::Same,
+        Op::Filter { .. } | Op::Sort { .. } | Op::Distinct | Op::Set { .. } | Op::Unnest { .. }
+        | Op::SortLimit { offset: None, fetch: None, .. } => FilterCarry::Same,
+        Op::Extend { expressions } if expressions.iter().all(NamedExpr::is_positional) => FilterCarry::Same,
+        Op::Project { expressions } | Op::Rename { expressions, .. } if expressions.iter().all(NamedExpr::is_positional) => {
+            FilterCarry::Renamed(expressions)
+        }
+        Op::Aggregate { groups, .. } => FilterCarry::Renamed(groups),
+        Op::Join { .. } | Op::SortLimit { .. } | Op::Extend { .. } | Op::Project { .. } | Op::Rename { .. }
+        | Op::Limit { .. } | Op::Window { .. } | Op::Ordinality { .. } | Op::Mark { .. } | Op::Apply { .. }
+        | Op::Let { .. } | Op::Effect { .. } | Op::PatchGaps { .. }
+        | Op::Values { .. } | Op::LiteralPages { .. } | Op::ArrowLiteralPages { .. } | Op::List { .. }
+        | Op::ColumnTable { .. } | Op::Scan { .. } | Op::Reference { .. } => FilterCarry::Nothing,
+    }
+}
 
 /// The one scan whose rows the probe side passes on unmerged, if it is one.
 pub fn probe_scan(mut relation: &Relation) -> Option<&Scan> {

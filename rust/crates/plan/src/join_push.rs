@@ -10,6 +10,11 @@
 //!
 //! `selection_moves` and `condition_moves` decide both moves for a join kind, and are all the optimizer asks.
 //!
+//! A join key filter leaves out rows that cannot meet an equality of a join. The filter a join builds for its own probe
+//! follows from the join's condition, so `condition_moves` decides it. A filter from a join above follows from an
+//! equality over this join's output, which no NULL meets, so `filter_passes` allows it on sides that a selection may not
+//! reach (`Semantics.filter_on_left`, `filter_on_right`).
+//!
 //! Lean `RTDB.Query.OuterJoin` states the decisions (`nullExtends`, `pushesInto`, `conditionPushesInto`,
 //! `JoinKind.selectionMoves`, `JoinKind.conditionMoves`), and `RTDB.Query.Semantics` proves for the rows of each kind
 //! that a move they allow keeps the answer (`selection_on_left`, `selection_on_right`, `condition_on_left`,
@@ -172,6 +177,21 @@ pub fn condition_moves(kind: JoinKind, left: bool) -> bool {
     }
 }
 
+/// Whether a key filter from a join above, on this join's output columns, passes to the left side (`left`) or to the
+/// right side. A row left out on either side of an outer join leaves at most a NULL-extended row, which the equality
+/// above refuses. A semi or anti join emits no right column. A single-row join refuses a second match, so its right side
+/// must hold every match there is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (left || !(kind is Semi || kind is Anti || kind is Single)),
+))]
+// lean-link: join_push = RTDB.Query.OuterJoin.JoinKind.filterPasses
+pub fn filter_passes(kind: JoinKind, left: bool) -> bool {
+    match kind {
+        JoinKind::Semi | JoinKind::Anti | JoinKind::Single => left,
+        JoinKind::Inner | JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Cross => true,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -207,6 +227,17 @@ mod tests {
         ] {
             assert_eq!((selection_moves(kind, true), selection_moves(kind, false)), selection, "{kind:?}");
             assert_eq!((condition_moves(kind, true), condition_moves(kind, false)), condition, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_filter_from_above_passes_unless_it_could_hide_a_match_that_the_join_must_see() {
+        use JoinKind::{Anti, Cross, Full, Inner, Left, Right, Semi, Single};
+        for kind in [Inner, Left, Right, Full, Cross] {
+            assert!(filter_passes(kind, true) && filter_passes(kind, false), "{kind:?}");
+        }
+        for kind in [Semi, Anti, Single] {
+            assert!(filter_passes(kind, true) && !filter_passes(kind, false), "{kind:?}");
         }
     }
 }

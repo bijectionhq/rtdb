@@ -755,6 +755,199 @@ theorem condition_on_right (kind : JoinKind) (allowed : kind.conditionMoves fals
   | cross => exact (on_right_moves_iff .neither).mpr rfl α β p on l r
   | single => exact absurd allowed (by decide)
 
+/-! ### Join key filters
+
+A join leaves rows out of its inputs that cannot meet an equality: a Bloom filter or a set of ids that keeps every row
+that can. Two such filters reach a side of a join.
+
+* The join's own filter keeps every probe row that the condition accepts with some build row. Then the filter is a
+  conjunct that the condition implies, so `JoinKind.conditionMoves` decides which side it reaches
+  (`own_filter_on_left`, `own_filter_on_right`).
+* The filter of a join above keeps every row that the equality `p` over the output can accept. The equality never accepts
+  NULL. The join above reads the same rows whichever side the filter reaches (`filter_on_left`, `filter_on_right`), but
+  a single-row join must see each match on its right side, to refuse a second one
+  (`Decorrelate.Controls.a_dropped_match_hides_the_refusal`). `JoinKind.filterPasses` leaves that side out. -/
+
+/-- Two conditions that accept the same pairs join the same rows. -/
+theorem joined_accepts (kind : JoinKind) (on on' : α → β → Truth) (same : ∀ a b, admits (on a b) = admits (on' a b))
+    (l : List α) (r : List β) : joined kind on l r = joined kind on' l r := by
+  cases kind <;>
+    simp only [joined, keptJoin, fullJoin, join, select, leftJoin, matchFor, semiJoin, antiJoin, matched,
+      RTDB.Query.OuterJoin.accepts, same]
+
+/-- A filter that keeps each left row the condition accepts with some right row is a conjunct of the condition. -/
+theorem own_filter_on_left (kind : JoinKind) (allowed : kind.conditionMoves true = true) (keep : α → Bool)
+    (on : α → β → Truth) (kept : ∀ a b, admits (on a b) = true → keep a = true) (l : List α) (r : List β) :
+    Same .bag (joined kind on (l.filter keep) r) (joined kind on l r) := by
+  have implied : ∀ a b, admits (conj (on a b) (some (keep a))) = admits (on a b) := by
+    intro a b
+    have here := kept a b
+    cases h : on a b with
+    | none => cases keep a <;> rfl
+    | some t =>
+      cases t with
+      | false => cases keep a <;> rfl
+      | true =>
+        have held := here (by simp [h, admits])
+        rw [held]
+        try rfl
+  have moved := condition_on_left kind allowed (fun a => some (keep a)) on l r
+  rw [joined_accepts kind _ on implied l r] at moved
+  exact moved.symm
+
+/-- The same on the right side. -/
+theorem own_filter_on_right (kind : JoinKind) (allowed : kind.conditionMoves false = true) (keep : β → Bool)
+    (on : α → β → Truth) (kept : ∀ a b, admits (on a b) = true → keep b = true) (l : List α) (r : List β) :
+    Same .bag (joined kind on l (r.filter keep)) (joined kind on l r) := by
+  have implied : ∀ a b, admits (conj (on a b) (some (keep b))) = admits (on a b) := by
+    intro a b
+    have here := kept a b
+    cases h : on a b with
+    | none => cases keep b <;> rfl
+    | some t =>
+      cases t with
+      | false => cases keep b <;> rfl
+      | true =>
+        have held := here (by simp [h, admits])
+        rw [held]
+        try rfl
+  have moved := condition_on_right kind allowed (fun b => some (keep b)) on l r
+  rw [joined_accepts kind _ on implied l r] at moved
+  exact moved.symm
+
+/-- A selection after a filter that keeps all the rows it can accept is the selection alone. -/
+private theorem select_kept (q : α → Truth) (keep : α → Bool) (kept : ∀ a, admits (q a) = true → keep a = true)
+    (l : List α) : select q (l.filter keep) = select q l := by
+  unfold select
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro a _
+  cases h : admits (q a) with
+  | false => simp
+  | true => simp [kept a h]
+
+/-- The matches of `b` that `q` accepts, where `q` refuses the null extension. -/
+private theorem accepted_matches (q : Option α → Truth) (absent : admits (q none) = false) (on : β → α → Truth) (b : β)
+    (l : List α) :
+    (matchFor on b l).filter (fun m => admits (q m)) =
+      ((l.filter fun a => admits (q (some a))).filter fun a => admits (on b a)).map some := by
+  rw [filter_comm, matchFor_extend]
+  cases l.filter (fun a => admits (on b a)) with
+  | nil => simp [extend, absent]
+  | cons a rest =>
+    show ((a :: rest).map some).filter (fun m => admits (q m)) = _
+    rw [List.filter_map]
+    try rfl
+
+/-- The accepted rows of a left join do not depend on the right rows that a sound filter leaves out. -/
+private theorem left_join_kept (q : Option α → Truth) (absent : admits (q none) = false) (keep : α → Bool)
+    (kept : ∀ a, admits (q (some a)) = true → keep a = true) (on : β → α → Truth) (l : List α) :
+    ∀ r : List β, select (fun x : β × Option α => q x.2) (leftJoin on r (l.filter keep)) =
+      select (fun x : β × Option α => q x.2) (leftJoin on r l)
+  | [] => rfl
+  | b :: r => by
+    have head : ∀ m : List (Option α), select (fun x : β × Option α => q x.2) (m.map fun a => (b, a)) =
+        (m.filter fun a => admits (q a)).map fun a => (b, a) :=
+      fun m => RTDB.Query.Operators.select_project (fun x : β × Option α => q x.2) (fun a => (b, a)) m
+    have same : (l.filter keep).filter (fun a => admits (q (some a))) = l.filter fun a => admits (q (some a)) :=
+      select_kept (fun a => q (some a)) keep kept l
+    show select _ (((matchFor on b (l.filter keep)).map fun a => (b, a)) ++ leftJoin on r (l.filter keep)) =
+      select _ (((matchFor on b l).map fun a => (b, a)) ++ leftJoin on r l)
+    rw [select_append, select_append, head, head, accepted_matches q absent, accepted_matches q absent, same,
+      left_join_kept q absent keep kept on l r]
+
+/-- The rows of a full join that an equality on its right column accepts. -/
+private theorem full_join_kept_right (p : Option β → Truth) (absent : admits (p none) = false) (keep : β → Bool)
+    (kept : ∀ b, admits (p (some b)) = true → keep b = true) (on : α → β → Truth) (l : List α) (r : List β) :
+    select (fun x : Option α × Option β => p x.2) (fullJoin on l (r.filter keep)) =
+      select (fun x : Option α × Option β => p x.2) (fullJoin on l r) := by
+  have matches_ : ∀ r : List β, select (fun x : Option α × Option β => p x.2)
+      ((leftJoin on l r).map fun x => (some x.1, x.2)) =
+        (select (fun x : α × Option β => p x.2) (leftJoin on l r)).map fun x => (some x.1, x.2) :=
+    fun r => RTDB.Query.Operators.select_project (fun x : Option α × Option β => p x.2) _ (leftJoin on l r)
+  have alone : ∀ r : List β, select (fun x : Option α × Option β => p x.2)
+      ((r.filter fun b => !matched (fun b a => on a b) b l).map fun b => ((none : Option α), some b)) =
+        ((r.filter fun b => admits (p (some b))).filter fun b => !matched (fun b a => on a b) b l).map
+          fun b => ((none : Option α), some b) := by
+    intro r
+    rw [RTDB.Query.Operators.select_project (fun x : Option α × Option β => p x.2) (fun b => (none, some b)), filter_comm]
+    try rfl
+  have same : (r.filter keep).filter (fun b => admits (p (some b))) = r.filter fun b => admits (p (some b)) :=
+    select_kept (fun b => p (some b)) keep kept r
+  unfold fullJoin
+  rw [select_append, select_append, matches_, matches_, alone, alone, same, left_join_kept p absent keep kept on r l]
+
+/-- The filter of an equality above reaches the left side of a join of any kind. -/
+theorem filter_on_left (kind : JoinKind) (p : Option α → Truth) (absent : admits (p none) = false) (keep : α → Bool)
+    (kept : ∀ a, admits (p (some a)) = true → keep a = true) (on : α → β → Truth) (l : List α) (r : List β) :
+    Same .bag (select (fun x => p x.1) (joined kind on (l.filter keep) r))
+      (select (fun x => p x.1) (joined kind on l r)) := by
+  have moved : ∀ kind : JoinKind, kind.selectionMoves true = true →
+      Same .bag (select (fun x => p x.1) (joined kind on (l.filter keep) r))
+        (select (fun x => p x.1) (joined kind on l r)) := fun kind allowed =>
+    ((selection_on_left kind allowed p on (l.filter keep) r).trans
+      (Same.of_eq .bag (congrArg (fun l => joined kind on l r) (select_kept (fun a => p (some a)) keep kept l)))).trans
+        (selection_on_left kind allowed p on l r).symm
+  cases kind with
+  | inner => exact moved .inner rfl
+  | left => exact moved .left rfl
+  | right =>
+    have carried : ∀ l : List α, select (fun x : Option α × Option β => p x.1) (joined .right on l r) =
+        (select (fun x : β × Option α => p x.2) (leftJoin (fun b a => on a b) r l)).map fun x => (x.2, some x.1) :=
+      fun l => RTDB.Query.Operators.select_project (fun x : Option α × Option β => p x.1) _
+        (leftJoin (fun b a => on a b) r l)
+    rw [carried, carried, left_join_kept p absent keep kept (fun b a => on a b) l r]
+    exact Same.refl .bag _
+  | full =>
+    have extended : ∀ l : List α, select (fun x : Option α × Option β => p x.1) (joined .full on l r) =
+        select (fun x : Option α × Option β => p x.1) (joined .left on l r) := by
+      intro l
+      have none_left : ∀ rows : List β, select (fun x : Option α × Option β => p x.1)
+          (rows.map fun b => ((none : Option α), some b)) = [] := by
+        intro rows
+        unfold select
+        rw [List.filter_eq_nil_iff]
+        intro x found
+        obtain ⟨b, _, rfl⟩ := List.mem_map.mp found
+        simp [absent]
+      show select _ (fullJoin on l r) = _
+      unfold fullJoin
+      rw [select_append, none_left, List.append_nil]
+      try rfl
+    rw [extended, extended]
+    exact moved .left rfl
+  | semi => exact moved .semi rfl
+  | anti => exact moved .anti rfl
+  | cross => exact moved .cross rfl
+  | single => exact moved .single rfl
+
+/-- It reaches the right side of each join that emits its right rows and refuses no second match. -/
+theorem filter_on_right (kind : JoinKind) (allowed : kind.filterPasses false = true) (p : Option β → Truth)
+    (absent : admits (p none) = false) (keep : β → Bool) (kept : ∀ b, admits (p (some b)) = true → keep b = true)
+    (on : α → β → Truth) (l : List α) (r : List β) :
+    Same .bag (select (fun x => p x.2) (joined kind on l (r.filter keep)))
+      (select (fun x => p x.2) (joined kind on l r)) := by
+  have moved : ∀ kind : JoinKind, kind ≠ .semi → kind ≠ .anti → kind.selectionMoves false = true →
+      Same .bag (select (fun x => p x.2) (joined kind on l (r.filter keep)))
+        (select (fun x => p x.2) (joined kind on l r)) := fun kind notSemi notAnti allowed =>
+    ((selection_on_right kind notSemi notAnti allowed p on l (r.filter keep)).trans
+      (Same.of_eq .bag (congrArg (fun r => joined kind on l r) (select_kept (fun b => p (some b)) keep kept r)))).trans
+        (selection_on_right kind notSemi notAnti allowed p on l r).symm
+  cases kind with
+  | inner => exact moved .inner (by decide) (by decide) rfl
+  | left =>
+    have carried : ∀ r : List β, select (fun x : Option α × Option β => p x.2) (joined .left on l r) =
+        (select (fun x : α × Option β => p x.2) (leftJoin on l r)).map fun x => (some x.1, x.2) :=
+      fun r => RTDB.Query.Operators.select_project (fun x : Option α × Option β => p x.2) _ (leftJoin on l r)
+    rw [carried, carried, left_join_kept p absent keep kept on r l]
+    exact Same.refl .bag _
+  | right => exact moved .right (by decide) (by decide) rfl
+  | full => exact Same.of_eq .bag (full_join_kept_right p absent keep kept on l r)
+  | semi => exact absurd allowed (by decide)
+  | anti => exact absurd allowed (by decide)
+  | cross => exact moved .cross (by decide) (by decide) rfl
+  | single => exact absurd allowed (by decide)
+
 end Membership
 
 /-! ### A selection that rejects the null extension undoes a left join -/
@@ -1403,6 +1596,10 @@ end Slice
 #print axioms selection_on_right
 #print axioms condition_on_left
 #print axioms condition_on_right
+#print axioms own_filter_on_left
+#print axioms own_filter_on_right
+#print axioms filter_on_left
+#print axioms filter_on_right
 #print axioms mark_is_semi
 #print axioms left_is_inner
 #print axioms distinct_same

@@ -149,6 +149,9 @@
 -- A URI equals its other spellings, so its bytes exclude nothing.
 -- An infinite value is recorded as a bound, and a column has no numeric bound on a page only if it has no such value there.
 -- The key filter of a join covers byte values only and excludes no page holding another kind.
+-- A join filters its own probe side only when a probe row that matches nothing gives no row.
+-- A key filter on a join's output reaches the left side of any join below, and the right side of each that emits its right rows and refuses no second match.
+-- It passes a filter, a sort, a distinct, a set operation and an unnest unchanged, and a group by its group keys, but no row bound, window, row number or mark.
 -- A join key that can hold a URI on both sides has no Bloom filter.
 -- A predicate that names an id selects every id of the column that SQL finds equal to it, including a keyword equal to a text.
 -- A join or membership test compares only rows whose keys share a hash, so every two values SQL equality calls equal in the session zone share it.

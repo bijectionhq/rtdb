@@ -1,7 +1,9 @@
 {
-  "summary": "A selection on one side moves below a join exactly when the join never extends that side with NULL: pushes_into is the negation of null_extends, which follows the sides the join keeps whole, and a conjunct of the join's condition moves into a side exactly when the join does not keep that side whole. Both decisions are taken by join kind.",
+  "summary": "A selection on one side moves below a join exactly when the join never extends that side with NULL: pushes_into is the negation of null_extends, which follows the sides the join keeps whole, and a conjunct of the join's condition moves into a side exactly when the join does not keep that side whole. Both decisions are taken by join kind, and so is which side a key filter from a join above may reach.",
   "caller_sources": [
-    "rust/crates/plan/src/optimize.rs"
+    "rust/crates/plan/src/optimize.rs",
+    "rust/crates/plan/src/pushdown.rs",
+    "rust/crates/query-operators/src/batch_join.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -15,7 +17,8 @@
     "proof::production::preserved": "rust/crates/plan/src/join_push.rs",
     "proof::production::condition_keeps": "rust/crates/plan/src/join_push.rs",
     "proof::production::selection_moves": "rust/crates/plan/src/join_push.rs",
-    "proof::production::condition_moves": "rust/crates/plan/src/join_push.rs"
+    "proof::production::condition_moves": "rust/crates/plan/src/join_push.rs",
+    "proof::production::filter_passes": "rust/crates/plan/src/join_push.rs"
   },
   "controls": {
     "left_join_extends_left": {
@@ -133,6 +136,23 @@
         {
           "file": "rust/crates/plan/src/join_push.rs",
           "function": "selection_moves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "filter_hides_a_second_match": {
+      "defect": "A key filter from above reaches the dependent side of a single-row join, where it can hide the second match.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "find": "        JoinKind::Semi | JoinKind::Anti | JoinKind::Single => left,",
+          "replace": "        JoinKind::Semi | JoinKind::Anti => left,\n        JoinKind::Single => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/join_push.rs",
+          "function": "filter_passes",
           "category": "postcondition not satisfied"
         }
       ]

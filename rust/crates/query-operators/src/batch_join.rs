@@ -499,7 +499,8 @@ impl Spec {
             }
         }
         let mut table = self.table(batches, rows, inventory)?;
-        let blooms = matches!(self.kind, JoinKind::Inner | JoinKind::Semi) || self.tracks_build() && self.kind != JoinKind::Full;
+        // A filter of the build keys is a conjunct of the condition on the probe side, which is the left one when swapped.
+        let blooms = rtdb_plan::condition_moves(self.kind, self.swapped);
         let mut filters = PushdownBuilder::new(layout.condition.as_ref(), &layout.left.schema, &layout.right.original,
             probe.runtime.relation(), i64::try_from(rows).map_err(|_| size_error())?, blooms, self.work.as_ref())?;
         if blooms {

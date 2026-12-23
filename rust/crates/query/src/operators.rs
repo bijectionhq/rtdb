@@ -50,6 +50,15 @@ fn probe_input(
         move |pushdowns| open_batch_cursor(runtime, execution, pushdowns))))
 }
 
+/// The key filters of a join above that reach the input `child` of an operator, as `filter_carry` decides.
+fn child_filters(
+    runtime: &EmittedRelation, child: usize, filters: Option<&Arc<Pushdowns>>, execution: &Execution,
+) -> Result<Option<Arc<Pushdowns>>> {
+    let Some(filters) = filters else { return Ok(None); };
+    let carry = rtdb_plan::pushdown::filter_carry(&runtime.physical().operator(), child);
+    filters.carried(&carry, runtime.child(child)?.schema(), &execution.context.memory)
+}
+
 pub(crate) fn build_batch_input(
     runtime: Arc<EmittedRelation>, execution: Execution, pushdowns: Option<Arc<Pushdowns>>,
 ) -> futures::future::BoxFuture<'static, Result<Option<BatchInput>>> {
@@ -135,6 +144,7 @@ async fn build_batches_at(
         Op::Filter { predicate, row_number_limit } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Filter { single, stacked } = template.as_ref() else { return Err(template_mismatch()); };
+            let pushdowns = child_filters(&runtime, 0, pushdowns.as_ref(), &execution)?;
             let mut input = runtime.child(0)?;
             let mut input_execution = execution.child(0);
             let row_number_limit = row_number_limit
@@ -181,14 +191,11 @@ async fn build_batches_at(
             let filter = rtdb_query_operators::expressions::retain_batch_state(filter, state);
             Ok(Some(filter))
         }
-        Op::Project { expressions,.. } | Op::Rename { expressions,.. } => {
+        Op::Project { .. } | Op::Rename { .. } => {
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Project { positions, expressions: projections } = template.as_ref() else { return Err(template_mismatch()); };
             let child = runtime.child(0)?;
-            let pushdowns = match positions {
-                Some(_) => pushdowns.map(|filters| filters.project(expressions, &execution.context.memory)).transpose()?,
-                None => None,
-            };
+            let pushdowns = child_filters(&runtime, 0, pushdowns.as_ref(), &execution)?;
             let Some(batches) = open_batch_cursor(child,execution.child(0),pushdowns).await? else { return Ok(None) };
             let batches: rtdb_columnar::BoxBatchCursor = match positions {
                 Some(positions) => Box::new(rtdb_query_operators::BatchProject::shared(batches,Arc::clone(positions),Arc::clone(&execution.context.memory))
@@ -200,7 +207,7 @@ async fn build_batches_at(
         }
         Op::Extend { expressions } => {
             let positional = expressions.iter().all(NamedExpr::is_positional);
-            let pushdowns = pushdowns.filter(|_| positional);
+            let pushdowns = child_filters(&runtime, 0, pushdowns.as_ref(), &execution)?;
             let template = runtime.operators().template(|| operator_template(&runtime))?;
             let OperatorTemplate::Extend { expressions: projections } = template.as_ref() else { return Err(template_mismatch()); };
             let child = runtime.child(0)?;
@@ -269,8 +276,10 @@ async fn build_complex_batches_inner(
         Op::Set { operator, all, .. } => {
             let left = runtime.child(0)?;
             let right = runtime.child(1)?;
-            let Some(left) = build_batch_input(left, execution.child(0), pushdowns.clone()).await? else { return Ok(None); };
-            let Some(right) = build_batch_input(right, execution.child(1), pushdowns).await? else { return Ok(None); };
+            let left_filters = child_filters(&runtime, 0, pushdowns.as_ref(), &execution)?;
+            let right_filters = child_filters(&runtime, 1, pushdowns.as_ref(), &execution)?;
+            let Some(left) = build_batch_input(left, execution.child(0), left_filters).await? else { return Ok(None); };
+            let Some(right) = build_batch_input(right, execution.child(1), right_filters).await? else { return Ok(None); };
             if operator == SetOperator::Union {
                 let shape = left.shape.merge(right.shape);
                 let union = BatchUnion::new(left.batches, right.batches);
@@ -292,7 +301,8 @@ async fn build_complex_batches_inner(
         Op::Unnest { expr, ordinality, outer, .. } => {
             let child = runtime.child(0)?;
             let schema = child.schema().clone();
-            let Some(input) = build_batch_input(child, execution.child(0), pushdowns).await? else { return Ok(None); };
+            let filters = child_filters(&runtime, 0, pushdowns.as_ref(), &execution)?;
+            let Some(input) = build_batch_input(child, execution.child(0), filters).await? else { return Ok(None); };
             let unnest = BatchUnnest::new(input, expr.clone(), schema,
                 ordinality.as_ref().map(|field| field.name.clone()), outer, execution.expressions());
             Ok(Some(Box::new(unnest)))
@@ -349,7 +359,8 @@ async fn build_complex_batches_inner(
             Ok(Some(Box::new(window)))
         }
         Op::Distinct => {
-            let Some(input) = build_batch_input(runtime.child(0)?, execution.child(0), pushdowns).await? else { return Ok(None); };
+            let filters = child_filters(&runtime, 0, pushdowns.as_ref(), &execution)?;
+            let Some(input) = build_batch_input(runtime.child(0)?, execution.child(0), filters).await? else { return Ok(None); };
             let spill = execution.context.spill_access();
             let input = BatchDistinct::new(input, runtime.output(), execution.context, spill)?;
             Ok(Some(Box::new(input)))
@@ -361,8 +372,9 @@ async fn build_complex_batches_inner(
                 && matches!(child.physical().operator(), Op::Join { kind: rtdb_plan::JoinKind::Inner, .. })
                 && aggregates.iter().all(|aggregate| aggregate.function == rtdb_plan::AggregateFunction::CountStar
                     && aggregate.argument.is_none() && aggregate.filter.is_none() && !aggregate.distinct && aggregate.order_by.is_empty());
+            let filters = child_filters(&runtime, 0, pushdowns.as_ref(), &execution)?;
             let Some(input) = build_batch_input_with_state(
-                child, execution.child(0), pushdowns, false, count_join_rows, None,
+                child, execution.child(0), filters, false, count_join_rows, None,
             ).await? else { return Ok(None); };
             let BatchInput { batches, shape } = input;
             let (batches, schema, groups) = rtdb_query_operators::expressions::project_group_keys(batches, schema, groups, &execution.expressions())?;
@@ -381,11 +393,8 @@ async fn build_complex_batches_inner(
             let child = runtime.child(0)?;
             let schema = child.schema().clone();
             let computed = !order_by.is_empty() && !BatchSort::supports(&schema, order_by);
-            let pushdowns = match physical.operator() {
-                Op::SortLimit { offset, fetch, .. } if offset.is_some() || fetch.is_some() => None,
-                _ => pushdowns,
-            };
-            let Some(batches) = build_batch_input(child, execution.child(0), pushdowns).await? else { return Ok(None); };
+            let filters = child_filters(&runtime, 0, pushdowns.as_ref(), &execution)?;
+            let Some(batches) = build_batch_input(child, execution.child(0), filters).await? else { return Ok(None); };
             let (offset, limit) = match physical.operator() {
                 Op::SortLimit { offset, fetch, .. } => {
                     let offset = row_limit(offset.as_ref(), &execution).await?.unwrap_or(0);
@@ -524,8 +533,10 @@ async fn build_complex_batches_inner(
             Ok(Some(Box::new(gaps)))
         }
         Op::Join { kind: rtdb_plan::JoinKind::Cross, .. } => {
-            let Some(left) = open_batch_cursor(runtime.child(0)?, execution.child(0), pushdowns.clone()).await? else { return Ok(None); };
-            let Some(right) = open_batch_cursor(runtime.child(1)?, execution.child(1), pushdowns).await? else { return Ok(None); };
+            let left_filters = child_filters(&runtime, 0, pushdowns.as_ref(), &execution)?;
+            let right_filters = child_filters(&runtime, 1, pushdowns.as_ref(), &execution)?;
+            let Some(left) = open_batch_cursor(runtime.child(0)?, execution.child(0), left_filters).await? else { return Ok(None); };
+            let Some(right) = open_batch_cursor(runtime.child(1)?, execution.child(1), right_filters).await? else { return Ok(None); };
             let join = rtdb_query_operators::cross::CrossBatchJoin::new(left, right, execution.context);
             Ok(Some(Box::new(join)))
         }
@@ -548,10 +559,10 @@ async fn build_complex_batches_inner(
                 Some(theta) => (theta, None),
                 None => (Default::default(), Some(rtdb_query_operators::batch_join::Residual::new(&layout, &execution.context.memory)?)),
             };
-            // A single join builds from its dependent side and refuses a second match, so it sees every match there is.
-            let build_filters = pushdowns.clone().filter(|_| kind != rtdb_plan::JoinKind::Single);
+            let build_filters = child_filters(&runtime, build_side, pushdowns.as_ref(), &execution)?;
+            let probe_filters = child_filters(&runtime, probe_side, pushdowns.as_ref(), &execution)?;
             let Some(build) = build_batch_input(runtime.child(build_side)?,execution.child(build_side),build_filters).await? else { return Ok(None) };
-            let Some(probe) = probe_input(runtime.child(probe_side)?, execution.child(probe_side), pushdowns)? else { return Ok(None); };
+            let Some(probe) = probe_input(runtime.child(probe_side)?, execution.child(probe_side), probe_filters)? else { return Ok(None); };
             let original_layout_charge = if swapped {
                 let mut layout = rtdb_query_operators::join_key::JoinLayout::new(left,right,condition.as_ref(),&execution.context.memory)?;
                 layout.resolve_types(runtime.child(0)?.schema(),runtime.child(1)?.schema(),&execution.expressions())?;

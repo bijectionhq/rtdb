@@ -145,10 +145,32 @@ async fn inherited_join_filters_stop_before_row_bounds_and_window_evaluation() {
 #[tokio::test]
 async fn a_scalar_subquery_sees_every_match_so_that_it_can_refuse_a_second_one() {
     let context = context();
-    let sql = "EXPLAIN ANALYZE SELECT q.id FROM (VALUES ('x')) AS f(v) JOIN (SELECT b._id AS id, (SELECT c.v FROM foo c WHERE c._id = b._id) AS w FROM bar b) q ON f.v = q.w";
+    // The one literal row is the build side, so the join sends `q` a filter on `x` and on `w`. The filter that `bar`
+    // reports on `x` shows that. Were `foo` to get the one on `w` too, the scan could skip a second match of an id, and
+    // the single join would give an answer where it owes a refusal.
+    let sql = "EXPLAIN ANALYZE SELECT q.id FROM (VALUES ('x')) AS f(v) JOIN (SELECT b._id AS id, b.w AS x, (SELECT c.v FROM foo c WHERE c._id = b._id) AS w FROM bar b) q ON f.v = q.x AND f.v = q.w";
     let measured = rows(&context, sql).await.unwrap();
-    assert!(measured.iter().any(|row| row["op"] == Value::Keyword(Keyword::from_name("single-join"))));
+    let depth = |op: &str| {
+        let row = measured.iter().find(|row| row["op"] == Value::Keyword(Keyword::from_name(op))).unwrap_or_else(|| panic!("{op}"));
+        let Value::Utf8(depth) = &row["depth"] else { panic!("Expected a depth") };
+        depth.len()
+    };
+    assert!(depth("inner-join") < depth("single-join"), "the filter must come from above the single join");
+    let bar = filters(scan(&measured, "bar"));
+    assert_eq!(bar.len(), 1);
+    assert_eq!(entry(&bar[0], "column"), Some(&Value::Utf8("w".into())));
     assert_eq!(scan(&measured, "foo")["pushdowns"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_filter_on_a_group_key_reaches_the_rows_of_the_groups() {
+    let context = context();
+    let sql = "SELECT g.n FROM (VALUES ('y')) AS f(v) JOIN (SELECT w AS k, count(*) AS n FROM bar GROUP BY w) g ON f.v = g.k";
+    assert_eq!(rows(&context, sql).await.unwrap(), [BTreeMap::from([("n".into(), Value::I64(1))])]);
+    let bar = filters(scan(&rows(&context, &format!("EXPLAIN ANALYZE {sql}")).await.unwrap(), "bar"));
+    assert_eq!(entry(&bar[0], "column"), Some(&Value::Utf8("w".into())));
+    let ungrouped = "SELECT g.n FROM (VALUES (2)) AS f(v) JOIN (SELECT count(*) AS n FROM bar) g ON f.v = g.n";
+    assert!(rows(&context, ungrouped).await.unwrap().is_empty());
 }
 
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

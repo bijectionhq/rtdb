@@ -49,5 +49,12 @@
     "find": "    pushes_into(preserved(kind), left)",
     "replace": "    pushes_into(preserved(kind), !left)",
     "theorem": "link_selection_moves"
+  },
+  {
+    "name": "filter_hides_a_second_match",
+    "file": "rust/crates/plan/src/join_push.rs",
+    "find": "        JoinKind::Semi | JoinKind::Anti | JoinKind::Single => left,",
+    "replace": "        JoinKind::Semi | JoinKind::Anti => left,\n        JoinKind::Single => true,",
+    "theorem": "link_filter_passes"
   }
 ]
