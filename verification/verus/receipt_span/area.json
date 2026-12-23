@@ -1,0 +1,68 @@
+{
+  "summary": "When a receipt that was read at an older position still holds at the acknowledged one: every write between was looked at, and none wrote it or may have.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/writer/submission.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::receipt_span::Examined::covers": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+    "proof::receipt_span::Examined::untouched": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+    "proof::laws::a_read_that_moves_passes_no_write_of_its_receipt": "verification/verus/receipt_span/laws.rs",
+    "proof::laws::a_read_below_the_examined_writes_stays": "verification/verus/receipt_span/laws.rs"
+  },
+  "controls": {
+    "a_write_of_the_receipt_is_passed": {
+      "defect": "A receipt that a later write named is still taken as absent, so a retry is applied again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "find": "self.any <= read_at && match written { Some(at) => at <= read_at, None => true }\n    }",
+          "replace": "self.any <= read_at\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "function": "untouched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_of_any_receipt_is_passed": {
+      "defect": "A write that may have changed every receipt is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "find": "self.covers(read_at) && self.any <= read_at && match",
+          "replace": "self.covers(read_at) && match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "function": "untouched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_below_the_scan_is_moved": {
+      "defect": "A read is moved over writes that nobody looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "find": "-> bool { self.from <= read_at && read_at < self.through }",
+          "replace": "-> bool { read_at < self.through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

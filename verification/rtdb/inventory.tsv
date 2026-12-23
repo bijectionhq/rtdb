@@ -4005,6 +4005,13 @@ verification/verus/stale_nomination/laws.rs	-	verus	keep	r-w1-core	What a gap in
 verification/verus/stale_nomination/laws.rs	stale_nomination	verus	keep	r-w1-core	What a gap in the chain above a dropped segment says of a position in it (no Lean rule): a release only through its checkpoint, a loss only of its own segment (stale_nomination)	design	active
 verification/verus/stale_nomination/proof.rs	-	verus	keep	r-w1-core	What a gap in the chain above a dropped segment says of a position in it (no Lean rule): a release only through its checkpoint, a loss only of its own segment (stale_nomination)	design	active
 verification/verus/stale_nomination/proof.rs	stale_nomination	verus	keep	r-w1-core	What a gap in the chain above a dropped segment says of a position in it (no Lean rule): a release only through its checkpoint, a loss only of its own segment (stale_nomination)	design	active
+rust/crates/writer/src/pipeline/writer/submission/receipt_span.rs	receipt_span	verus	keep	r-w1-core	When a prepared receipt read still holds at the acknowledged cut.	design	active
+verification/verus/receipt_span/area.json	-	verus	keep	r-w1-core	When a prepared receipt read still holds at the acknowledged cut.	design	active
+verification/verus/receipt_span/area.json	receipt_span	verus	keep	r-w1-core	When a prepared receipt read still holds at the acknowledged cut.	design	active
+verification/verus/receipt_span/laws.rs	-	verus	keep	r-w1-core	When a prepared receipt read still holds at the acknowledged cut.	design	active
+verification/verus/receipt_span/laws.rs	receipt_span	verus	keep	r-w1-core	When a prepared receipt read still holds at the acknowledged cut.	design	active
+verification/verus/receipt_span/proof.rs	-	verus	keep	r-w1-core	When a prepared receipt read still holds at the acknowledged cut.	design	active
+verification/verus/receipt_span/proof.rs	receipt_span	verus	keep	r-w1-core	When a prepared receipt read still holds at the acknowledged cut.	design	active
 rust/crates/fold-persisted/src/durable_roots/birth_step.rs	birth_step	verus	keep	r-w2-fold	whose lineage manifest admits a birth and the version the child begins at	design	active
 verification/verus/birth_step/area.json	-	verus	keep	r-w2-fold	whose lineage manifest admits a birth and the version the child begins at	design	active
 verification/verus/birth_step/area.json	birth_step	verus	keep	r-w2-fold	whose lineage manifest admits a birth and the version the child begins at	design	active

@@ -8,7 +8,9 @@ use super::stages::{reply, sparse};
 use super::submission_time::{BurstTime, FrontierEvent};
 
 mod burst_step;
+mod receipt_span;
 use burst_step::{Ended, SendGate, holds_none, may_send, sends_again};
+use receipt_span::Examined;
 
 pub(super) type Staged = queue::Staged<Work, Append>;
 
@@ -1487,12 +1489,13 @@ fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
     let mut needs_fallback_scan = false;
     if let Some(min_pos) = indexed_min {
         let index = pipeline.footprint_index();
+        let examined = Examined { from: min_pos, through: durable_pos, any: 0 };
         for work in queued.iter_mut() {
             let Some(prepared) = work.prefetched.as_mut() else { continue };
             let from = prepared.durable.cut();
             if from == durable_cut { continue; }
             let from_pos = from.basis.position();
-            if prepared.mark.generation == generation && from_pos >= min_pos && from_pos < durable_pos {
+            if prepared.mark.generation == generation && examined.covers(from_pos) {
                 let namespace = work.origin.receipt_namespace();
                 let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
                 if !index.receipt_iid_touched_after(iid, from_pos)
@@ -1541,7 +1544,7 @@ fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
                 }
             }
         }
-        Some((min_pos, unsafe_pos, receipt_pos))
+        Some((Examined { from: min_pos, through: durable_pos, any: unsafe_pos }, receipt_pos))
     });
 
     for work in queued.iter_mut() {
@@ -1549,15 +1552,13 @@ fn advance_prepared_receipts(pipeline: &SpeculativeHead, queued: &mut [Work]) {
         let from = prepared.durable.cut();
         if from == durable_cut { continue; }
         let from_pos = from.basis.position();
-        if let Some((min_pos, unsafe_pos, ref receipt_pos)) = summary
+        if let Some((examined, ref receipt_pos)) = summary
             && prepared.mark.generation == generation
-            && from_pos >= min_pos
-            && from_pos < durable_pos
-            && from_pos >= unsafe_pos
+            && examined.covers(from_pos)
         {
             let namespace = work.origin.receipt_namespace();
             let iid = pipeline.durable().anchored_receipt_iid(&work.request.key, namespace, work.request.anchor);
-            if receipt_pos.get(&iid).is_none_or(|&pos| pos <= from_pos)
+            if examined.untouched(from_pos, receipt_pos.get(&iid).copied())
                 && prepared.durable.advance_untouched_receipt(work.request.anchor, namespace, work.request.key.as_bytes(), durable_cut)
             {
                 let reads = std::mem::replace(&mut prepared.durable, ReadSet::empty(from));
@@ -3849,6 +3850,50 @@ mod tests {
         let retry_receipt = batch[1].prefetched.as_ref().unwrap().durable
             .receipt(retry_req.anchor, None, retry_req.key.as_bytes()).unwrap();
         assert!(retry_receipt.is_some());
+    }
+
+    /// A write in flight names the receipt, so the index of all decisions cannot answer and the acknowledged ones are scanned.
+    #[tokio::test]
+    async fn a_receipt_that_only_a_write_in_flight_names_is_absent_at_the_acknowledged_cut() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut database = cell.writer(DATABASE, 1).await;
+        database.apply_transaction(&put(200, 0, "seed")).await.unwrap();
+        let epoch = database.writes().adapter_writer().await.unwrap().epoch;
+        let basis = database.seat.phase.writer().unwrap().pipeline.generation();
+        let (in_flight, acknowledged) = (put(10, 10, "in flight"), put(1, 1, "acknowledged"));
+        let mut batch = Vec::new();
+        for request in [&in_flight, &acknowledged] {
+            let (mut work, _) = work(request.clone(), epoch, basis);
+            work.prefetched = Some(database.writes().prefetch_at_snapshot(&work.request, &work.claims).await.unwrap());
+            batch.push(work);
+        }
+
+        let mut staged = VecDeque::new();
+        let mut joined = JoinedRetries::default();
+        let (first, _first_reply) = work(acknowledged.clone(), epoch, basis);
+        stage_batch(&mut database, &mut staged, &mut joined, vec![first], &mut SideRefresh::default()).await;
+        let Staged { write, .. } = staged.pop_front().unwrap();
+        let auth = database.authority().unwrap();
+        let accepted = {
+            let mut authority = database.write_view().append_authority(auth.epoch).unwrap();
+            let Ok(appended) = authority.append(vec![write]).await else { panic!("commit append failed") };
+            appended.accepted
+        };
+        database.writes().publish_staged(auth, accepted).await.unwrap();
+        let (second, _second_reply) = work(in_flight.clone(), epoch, basis);
+        stage_batch(&mut database, &mut staged, &mut joined, vec![second], &mut SideRefresh::default()).await;
+        assert_eq!(staged.len(), 1);
+
+        let cut = database.durable_transactions().unwrap().cut();
+        advance_prepared_receipts(&database.seat.phase.serving().unwrap().pipeline, &mut batch);
+        let known = |work: &Work, request: &GuardedWrite| {
+            let reads = &work.prefetched.as_ref().unwrap().durable;
+            assert_eq!(reads.cut(), cut);
+            reads.receipt(request.anchor, None, request.key.as_bytes()).unwrap().is_some()
+        };
+        assert!(!known(&batch[0], &in_flight));
+        assert!(known(&batch[1], &acknowledged));
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
