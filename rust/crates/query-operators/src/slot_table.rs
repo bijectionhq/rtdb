@@ -31,6 +31,9 @@ pub struct Vacancy {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// The hash that a cell stands under.
+pub type HashModel<C> = spec_fn(C) -> u32;
+
 /// The most slots whose homes a hash can tell apart.
 pub open spec fn most() -> int { 0x1_0000_0000 }
 
@@ -248,7 +251,7 @@ impl<C: Copy> SlotTable<C> {
     /// A walk also meets cells of other hashes, so `same` must tell a wanted cell from every other one.
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(of): Ghost<spec_fn(C) -> u32>
+        with Ghost(of): Ghost<HashModel<C>>
         requires self.sound(of), forall|cell: C| #[trigger] call_requires(same, (cell,)),
         ensures
             out matches Ok(cell) ==> self.holds(cell) && call_ensures(same, (cell,), true),
@@ -297,7 +300,7 @@ impl<C: Copy> SlotTable<C> {
 
     /// The first free slot for `hash`, whatever is stored under it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(of): Ghost<spec_fn(C) -> u32>
+        with Ghost(of): Ghost<HashModel<C>>
         requires self.sound(of),
         ensures self.takes(out), out.under() == hash,
     ))]
@@ -327,7 +330,7 @@ impl<C: Copy> SlotTable<C> {
     /// [`Self::crowded`] one before the next cell.
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        with Ghost(of): Ghost<spec_fn(C) -> u32>
+        with Ghost(of): Ghost<HashModel<C>>
         requires
             old(self).sound(of), old(self).takes(vacancy), of(cell) == vacancy.under(),
             old(self).pairs() + 1 < old(self).size(),
@@ -383,7 +386,7 @@ impl<C: Copy> SlotTable<C> {
     /// The same cells in twice the slots, or `None` when a hash can not tell that many homes apart. `hash_of` gives the
     /// hash that a stored cell was searched for with.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(of): Ghost<spec_fn(C) -> u32>
+        with Ghost(of): Ghost<HashModel<C>>
         requires
             self.sound(of), forall|cell: C| #[trigger] call_requires(hash_of, (cell,)),
             forall|cell: C, hash: u32| #[trigger] call_ensures(hash_of, (cell,), hash) && self.holds(cell) ==> hash == of(cell),

@@ -29,6 +29,9 @@ pub struct TruthRows {
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// What a test answers about each row.
+pub type RowModel = spec_fn(usize) -> bool;
+
 pub open spec fn held(word: u64, row: int) -> bool { (word >> (row as u64)) & 1u64 == 1u64 }
 
 /// Bit `at` of packed words.
@@ -190,7 +193,7 @@ fn filled(word: u64, count: usize) -> Vec<u64> {
 /// Packs the answers of `test` about `count` rows into one word. No branch depends on an answer.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(means): Ghost<spec_fn(usize) -> bool>
+    with Ghost(means): Ghost<RowModel>
     requires
         count <= 64,
         forall|row: usize| row < count ==> #[trigger] call_requires(test, (row,)),
@@ -236,7 +239,7 @@ pub fn packed<T: Fn(usize) -> bool>(count: usize, test: T) -> u64 {
 /// them. `pulse` runs before every 1024 rows, and its refusal ends the scan.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(means): Ghost<spec_fn(usize) -> bool>
+    with Ghost(means): Ghost<RowModel>
     requires
         forall|start: usize, end: usize| start < end <= len && end - start <= 64
             ==> #[trigger] call_requires(pack, (start, end)),
