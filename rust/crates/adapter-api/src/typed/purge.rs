@@ -378,7 +378,7 @@ mod tests {
             place_by: None,
             domain: None,
         })]);
-        // The embedded engine keeps the key of a row, so only an erase that reached no row is purged.
+        // The embedded engine keeps the key of a row until a reclaim, so this erase reaches no row.
         let Evidence::Applied { erasures, .. } = submit(&mut db, 2, vec![Mutation::Erase(EraseUnits {
             units: [b"private-unit".to_vec()].into(), permit: [9; 32], hold: None,
             requested_at: None,

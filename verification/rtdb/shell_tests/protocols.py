@@ -1418,7 +1418,7 @@ class ProtocolsShellTests(ShellCase):
             "change-feed", law, "held.covers_acknowledgement(cursor.version())", ("false",),
         )
         self.check_rejected_replacements(
-            "change-feed", law, "self.cursor_pin_cut(cursor)?;\n                pin.cursor = cursor;",
+            "change-feed", law, "self.cursor_pin_cut(cursor)?;\n                self.retention.stand(&pin.name, cursor);\n                pin.cursor = cursor;",
             ("pin.cursor = cursor;", "self.cursor_pin_cut(cursor)?;"),
         )
 

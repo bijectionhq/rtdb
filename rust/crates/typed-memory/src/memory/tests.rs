@@ -12697,6 +12697,10 @@ fn materialized_snapshot_freezes_indexes_epochs_and_retry_outcomes_across_erasur
     let mut restored = MemoryDatabase::from_snapshot_bytes([9; 32], &bytes).unwrap();
     assert_eq!(restored.cut(), db.cut());
     assert_eq!(restored.structural_epochs(), db.structural_epochs());
+    use rtdb_typed::purge::ErasureState;
+    assert!(matches!(db.erase_status(&erasures[0]).unwrap(), ErasureState::Pending { .. }));
+    assert!(matches!(restored.erase_status(&erasures[0]).unwrap(), ErasureState::Purged { .. }), "the snapshot is reclaimed to its head");
+    db.reclaim(db.cut().basis.version()).unwrap();
     assert_eq!(restored.erase_status(&erasures[0]).unwrap(), db.erase_status(&erasures[0]).unwrap());
     assert_eq!(hits(&restored, None), hits(&db, None));
     assert_eq!(hits(&restored, None).len(), 1);

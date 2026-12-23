@@ -128,7 +128,6 @@ The numbers are names and not an order.
 | 19 | What a rebuild of fences keeps: the replaced lineage and the operator's statement | a declared loss that no stamp can close | medium | control records | a new record | **out** until the owner takes the open decision in [control plane](control-plane.md) |
 | 26 | Evidence of kept counts in the entry of an erase | the totals with `keeps_erased` of a fork stay too low for ever where the purge emptied the images, or a compaction left the row out, before the fork recorded the erase | medium: about 170 bytes for each erased row with one plain total | erase ledger, erasure job, mask records of forks | an optional field under a feature name, but an erase recorded before it never gets the evidence | **out**: it is one line for each erased row with its place in clear, where the entry holds only keyed digests, and it outlives the deadline of the erase. `keeps_erased` stays the lower bound that `spec/index.allium` states |
 | 27 | The version since which a table outside `app` and `sys` has each column and type | `SELECT *` at an older cut shows a column that a later write added; typed tables take theirs from the definition | medium: one entry for each change of a column's type | table catalog pages (`SchemaPage`), flush, merge, restore, fork | an optional field under a feature name; the columns that exist then have no version and stay as they are | **out**: it only adds, so it needs no reset |
-| 33 | The embedded engine drops the key of an erased row once no retained cut needs it | the key stays in clear, so an erase that reached a row stays pending for ever | medium: the reclaim of `rtdb-typed-memory`, its snapshot reader, tests | Bijection, for the keys that it keeps itself; [below](#the-key-of-an-erased-row-in-the-embedded-engine) | none: the snapshot keeps its form | **in, waits for the owner**. It needs no reset, so it can also come later |
 | 36 | The keyring in the derived codec (`rtdb-keys`, `keyring/format.rs`, format 3) | its reader and writer are written by hand and not proved. All its lists count with four bytes and its names with two, where the derive writes eight | medium | every read of protected data | both forms for ever, because a keyring that nobody can read is lost data | **out**: a proof of the form that stands gives the same and changes no byte |
 | 37 | The blocks of a bound in the derived codec (`rtdb-typed`, `bound/ledger.rs`) | its numbers have the least significant byte first and its list has no count, so the derive cannot write it | small | bounds of typed tables | a new version byte | **in only with another change of that row**: nothing is wrong with it |
 | 38 | The ledger of held votes in the derived codec (`VoteLedger`, `rtdb-log`, `held_votes.rs`) | a loop written by hand reads it, and no proof says that it has one form. The number of sets would stand in front, and the length of the votes gets eight bytes | small | the takeover of an open segment, which reads it as a hint | an old ledger reads as none | **in only if the break happens anyway** |
@@ -186,39 +185,6 @@ With them go the partials in `text_epochs.rs`, `text_sample.rs`, `OwnerPartial` 
 A `PlaceEpochs` without source records comes only from a stored owner partial or a stored `TextSamplePublished`, and nothing in production writes either, so its sources can become a plain field.
 A restored image keeps its sources and loses only its clock.
 `unbacked`, `retire_unbacked` and `with_restored_successor` serve that case and stay.
-
-### The key of an erased row in the embedded engine
-
-This is about row 33. Today `rtdb-typed-memory` purges the content of an erased row and keeps its key, so an erase that reached a row is answered as pending.
-All of this comes from reading, and nothing of it is built.
-
-The history has a floor: the oldest cut that can still be read.
-A cursor with a live pin, a keyed reaction and an open fork hold it back, and the owner raises it with `reclaim`.
-No retry holds it back: a receipt compares a digest of the request and keeps no key.
-
-| Where the key stands | Who still needs it | Until when |
-|---|---|---|
-| The row map of each cut, with the indexes by unit, by version and by place beside it | A read needs the entry only to know that an older slice was ended. A row without a visible slice reads the same without an entry. A guard, a witness or a feed takes its evidence from the entry of the commit and not from here | the floor has passed the last change of that row |
-| `ErasedAddresses` in the entry of the commit that erased | an `Unchanged` guard and a witness from before the erase, a feed that has to say that a row is gone, a reaction | the floor has reached that commit. No cursor below the floor is served |
-| `StoredChange` in the feed of the commits that wrote, ended or erased the row | a feed with a cursor before that commit | the same |
-
-The last two go with their entry already when the floor passes it. The entry at the floor itself stays, although nobody is served its changes any more.
-Only the row map keeps the key for ever.
-
-**Recommendation: drop the key, without a secret.**
-
-- When the floor rises, take out of every retained cut each row that lost a version to an erase, has no visible slice, and has no change above the floor. Its entries in the three indexes go with it. In the entry at the floor, empty the feed, the images and the erased addresses.
-- A row that was written again under another unit keeps its entry, because the standing row states the same key.
-- The erase settles when its commit is at or below the floor and no such row is left. The receipt is dated then and not at the purge: the later of the time of the purge and the newest time that the engine has seen. The snapshot already has a field for that time.
-- The snapshot keeps its form: it has fewer rows and an entry with empty lists. A snapshot from before is cleaned when it is read.
-- An open fork holds back the floor of its parent, so an erase there settles after the fork has settled it and is gone, or its own floor has passed it. A pin that never lapses would keep an erase pending.
-
-To settle before it is built: whether the reader of a snapshot accepts an entry with empty lists at the floor, and whether a delete that was answered as "over an erased image" may change its answer once the row is gone.
-
-**Bijection** keeps copies of its own, which this doesn't reach. Its log is replaced together with the checkpoint, and the new one holds only later decisions, so older records with the key leave with the next checkpoint after the erase. The old file is unlinked and not overwritten.
-Its checkpoint raises the floor with `reclaim`. The deadlines and the scheduler edits of its frames name rows by key, and whether an erase takes them out is not checked.
-
-**The fallback** is a digest in place of the key. It needs a new snapshot format, and first a secret that is kept somewhere else: the engine's own token key stands in clear in the same checkpoint file, so whoever has the file can test a guessed e-mail address against a digest under it.
 
 ## The order
 

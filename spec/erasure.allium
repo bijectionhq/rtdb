@@ -1654,8 +1654,17 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The embedded decision closes the same digests for every family member before acknowledgement.
 -- Embedded purge rewrites retained snapshots, change images and derived sections while preserving uncovered history and erased-version tombstones.
 -- Its receipt settles after every reached member has purged or released its copies and uses the common receipt projection and wire codec.
--- A key of a row is erased content, and the embedded engine keeps it. So an erase that reached a version of a row, in the issuer or in a member that is still open, stays pending with its mask acknowledged, also past its legal deadline.
--- No job is stuck then: the content is gone, nothing more runs, and only a later build that takes the key away can settle the erase.
+-- A key of a row is erased content too, and the embedded engine keeps it while it still tells of the erase: in the row history of each retained cut, and in the feed and the erased addresses of the commit that erased the row.
+-- So an erase that reached a version of a row stays pending with its mask acknowledged, also past its legal deadline, until the retained floor of the issuer, and of each reached member that is still open, has reached the commit that erased the row there.
+-- The floor tells a commit that erased rows to nobody any more: its feed and its erased addresses go, a cursor inside it has expired, and a cursor at its end goes on.
+-- With it go the rows that show no image and have no later change, in every retained cut, and their entries by unit, by version, by place and by expiry. The erase is dated at the newest time the engine had seen then.
+-- The host has to call reclaim, and no further commit is needed.
+-- What holds the floor below the erase, or keeps its commit told: a pin, an open fork of the database from before the erase, and a keyed reaction whose lane has not read past it. A keyed reaction without a list of places counts from its enrollment.
+-- A host that raises the floor only by an age of history, and not at a checkpoint, leaves the erase pending for that age.
+-- Known limit: a fork or a pin that lives long delays the purge for as long. The erase settles at the first reclaim after it ends.
+-- The answer purged is about the memory of the engine, and it is not final before the files are clean. An older checkpoint, with the log after it, brings the key back, and the engine that opens it answers pending again.
+-- So the host stores a checkpoint after that answer, removes the older checkpoints and every log record from before it, and only then counts the erase as purged.
+-- A row that is written again under another unit states its key again, and so do a deadline and a delete that name the key later. Such a key belongs to the later write.
 -- An erase that reached only samples of instant series, or nothing, keeps no key and settles.
 -- Volatile copies report deletion without a pool seal.
 -- A hosted receipt covers stored copies only. RTDB.Erase.PlaintextPlaces names the places in a running process and which of them have a bound.

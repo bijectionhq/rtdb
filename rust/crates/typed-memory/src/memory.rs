@@ -57,6 +57,7 @@ pub use snapshot::MaterializedSnapshot;
 mod ancestry;
 mod deadlines;
 mod decided;
+mod ended_rows;
 mod epochs;
 mod erase_turn;
 mod place_census;
@@ -606,6 +607,11 @@ impl RowMap {
         }
     }
 
+    fn remove(&mut self, key: &[u8]) -> Option<EventList> {
+        if let Some(points) = &mut self.1 { points.remove(key); }
+        self.0.remove(key)
+    }
+
     fn purge(&mut self, key: &[u8], index: usize) {
         if let Some(mut events) = self.get(key).cloned() {
             events.purge(index);
@@ -630,7 +636,7 @@ struct Table {
     rows: RowMap,
     // Candidate rows by unit digest, in the same key order as the durable member index.
     unit_keys: imbl::OrdSet<Vec<u8>>,
-    // Retained row keys only add places. Fork filtering and snapshot restore rebuild this directory.
+    // The places of the rows. Fork filtering and snapshot restore rebuild this directory.
     place_directory: imbl::OrdMap<Vec<u8>, Vec<u8>>,
     // Row key of every recorded event version so witness admission and purge stay O(log rows).
     version_keys: imbl::OrdMap<VersionId, (Vec<u8>, usize)>,
@@ -659,6 +665,19 @@ impl Table {
 
     fn places(&self) -> impl Iterator<Item = &[u8]> {
         self.place_directory.values().map(Vec::as_slice)
+    }
+
+    /// Purges one version of the row at `key`, and the entries that found the row by its units.
+    fn purge(&mut self, key: &[u8], index: usize) {
+        let Some(events) = self.rows.get(key) else { return };
+        let units = events[index].units().cloned().unwrap_or_default();
+        self.rows.purge(key, index);
+        let Some(events) = self.rows.get(key) else { return };
+        for unit in units {
+            if !events.iter().any(|event| event.units().is_some_and(|held| held.contains(&unit))) {
+                self.unit_keys.remove(&rtdb_typed::seek::units_key(&unit, key));
+            }
+        }
     }
 
     fn event_by_version(&self, version: &VersionId) -> Option<&Event> {
@@ -1192,7 +1211,14 @@ impl MemoryDatabase {
             child.fault_hook = self.fault_hook.clone();
         }
         let erased = family.closed_units(DatabaseId(id));
-        if !erased.is_empty() { child.purge_payloads(&erased); }
+        if !erased.is_empty() {
+            child.purge_payloads(&erased);
+            // No reader of the child has a cursor before its birth, so nothing there has to name an erased row.
+            for at in ended_rows::EndedRows::at_floor(&child.history).drop_from(&mut child.history) {
+                if let Some(member) = &child.member { member.remember(at, &child.history[&at]); }
+            }
+            child.state = Arc::clone(&child.history[&child.head].state);
+        }
         self.retention.fork(at, &mut child.retention);
         Ok(child)
     }
@@ -1372,6 +1398,12 @@ impl MemoryDatabase {
         rtdb_typed::changes::expired_by_version(after, self.retention.floor)
     }
 
+    /// Whether `cursor` stands inside the commit at the floor and that commit is told to nobody any more. The cut stays, so a
+    /// follower that is done with the commit goes on.
+    fn is_told_no_more(&self, cursor: ChangeCursor) -> bool {
+        cursor.ordinal().is_some() && cursor.version().0 == self.retention.floor && self.history[&self.retention.floor].feed.is_empty()
+    }
+
     /// The end of a feed at `cursor`, which can go on from `floor`.
     fn expired_feed(&self, cursor: ChangeCursor, floor: u64) -> ExpiredFeed {
         let floor = rtdb_typed::changes::floor_after(cursor.version().0, cursor.ordinal().is_some(), floor);
@@ -1533,7 +1565,7 @@ impl MemoryDatabase {
         self.check_fault("changes")?;
         self.require_live()?;
         let after = cursor.version().0;
-        if self.is_feed_expired(after) {
+        if self.is_feed_expired(after) || self.is_told_no_more(cursor) {
             return Ok(Changes::Expired(self.expired_feed(cursor, self.retention.floor)));
         }
         if after > self.head { return Err(basis_ahead()); }

@@ -360,6 +360,15 @@ impl MemoryDatabase {
         Ok(true)
     }
 
+    /// The earliest instant at which an armed deadline falls due at the head, or none if none is armed. A deadline of an erased
+    /// row does not count, and neither does one that has fired. The caller wakes then and calls [`Self::fire_due_deadlines`].
+    pub fn next_deadline(&self) -> Result<Option<Timestamp>> {
+        self.require_live()?;
+        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
+        Ok(self.state.deadlines.iter().filter(|(row, _)| !self.state.deadline_row_erased(row, &erased))
+            .flat_map(|(_, slots)| slots.armed().map(|(_, armed)| Timestamp(armed.at_micros))).min())
+    }
+
     /// The fired, unclaimed slots at the head in hosted fired-key order, after the exclusive continuation.
     /// A zero limit selects the hosted default; past the hosted bound the page is refused
     /// ([`rtdb_typed::request_limit::admitted_limit`], the same rule the adapter decodes the page by).
@@ -418,17 +427,20 @@ impl MemoryDatabase {
 }
 
 impl State {
-    pub(super) fn reaction_history_after(&self) -> Option<Version> {
+    pub(super) fn reaction_history_after(&self) -> Option<Version> { self.reaction_frontier().map(ChangeCursor::version) }
+
+    /// The oldest cursor that a keyed reaction still has to read from.
+    pub(super) fn reaction_frontier(&self) -> Option<ChangeCursor> {
         use rtdb_value::place::Selector;
 
         self.reactions.enrollments().filter_map(|enrollment| {
             enrollment.interest.keyed()?;
-            let initial = self.reaction_lane_origin.initial_after(Version(enrollment.enrolled_at.0.saturating_sub(1)));
+            let initial = ChangeCursor::Commit(self.reaction_lane_origin.initial_after(Version(enrollment.enrolled_at.0.saturating_sub(1))));
             match &enrollment.interest.members {
                 Some(Selector::Places(places)) => places.iter().map(|place| {
                     let address = ReactionAddress::new(enrollment.interest.table.table_ref(), place, enrollment.interest.id);
                     address.and_then(|address| self.reaction_progress.get(&address))
-                        .map_or(initial, |partition| partition.retained_after().version())
+                        .map_or(initial, LaneProgress::retained_after)
                 }).min(),
                 Some(Selector::Family(_)) | None => Some(initial),
             }

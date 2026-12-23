@@ -372,6 +372,22 @@ The ledgers are charged to the memory of the whole node and not to the database'
 A node that has no room left serves the reads and holds the ledgers beyond its budget, and the count of growing ledgers says so.
 Nothing shortens a ledger unless `eraseRetirement` is set.
 
+## The key of an erased row in the embedded engine
+
+`rtdb-typed-memory` takes the content of an erased row at once and keeps its key until the retained floor reaches the commit of the erase.
+The erase is pending until then, and `reclaim` settles it without a further commit (`memory/ended_rows.rs`, spec/erasure.allium, embedded purge).
+The other way was to answer purged at once and to put a stand-in without the key into each retained cut. It was not taken:
+
+- The key spells the place and the id, and both can name a person. So a stand-in can only name the position and the table.
+- A read at an old cut would answer the same as today.
+- A cursor below the erase would get `ErasedAddress` for each event of the row. Every reader of the table would then read the table again, whatever place he follows, and a reader of labels would lose his feed.
+- No keyed lane could claim such an event. Either each lane of the table loses its history, or the event keeps a digest of the key, and with it the receipts that hosts hold. The secret for the digest stands in clear in the same checkpoint, so whoever has the file can test a guessed key.
+- Each `Unchanged` guard of the table from before the erase would be refused once.
+- The digests need a new form of the snapshot.
+
+The price of the floor is time: a fork, a pin or a reaction lane that stays below the erase delays the purge until it moves on or ends.
+Bijection's embedded store reclaims to its head at each checkpoint, and an erase asks for a checkpoint, so its long history window does not count there.
+
 ## An erase of more rows than one record names
 
 No append carries more than 4 MiB of a record after compression, and an erase names every version it ends.
