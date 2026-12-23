@@ -10,7 +10,7 @@ use rtdb_lineage::{lineage, lineage::lineage};
 use rtdb_catalog::proto::publication;
 use rtdb_value::object::published_object_key;
 use rtdb_catalog::CatalogTrie;
-use rtdb_fold_persisted::catalog::{BoundedCatalog, database_id};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, TableTries, database_id}, persisted::HeldVersions};
 use rtdb_catalog::NoSuccessors;
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::{erasure::{EraseMark, ErasedSubjects, dependency}, temporal::time_map::receipts_table};
@@ -27,7 +27,7 @@ use {
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
-use super::{ErasureIncident, PrimarySuccessors, content::FileContent, data_key};
+use super::{ErasureIncident, PrimarySuccessors, content::FileContent, data_key, retractions::ViewVersions};
 use crate::{ErasureStorage, progress::EraseEvidence};
 use super::super::collection;
 
@@ -430,6 +430,10 @@ pub(super) struct SegmentPages<'a> {
     closed_units: &'a [[u8; 32]],
     dependencies: ReceiptDependencies,
     located: Mutex<BTreeMap<(SourceCut, TableRef, ObjectKey), BTreeSet<u32>>>,
+    /// The versions found by unit in each data view, by its metadata.
+    held: Mutex<BTreeMap<(SourceCut, TableRef, ObjectKey), Option<Arc<HeldVersions>>>>,
+    /// The versions without an image in each data view, by its metadata.
+    emptied: Mutex<BTreeMap<(SourceCut, TableRef, ObjectKey), Arc<HeldVersions>>>,
 }
 
 impl<'a> SegmentPages<'a> {
@@ -440,6 +444,8 @@ impl<'a> SegmentPages<'a> {
             buffers: storage.unshared_buffers(storage.options().buffer_bytes),
             closed_units,
             located: Mutex::default(),
+            held: Mutex::default(),
+            emptied: Mutex::default(),
         }
     }
 
@@ -451,11 +457,48 @@ impl<'a> SegmentPages<'a> {
     pub(super) async fn held_versions(
         &self, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug, file: &publication::File, trie: &CatalogTrie,
         source: SourceCut, undone: bool,
-    ) -> Result<Option<rtdb_fold_persisted::persisted::HeldVersions>> {
+    ) -> Result<Option<Arc<HeldVersions>>> {
         if !undone && !self.dependencies.may_hold(table, file, self.closed_units)? { return Ok(None); }
+        let view = (source, table.clone(), trie.metadata_key());
+        if let Some(found) = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&view).cloned() { return Ok(found); }
         let content = FileContent::new(&self.buffers, &self.storage.options().memory, slug, trie, table);
         let found = self.dependencies.held_versions(&content, table, self.closed_units, source).await?;
-        Ok((!found.versions.is_empty()).then_some(found))
+        let found = (!found.versions.is_empty()).then(|| Arc::new(found));
+        self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(view, found.clone());
+        Ok(found)
+    }
+
+    /// The versions that an index section of this view of `table` must not name although no ledger entry says so: those that
+    /// a closed unit finds in its files, and those that an earlier attempt or erase left there without an image, which no
+    /// unit finds again.
+    pub(super) async fn view_versions(
+        &self, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug, tries: &TableTries, sources: &SourceCuts,
+        undone: &BTreeSet<ObjectName>,
+    ) -> Result<ViewVersions> {
+        let mut view = ViewVersions::default();
+        if self.closed_units.is_empty() || tries.files().iter().all(|file| file.descriptor.sections.is_empty()) { return Ok(view); }
+        for file in tries.files() {
+            if data_key(&file.descriptor)?.is_none() { continue; }
+            let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
+            let undone = undone.contains(&file.meta.object.name);
+            if let Some(held) = self.held_versions(table, slug, &file.descriptor, &trie, source, undone).await? {
+                view.add(source, file.capped_at, held);
+            }
+            if !may_hold_emptied(&file.descriptor, self.closed_units)? { continue; }
+            let key = (source, table.clone(), trie.metadata_key());
+            let known = self.emptied.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key).cloned();
+            let emptied = match known {
+                Some(emptied) => emptied,
+                None => {
+                    let content = FileContent::new(&self.buffers, &self.storage.options().memory, slug, &trie, table);
+                    let emptied = Arc::new(content.emptied_versions().await?);
+                    self.emptied.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(key, Arc::clone(&emptied));
+                    emptied
+                }
+            };
+            view.add(source, file.capped_at, emptied);
+        }
+        Ok(view)
     }
 }
 
@@ -553,6 +596,11 @@ pub(super) fn may_hold_attachment_versions(table: &TableRef, file: &publication:
         return Ok(false);
     }
     file.require_held_unit_evidence(table)?;
+    file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
+}
+
+/// Whether an erase that closes `closed_units` can have emptied a row of `file`. The filter of a file outlives its rows.
+pub(super) fn may_hold_emptied(file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
     file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
 }
 

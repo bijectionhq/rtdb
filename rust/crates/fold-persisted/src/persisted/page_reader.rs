@@ -1623,6 +1623,10 @@ pub struct HeldVersions {
 }
 
 impl HeldVersions {
+    fn none(memory: &Arc<MemoryBudget>) -> Result<Self> {
+        Ok(Self { versions: BTreeMap::new(), pages: 0, _memory: memory.reserve(0)?, _absorbed: Vec::new() })
+    }
+
     /// Adds the versions of `other` that `keep` admits, with the charge it holds for them.
     pub fn absorb(&mut self, other: Self, keep: impl Fn(&rtdb_fold_core::erasure::EraseMark) -> bool) {
         self.pages += other.pages;
@@ -1645,14 +1649,60 @@ pub async fn held_versions_of(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, _slug: &TableSlug, trie: &CatalogTrie,
     table: &rtdb_value::id::TableRef, units: &[[u8; 32]],
 ) -> Result<HeldVersions> {
-    use rtdb_fold_core::erasure::EraseMark;
-
-    let mut found = HeldVersions { versions: BTreeMap::new(), pages: 0, _memory: memory.reserve(0)?, _absorbed: Vec::new() };
-    if units.is_empty() { return Ok(found); }
+    if units.is_empty() { return HeldVersions::none(memory); }
     let wanted: BTreeSet<_> = units.iter().collect();
     let posting = rtdb_typed::seek::is_units(table) && !rtdb_typed::seek::is_held_units(table);
     let selected: &[&str] = if posting { &[rtdb_typed::model::ID] } else { rtdb_typed::erase::unit_columns(table) };
     let columns: Vec<_> = selected.iter().map(|column| (*column).to_owned()).collect();
+    let skips = |file: &PageReader, page: usize| {
+        !posting && matches!((file.zone_map(page), file.zone_map_salt()),
+            (Some(zm), Some(salt)) if !zm.may_contain_any_erasure_unit(salt, units))
+    };
+    versions_where(storage, memory, trie, &columns, skips, |events, row| {
+        let event = events.borrow_event(row)?;
+        if posting {
+            Ok(rtdb_catalog::posting_unit_of(table, &event, memory)?.is_some_and(|unit| wanted.contains(&unit.0)))
+        } else {
+            Ok(rtdb_catalog::erasure_units_of(table, &event, memory)?.iter().any(|unit| wanted.contains(&unit.0)))
+        }
+    }).await
+}
+
+/// The versions of this physical file that hold no image: each delete, each erase and each redacted assertion, whoever
+/// left it. An index section names only versions that a put wrote, so one that names a version found here outlived its row.
+///
+/// A page whose leaves count as many ids as rows holds puts alone and is skipped. Where the metadata does not open, every
+/// page is read.
+#[doc(hidden)]
+pub async fn emptied_versions_of(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, trie: &CatalogTrie,
+) -> Result<HeldVersions> {
+    let mut puts_alone = BTreeMap::<usize, bool>::new();
+    match read_metadata(storage, trie.metadata_key(), Some(trie), memory).await {
+        Ok(metadata) => for node in metadata.file.nodes() {
+            let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
+            let stats = columns.statistics()?;
+            let count = |name| stats.root_column(name).and_then(|column| column.count());
+            let whole = count("_id").is_some_and(|ids| count("_system_from") == Some(ids));
+            *puts_alone.entry(*data_page_index).or_insert(true) &= whole;
+        },
+        Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => {}
+        Err(error) => return Err(error),
+    }
+    versions_where(
+        storage, memory, trie, &[], |_, page| puts_alone.get(&page).copied().unwrap_or(false),
+        |events, row| Ok(events.header(row)?.op != EventOp::Put),
+    ).await
+}
+
+/// The versions of this physical file that `chosen` admits, read from each page that opens and that `skips` leaves.
+async fn versions_where(
+    storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, trie: &CatalogTrie, columns: &[String],
+    skips: impl Fn(&PageReader, usize) -> bool, chosen: impl Fn(&EventBatch, usize) -> Result<bool>,
+) -> Result<HeldVersions> {
+    use rtdb_fold_core::erasure::EraseMark;
+
+    let mut found = HeldVersions::none(memory)?;
     let mut file = PageReader::for_trie(storage, trie)?;
     let parquet = match file.is_parquet_data(memory).await {
         Ok(value) => value,
@@ -1677,29 +1727,19 @@ pub async fn held_versions_of(
         Err(error) => return Err(error),
     } };
     for page in 0..count {
-        if !posting && let (Some(zm), Some(salt)) = (file.zone_map(page), file.zone_map_salt()) {
-            if !zm.may_contain_any_erasure_unit(salt, units) {
-                continue;
-            }
-        }
+        if skips(&file, page) { continue; }
         found.pages += 1;
         let (batch, _charge) = if let Some((events, _)) = &mut cold {
-            events.read_event_page_reserved(page, &columns, memory)?
-        } else { match file.decode_event_page_uncached(page, memory, DataProjection::PutColumns(&columns), true).await {
+            events.read_event_page_reserved(page, columns, memory)?
+        } else { match file.decode_event_page_uncached(page, memory, DataProjection::PutColumns(columns), true).await {
             Ok(decoded) => decoded,
             Err(error) if error.code == rtdb_blob::error::UNIT_UNREADABLE => continue,
             Err(error) => return Err(error),
         } };
         let events = EventBatch::new(batch)?;
         for row in 0..events.len() {
-            let event = events.borrow_event(row)?;
-            let carries = if posting {
-                rtdb_catalog::posting_unit_of(table, &event, memory)?.is_some_and(|unit| wanted.contains(&unit.0))
-            } else {
-                rtdb_catalog::erasure_units_of(table, &event, memory)?.iter().any(|unit| wanted.contains(&unit.0))
-            };
-            if carries {
-                let header = event.header();
+            if chosen(&events, row)? {
+                let header = events.header(row)?;
                 let charge = Arc::get_mut(&mut found._memory)
                     .ok_or_else(|| invalid(crate::errors::PAGE_METADATA, "An erase selection shares its charge before it is whole"))?;
                 charge.grow_to(charge.bytes().saturating_add(128))?;

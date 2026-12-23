@@ -548,6 +548,7 @@ impl<'a> EraseSwap<'a> {
                 for table in &tables {
                     let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
                     let tries = catalog.erasure_tries(table).await?;
+                    let retracted = pages.view_versions(table, &slug, &tries, &sources, &undone).await?;
                     let originals = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
                     let stored: BTreeMap<_, _> = originals.files().iter().map(|file| (file.meta.object.name, &file.descriptor)).collect();
                     for original in originals.files() {
@@ -630,6 +631,7 @@ impl<'a> EraseSwap<'a> {
                             }
                         }
                         if data.is_none() && !routed && erased.held(descriptor, &reached)?.is_empty()
+                            && !retracted.named_beside(self.storage.store().as_ref(), descriptor, source).await?
                             && content.index_sections(self.storage.store().as_ref(), table, descriptor, source, file_subjects).await? == Read::Clean
                         {
                             continue;
@@ -653,7 +655,7 @@ impl<'a> EraseSwap<'a> {
                             overlay: &overlay, reached: &reached_pages, table, seed, follows: &follows,
                         };
                         written.push(patcher.patch_file(
-                            &site, file_subjects, source, &routers, sealing.as_ref(), (issuer, erased.position), &mut leaves,
+                            &site, file_subjects, source, &retracted, &routers, sealing.as_ref(), (issuer, erased.position), &mut leaves,
                         ).await?);
                     }
                 }

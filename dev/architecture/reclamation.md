@@ -312,7 +312,7 @@ Each row names a kind of copy of an erased row, what removes it, and what checks
 | Copy | Removed by | Checked by |
 | --- | --- | --- |
 | Row images, undone versions and attachments | `EraseSwap::erase` over `Patcher::patch_file` | `ContentAudit::data_file` |
-| Index sections, backfills and router sections | The same patch, and `retired_router_sections` | `ContentAudit::index_sections` |
+| Index sections, backfills and router sections | The same patch, and `retired_router_sections` | `ContentAudit::index_sections` by name, and `ContentAudit::named_without_image`, which asks the stored rows and no ledger entry |
 | Statistics, Bloom filters and zone maps | A replaced metadata object, whose old one is punctured | The audit, with `value_bearing` for a catalog record |
 | Sketches | `erase_sketch_pages` | The audit |
 | Recorded answers | `close_scope` through `purge_matching` | `ScopeClosed` |

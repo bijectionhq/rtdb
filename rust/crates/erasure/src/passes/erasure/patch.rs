@@ -18,7 +18,7 @@ use {rtdb_value::{error::Result, id::{StatsSeed, TableRef}, timestamp::Timestamp
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ErasureIncident, corrupt, sealed_object, swap::successors_over, unsealed};
+use super::{ErasureIncident, corrupt, retractions::ViewVersions, sealed_object, swap::successors_over, unsealed};
 use crate::ErasureStorage;
 use rtdb_erase_ledger::erase_ledger;
 
@@ -235,10 +235,12 @@ impl<'a> Patcher<'a> {
 
     /// Writes the patch of `site` under `sealing`: each reached page leaf `leaves` does not already hold, re-encoded
     /// with every version of a subject ordered at or below its erase replaced by an erase slot, into one page patch, and the file's
-    /// metadata rebuilt over every patched page, under a fresh name, with the metadata patch naming it. `leaves` takes
+    /// metadata rebuilt over every patched page, under a fresh name, with the metadata patch naming it. An index section
+    /// loses the entries of the subjects and of the versions that `retracted` found in the view. `leaves` takes
     /// each page leaf this writes.
     pub(super) async fn patch_file(
-        &self, site: &FileView<'_>, subjects: &ErasedSubjects, source: super::plan::SourceCut, routers: &BTreeSet<[u8; 32]>,
+        &self, site: &FileView<'_>, subjects: &ErasedSubjects, source: super::plan::SourceCut, retracted: &ViewVersions,
+        routers: &BTreeSet<[u8; 32]>,
         sealing: &UnitStore, (issuer, position): (Uuid, u64),
         leaves: &mut BTreeMap<(ObjectKey, u32), (super::plan::SourceCut, Vec<Value>, [u8; 32], PatchPage)>,
     ) -> Result<WrittenPatch> {
@@ -378,6 +380,7 @@ impl<'a> Patcher<'a> {
             let section = rtdb_index::section::Section::decode(&bytes)?;
             let kept = section.retaining(|entry| {
                 subjects.slot(site.table, rtdb_value::id::Iid(entry.version.iid), Timestamp(entry.version.system_from), entry.version.version, entry.version.ordinal).is_none()
+                    && !retracted.names(source, &entry.version)
             });
             if kept.entries().len() == section.entries().len() {
                 sections.push(held.clone());

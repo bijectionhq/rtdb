@@ -130,6 +130,8 @@ class ReclamationShellTests(ShellCase):
              "&& content.index_sections(self.storage.store().as_ref(), table, descriptor, source, file_subjects).await? == Read::Clean",
              ("",)),
             ("a clean data view does not skip independent section evidence",
+             "&& !retracted.named_beside(self.storage.store().as_ref(), descriptor, source).await?", ("",)),
+            ("a clean data view does not skip independent section evidence",
              "if let Some(previous) = seen_metadata.get(&metadata) {",
              ("if let Some(previous) = seen_metadata.get(&view) {",)),
             ("the rewrite uses the retained file source before locating and patching exact matches",

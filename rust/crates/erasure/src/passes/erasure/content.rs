@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_catalog::CatalogTrie;
-use rtdb_fold_persisted::persisted::{ErasedPages, HeldVersions, erased_pages_of, held_versions_of};
+use rtdb_fold_persisted::persisted::{ErasedPages, HeldVersions, emptied_versions_of, erased_pages_of, held_versions_of};
 use rtdb_format::table_keys::TableSlug;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{FaultKind, Kind, Result}, id::TableRef};
@@ -32,6 +32,10 @@ impl<'a> FileContent<'a> {
 
     pub(super) async fn held_versions(&self, units: &[[u8; 32]]) -> Result<HeldVersions> {
         held_versions_of(self.buffers, self.memory, self.slug, self.trie, self.table, units).await
+    }
+
+    pub(super) async fn emptied_versions(&self) -> Result<HeldVersions> {
+        emptied_versions_of(self.buffers, self.memory, self.trie).await
     }
 
     pub(super) async fn locate(&self, subjects: &ErasedSubjects) -> Result<ErasedPages> {

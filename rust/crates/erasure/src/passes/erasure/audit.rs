@@ -11,6 +11,8 @@ use rtdb_fold_core::erasure::ErasedSubjects;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::keyrings::PublicationKeys;
+use rtdb_fold_persisted::catalog::TableTries;
+use sha2::{Digest, Sha256};
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::Result, id::TableRef}};
 use uuid::Uuid;
 
@@ -18,6 +20,7 @@ use super::{
     SUCCESSOR_CHAIN, condemned_by, corrupt, data_key, data_object, sealed_object,
     content::FileContent,
     patch::{SectionKeys, read_metadata_patch},
+    retractions::ViewVersions,
     plan::{ErasePlan, Erased, Member, RootsRead, SourceCut, SourceCuts, in_subtree},
 };
 use crate::ErasureStorage;
@@ -49,7 +52,7 @@ pub struct EraseAudit {
     /// Sketch pages that still open and may hold an erased value, which no root outside the subtree names.
     pub sketch_pages: usize,
     /// Index sections a database of the subtree reads beside a file that still hold an entry or retraction naming an
-    /// erased version.
+    /// erased version, or a version whose row holds no image in the same view.
     pub index_sections: usize,
     /// Files of an erased table whose catalog record, which no puncture reaches, carries bytes a value derives outside
     /// the file's sealed units: valid-time bounds finer than the catalog's grain, or a search record naming more than its
@@ -248,6 +251,45 @@ impl<'a> ContentAudit<'a> {
         Ok(read)
     }
 
+    /// The files of this view of `table` beside which an index section still names a version whose row holds no image.
+    ///
+    /// It asks the rows as they are stored, and neither the ledger nor a unit: a version that only its unit named, or that a
+    /// restore undid, has no other name once its row was emptied. The files read are those whose unit filter admits a closed
+    /// unit. One that an older merge already dropped has no row left to ask. Each file is recorded clean with the exact
+    /// sections that it was held against, so a view with another section is read again.
+    pub(super) async fn named_without_image(
+        &mut self, store: &UnitStore, table: &TableRef, slug: &TableSlug, tries: &TableTries, sources: &SourceCuts,
+    ) -> Result<BTreeSet<String>> {
+        if self.closed_units.is_empty() || tries.files().iter().all(|file| file.descriptor.sections.is_empty()) { return Ok(BTreeSet::new()); }
+        let mut sections = Sha256::new();
+        for held in tries.files().iter().flat_map(|file| &file.descriptor.sections) {
+            let Some((key, _, _)) = super::sealed_object(held.object.as_ref())? else { continue };
+            sections.update(rtdb_store::sha256(key.as_str().as_bytes()));
+        }
+        let sections = rtdb_value::ordered_hex::hex_bytes(&sections.finalize());
+        let mut emptied = ViewVersions::default();
+        let mut read = Vec::new();
+        for file in tries.files() {
+            if data_key(&file.descriptor)?.is_none() || !super::plan::may_hold_emptied(&file.descriptor, self.closed_units)? { continue; }
+            let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
+            let name = format!("emptied:{}:{sections}", source.audit_name(table, &trie.metadata_key()));
+            if self.known(&name) == Some(Read::Clean) { continue; }
+            if !self.admit() { break; }
+            let found = FileContent::new(&self.buffers, &self.memory, slug, &trie, table).emptied_versions().await?;
+            self.remaining = self.remaining.saturating_sub(found.pages.max(1));
+            emptied.add(source, file.capped_at, Arc::new(found));
+            read.push(name);
+        }
+        let mut naming = BTreeSet::new();
+        for file in tries.files() {
+            if emptied.named_beside(store, &file.descriptor, sources.bind(file.source_catalog)?).await? {
+                naming.insert(file.descriptor.trie_key().to_owned());
+            }
+        }
+        if naming.is_empty() { self.pending.extend(read); }
+        Ok(naming)
+    }
+
     /// Whether `file` was read whole and holds no version at or below `t_e` of a subject of `table`.
     #[cfg(any(test, feature = "test-support"))]
     pub(super) async fn file_clean(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<bool> {
@@ -418,6 +460,8 @@ impl<'a> ErasureAudit<'a> {
                             bearing.insert((table.clone(), descriptor.trie_key().to_owned()));
                         }
                     }
+                    let naming = content.named_without_image(self.storage.store().as_ref(), table, &slug, &tries, &sources).await?;
+                    sectioned.extend(naming.into_iter().map(|trie_key| (table.clone(), trie_key)));
                 }
             }
         }

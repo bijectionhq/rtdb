@@ -7999,6 +7999,50 @@ async fn a_purge_finds_the_version_a_restore_undid_that_no_erase_entry_names() {
     assert!(root.head().catalog().table_catalog().metadata(&adapter_table().table_ref()).unwrap().sketches_dropped.is_some());
 }
 
+/// The versions that the index sections of the adapter table name, over each file that the head reads.
+async fn versions_named_by_sections(cell: &Cell, writer: &WriterCore) -> BTreeSet<u64> {
+    let mut named = BTreeSet::new();
+    for file in writer.head().catalog().erasure_tries(&adapter_table().table_ref()).await.unwrap().files() {
+        for held in &file.descriptor.sections {
+            let name = held.object.as_ref().unwrap().name.clone().unwrap().try_into().unwrap();
+            let key = rtdb_blob::key::ObjectKey::new(rtdb_value::object::published_object_key(name).unwrap()).unwrap();
+            let bytes = cell.units().read_object(&key, rtdb_store::ObjectRead::Whole).await.unwrap();
+            named.extend(rtdb_index::section::Section::decode(&bytes).unwrap().entries().iter().map(|entry| entry.version.version));
+        }
+    }
+    named
+}
+
+/// Unrun. The retraction of a version lies beside the event that ends it. Here that is another file, which carries no unit,
+/// and the restore leaves no entry that names the version.
+#[tokio::test]
+async fn a_purge_takes_the_retraction_of_an_undone_version_out_of_another_file_s_section() {
+    use rtdb_typed::model::{IndexDef, IndexKind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut root = cell.writer(DATABASE, 1).await;
+    let epoch = root.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
+    let kept = submission(&cell, &root, 1, vec![], vec![adapter::Mutation::Define(definition), put_value(b"kept", b"value")]);
+    let kept = submit(&mut root, epoch, kept).await;
+    let undone = submission(&cell, &root, 2, vec![], vec![put_unit(b"undone", b"secret", UNIT)]);
+    let undone = submit(&mut root, epoch, undone).await.basis.position();
+    root.forks().retained_root(None).await.unwrap();
+    let ended = submission(&cell, &root, 3, vec![], vec![delete(b"undone")]);
+    assert!(matches!(submit(&mut root, epoch, ended).await.adapter, Some(Evidence::Applied { .. })));
+    root.forks().retained_root(None).await.unwrap();
+    root.forks().restore_to(kept.system_time).await.unwrap();
+    assert!(versions_named_by_sections(&cell, &root).await.contains(&undone));
+
+    let erase = submission(&cell, &root, 4, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    root.forks().retained_root(None).await.unwrap();
+    purge_newest(&cell, &root).await;
+    assert!(!versions_named_by_sections(&cell, &root).await.contains(&undone), "the retraction's key holds the erased value");
+}
+
 #[tokio::test]
 async fn a_legal_hold_captures_an_undone_descendant_version() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;

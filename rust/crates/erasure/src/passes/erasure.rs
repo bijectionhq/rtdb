@@ -27,6 +27,7 @@ pub(crate) mod patch;
 pub(crate) mod plan;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod retained;
+mod retractions;
 mod swap;
 pub(in crate::passes) mod walks;
 
