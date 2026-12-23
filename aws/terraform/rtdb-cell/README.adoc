@@ -249,21 +249,22 @@ Report the error text. Do not remove the call: a core dump of this process would
 [#_rotate_the_cells_ca]
 === Rotate the cell's CA
 
+[WARNING]
+====
+Read this before the first step. You can bring in a new CA at any time, but today you cannot always shut the old one out.
+A keeper has only the trust anchors. Before it creates a log segment, it checks the evidence of the segment before, and it refuses if that was signed under a CA that is not among them.
+So once the old CA has left the trust anchors, a database whose last segment was signed under it cannot open its next segment and takes no write, even with `retired_ca_pem`.
+Take the old CA out of the trust anchors only after every database has opened a new segment under the new CA, parked databases included.
+RTDB has no command that lists the databases that have not. If you cannot be sure, stop before step 6 and keep both CAs: the certificates of the old one then still connect.
+This changes when Logkeeper takes the same input (`dev/architecture/logkeeper-retired-ca-proposal.md`).
+====
+
 Roots, segment geneses and fork boundaries are signed under the CA of their time, and RTDB checks those signatures each time it opens a database.
 A database whose evidence was signed under a CA that the deployment no longer names does not open.
 So a CA has two uses with two inputs:
 
 * The trust anchors (`identity.ca_trust_pem`, or the CA's own certificate and chain) decide who may connect. A CA among them also certifies evidence of any time.
 * `retired_ca_pem` names the CAs that certify only evidence signed no later than their `retired_at`. Their certificates open no connection.
-
-[WARNING]
-====
-The keepers have only the trust anchors.
-A keeper checks the evidence of the predecessor before it creates a log segment, and refuses it if the predecessor was signed under a CA that is not among them.
-So once the old CA has left the trust anchors, a database whose last segment was signed under it cannot open its next segment and takes no write, even with `retired_ca_pem`.
-Until Logkeeper takes the same input, take the old CA out of the trust anchors only after every database has opened a new segment under the new CA, parked databases included.
-RTDB has no command that lists the databases that have not.
-====
 
 A CA that the module created itself (`identity` is null) cannot be rotated in place: the module holds one CA and its certificate alone, so a replacement has no time at which both are trusted.
 Move such a cell to a supplied `identity` instead. While that change rolls out, processes with the old bundle refuse the certificates of the new CA, so plan an interruption.
@@ -275,7 +276,7 @@ To rotate the CA of a supplied `identity`:
 . Run the `rotate_founder_trust` operation of Control with the old and the new roots in `roots_der`. Do this while Control still has a certificate of the old CA: only a Control that the recorded roots certify can replace them.
 . Set `identity.url`, `identity.function_arn` and `identity.ca_arn` to the new issuer, and apply.
 . Wait until no process has a certificate of the old CA. A certificate lives 24 hours. RTDB processes renew after about 8 hours and keepers after about 16.
-. Read the warning above, and start every stopped keeper once, so that its own entry is signed under the new CA. Then remove the old CA from `identity.ca_trust_pem` and add it to `retired_ca_pem` in the same apply. Set `retired_at` to a time after the last process gave up its old certificate: evidence signed later than `retired_at` is refused. Restart every process again, and give partner cells the same list (`recovery_source.retired_ca_pem`).
+. Read the warning at the top again, and start every stopped keeper once, so that its own entry is signed under the new CA. Then remove the old CA from `identity.ca_trust_pem` and add it to `retired_ca_pem` in the same apply. Set `retired_at` to a time after the last process gave up its old certificate: evidence signed later than `retired_at` is refused. Restart every process again, and give partner cells the same list (`recovery_source.retired_ca_pem`).
 . Run `rotate_founder_trust` with the new roots alone.
 
 RTDB refuses to start with a CA in both places, or with a `retired_at` in the future.

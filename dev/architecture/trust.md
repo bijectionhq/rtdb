@@ -184,7 +184,7 @@ Two sets of anchors decide two questions.
 It accepts a signature under a retired CA only if its stated time is no later than the retirement, so a live signature under a retired CA is refused.
 The stated time is the signer's own, so the bound does not hold against a holder of the retired key who writes an earlier time.
 When no configured CA certifies the signer of refused evidence, the process log names the CA once.
-Keepers judge predecessor evidence under their one bundle, which has no retired set.
+Keepers judge predecessor evidence under their one bundle, which has no retired set ([proposal to Logkeeper](logkeeper-retired-ca-proposal.md)).
 
 ### Store network admission
 

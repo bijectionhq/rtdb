@@ -89,7 +89,8 @@ variable "retired_ca_pem" {
     The former CAs of the cell: the PEM anchors of each and the time it was retired, in RFC 3339 form. RTDB still
     accepts the roots, geneses and fork boundaries that were signed under one of them by then, and accepts none of their
     certificates for a connection. A database that rests on evidence of a CA that is neither here nor among the trust
-    anchors does not open. Remove an entry only when no retained evidence rests on it (README, "Rotate the cell's CA").
+    anchors does not open. The keepers do not read this list: before you move a CA here from the trust anchors, read the
+    warning in the README ("Rotate the cell's CA"), or databases stop taking writes. Remove an entry only when no retained evidence rests on it.
   EOT
   type = list(object({
     pem        = string
