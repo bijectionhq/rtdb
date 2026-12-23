@@ -284,18 +284,6 @@ theorem a_carry_keeps_each_count [DecidableEq Version] (erased : Version → Boo
         exact Bool.noConfusion kept
       simp [List.filter_cons, kept, net, other, later]
 
-/-! ## What a read gets -/
-
-/-- In a read that no missing section refuses, the entries of a version add one while it stands at the cut, and nothing
-otherwise. -/
-theorem a_served_section_holds_each_row_of_its_cut [DecidableEq Version] {generation : Nat}
-    {rows : List (History Version)} {runs : List (Run Version)} (made : ∀ run ∈ runs, Made generation run)
-    (once : (rows.map History.version).Nodup) (later : ∀ row ∈ rows, ∀ edit ∈ row.edits, row.born < edit.written)
-    (whole : (runs.flatMap Run.derives).Perm (rows.flatMap History.entries)) {served : List (Entry Version)}
-    (answer : OrderedPostings.read generation runs = some served) (cut : Nat) (row : History Version) (held : row ∈ rows) :
-    net cut row.version served = if row.life.stands cut then 1 else 0 :=
-  a_standing_row_is_posted_once ⟨once, later, fun run among => a_made_run_is_kept (made run among), whole⟩ answer cut row held
-
 /-- What an activation asks for: where no run lacks the section, no read is refused. -/
 theorem a_covered_index_is_served {generation : Nat} : ∀ runs : List (Run Version),
     (∀ run ∈ runs, SectionStatus.status run.advertised run.lastWritten generation ≠ .missing) →
@@ -307,6 +295,28 @@ theorem a_covered_index_is_served {generation : Nat} : ∀ runs : List (Run Vers
     | missing => exact absurd is (covered run (List.mem_cons_self ..))
     | predates => exact ⟨later, by simp [OrderedPostings.read, is, found]⟩
     | advertised => exact ⟨run.carries ++ later, by simp [OrderedPostings.read, is, found]⟩
+
+/-- Where no input lacks the section, the merge has the sections to join, and its output is made as `Made.carried` says. -/
+theorem a_merge_of_whole_inputs_is_made {generation : Nat} (runs : List (Run Version)) (bound : Option Nat)
+    (made : ∀ run ∈ runs, Made generation run)
+    (whole : ∀ run ∈ runs, SectionStatus.status run.advertised run.lastWritten generation ≠ .missing)
+    (bounded : ∀ last, bound = some last → ∀ entry ∈ runs.flatMap Run.derives, entry.written ≤ last) :
+    ∃ sections, OrderedPostings.read generation runs = some sections ∧
+      Made generation ⟨true, bound, runs.flatMap Run.derives, sections⟩ := by
+  obtain ⟨sections, joined⟩ := a_covered_index_is_served runs whole
+  exact ⟨sections, joined, Made.carried runs bound sections made joined bounded⟩
+
+/-! ## What a read gets -/
+
+/-- In a read that no missing section refuses, the entries of a version add one while it stands at the cut, and nothing
+otherwise. -/
+theorem a_served_section_holds_each_row_of_its_cut [DecidableEq Version] {generation : Nat}
+    {rows : List (History Version)} {runs : List (Run Version)} (made : ∀ run ∈ runs, Made generation run)
+    (once : (rows.map History.version).Nodup) (later : ∀ row ∈ rows, ∀ edit ∈ row.edits, row.born < edit.written)
+    (whole : (runs.flatMap Run.derives).Perm (rows.flatMap History.entries)) {served : List (Entry Version)}
+    (answer : OrderedPostings.read generation runs = some served) (cut : Nat) (row : History Version) (held : row ∈ rows) :
+    net cut row.version served = if row.life.stands cut then 1 else 0 :=
+  a_standing_row_is_posted_once ⟨once, later, fun run among => a_made_run_is_kept (made run among), whole⟩ answer cut row held
 
 /-- `Preparation`: a stage that is still live, a typed evolution without one, or a SQL declaration without one. -/
 inductive Prepared where
@@ -448,6 +458,7 @@ theorem a_backfill_with_an_older_mask_is_refused :
 #print axioms an_admitted_backfill_names_no_erased_version
 #print axioms a_carried_section_names_no_erased_version
 #print axioms a_carry_keeps_each_count
+#print axioms a_merge_of_whole_inputs_is_made
 #print axioms a_served_section_holds_each_row_of_its_cut
 #print axioms a_covered_index_is_served
 #print axioms an_activated_index_is_served

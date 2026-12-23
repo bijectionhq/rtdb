@@ -1921,6 +1921,8 @@ class TransactionShellTests(ShellCase):
              "FileSection::Missing => {\n                missing += 1;", ("FileSection::Missing => {",)),
             ("compaction opens each selected run or discards the partial input before repair",
              "else { continue 'keys };\n", ("else { continue };\n",)),
+            ("compaction opens each selected run or discards the partial input before repair",
+             "if !carry_step::none_lacks(&lacks) { continue; }\n", ("",)),
             ("a segment begun above the cut, or ended before the index's generation, owes no section",
              "segment.span.is_some_and(|(first, _)| u64::try_from(first.tx_id.0).unwrap_or(0) <= cut)\n                && segment.meets_generation(key)",
              ("segment.meets_generation(key)", "segment.span.is_some_and(|(first, _)| u64::try_from(first.tx_id.0).unwrap_or(0) < cut) && segment.meets_generation(key)")),

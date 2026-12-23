@@ -1,4 +1,4 @@
-use crate::production::{carries, keeps_entry};
+use crate::production::{carries, keeps_entry, none_lacks};
 use vstd::prelude::*;
 
 verus! {
@@ -28,6 +28,14 @@ pub fn a_key_is_left_for_a_reason(maintained: bool, masked: bool, closes: bool, 
 pub fn a_kept_entry_names_no_erased_version(erased: bool, closed: bool) {
     let out = keeps_entry(erased, closed);
     if out { assert(!erased); } else { assert(erased || closed); }
+}
+
+/// LAW: one input that lacks the section leaves the key, wherever it stands among the inputs.
+pub fn one_lacking_input_leaves_the_key(lacks: &[bool], at: usize)
+    requires at < lacks@.len(), lacks@[at as int],
+{
+    let out = none_lacks(lacks);
+    assert(!out);
 }
 
 }

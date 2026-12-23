@@ -183,12 +183,13 @@ impl SegmentCompactor {
             ))
             .collect();
         'keys: for key in keys {
+            let lacks: Vec<_> = job.inputs.iter().map(|input| matches!(file_section(input.trie(), &key), FileSection::Missing)).collect();
+            if !carry_step::none_lacks(&lacks) { continue; }
             let mut sections = Vec::with_capacity(job.inputs.len());
             for input in &job.inputs {
                 if cancellation.is_cancelled() { return Err(crate::closed()); }
                 match file_section(input.trie(), &key) {
-                    FileSection::Predates => continue,
-                    FileSection::Missing => continue 'keys,
+                    FileSection::Predates | FileSection::Missing => continue,
                     FileSection::Advertised(objects) => for object in objects {
                         let Some(section) = read_section(&self.store, object, &key, input.cap(), input.trie().owned.as_deref(), &self.memory).await?
                             else { continue 'keys };

@@ -49,6 +49,23 @@ pub fn carries(
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == keeps_entry_spec(erased, closed)))]
 pub fn keeps_entry(erased: bool, closed: bool) -> bool { !(erased || closed) }
 
+/// Whether every input has what the output needs of a key, where `lacks` says of each input that it does not. The output
+/// says that it has the section of all its rows, so one input without it leaves the key to a repair.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (forall|i: int| 0 <= i < lacks@.len() ==> !#[trigger] lacks@[i])))]
+pub fn none_lacks(lacks: &[bool]) -> bool {
+    let mut next: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant next <= lacks@.len(), forall|i: int| 0 <= i < next ==> !#[trigger] lacks@[i],
+        decreases lacks@.len() - next,
+    ))]
+    while next < lacks.len() {
+        if lacks[next] { return false; }
+        next += 1;
+    }
+    true
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -61,5 +78,11 @@ mod tests {
         assert!(!carries(true, false, false, true, 7, None) && !carries(false, true, false, false, 7, None));
         assert!(carries(false, false, false, false, 7, Some(7)) && !carries(false, false, false, false, 7, Some(8)));
         assert!(carries(false, false, false, true, 7, Some(8)));
+    }
+
+    #[test]
+    fn one_input_without_the_section_leaves_the_key() {
+        assert!(none_lacks(&[]) && none_lacks(&[false, false]));
+        assert!(!none_lacks(&[true, false]) && !none_lacks(&[false, true]));
     }
 }
