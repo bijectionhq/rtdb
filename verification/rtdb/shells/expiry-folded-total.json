@@ -62,7 +62,7 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
-        "a record publishes the folded event once under its original logical place": "(?s)Effect::FoldExpired \\{ table, place, projection, events \\} => \\{.*?for event in events.*?split_key\\(&event\\.key\\)\\.is_some_and\\(\\|\\(name, _\\)\\| name == place\\).*?place: place\\.clone\\(\\).*?meta = match &event\\.group \\{\\s*Some\\(group\\) => meta\\.settle_expiry_contribution\\(&identity, &group\\.contribution\\(\\*projection, true\\), cut\\.system_time, floor\\)\\?,\\s*None => meta\\.settle_kept_event\\(&identity, floor\\)\\?,"
+        "a record publishes the folded event once under its original logical place": "(?s)Effect::FoldExpired \\{ table, place, projection, events \\} => \\{.*?for event in events.*?place: place\\.clone\\(\\).*?identity\\.ending\\(cut\\.system_time\\.0\\) != rtdb_index::kept_total::Ending::Expiry.*?split_key\\(&event\\.key\\)\\.is_some_and\\(\\|\\(name, _\\)\\| name == place\\).*?meta = match &event\\.group \\{\\s*Some\\(group\\) => meta\\.settle_expiry_contribution\\(&identity, &group\\.contribution\\(\\*projection, true\\), cut\\.system_time, floor\\)\\?,\\s*None => meta\\.settle_kept_event\\(&identity, floor\\)\\?,"
       }
     },
     {
@@ -127,7 +127,7 @@
         "rust/crates/fold-persisted/src/history/expiry_carries.rs"
       ],
       "require": {
-        "a grouped residue checks original expiry and its admitted projection and place before it settles once": "(?s)if ended_at > at \\|\\| \\(event\\.version\\.system_from, event\\.version\\.version\\) >= \\(ended_at\\.0, event\\.ended_at\\) \\|\\| event\\.unexpired_at\\(ended_at\\.0\\).*?!carry\\.expiry_folded\\(\\).*?self\\.settle_grouped_contribution\\(event, carry, applying, floor, false\\).*?if carry\\.projection\\(\\) != event\\.projection.*?!split_ordered_place\\(carry\\.group\\(\\)\\)\\.is_some_and\\(\\|\\(place, _\\)\\| place == event\\.place\\).*?self\\.settle_kept\\(event, at, floor, \\|section\\|",
+        "a grouped residue checks original expiry and its admitted projection and place before it settles once": "(?s)if ended_at > at \\|\\| event\\.ending\\(ended_at\\.0\\) != Ending::Expiry.*?!carry\\.expiry_folded\\(\\).*?self\\.settle_grouped_contribution\\(event, carry, applying, floor, false\\).*?if carry\\.projection\\(\\) != event\\.projection.*?!split_ordered_place\\(carry\\.group\\(\\)\\)\\.is_some_and\\(\\|\\(place, _\\)\\| place == event\\.place\\).*?self\\.settle_kept\\(event, at, floor, \\|section\\|",
         "a grouped history compacts a whole ordered group strictly below the floor": "(?s)for \\(key, _\\) in self\\.0\\.iter\\(\\)\\.filter\\(\\|\\(\\(_, _, at, live_erase, _\\), _\\)\\| !live_erase && at\\.0 < floor\\) \\{\\s*runs\\.entry\\(\\(key\\.0\\.clone\\(\\), key\\.1\\.clone\\(\\), key\\.4\\)\\)\\.or_default\\(\\)\\.push\\(key\\.clone\\(\\)\\);.*?keys\\.iter\\(\\)\\.map\\(\\|key\\| self\\.0\\.get\\(key\\)\\).*?total\\.add_expiry\\(summary\\).*?self\\.0\\.insert\\(newest, summary\\);",
         "grouped expiry checkpoints preserve signed wide coefficients": "(?s)sums: summary\\.sums\\.iter\\(\\)\\.map\\(\\|sum\\| sum\\.to_be_bytes\\(\\)\\.to_vec\\(\\)\\).*?i256::from_be_bytes\\(sum\\.try_into\\(\\)",
         "a grouped prefix reads admissions only through its pinned cut": "(?s)let through = \\(cut\\.system_time, cut\\.basis\\.version\\(\\)\\);.*?group\\.starts_with\\(prefix\\)\\)\\s*\\.filter\\(\\|\\(\\(_, _, at, _, _\\), _\\)\\| \\*at <= through\\)\\s*\\.try_fold.*?if at\\.0 < valid_until"

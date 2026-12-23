@@ -64,7 +64,7 @@
         "rust/crates/fold-persisted/src/history/expiry_carries.rs"
       ],
       "require": {
-        "grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries": "(?s)\\.filter\\(\\|\\(\\(_, _, at, live_erase, _\\), _\\)\\| !live_erase && at\\.0 < floor\\).*?if \\(event\\.version\\.system_from, event\\.version\\.version\\) >= \\(at\\.system_time\\.0, event\\.ended_at\\) \\|\\| !event\\.unexpired_at\\(at\\.system_time\\.0\\) \\|\\| carry\\.expiry_folded\\(\\).*?self\\.settle_grouped_contribution\\(event, carry, at, floor, true\\)"
+        "grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries": "(?s)\\.filter\\(\\|\\(\\(_, _, at, live_erase, _\\), _\\)\\| !live_erase && at\\.0 < floor\\).*?if event\\.ending\\(at\\.system_time\\.0\\) != Ending::Erase \\|\\| carry\\.expiry_folded\\(\\).*?self\\.settle_grouped_contribution\\(event, carry, at, floor, true\\)"
       }
     }
   ]

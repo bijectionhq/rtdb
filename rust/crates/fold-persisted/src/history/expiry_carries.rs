@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use arrow_buffer::i256;
 use prost::Message;
 use rtdb_index::{
-    kept_total::{KeptContribution, KeptEvent},
+    kept_total::{Ending, KeptContribution, KeptEvent},
     projection::Projection,
     section::{SectionKey, WideSummary},
 };
@@ -222,7 +222,7 @@ impl DbHead {
         &self, event: &KeptEvent, carry: &KeptContribution, ended_at: Timestamp, applying: TimedCut, floor: Timestamp,
     ) -> Result<Self> {
         let at = applying.system_time;
-        if ended_at > at || (event.version.system_from, event.version.version) >= (ended_at.0, event.ended_at) || event.unexpired_at(ended_at.0)
+        if ended_at > at || event.ending(ended_at.0) != Ending::Expiry
             || !carry.expiry_folded()
             || Projection::is_expiry_folded_count(&event.projection)
         {
@@ -237,7 +237,7 @@ impl DbHead {
 
     /// [`Self::settle_erased_contribution`] judged and admitted at `at`, the coordinate the erase applies at (SHARD-v2 V11, R70).
     pub fn settle_erased_contribution_at(&self, event: &KeptEvent, carry: &KeptContribution, at: TimedCut, floor: Timestamp) -> Result<Self> {
-        if (event.version.system_from, event.version.version) >= (at.system_time.0, event.ended_at) || !event.unexpired_at(at.system_time.0) || carry.expiry_folded() {
+        if event.ending(at.system_time.0) != Ending::Erase || carry.expiry_folded() {
             return Err(invalid("A live erase carry must name an unexpired predecessor"));
         }
         self.settle_grouped_contribution(event, carry, at, floor, true)

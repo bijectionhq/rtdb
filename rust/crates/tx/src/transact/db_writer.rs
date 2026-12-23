@@ -827,17 +827,16 @@ fn stage_over(
                         return Err(kept_event_forged("An expiry fold does not carry its projection's contribution"));
                     }
                     let iid = crate::typed::placer::row_iid(base.snapshot().lineage_keys(), &class, &table, &event.key)?;
-                    if iid.0 != event.version.iid || event.deadline > cut.system_time.0
-                        || (event.version.system_from, event.version.version) >= (cut.system_time.0, cut.basis.position())
-                        || !rtdb_value::place::split_key(&event.key).is_some_and(|(name, _)| name == place)
-                    {
-                        return Err(kept_event_forged("An expiry fold names a different place, row, or expiry than its ending permits"));
-                    }
                     let identity = rtdb_index::kept_total::KeptEvent {
                         database: cut.basis.database_id(), ended_at: cut.basis.position(), owner: HOME_OWNER,
                         table: table.clone(), generation, projection: *projection, place: place.clone(),
                         version: event.version, deadline: Some(event.deadline),
                     };
+                    if iid.0 != event.version.iid || identity.ending(cut.system_time.0) != rtdb_index::kept_total::Ending::Expiry
+                        || !rtdb_value::place::split_key(&event.key).is_some_and(|(name, _)| name == place)
+                    {
+                        return Err(kept_event_forged("An expiry fold names a different place, row, or expiry than its ending permits"));
+                    }
                     meta = match &event.group {
                         Some(group) => meta.settle_expiry_contribution(&identity, &group.contribution(*projection, true), cut.system_time, floor)?,
                         None => meta.settle_kept_event(&identity, floor)?,

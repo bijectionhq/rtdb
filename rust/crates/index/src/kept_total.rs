@@ -9,6 +9,8 @@ use super::{encoding::hash_field, projection::{Kind as ProjectionKind, Ordered, 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod coverage;
 pub use coverage::ErasedColumns;
+mod ending;
+pub use ending::Ending;
 
 /// A total projection admitted to survive removal of its contributing row payloads.
 /// Construct this from the table's unit coverage at declaration admission.
@@ -167,6 +169,11 @@ impl KeptEvent {
 
     /// Whether the expiry evidence shows the row unexpired at `time`, the ending cut's: only then does the ending count it.
     pub fn unexpired_at(&self, time: i64) -> bool { self.deadline.is_none_or(|deadline| deadline > time) }
+
+    /// What ends the version at the ending record, whose system time is `time`.
+    pub fn ending(&self, time: i64) -> Ending {
+        ending::ends((self.version.system_from, self.version.version), self.deadline, (time, self.ended_at))
+    }
 }
 
 #[cfg(test)]
@@ -265,6 +272,8 @@ mod tests {
         assert_eq!(hex, "fbfd4b3abaeb37b2498f8c078cd95a06172c8d1f6651e067825d60a031ec9a69");
         assert!(event.unexpired_at(499));
         assert!(!event.unexpired_at(500), "a row whose deadline the ending cut reached is the expiry fold's");
+        assert_eq!(event.ending(499), Ending::Erase);
+        assert_eq!(event.ending(500), Ending::Expiry);
         assert!(KeptEvent { deadline: None, ..event }.unexpired_at(i64::MAX));
     }
 }

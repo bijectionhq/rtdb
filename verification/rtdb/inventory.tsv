@@ -3994,6 +3994,13 @@ verification/verus/deadline_append/laws.rs	-	verus	keep	r-w1-core	What a deadlin
 verification/verus/deadline_append/laws.rs	deadline_append	verus	keep	r-w1-core	What a deadline append does after the keepers or the head answered it (deadline_append)	design	active
 verification/verus/deadline_append/proof.rs	-	verus	keep	r-w1-core	What a deadline append does after the keepers or the head answered it (deadline_append)	design	active
 verification/verus/deadline_append/proof.rs	deadline_append	verus	keep	r-w1-core	What a deadline append does after the keepers or the head answered it (deadline_append)	design	active
+rust/crates/index/src/kept_total/ending.rs	kept_ending	verus	keep	r-w1-core	RTDB.Env kept ending: what ends a counted version at a cut, an erase or its expiry [spec/index.allium; rtdb-index]	design	active
+verification/verus/kept_ending/area.json	-	verus	keep	r-w1-core	RTDB.Env kept ending: what ends a counted version at a cut, an erase or its expiry [spec/index.allium; rtdb-index]	design	active
+verification/verus/kept_ending/area.json	kept_ending	verus	keep	r-w1-core	RTDB.Env kept ending: what ends a counted version at a cut, an erase or its expiry [spec/index.allium; rtdb-index]	design	active
+verification/verus/kept_ending/laws.rs	-	verus	keep	r-w1-core	RTDB.Env kept ending: what ends a counted version at a cut, an erase or its expiry [spec/index.allium; rtdb-index]	design	active
+verification/verus/kept_ending/laws.rs	kept_ending	verus	keep	r-w1-core	RTDB.Env kept ending: what ends a counted version at a cut, an erase or its expiry [spec/index.allium; rtdb-index]	design	active
+verification/verus/kept_ending/proof.rs	-	verus	keep	r-w1-core	RTDB.Env kept ending: what ends a counted version at a cut, an erase or its expiry [spec/index.allium; rtdb-index]	design	active
+verification/verus/kept_ending/proof.rs	kept_ending	verus	keep	r-w1-core	RTDB.Env kept ending: what ends a counted version at a cut, an erase or its expiry [spec/index.allium; rtdb-index]	design	active
 rust/crates/writer/src/pipeline/writer/decisions/member_step.rs	group_member	verus	keep	r-w1-core	The clock, the prepared reads and the record size of one member of a decision group (group_member)	design	active
 verification/verus/group_member/area.json	-	verus	keep	r-w1-core	The clock, the prepared reads and the record size of one member of a decision group (group_member)	design	active
 verification/verus/group_member/area.json	group_member	verus	keep	r-w1-core	The clock, the prepared reads and the record size of one member of a decision group (group_member)	design	active

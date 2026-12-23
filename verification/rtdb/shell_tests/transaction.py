@@ -1417,9 +1417,7 @@ class TransactionShellTests(ShellCase):
             ("a grouped live carry requires its exact event in the record",
              "family::typed::kept_group_of(group, &source.place)", "family::typed::kept_group_of(group, b\"anywhere\")"),
             ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
-             "|| !event.unexpired_at(at.system_time.0) || carry.expiry_folded()", "|| carry.expiry_folded()"),
-            ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
-             "(event.version.system_from, event.version.version) >= (at.system_time.0, event.ended_at)", "event.version.system_from >= at.system_time.0"),
+             "event.ending(at.system_time.0) != Ending::Erase || carry.expiry_folded()", "carry.expiry_folded()"),
             ("grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries",
              ".filter(|((_, _, at, live_erase, _), _)| !live_erase && at.0 < floor)", ".filter(|((_, _, at, _, _), _)| at.0 < floor)"),
         ):
@@ -5222,9 +5220,7 @@ class TransactionShellTests(ShellCase):
         shell = "expiry-folded-total"
         for law, original, replacement in (
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
-             "event.unexpired_at(ended_at.0)", "event.unexpired_at(at.0)"),
-            ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
-             "(event.version.system_from, event.version.version) >= (ended_at.0, event.ended_at)", "event.version.system_from >= ended_at.0"),
+             "event.ending(ended_at.0)", "event.ending(at.0)"),
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",
              "carry.projection() != event.projection", "false"),
             ("a grouped residue checks original expiry and its admitted projection and place before it settles once",

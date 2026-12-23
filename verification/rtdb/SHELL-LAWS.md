@@ -95,6 +95,7 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | Prior law of `cell-ingress` and `authz-read-release` | What enforces it now |
 | --- | --- |
 | The part of `a part's stale definition, erase or restore invalidates at any version` and of `a live invalidation names the earliest commit that caused it, and the judged cut only for the clock` (`derived-read-footprint`) that chooses the cut, and its mutants | Verus `live_verdict` over `judged`. The laws still bind the evidence that reaches it. |
+| The comparisons of a version and a deadline with their ending cut in `a grouped residue checks original expiry and its admitted projection and place before it settles once` (`expiry-folded-total`) and in `grouped live carries settle only unexpired predecessor events and preserve their valid admission boundaries` (`kept-total-erasure`), and two mutants | Verus `kept_ending` over `ends`. The laws still bind each call and the cut that it names. |
 | The part of `ingress requires the witness of every writer-port read` that lists the paths | Verus `ingress_route` over `needs_witness`. `unary_writer_read` takes a `WriterRead`, and the law covers every variant, so a new read of a writer port cannot be left out. The rule still binds the call. |
 | The part of `only allowlisted RPCs may select a home and every selected pool must be in the live certificate` that selects the pool | Verus `ingress_route` over `authorizing_pool`. The rule still binds the path tables and the check of the certificate. |
 

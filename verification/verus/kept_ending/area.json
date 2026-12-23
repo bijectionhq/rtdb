@@ -1,0 +1,52 @@
+{
+  "summary": "What ends a counted row version at a cut: nothing where the version does not precede the cut in system time and then log version, the expiry fold where its deadline passed, and an erase otherwise (ends). A row that expired is never erased later, and a row without a deadline never expires.",
+  "caller_sources": [
+    "rust/crates/index/src/kept_total.rs",
+    "rust/crates/fold-persisted/src/history/expiry_carries.rs",
+    "rust/crates/tx/src/transact/db_writer.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::ending::ends": "rust/crates/index/src/kept_total/ending.rs",
+    "proof::laws::an_expired_row_is_never_erased": "verification/verus/kept_ending/laws.rs",
+    "proof::laws::a_row_without_a_deadline_never_expires": "verification/verus/kept_ending/laws.rs"
+  },
+  "controls": {
+    "a_version_of_the_ending_time_is_later": {
+      "defect": "A version of the same system time and a lower log version is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/ending.rs",
+          "find": "let precedes = version.0 < cut.0 || (version.0 == cut.0 && version.1 < cut.1);",
+          "replace": "let precedes = version.0 < cut.0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/ending.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_expires_a_moment_late": {
+      "defect": "A row whose deadline is the ending cut is counted out by an erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/kept_total/ending.rs",
+          "find": "if at <= cut.0 {",
+          "replace": "if at < cut.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/kept_total/ending.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
