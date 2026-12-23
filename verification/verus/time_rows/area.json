@@ -28,7 +28,7 @@
         {
           "file": "rust/crates/format/src/time_rows.rs",
           "function": "rows_within",
-          "category": "postcondition not satisfied"
+          "category": "unable to prove post-condition of closure"
         }
       ]
     },

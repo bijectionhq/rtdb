@@ -2,6 +2,7 @@
 
 pub mod alp;
 pub mod dod;
+mod packed_bits;
 mod series_pack;
 pub mod basis;
 pub mod bloom;

@@ -1,6 +1,6 @@
 use rtdb_value::{error::{Anomaly, Result}, id::Iid};
 
-use crate::field;
+use crate::{field, packed_bits::PackedBits};
 
 /// Bit positions each IID sets in a page's filter.
 pub const K: usize = 5;
@@ -30,33 +30,33 @@ fn mix(mut value: u64) -> u64 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bloom {
     bits: u32,
-    words: Box<[u64]>,
+    marks: PackedBits,
 }
 
 impl Bloom {
     /// A filter sized for `entries` IIDs at about one percent false positives.
     pub fn with_capacity(entries: usize) -> Self {
         let bits = u32::try_from(entries).unwrap_or(u32::MAX).saturating_mul(BITS_PER_ENTRY).clamp(64, MAX_BITS);
-        Self { bits, words: vec![0; bits.div_ceil(64) as usize].into_boxed_slice() }
+        Self { bits, marks: PackedBits::new(bits as usize) }
     }
 
     pub fn bits(&self) -> u32 { self.bits }
 
     pub fn insert(&mut self, iid: &Iid) {
         for position in value_positions(iid, self.bits) {
-            self.words[(position / 64) as usize] |= 1 << (position % 64);
+            self.marks.mark(position as usize);
         }
     }
 
     pub fn may_contain(&self, iid: &Iid) -> bool {
-        value_positions(iid, self.bits).iter().all(|&position| self.words[(position / 64) as usize] & (1 << (position % 64)) != 0)
+        value_positions(iid, self.bits).iter().all(|&position| self.marks.holds(position as usize))
     }
 
     /// The bit count, then each word, all little-endian.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(4 + 8 * self.words.len());
+        let mut bytes = Vec::with_capacity(4 + 8 * self.marks.words().len());
         bytes.extend_from_slice(&self.bits.to_le_bytes());
-        for word in &self.words { bytes.extend_from_slice(&word.to_le_bytes()); }
+        for word in self.marks.words() { bytes.extend_from_slice(&word.to_le_bytes()); }
         bytes
     }
 
@@ -68,12 +68,10 @@ impl Bloom {
         if !rest.is_empty() || words.len() != bits.div_ceil(64) as usize {
             return Err(invalid("IID filter length does not match its bit count"));
         }
-        let words: Box<[u64]> = words.iter().map(|word| u64::from_le_bytes(*word)).collect();
-        let spare = bits % 64;
-        if spare != 0 && words.last().is_some_and(|last| last >> spare != 0) {
-            return Err(invalid("IID filter sets bits past its bit count"));
-        }
-        Ok(Self { bits, words })
+        let words = words.iter().map(|word| u64::from_le_bytes(*word)).collect();
+        let marks = PackedBits::exact(words, bits as usize)
+            .ok_or_else(|| invalid("IID filter sets bits past its bit count"))?;
+        Ok(Self { bits, marks })
     }
 }
 

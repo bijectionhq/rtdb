@@ -29,6 +29,7 @@ use rtdb_value::{
 };
 use sha2::{Digest, Sha256};
 
+pub use crate::packed_bits::PackedBits;
 use crate::{field, time_rows::rows_within};
 
 use crate::zone_map::{
@@ -114,7 +115,7 @@ pub enum TimeSeriesColumn {
     Float64(Vec<f64>),
     Bytes { offsets: Vec<u32>, data: Vec<u8> },
     Utf8 { offsets: Vec<u32>, data: Vec<u8> },
-    Bool { len: usize, words: Vec<u64> },
+    Bool(PackedBits),
 }
 
 impl TimeSeriesColumn {
@@ -124,7 +125,7 @@ impl TimeSeriesColumn {
             Self::Float64(_) => TimeSeriesValueType::Float64,
             Self::Bytes { .. } => TimeSeriesValueType::Bytes,
             Self::Utf8 { .. } => TimeSeriesValueType::Utf8,
-            Self::Bool { .. } => TimeSeriesValueType::Bool,
+            Self::Bool(_) => TimeSeriesValueType::Bool,
         }
     }
 
@@ -133,7 +134,7 @@ impl TimeSeriesColumn {
             Self::Int64(v) => v.len(),
             Self::Float64(v) => v.len(),
             Self::Bytes { offsets, .. } | Self::Utf8 { offsets, .. } => offsets.len().saturating_sub(1),
-            Self::Bool { len, .. } => *len,
+            Self::Bool(bits) => bits.len(),
         }
     }
 
@@ -175,13 +176,11 @@ impl TimeSeriesColumn {
 
     /// Builds a bitpacked `Bool` column.
     pub fn from_bools(items: &[bool]) -> Self {
-        let mut words = vec![0u64; items.len().div_ceil(64)];
+        let mut bits = PackedBits::new(items.len());
         for (i, &val) in items.iter().enumerate() {
-            if val {
-                words[i >> 6] |= 1u64 << (i & 63);
-            }
+            if val { bits.mark(i); }
         }
-        Self::Bool { len: items.len(), words }
+        Self::Bool(bits)
     }
 
     #[inline]
@@ -203,10 +202,7 @@ impl TimeSeriesColumn {
                 let slice = std::str::from_utf8(&data[start..end]).expect("Utf8 column validated on construction");
                 TimeSeriesValueRef::Utf8(slice)
             }
-            Self::Bool { words, .. } => {
-                let bit = ((words[index >> 6] >> (index & 63)) & 1) != 0;
-                TimeSeriesValueRef::Bool(bit)
-            }
+            Self::Bool(bits) => TimeSeriesValueRef::Bool(bits.holds(index)),
         })
     }
 
@@ -218,7 +214,7 @@ impl TimeSeriesColumn {
             Self::Bytes { offsets, data } | Self::Utf8 { offsets, data } => {
                 offsets.len() * std::mem::size_of::<u32>() + data.len()
             }
-            Self::Bool { words, .. } => words.len() * std::mem::size_of::<u64>(),
+            Self::Bool(bits) => std::mem::size_of_val(bits.words()),
         }
     }
 
@@ -240,11 +236,7 @@ impl TimeSeriesColumn {
                 }
                 out.extend_from_slice(data);
             }
-            Self::Bool { words, .. } => {
-                for &w in words {
-                    out.extend_from_slice(&w.to_le_bytes());
-                }
-            }
+            Self::Bool(bits) => out.extend_from_slice(&words_as_le_bytes(bits.words())),
         }
     }
 
@@ -301,18 +293,9 @@ impl TimeSeriesColumn {
                 }
             }
             TimeSeriesValueType::Bool => {
-                let word_count = row_count.div_ceil(64);
-                let expected = word_count.checked_mul(8).ok_or_else(|| invalid("Bool column overflow"))?;
-                if input.len() != expected {
-                    return Err(invalid("Bool column length mismatch"));
-                }
-                let mut words = Vec::with_capacity(word_count);
-                for chunk in input.chunks_exact(8) {
-                    words.push(u64::from_le_bytes(chunk.try_into().expect("8 bytes")));
-                }
-                mask_trailing_bits(&mut words, row_count);
+                let bits = bits_from_le_bytes(input, row_count).ok_or_else(|| invalid("Bool column length mismatch"))?;
                 input = &[];
-                Self::Bool { len: row_count, words }
+                Self::Bool(bits)
             }
         };
         if !input.is_empty() {
@@ -321,15 +304,13 @@ impl TimeSeriesColumn {
         Ok(col)
     }
 
-    fn from_arrow_array(val_arr: &dyn Array, len: usize) -> Result<(Self, Option<Vec<u64>>)> {
+    fn from_arrow_array(val_arr: &dyn Array, len: usize) -> Result<(Self, Option<PackedBits>)> {
         let validity = if val_arr.null_count() > 0 {
-            let mut words = vec![0u64; len.div_ceil(64)];
+            let mut valid = PackedBits::new(len);
             for i in 0..len {
-                if !val_arr.is_null(i) {
-                    words[i >> 6] |= 1u64 << (i & 63);
-                }
+                if !val_arr.is_null(i) { valid.mark(i); }
             }
-            Some(words)
+            Some(valid)
         } else {
             None
         };
@@ -360,7 +341,7 @@ pub struct TimeSeriesNamedColumn {
     pub name: String,
     pub values: TimeSeriesColumn,
     /// Optional bitpacked validity bitmap (`1` = valid, `0` = null). `None` means all rows are non-null.
-    pub validity: Option<Vec<u64>>,
+    pub validity: Option<PackedBits>,
 }
 
 impl TimeSeriesNamedColumn {
@@ -371,20 +352,20 @@ impl TimeSeriesNamedColumn {
         }
         match &self.validity {
             None => true,
-            Some(words) => ((words[index >> 6] >> (index & 63)) & 1) != 0,
+            Some(valid) => valid.holds(index),
         }
     }
 
     pub fn heap_bytes(&self) -> usize {
         self.name.len()
             + self.values.heap_bytes()
-            + self.validity.as_ref().map_or(0, |v| v.len() * std::mem::size_of::<u64>())
+            + self.validity.as_ref().map_or(0, |valid| std::mem::size_of_val(valid.words()))
     }
 
     fn to_arrow_slice_contiguous(&self, lo: usize, hi: usize) -> ArrayRef {
         let count = hi - lo;
-        let nulls = self.validity.as_ref().map(|words| {
-            let bytes = words_as_le_bytes(words);
+        let nulls = self.validity.as_ref().map(|valid| {
+            let bytes = words_as_le_bytes(valid.words());
             NullBuffer::new(BooleanBuffer::new(Buffer::from_vec(bytes), lo, count))
         });
         match &self.values {
@@ -394,8 +375,8 @@ impl TimeSeriesNamedColumn {
             TimeSeriesColumn::Float64(vals) => {
                 Arc::new(Float64Array::new(ScalarBuffer::from(vals[lo..hi].to_vec()), nulls))
             }
-            TimeSeriesColumn::Bool { words, .. } => {
-                let bytes = words_as_le_bytes(words);
+            TimeSeriesColumn::Bool(bits) => {
+                let bytes = words_as_le_bytes(bits.words());
                 Arc::new(BooleanArray::new(BooleanBuffer::new(Buffer::from_vec(bytes), lo, count), nulls))
             }
             TimeSeriesColumn::Bytes { offsets, data } => {
@@ -466,11 +447,11 @@ impl TimeSeriesNamedColumn {
                 }
                 Arc::new(builder.finish())
             }
-            TimeSeriesColumn::Bool { words, .. } => {
+            TimeSeriesColumn::Bool(bits) => {
                 let mut builder = BooleanBuilder::with_capacity(live);
                 for &i in live_indices {
                     if self.is_valid(i) {
-                        builder.append_value(((words[i >> 6] >> (i & 63)) & 1) != 0);
+                        builder.append_value(bits.holds(i));
                     } else {
                         builder.append_null();
                     }
@@ -951,7 +932,7 @@ impl TimeSeriesBlock {
     pub fn new(
         timestamps: Vec<i64>,
         values: TimeSeriesColumn,
-        validity: Option<Vec<u64>>,
+        validity: Option<PackedBits>,
     ) -> Result<Self> {
         Self::new_bundle(
             timestamps,
@@ -964,7 +945,7 @@ impl TimeSeriesBlock {
         timestamps: Vec<i64>,
         name: impl Into<String>,
         values: TimeSeriesColumn,
-        validity: Option<Vec<u64>>,
+        validity: Option<PackedBits>,
     ) -> Result<Self> {
         Self::new_bundle(timestamps, vec![(name.into(), values, validity)])
     }
@@ -984,7 +965,7 @@ impl TimeSeriesBlock {
     /// Constructs a multi-column measurement bundle with optional per-column validity bitmaps.
     pub fn new_bundle(
         timestamps: Vec<i64>,
-        columns: Vec<(String, TimeSeriesColumn, Option<Vec<u64>>)>,
+        columns: Vec<(String, TimeSeriesColumn, Option<PackedBits>)>,
     ) -> Result<Self> {
         if columns.is_empty() {
             return Err(invalid("TimeSeriesBlock must contain at least one value column"));
@@ -1000,7 +981,6 @@ impl TimeSeriesBlock {
         }
 
         let len = timestamps.len();
-        let expected_words = len.div_ceil(64);
         let mut named = Vec::with_capacity(columns.len());
         for (name, values, validity) in columns {
             if name.is_empty() || name.len() > u16::MAX as usize {
@@ -1012,16 +992,10 @@ impl TimeSeriesBlock {
             if values.len() != len {
                 return Err(invalid("TimeSeriesBlock timestamp and value column lengths differ"));
             }
-            let validity = if let Some(mut words) = validity {
-                if words.len() != expected_words {
-                    return Err(invalid("TimeSeriesBlock validity bitmap word count mismatch"));
-                }
-                mask_trailing_bits(&mut words, len);
-                let all_valid = words.iter().map(|w| w.count_ones() as usize).sum::<usize>() == len;
-                (!all_valid).then_some(words)
-            } else {
-                None
-            };
+            if validity.as_ref().is_some_and(|valid| valid.len() != len) {
+                return Err(invalid("TimeSeriesBlock validity bitmap length differs from its rows"));
+            }
+            let validity = validity.filter(|valid| !valid.all());
             named.push(TimeSeriesNamedColumn { name, values, validity });
         }
 
@@ -1042,12 +1016,12 @@ impl TimeSeriesBlock {
 
     pub fn from_opt_i64(timestamps: Vec<i64>, values: &[Option<i64>]) -> Result<Self> {
         let mut raw = Vec::with_capacity(values.len());
-        let mut validity = vec![0u64; values.len().div_ceil(64)];
+        let mut validity = PackedBits::new(values.len());
         for (i, val) in values.iter().enumerate() {
             match val {
                 Some(v) => {
                     raw.push(*v);
-                    validity[i >> 6] |= 1u64 << (i & 63);
+                    validity.mark(i);
                 }
                 None => raw.push(0),
             }
@@ -1649,9 +1623,7 @@ impl TimeSeriesBlock {
             out.push(col_flags);
 
             if let Some(validity) = &col.validity {
-                for &w in validity {
-                    out.extend_from_slice(&w.to_le_bytes());
-                }
+                out.extend_from_slice(&words_as_le_bytes(validity.words()));
             }
             if (col_flags & COL_FLAG_PAYLOAD_ZSTD) != 0 {
                 let uncomp_u32 = u32::try_from(uncompressed_len)
@@ -1718,7 +1690,7 @@ impl TimeSeriesBlock {
         let mut live = 0;
         for offset in 0..values.len() {
             let idx = lo + offset;
-            let valid = primary.validity.as_ref().is_none_or(|words| (words[idx >> 6] >> (idx & 63)) & 1 != 0);
+            let valid = primary.validity.as_ref().is_none_or(|valid| valid.holds(idx));
             if valid && !parsed.retractions.is_retracted(idx) {
                 timestamps[live] = timestamps[offset];
                 values[live] = values[offset];
@@ -1781,7 +1753,7 @@ impl TimeSeriesHeader {
 struct ParsedColumn<'a> {
     name: String,
     value_type: TimeSeriesValueType,
-    validity: Option<Vec<u64>>,
+    validity: Option<PackedBits>,
     payload: std::borrow::Cow<'a, [u8]>,
 }
 
@@ -1831,8 +1803,7 @@ impl<'a> Parsed<'a> {
 
             let skip_decode = primary_only && col_idx > 0;
             let validity = if (col_flags & COL_FLAG_HAS_VALIDITY) != 0 {
-                let word_count = row_count.div_ceil(64);
-                let byte_len = word_count
+                let byte_len = row_count.div_ceil(64)
                     .checked_mul(8)
                     .ok_or_else(|| invalid("TimeSeriesBlock validity size overflow"))?;
                 let val_slice = field::take(&mut rest, byte_len)
@@ -1840,12 +1811,8 @@ impl<'a> Parsed<'a> {
                 if skip_decode {
                     None
                 } else {
-                    let mut words = Vec::with_capacity(word_count);
-                    for chunk in val_slice.chunks_exact(8) {
-                        words.push(u64::from_le_bytes(chunk.try_into().expect("8 bytes")));
-                    }
-                    mask_trailing_bits(&mut words, row_count);
-                    Some(words)
+                    Some(bits_from_le_bytes(val_slice, row_count)
+                        .ok_or_else(|| invalid("TimeSeriesBlock validity bitmap length differs from its rows"))?)
                 }
             } else {
                 None
@@ -2047,13 +2014,10 @@ fn words_as_le_bytes(words: &[u64]) -> Vec<u8> {
     bytes
 }
 
-fn mask_trailing_bits(words: &mut [u64], len: usize) {
-    let rem = len & 63;
-    if rem != 0 {
-        if let Some(last) = words.last_mut() {
-            *last &= (1u64 << rem) - 1;
-        }
-    }
+/// `len` bits in whole little-endian words, or `None` where `bytes` is longer or shorter. Bits past `len` are dropped.
+fn bits_from_le_bytes(bytes: &[u8], len: usize) -> Option<PackedBits> {
+    let (words, []) = bytes.as_chunks::<8>() else { return None; };
+    PackedBits::masked(words.iter().map(|word| u64::from_le_bytes(*word)).collect(), len)
 }
 
 pub(crate) fn invalid(message: impl std::fmt::Display) -> Anomaly {
@@ -2176,7 +2140,7 @@ mod tests {
         let ts = vec![1_000, 2_000, 3_000, 4_000, 5_000];
         let temp = TimeSeriesColumn::Float64(vec![20.5, 21.0, 21.25, 22.0, 22.5]);
         let cpu = TimeSeriesColumn::Int64(vec![10, 0, 30, 40, 50]);
-        let cpu_validity = Some(vec![0b11101u64]); // row 1 is null
+        let cpu_validity = PackedBits::masked(vec![0b11101], 5); // row 1 is null
         let tag = TimeSeriesColumn::from_utf8(&["ok", "warn", "ok", "hot", "ok"]).unwrap();
         let active = TimeSeriesColumn::from_bools(&[true, true, false, true, true]);
 
@@ -2499,8 +2463,8 @@ mod tests {
     #[test]
     fn a_ranged_float64_read_skips_nulls_and_a_header_disagreeing_with_its_timestamps_is_refused() {
         let timestamps = vec![10, 20, 30, 40, 50];
-        let validity = vec![0b11011u64];
-        let block = TimeSeriesBlock::new(timestamps, TimeSeriesColumn::Float64(vec![1.0, f64::NAN, -0.0, 4.0, 5.0]), Some(validity)).unwrap();
+        let validity = PackedBits::masked(vec![0b11011], 5);
+        let block = TimeSeriesBlock::new(timestamps, TimeSeriesColumn::Float64(vec![1.0, f64::NAN, -0.0, 4.0, 5.0]), validity).unwrap();
         let bytes = block.encode().unwrap();
         let (ts, values) = TimeSeriesBlock::decode_range_f64(&bytes, 15, 45).unwrap();
         assert_eq!(ts, vec![20, 40]);

@@ -1,0 +1,75 @@
+{
+  "summary": "Bits packed into words: marking one bit changes no other, a bit past the end is never held, and the words are the one form of their bits.",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/timeseries.rs",
+    "rust/crates/format/src/trie/bloom.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::packed_bits::words_for": "rust/crates/format/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::new": "rust/crates/format/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::masked": "rust/crates/format/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::exact": "rust/crates/format/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::mark": "rust/crates/format/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::holds": "rust/crates/format/src/packed_bits.rs",
+    "proof::packed_bits::PackedBits::all": "rust/crates/format/src/packed_bits.rs",
+    "proof::laws::a_mark_is_found": "verification/verus/packed_bits/laws.rs",
+    "proof::laws::nothing_is_held_past_the_end": "verification/verus/packed_bits/laws.rs"
+  },
+  "controls": {
+    "the_tail_is_kept": {
+      "defect": "Bits past the last one are kept, so equal sets have different words.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "            kept[last] = word & (u64::MAX >> (64 - spare));",
+          "replace": "            kept[last] = word;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "masked",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_mark_clears_its_word": {
+      "defect": "A mark clears the other bits of its word.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "= word | (1u64 << ((at % 64) as u64));",
+          "replace": "= 1u64 << ((at % 64) as u64);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "mark",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_place_past_the_end_is_marked": {
+      "defect": "A mark past the last bit sets a spare bit.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "find": "        if at >= self.len { return; }",
+          "replace": "        if at / 64 >= self.words.len() { return; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/packed_bits.rs",
+          "function": "mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
