@@ -8,6 +8,7 @@ use crate::acknowledged::Frame;
 use rtdb_history::LogWork;
 use rtdb_log::segment_log::{CapturedFrame, PreparedFrame};
 use rtdb_lineage::{lineage::hold_fence::GateCheck, lineage::hold_fence::HoldGate};
+use rtdb_value::tighter_limit::tighter_limit;
 
 impl Append {
     /// Compare the ordered request as the record keeps it: the arm it applied, and the commitments to its guards and its
@@ -443,7 +444,7 @@ impl Authority {
             }))) {
                 return Err(AttemptError::BeforeAppend(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired)));
             }
-            return Err(AttemptError::BeforeAppend(Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")));
+            return Err(AttemptError::BeforeAppend(missed_deadline()));
         }
         let append = if application_batch || frames.iter().any(|frame| frame.write.records_client_command()) {
             // Only a full stock tells erasure apart from other client work, so only then is the group read for it.
@@ -509,7 +510,7 @@ impl Authority {
         self.erasures_past_limit.set(budget.erasures_past_limit);
         let witness_ceiling = frames.iter().filter_map(|frame| frame.write.witness_ceiling).min();
         let decided_wall_us = frames.iter().filter_map(|frame| frame.write.decided_wall_us).min();
-        Ok(Prepared { witness_ceiling, member_ceiling: witness_ceiling, decided_wall_us, records: Arc::new(records), row_deadlines, cut, frames, tail, restore_opening })
+        Ok(Prepared { witness_ceiling, member_ceiling: witness_ceiling, claim_ceiling: None, decided_wall_us, records: Arc::new(records), row_deadlines, cut, frames, tail, restore_opening })
     }
 
     /// Arms the row expiry due before the first row that expires is durable, so a writer that dies right after it leaves the
@@ -582,7 +583,9 @@ impl Authority {
         let sending = seat.clone();
         // Read before the seat's own check. A batch sent again takes the bound of its new send.
         let mut batch = batch;
-        batch.witness_ceiling = seat.log.bounded_append(batch.member_ceiling);
+        batch.claim_ceiling = batch.frames.iter().filter_map(|frame| frame.write.claim_end).min()
+            .map(|end| super::decisions::claim_ceiling(end, seat.log.clock_bounds()));
+        batch.witness_ceiling = seat.log.bounded_append(tighter_limit(batch.member_ceiling, batch.claim_ceiling));
         if batch.row_deadlines.is_some() {
             let Some(writer) = self.deadline_writer() else {
                 if let Some(ticket) = ticket { ticket.unsent(); }
@@ -698,10 +701,14 @@ fn drive_claim<T: Send + 'static>(
 
 /// A batch encoded and checked for the log by [`Authority::prepare`], not yet claimed.
 pub(in crate::pipeline) struct Prepared {
-    /// The bound the keepers judge: `member_ceiling`, within what the cell's write fence allows at the newest send.
+    /// The bound the keepers judge: `member_ceiling` and `claim_ceiling`, within what the cell's write fence allows at the
+    /// newest send.
     pub(super) witness_ceiling: Option<i64>,
     /// The bound the members' decisions need. A keeper past it makes the writer decide them again.
     pub(super) member_ceiling: Option<i64>,
+    /// The bound the claims on the named objects need, as of the newest send. A keeper past it ends the batch: a collector
+    /// can take the objects, whatever is decided again.
+    claim_ceiling: Option<i64>,
     pub(super) decided_wall_us: Option<i64>,
     pub(super) records: Arc<rtdb_log::segment_log::SealedRows>,
     pub(super) row_deadlines: Option<row_deadlines::DeadlineBatch>,
@@ -775,10 +782,16 @@ pub(in crate::pipeline) enum AppendFailed {
 impl AppendFailed {
     pub(super) fn into_error(self) -> AttemptError {
         match self {
+            Self::Definite { error: AttemptError::SegmentLog(SegmentLogError::WallAhead { wall_us }), batch }
+                if batch.claim_ceiling.is_some_and(|ceiling| wall_us > ceiling) => AttemptError::Local(missed_deadline()),
             Self::Definite { error, .. } => error,
             Self::Unknown(error) => error.unresolved(),
         }
     }
+}
+
+fn missed_deadline() -> Anomaly {
+    Anomaly::from_code(crate::errors::SHARD_LATE, "The batch missed its admission deadline")
 }
 
 fn census_fence_advanced() -> Anomaly {
@@ -1846,6 +1859,49 @@ mod tests {
         assert!(matches!(&late, AttemptError::BeforeAppend(error) if error.code.name == crate::errors::SHARD_LATE_NAME));
         assert_eq!(writer.writes().append_failed(late).await.code.name, crate::errors::SHARD_LATE_NAME);
         assert!(!writer.seat.phase.recovering());
+    }
+
+    /// The writer stops between its own check and its send, and hears no keeper meanwhile.
+    #[tokio::test]
+    async fn a_keeper_refuses_a_record_whose_claim_ended_while_its_writer_was_stopped() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        cell.at(10_000_000);
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let end = 20_000_000;
+        let behind = i64::try_from(authority.db_log.seat().unwrap().log.clock_bounds().max_behind_us).unwrap();
+        let mut write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        write.admit_before = Some(Timestamp(end));
+        write.claim_end = Some(Timestamp(end));
+        let Ok(batch) = authority.prepare(vec![write]).await else { panic!("the claim still holds") };
+
+        cell.at(end - behind);
+        let Sending::Sent(late) = authority.send(batch, AppendKind::Other).await else { panic!("claim") };
+        let Err(failed) = late.await else { panic!("the true time can be the end of the claim") };
+        let AppendFailed::Definite { error: AttemptError::SegmentLog(SegmentLogError::WallAhead { .. }), .. } = &failed else {
+            panic!("no keeper holds the record")
+        };
+        assert!(matches!(failed.into_error(), AttemptError::Local(error) if error.code == crate::errors::SHARD_LATE));
+    }
+
+    #[tokio::test]
+    async fn a_keeper_takes_a_record_up_to_the_last_instant_of_its_claim() {
+        let cell = TestCell::new();
+        cell.create(DATABASE).await;
+        cell.at(10_000_000);
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.authority().unwrap();
+        let mut authority = writer.write_view().append_authority(epoch.epoch).unwrap();
+        let end = 20_000_000;
+        let behind = i64::try_from(authority.db_log.seat().unwrap().log.clock_bounds().max_behind_us).unwrap();
+        let mut write = writer.writes().reserve_control(epoch, Record::Beacon).unwrap();
+        write.claim_end = Some(Timestamp(end));
+        let Ok(batch) = authority.prepare(vec![write]).await else { panic!("prepare") };
+        cell.at(end - behind - 1);
+        let Sending::Sent(sent) = authority.send(batch, AppendKind::Other).await else { panic!("claim") };
+        assert!(sent.await.is_ok());
     }
 
     /// F15-P8-3 negative control: writer prediction (`pending_lower()`) and the

@@ -31,6 +31,8 @@ pub(crate) struct Append {
     /// An earlier automatic deadline armed by the exact acknowledged record.
     pub(super) armed_expiry_micros: Option<i64>,
     pub(in crate::pipeline) admit_before: Option<Timestamp>,
+    /// When a collector may take the objects that the record names. The keepers refuse the record from then on.
+    pub(super) claim_end: Option<Timestamp>,
     /// Every chain ledger's mark the decision read, an ancestor absent reading as never published (§2.10-H.19 G8).
     pub(super) family_mask_read: rtdb_fold_core::erasure::LedgerMark,
     /// True when the staged transaction is a plain SQL put with no removals, adapter frame,

@@ -298,6 +298,9 @@
 -- A root is appended only from a value formed after its object was put, and only while the claim on that object outlives the commit margin.
 -- The claim on a root's object is asked after the applied prefix has admitted the root, since that admission derives the root's image again and can take longer than the margin.
 -- A claim names its database, its writer epoch and its deadline. Only that writer appends a record under it, and the record is refused once a keeper has shown the deadline past.
+-- The deadline also bounds the append at the keepers: each refuses the record once its clock, taken as far behind as the clock bounds allow, can be at the deadline. So a writer that stopped after its own check orders no record whose objects a collector may have taken.
+-- A record that a keeper refused so is answered as a claim that ended, and the objects are uploaded again. It is not decided again at a later time.
+-- The end of a turn and of a cursor pin has no such bound, because the same writer judges it in the order of its own log.
 -- A parked root is registered only from a value formed after its object was written or found, and until then the Cold head is its image.
 -- After only part of a group the published catalogs stand, every live row and batch time through the cut stays live, and a root through the cut is refused (RTDB.System.Compose.GroupCut.partial_group).
 -- For every live watermark and reader horizon, that per-table bound is necessary and sufficient to preserve the change-posting candidate test when clearing live marks through the cut.

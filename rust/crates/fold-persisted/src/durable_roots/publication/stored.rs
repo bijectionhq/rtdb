@@ -40,8 +40,8 @@ pub struct Stored<T> {
 ///
 /// It is perishable: it says nothing once keeper time reaches the claim's deadline, or once the writer epoch of the claim
 /// ends. So it is asked last before the append, and it keeps the claim. [`Self::append_by`] gives the object only to that
-/// writer of that database, together with the deadline, and the append refuses itself once a keeper has shown the
-/// deadline past. A writer that was stopped and has heard no keeper since is not caught by that.
+/// writer of that database, together with the deadline, and the keepers refuse the append from the deadline on. A
+/// writer that was stopped and has heard no keeper since is caught by that too.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug))]
 pub struct PublishableNow<T> {
     named: T,

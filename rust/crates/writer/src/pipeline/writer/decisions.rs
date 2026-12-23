@@ -9,9 +9,14 @@ use rtdb_lineage::{lineage::hold_fence::FencePhase, lineage::hold_fence::HoldFen
 
 mod member_step;
 use member_step::{
-    WindowCheck, append_ceiling, append_may_witness, brings_forward, evidence_charge, fewer_rows, holds_to_horizon, smaller_part,
-    window_check,
+    WindowCheck, append_ceiling, append_may_witness, brings_forward, ceiling_before, evidence_charge, fewer_rows, holds_to_horizon,
+    smaller_part, window_check,
 };
+
+/// The bound that the keepers judge for a record whose objects a collector may take from `end` on.
+pub(super) fn claim_ceiling(end: Timestamp, bounds: rtdb_value::lapse::ClockBounds) -> i64 {
+    ceiling_before(end.0, i64::try_from(bounds.max_behind_us).unwrap_or(i64::MAX))
+}
 
 /// A record names this much of any row or copy, so a part that is refused below it is refused for another reason.
 const LEAST_PART_BYTES: u64 = 64 << 10;

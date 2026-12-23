@@ -57,6 +57,13 @@ pub(super) fn holds_to_horizon(lower: i64, assigned: i64, horizon: i64) -> bool 
     lower > i64::MIN && assigned < horizon
 }
 
+/// The latest raw clock reading at which a keeper may accept a frame that has to be ordered before `end`. An honest keeper's
+/// clock is at most `behind` behind, so the time of an accepted frame is before `end`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires 0 <= behind, ensures out == ceiling(end - 1, behind as int)))]
+pub(super) fn ceiling_before(end: i64, behind: i64) -> i64 {
+    if end <= i64::MIN + behind { i64::MIN } else { end - behind - 1 }
+}
+
 /// The latest raw clock reading at which a keeper may accept the append of a member granted `assigned`. An honest keeper's
 /// clock is at most `behind` behind.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => requires 0 <= behind, ensures out == ceiling(assigned as int, behind as int)))]

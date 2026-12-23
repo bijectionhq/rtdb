@@ -1655,7 +1655,7 @@ pub fn record_min_census_moment(
 pub enum AttemptError {
     /// Nothing was sent, and a writer that serves at its prefix goes on without a recovery.
     BeforeAppend(Anomaly),
-    /// Nothing was sent, and the writer recovers before it decides again.
+    /// The log holds none of the batch, and the writer recovers before it decides again.
     Local(Anomaly),
     /// The batch landed or may have, and what follows its append failed.
     Unresolved(Anomaly),
@@ -3857,20 +3857,20 @@ impl Writes<'_> {
 
     /// Appends file records as one acknowledged group and reports the position of the last. Every object they name was
     /// stored when the claim over them was last asked, and the claim then had the commit margin left. The claim must be this
-    /// writer's own, and its deadline is the records' last admission time. A deadline that passes before the send is
-    /// answered as a claim that is too short: the caller uploads again.
+    /// writer's own, and its deadline is the records' last admission time, which the keepers judge too. A deadline that passes
+    /// before they take the records is answered as a claim that is too short: the caller uploads again.
     pub(super) async fn append_files(
         &mut self, writer_epoch: AppendAuthority, files: PublishableNow<FileRecords>,
     ) -> Result<Lsn> {
         let files = RecordSections::files(files, self.database.db_log.database_id(), writer_epoch.epoch)?;
         self.append_entries(writer_epoch, files).await.map_err(|error| {
             if error.code != crate::errors::SHARD_LATE { return error; }
-            Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The claim on the published files ended before they were sent")
+            Anomaly::from_code(crate::errors::ROOT_OVERTAKEN, "The claim on the published files ended before their records were ordered")
         })
     }
 
     /// Appends the record of a stored root and reports its position, or `None` where the claim on its object could end
-    /// within the commit margin, or ended before the record was sent. The applied prefix admits it first as a replay of the log will, so a root it would refuse
+    /// within the commit margin, or ended before the record was ordered. The applied prefix admits it first as a replay of the log will, so a root it would refuse
     /// is refused before the append. This derives the root's image a second time per root, which can take long, so the
     /// claim is asked after it.
     pub(super) async fn append_root_record(
@@ -3888,7 +3888,7 @@ impl Writes<'_> {
         }
     }
 
-    /// No entry is sent once a keeper has shown the end of its claim past.
+    /// No entry is sent once a keeper has shown the end of its claim past, and no keeper takes one from then on.
     async fn append_entries(
         &mut self, writer_epoch: AppendAuthority, entries: Vec<RecordSections>,
     ) -> Result<Lsn> {
@@ -4080,6 +4080,7 @@ impl Append {
             version,
             at,
             admit_before: None,
+            claim_end: None,
             witness_ceiling: None,
             decided_wall_us: None,
             family_mask_read: rtdb_fold_core::erasure::LedgerMark::empty(),

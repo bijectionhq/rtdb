@@ -64,5 +64,6 @@ impl Append {
     pub(super) fn carry(&mut self, record: RecordSections) {
         self.entry.sections = record.sections;
         self.admit_before = record.until;
+        self.claim_end = record.until;
     }
 }

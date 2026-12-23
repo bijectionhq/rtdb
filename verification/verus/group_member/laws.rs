@@ -1,6 +1,6 @@
 // What one member of a decision group is decided on (`rtdb_writer` `decide_group`, `apply_held_copies`).
 use crate::member_step::{
-    WindowCheck, append_ceiling, append_may_witness, brings_forward, fewer_rows, smaller_part, window_check,
+    WindowCheck, append_ceiling, append_may_witness, brings_forward, ceiling_before, fewer_rows, smaller_part, window_check,
 };
 use vstd::prelude::*;
 
@@ -12,6 +12,15 @@ pub fn an_accepted_append_lies_by_its_assigned_time(assigned: i64, behind: i64, 
 {
     let ceiling = append_ceiling(assigned, behind);
     assert(i64::MIN < raw <= ceiling ==> raw + behind <= assigned);
+}
+
+/// A keeper that accepts a record at `raw` puts it before the claim on its objects ends, whatever it lags and however long
+/// the writer was stopped. So no collector has taken them.
+pub fn an_accepted_record_lies_within_its_claim(end: i64, behind: i64, raw: i64)
+    requires 0 <= behind,
+{
+    let ceiling = ceiling_before(end, behind);
+    assert(i64::MIN < raw <= ceiling ==> raw + behind < end);
 }
 
 /// Only a witness round gives the ceiling that an erase is stamped at.
