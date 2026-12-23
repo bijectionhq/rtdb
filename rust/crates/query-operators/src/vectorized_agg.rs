@@ -909,7 +909,7 @@ enum WorkerAggState {
 }
 
 impl WorkerAggState {
-    fn ensure(&mut self, count: usize, memory: &Arc<MemoryBudget>) -> Result<()> {
+    fn ensure(&mut self, count: usize) -> Result<()> {
         match self {
             Self::Counts { values, reservation } => {
                 if values.len() < count {
@@ -928,7 +928,6 @@ impl WorkerAggState {
                 }
             }
         }
-        let _ = memory;
         Ok(())
     }
 }
@@ -1014,7 +1013,7 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
         |_| -> Result<MorselOutcome<Vec<WorkerAggState>>> {
             let mut aggs = init_worker_aggs(&specs, memory)?;
             for agg in &mut aggs {
-                agg.ensure(1, memory)?;
+                agg.ensure(1)?;
             }
             Ok(MorselOutcome::Done(aggs))
         },
@@ -1240,7 +1239,7 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
             let local_groups = state.table.len();
             let mapping = GroupMapping::Grouped(&state.mapping);
             for (agg, spec) in state.aggs.iter_mut().zip(&specs) {
-                if let Err(e) = agg.ensure(local_groups, memory) {
+                if let Err(e) = agg.ensure(local_groups) {
                     if e.is_memory_exhausted() && spill_allowance.is_some() {
                         return Ok(MorselOutcome::Fallback);
                     }
