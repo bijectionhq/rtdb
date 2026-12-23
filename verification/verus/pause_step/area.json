@@ -1,0 +1,69 @@
+{
+  "summary": "How long a step of the writer that failed or changed nothing waits before it runs again. pause_after gives the first pause, then doubles it up to the longest, so a step never spins and its pause never shrinks. Writer recovery and log relief both read it.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/pause.rs",
+    "rust/crates/writer/src/pipeline/writer.rs",
+    "rust/crates/writer/src/pipeline/log_pressure.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::pause_step::pause_after": "rust/crates/writer/src/pipeline/pause/pause_step.rs",
+    "proof::laws::a_pause_grows_to_the_longest": "verification/verus/pause_step/laws.rs",
+    "proof::laws::a_step_never_spins": "verification/verus/pause_step/laws.rs"
+  },
+  "controls": {
+    "a_pause_never_grows": {
+      "defect": "A step that keeps failing runs again at the same pace.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pause/pause_step.rs",
+          "find": "{ pause * 2 }",
+          "replace": "{ pause }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pause/pause_step.rs",
+          "function": "pause_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pause_grows_without_bound": {
+      "defect": "A pause passes the longest one.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pause/pause_step.rs",
+          "find": "if pause <= longest / 2 { pause * 2 }",
+          "replace": "if pause <= longest { pause.saturating_mul(2) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pause/pause_step.rs",
+          "function": "pause_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_first_failure_waits_longest": {
+      "defect": "The first failure waits the longest pause.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pause/pause_step.rs",
+          "find": "        None => first,\n        Some(pause) => if pause <= longest / 2",
+          "replace": "        None => longest,\n        Some(pause) => if pause <= longest / 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pause/pause_step.rs",
+          "function": "pause_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

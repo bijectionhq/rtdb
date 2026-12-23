@@ -1718,40 +1718,32 @@ impl RecoveryShipSchedule {
 
 /// Pure sans-IO backoff schedule for retrying unfinished writer recovery while the writer holds its seat.
 #[derive(Default)]
-struct WriterRecoverySchedule {
-    next_due: Option<Tick>,
-    delay: std::time::Duration,
+struct WriterRecoverySchedule(Option<RecoveryWait>);
+
+struct RecoveryWait {
+    due: Tick,
+    pause: std::time::Duration,
 }
 
 impl WriterRecoverySchedule {
     const INITIAL_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
     const MAX_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
 
+    fn wait(previous: Option<&RecoveryWait>, now: Tick) -> RecoveryWait {
+        let pause = super::pause::next_pause(previous.map(|wait| wait.pause), Self::INITIAL_DELAY, Self::MAX_DELAY);
+        RecoveryWait { due: now.saturating_add(pause), pause }
+    }
+
     fn sync(&mut self, recovering: bool, now: Tick) -> Option<Tick> {
         if !recovering {
-            self.next_due = None;
-            self.delay = std::time::Duration::ZERO;
+            self.0 = None;
             return None;
         }
-        let due = *self.next_due.get_or_insert_with(|| {
-            self.delay = Self::INITIAL_DELAY;
-            now.saturating_add(self.delay)
-        });
-        Some(due)
+        Some(self.0.get_or_insert_with(|| Self::wait(None, now)).due)
     }
 
     fn record_attempt(&mut self, still_recovering: bool, now: Tick) {
-        if !still_recovering {
-            self.next_due = None;
-            self.delay = std::time::Duration::ZERO;
-            return;
-        }
-        self.delay = if self.delay.is_zero() {
-            Self::INITIAL_DELAY
-        } else {
-            (self.delay * 2).min(Self::MAX_DELAY)
-        };
-        self.next_due = Some(now.saturating_add(self.delay));
+        self.0 = still_recovering.then(|| Self::wait(self.0.as_ref(), now));
     }
 }
 

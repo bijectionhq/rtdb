@@ -92,10 +92,12 @@ pub(super) struct ReliefMark {
 
 /// When the next step runs: at once after progress, else backing off.
 #[derive(Default)]
-pub(super) struct ReliefSchedule {
-    last: Option<ReliefMark>,
-    delay: Duration,
-    next: Option<Tick>,
+pub(super) struct ReliefSchedule(Option<ReliefRun>);
+
+struct ReliefRun {
+    mark: ReliefMark,
+    pause: Duration,
+    next: Tick,
 }
 
 impl ReliefSchedule {
@@ -103,13 +105,17 @@ impl ReliefSchedule {
     const MAX_DELAY: Duration = Duration::from_secs(32);
 
     pub(super) fn due(&self, mark: ReliefMark, now: Tick) -> Tick {
-        if self.last == Some(mark) { self.next.unwrap_or(now) } else { now }
+        self.repeated(mark).map_or(now, |run| run.next)
     }
 
     pub(super) fn ran(&mut self, mark: ReliefMark, now: Tick) {
-        self.delay = if self.last == Some(mark) { (self.delay * 2).min(Self::MAX_DELAY) } else { Self::INITIAL_DELAY };
-        self.last = Some(mark);
-        self.next = Some(now.saturating_add(self.delay));
+        let pause = super::pause::next_pause(self.repeated(mark).map(|run| run.pause), Self::INITIAL_DELAY, Self::MAX_DELAY);
+        self.0 = Some(ReliefRun { mark, pause, next: now.saturating_add(pause) });
+    }
+
+    /// The last run, if it was of the same step over the same log.
+    fn repeated(&self, mark: ReliefMark) -> Option<&ReliefRun> {
+        self.0.as_ref().filter(|run| run.mark == mark)
     }
 }
 
