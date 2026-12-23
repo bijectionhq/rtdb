@@ -2204,6 +2204,49 @@ async fn a_live_successor_stops_at_its_next_standing_read_and_clear_keeps_what_i
     second.kill().await;
 }
 
+// An operator's drop of a quarantined database.
+// Setup: one parked database whose head is marked, and nothing recorded the evidence of the incident.
+// Actions and assertions:
+// 1. `read_quarantine` answers the digest from the head and no incident.
+// 2. A drop that names no quarantine, or another one, is refused and leaves the head as it is.
+// 3. A drop that names it ends the database, and the same order sent again gets the same answer.
+// 4. A drop of a healthy database that names a quarantine is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_operator_drops_a_quarantined_database_only_by_naming_its_quarantine() {
+    use rtdb_cell::admin::{Reply, Request};
+    use rtdb_cell_records::records::{HoldDecision, HoldStatement};
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let db = cell.create("disputed", &node).await.unwrap();
+    let healthy = cell.create("healthy", &node).await.unwrap();
+    node.put(db, &[(1, "row")]).await.unwrap();
+    node.park(db).await.unwrap();
+    let (_, marked) = quarantined(&node, db).await;
+
+    let read = cell.admin(Request::ReadQuarantine { name: "disputed".into() }).await.unwrap();
+    let Reply::Quarantine { db: read, writer_epoch, digest, incident: None } = read else { panic!("no evidence was recorded: {read:?}") };
+    assert_eq!((read, digest), (db, Some([7; 32])));
+    let order = |name: &str, dropped, quarantine| Request::Drop {
+        name: name.into(), writer_epoch: writer_epoch.try_into().unwrap(),
+        holds: HoldStatement {
+            dropped, decision: HoldDecision::NoneStands { database: Db(uuid::Uuid::from_u128(0x1ed9e2)), position: 9, fence: None },
+        },
+        holds_read_after_quarantine: quarantine, lost_keepers: None,
+    };
+    let code = rtdb_cell_records::errors::DROP_QUARANTINE.name;
+    for named in [None, Some([8; 32])] {
+        assert_eq!(cell.admin(order("disputed", db, named)).await.unwrap_err().code.name, code);
+    }
+    assert_eq!(node.log().database(db.0).head().await.unwrap(), marked);
+    assert_eq!(cell.admin(order("healthy", healthy, Some([7; 32]))).await.unwrap_err().code.name, code);
+    for sent in ["first", "again"] {
+        assert_eq!(cell.admin(order("disputed", db, digest)).await.unwrap(), Reply::Done, "{sent}");
+    }
+    assert!(matches!(head(&node, db).await, Head::End { .. }));
+    node.kill().await;
+}
+
 // PinExpiry on a parked database.
 // Setup: one cell, one node A. A founder F and a fork family {F, C1, C2} pinned until expiry T.
 // Actions and assertions:

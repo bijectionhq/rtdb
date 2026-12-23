@@ -1017,7 +1017,7 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::Drop { name, writer_epoch, holds, lost_keepers } => {
+            Request::Drop { name, writer_epoch, holds, holds_read_after_quarantine, lost_keepers } => {
                 let lost = lost_keepers.map(|lost| LossEvidence::from_operator(
                     lost.keepers, Vec::new(), lost.terminated, lost.statement, lost.confirmed,
                 )).transpose()?;
@@ -1028,13 +1028,16 @@ impl ControlPlane {
                 let scope = match self.desk.read_until(caller, LifecycleReadRequest {
                     pool: pool.clone(), read: LifecycleRead::Head { db },
                 }, budget).await {
-                    Ok(LifecycleReadAnswer::Head(Some(view))) => DropScope::observed(view.version, &view.standing),
+                    Ok(LifecycleReadAnswer::Head(Some(view))) => DropScope::ordered(db, &view, holds_read_after_quarantine)?,
                     // An unborn database has nothing to end. The timer of its birth spends the id.
                     Ok(LifecycleReadAnswer::Head(None)) => return Err(rtdb_cell_records::records::under_way(db)),
                     Ok(other) => return Err(unexpected_read(&other)),
                     // A pending restore hides the head from a read, and only an act ends it. No quarantined head carries one,
                     // and the act compares this scope with the head it finds under its turn.
-                    Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => DropScope::Ordinary,
+                    Err(error) if error.code == rtdb_log::errors::REFUSED_BUSY => {
+                        if holds_read_after_quarantine.is_some() { return Err(DropScope::no_quarantine(db)); }
+                        DropScope::Ordinary
+                    }
                     Err(error) => return Err(error),
                 };
                 let lo_micros = match self
@@ -1264,26 +1267,19 @@ impl ControlPlane {
                 let view = self.desk.read_until(caller, LifecycleReadRequest {
                     pool, read: LifecycleRead::Head { db },
                 }, budget).await?;
-                let (incident, writer_epoch) = match view {
-                    LifecycleReadAnswer::Head(Some(view)) => (match view.standing {
-                        Standing::Live { quarantine: Some(mark), .. } => {
-                            let evidence = records.read_quarantine_evidence(&self.control.cell, db, &mark.evidence_digest).await?;
-                            let status = match mark.verified_through {
-                                Some(through) => QuarantineStatus::Verified(QuarantineBound {
-                                    through,
-                                    seal: evidence.held.clone().ok_or_else(|| rtdb_cell_records::standing::quarantined(db))?,
-                                }),
-                                None => QuarantineStatus::Pending,
-                            };
-                            Some(QuarantineRecord {
-                                genesis: evidence.genesis, held: evidence.held, sent: evidence.sent, status,
-                            })
+                let LifecycleReadAnswer::Head(Some(view)) = view else { return Err(rtdb_cell_records::standing::quarantined(db)) };
+                let (digest, incident) = match view.standing {
+                    Standing::Live { quarantine: Some(mark), .. } => {
+                        let evidence = records.read_quarantine_evidence(&self.control.cell, db, &mark.evidence_digest).await;
+                        let incident = evidence.and_then(|evidence| recorded_incident(db, evidence, mark.verified_through));
+                        if let Err(error) = &incident {
+                            tracing::warn!(target: "rtdb::incident", %db, code = %error.code.name, "The evidence of a quarantine could not be read");
                         }
-                        _ => records.quarantine(&self.control.cell, db).await?,
-                    }, view.writer_epoch),
-                    _ => return Err(rtdb_cell_records::standing::quarantined(db)),
+                        (Some(mark.evidence_digest), incident.ok())
+                    }
+                    _ => (None, records.quarantine(&self.control.cell, db).await?),
                 };
-                Ok(Reply::Quarantine { db, writer_epoch, incident })
+                Ok(Reply::Quarantine { db, writer_epoch: view.writer_epoch, digest, incident })
             }
             Request::ReadLostErases { name } => {
                 DatabaseName::parse(&name)?;
@@ -1385,6 +1381,19 @@ fn require_founder_id(founder: Db) -> Result<()> {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::DATABASE_ID, "A founder must have a nonzero database ID"));
     }
     Ok(())
+}
+
+/// The incident that `evidence` records, with what an operator verified of it so far.
+fn recorded_incident(
+    db: Db, evidence: rtdb_cell_records::records::QuarantineEvidenceRecord, verified_through: Option<u64>,
+) -> Result<QuarantineRecord> {
+    let status = match verified_through {
+        Some(through) => QuarantineStatus::Verified(QuarantineBound {
+            through, seal: evidence.held.clone().ok_or_else(|| rtdb_cell_records::standing::quarantined(db))?,
+        }),
+        None => QuarantineStatus::Pending,
+    };
+    Ok(QuarantineRecord { genesis: evidence.genesis, held: evidence.held, sent: evidence.sent, status })
 }
 
 fn unexpected_outcome(outcome: &LifecycleOutcome) -> Anomaly {

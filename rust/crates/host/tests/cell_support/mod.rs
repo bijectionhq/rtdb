@@ -575,6 +575,13 @@ impl Cell {
         }
     }
 
+    /// Sends `request` to the Control process as its operator does.
+    pub async fn admin(&self, request: rtdb_cell::admin::Request) -> Result<rtdb_cell::admin::Reply> {
+        let control = self.control.get().expect("a node started");
+        let endpoint = control.process.lifecycle().serving().await?.operator.expect("Control serves operators");
+        control.operator.request_admin(&peer::advertised(&endpoint, None)?, request).await
+    }
+
     pub async fn fork_desk(&self, node: &Node) -> Result<ForkDesk> {
         let pool = node.pool();
         let records = self.registers.control_records();

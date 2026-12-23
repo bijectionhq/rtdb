@@ -309,6 +309,22 @@
       "require": {
         "an end is read only after the birth admits the caller and its grant covers the kept key": "pub async fn told_end\\([\\s\\S]*?if named\\.as_ref\\(\\)\\.is_some_and\\(\\|named\\| named\\.access\\.is_hidden\\(\\) \\|\\| !named\\.access\\.admits\\(member\\)\\) \\{ return Ok\\(None\\); \\}[\\s\\S]*?let Some\\(birth_key\\) = named_key else \\{ return Ok\\(None\\) \\};[\\s\\S]*?Some\\(access\\) => covers\\(&access\\.pool, birth_key\\)\\?,\\s*None => false,\\s*\\};\\s*let heard = hears_end\\(ended\\.was_born_with\\(db, birth_key\\), ended\\.audience\\(db, &realm, member\\), covered\\);\\s*return Ok\\(heard\\.then\\([\\s\\S]*?if matches!\\(&through, ReadThrough::Route\\(pool\\) if !covers\\(pool, &birth_key\\)\\?\\) \\{ return Ok\\(None\\); \\}\\s*let settled = match self\\.own_head\\(db, through\\.pool\\(\\)\\)\\.await[\\s\\S]*?if matches!\\(through, ReadThrough::Domain\\(_\\)\\) && !covers\\(&settled\\.pool, &birth_key\\)\\? \\{ return Ok\\(None\\); \\}\\s*let end = head_evidence::database_end\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "an operator's drop is judged against the quarantine that stands": "Ok\\(LifecycleReadAnswer::Head\\(Some\\(view\\)\\)\\) => DropScope::ordered\\(db, &view, holds_read_after_quarantine\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk.rs"
+      ],
+      "require": {
+        "only the digest of the quarantine that stands opens a quarantined head to a drop": "if view\\.standing\\.is_ended\\(\\) \\{ return Ok\\(Self::Ordinary\\); \\}\\s*match \\(Self::observed\\(view\\.version, &view\\.standing\\), holds_read_after\\) \\{\\s*\\(scope @ Self::Quarantined \\{ evidence_digest, \\.\\. \\}, Some\\(named\\)\\) if named == evidence_digest => Ok\\(scope\\),\\s*\\(Self::Ordinary, None\\) => Ok\\(Self::Ordinary\\),"
+      }
     }
   ]
 }

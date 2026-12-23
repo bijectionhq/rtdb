@@ -106,6 +106,34 @@ impl DropScope {
             _ => Self::Ordinary,
         }
     }
+
+    /// The scope of an operator's drop of `db` over the head in `view`. `holds_read_after` is the digest of the quarantine after
+    /// which the operator says that the holds were read. Nothing can suspend a quarantined database, so the digest stands in
+    /// for the fence that another order carries: whoever names it wrote the order after the quarantine. That the holds were
+    /// read after it too is the operator's word.
+    ///
+    /// Over a head that ended, the order is taken for a repetition whose first answer was lost. It ends nothing more, and
+    /// the act answers what the first one recorded.
+    pub(crate) fn ordered(db: Db, view: &HeadView, holds_read_after: Option<[u8; 32]>) -> Result<Self> {
+        if view.standing.is_ended() { return Ok(Self::Ordinary); }
+        match (Self::observed(view.version, &view.standing), holds_read_after) {
+            (scope @ Self::Quarantined { evidence_digest, .. }, Some(named)) if named == evidence_digest => Ok(scope),
+            (Self::Ordinary, None) => Ok(Self::Ordinary),
+            (Self::Quarantined { .. }, _) => Err(Anomaly::from_code(rtdb_cell_records::errors::DROP_QUARANTINE, format!(
+                "The drop of {db} does not name the quarantine that stands. This database is quarantined: send `read_quarantine`, \
+                    then read its legal holds, and then name its `digest` as `holds_read_after_quarantine`",
+            ))),
+            (Self::Ordinary, Some(_)) => Err(Self::no_quarantine(db)),
+        }
+    }
+
+    /// The refusal of an order that names a quarantine where none stands.
+    pub(crate) fn no_quarantine(db: Db) -> Anomaly {
+        Anomaly::from_code(rtdb_cell_records::errors::DROP_QUARANTINE, format!(
+            "The drop of {db} names a quarantine, and none stands. Suspend the database, then read its legal holds, and then order \
+                the drop with the suspended epoch and its fence, without `holds_read_after_quarantine`",
+        ))
+    }
 }
 
 /// Typed request admitted by [`LifecycleDesk`].

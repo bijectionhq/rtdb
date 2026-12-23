@@ -58,7 +58,10 @@ mod tests {
         let missing = serde_json::from_str::<Request>(&order("")).unwrap_err().to_string();
         assert!(missing.contains("writer_epoch"), "{missing}");
         assert!(serde_json::from_str::<Request>(&order(r#""writer_epoch":0,"#)).is_err());
-        assert!(matches!(&named, Request::Drop { lost_keepers: None, .. }));
+        assert!(matches!(&named, Request::Drop { lost_keepers: None, holds_read_after_quarantine: None, .. }));
+        let digest = serde_json::to_string(&[7_u8; 32]).unwrap();
+        let stated: Request = serde_json::from_str(&order(&format!(r#""writer_epoch":4,"holds_read_after_quarantine":{digest},"#))).unwrap();
+        assert!(matches!(&stated, Request::Drop { holds_read_after_quarantine: Some(told), .. } if *told == [7; 32]));
         let lost = r#""lost_keepers":{"keepers":["1"],"terminated":["i-1"],"statement":"gone","confirmed":true},"#;
         let over: Request = serde_json::from_str(&order(&format!(r#""writer_epoch":4,{lost}"#))).unwrap();
         assert!(matches!(&over, Request::Drop { lost_keepers: Some(lost), .. } if lost.confirmed && lost.keepers == ["1"]));

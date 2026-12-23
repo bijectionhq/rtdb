@@ -1805,3 +1805,29 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
     assert_eq!(records.receipts().read(&receipt).await.unwrap().unwrap().value.outcome, Some(refused));
     records.retire_route_pool(&cell, &destination).await.unwrap();
 }
+
+#[test]
+fn an_operators_drop_names_the_quarantine_that_stands_and_a_repetition_names_what_it_likes() {
+    use rtdb_cell_records::standing::{Quarantine, Standing, StandingEvent, TerminalDecision};
+
+    let db = Db(Uuid::from_u128(61));
+    let view = |standing| HeadView { version: 4, position: 10, time_micros: None, writer_epoch: 2, standing };
+    let marked = Standing::default()
+        .step(StandingEvent::RecordQuarantine(Quarantine { evidence_digest: [9; 32], verified_through: None })).unwrap();
+    let ended = view(marked.step(StandingEvent::End(TerminalDecision::Dropped { end_position: 10 })).unwrap());
+    let (quarantined, serving) = (view(marked), view(Standing::default()));
+
+    assert_eq!(DropScope::ordered(db, &quarantined, Some([9; 32])).unwrap(), DropScope::Quarantined { version: 4, evidence_digest: [9; 32] });
+    assert_eq!(DropScope::ordered(db, &serving, None).unwrap(), DropScope::Ordinary);
+    for named in [None, Some([8; 32])] {
+        let refused = DropScope::ordered(db, &quarantined, named).unwrap_err();
+        assert_eq!(refused.code, rtdb_cell_records::errors::DROP_QUARANTINE);
+        let told = refused.message.unwrap();
+        assert!(told.contains("read_quarantine") && told.contains("legal holds"), "{told}");
+        assert!(!told.contains(&rtdb_value::ordered_hex::hex_bytes(&[9; 32])), "the operator reads the digest, and the refusal does not hand it over");
+    }
+    assert_eq!(DropScope::ordered(db, &serving, Some([9; 32])).unwrap_err().code, rtdb_cell_records::errors::DROP_QUARANTINE);
+    for named in [None, Some([9; 32])] {
+        assert_eq!(DropScope::ordered(db, &ended, named).unwrap(), DropScope::Ordinary, "the first drop ended it");
+    }
+}

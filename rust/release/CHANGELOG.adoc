@@ -1070,6 +1070,17 @@ A drop that was judged and did not end its database leaves the database stopped.
 A drop that was refused left a due item that failed for as long as the database lived, and `RtdbDueOverdue` then told an operator to repeat it.
 That item now ends after 30 minutes. Never repeat a drop because of `RtdbDueOverdue` alone.
 
+=== The drop of a quarantined database names its quarantine
+
+An operator's `drop` could end a quarantined database without a word about the quarantine.
+Nobody could then see whether its legal holds had been read before the quarantine, when a later hold is missing from them.
+Such a drop now has to name the quarantine in `holds_read_after_quarantine`, and one without it is refused `rtdb.cell/drop-quarantine`.
+Send `read_quarantine` first, which now answers the `digest` to name, also when the evidence of the incident cannot be read.
+Then read the holds, and then order the drop.
+The field is refused for a database that is not quarantined.
+A drop whose answer was lost can be sent again unchanged.
+The orders of a hosted service do not change: they never end a quarantined database.
+
 === A root that is too large to open is not published
 
 Two parts of the state of a database lie on one page of its root and grow with its use: the addresses of the changed rows of each commit since the history floor, and the samples and edits of instant series.

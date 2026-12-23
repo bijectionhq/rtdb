@@ -38,12 +38,16 @@ pub enum Request {
     /// `name` binds another one. A hold decision never comes from RTDB.
     /// `writer_epoch` is the writer that was suspended before the owner looked at the holds. The drop is refused if that epoch
     /// has moved. A quarantined database has no writer to suspend, and `ReadQuarantine` answers its epoch.
+    /// `holds_read_after_quarantine` is the `digest` that `ReadQuarantine` answered before the holds were read. A quarantined
+    /// database is dropped only by an order that names it, and an order that names one where none stands is refused.
     /// `lost_keepers` is needed only when a stamp hides the database, has its receipt, and lost the keepers of its segment. It is
     /// judged as in `DeclareLoss`. A drop that does not need it does not look at it.
     Drop {
         name: String,
         writer_epoch: NonZeroU64,
         holds: rtdb_cell_records::records::HoldStatement,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        holds_read_after_quarantine: Option<[u8; 32]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         lost_keepers: Option<LostKeepers>,
     },
@@ -209,6 +213,10 @@ pub enum Reply {
         db: Db,
         /// The writer epoch of the head. A drop of the quarantined database names it.
         writer_epoch: u64,
+        /// The quarantine that stands, which a drop names (`holds_read_after_quarantine`). It is read from the head.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        digest: Option<[u8; 32]>,
+        /// Absent beside a `digest` when the evidence could not be read.
         incident: Option<rtdb_cell_records::records::QuarantineRecord>,
     },
     LostErases { db: Db, lost: crate::lifecycle::desk::LostErases },

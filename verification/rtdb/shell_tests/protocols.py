@@ -2216,6 +2216,15 @@ class ProtocolsShellTests(ShellCase):
         ):
             self.check_rejected_replacements("certified-read-index", law, original, ("",))
 
+    def test_an_operators_drop_names_the_quarantine_that_stands(self):
+        for law, original, replacements in (
+            ("an operator's drop is judged against the quarantine that stands",
+             "DropScope::ordered(db, &view, holds_read_after_quarantine)?,", ("DropScope::Ordinary,",)),
+            ("only the digest of the quarantine that stands opens a quarantined head to a drop",
+             "Some(named)) if named == evidence_digest => Ok(scope),", ("_) => Ok(scope),",)),
+        ):
+            self.check_rejected_replacements("drop-deadline", law, original, replacements)
+
     def test_the_parked_head_answers_only_an_admitted_head_read_under_a_suspension(self):
         for law, original, replacements in (
             ("only a head read without a writer epoch that a suspension refused is answered from the parked head",

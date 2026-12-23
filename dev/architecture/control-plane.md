@@ -1164,7 +1164,13 @@ The operator suspends the database with `rtdb.cell.v1` `Suspend`, looks at its l
 A database that was resumed or replaced in between refuses the drop, and the operator starts again ([erasure](erasure.md)).
 That refusal is `WriterEpochStale` with the scope that is suspended, or the scope of the head if nothing suspends it, and the same order is refused again.
 A quarantined database cannot be suspended, and `read_quarantine` answers the epoch that its drop names.
-That its holds were read after the quarantine is a premise: nothing in the order shows a hold committed between an earlier read and the quarantine.
+It also answers the digest of the incident, from the head itself, so an unreadable evidence record does not withhold it.
+Only an operator's `Drop` ends such a database, and it names that digest (`holds_read_after_quarantine`, `DropScope::ordered`).
+An order without the digest or with another one is refused (`rtdb.cell/drop-quarantine`), and so is one that names a digest where no quarantine stands.
+Over a head that ended, the order is a repetition and gets the answer of the first one.
+The digest shows that the order was written after the quarantine. That the holds were read after it is the operator's word, a premise.
+Two other heads take an order without a fence, because nothing can suspend them either, and there the whole order of events is a premise.
+One has no head version left for a park. The other lost an erase entry, and its drop is refused if anything was committed under the epoch that it names.
 Every order that drops a database carries a `HoldDecision`, what the owner of the legal holds decided, and `DropRecord.holds` keeps it; an order without one is refused.
 `DiscardFork` is the one order that ends a database without such a decision, and it ends only a fork that was never attached. It says nothing about holds, so it excuses no wait of the disposal for them.
 The decision names the database it allows to drop (`dropped_database_id`), and an order that drops another one is refused (`rtdb.cell/drop-statement`).
