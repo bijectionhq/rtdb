@@ -75,6 +75,26 @@ pub(crate) proof fn carried_end_is_carried<C>(carried: Carried<C>, base: u64)
 }
 }
 
+/// Whether a seal that the caller holds agrees with the carried end. An older seal has yet to reach the end, so it proves
+/// nothing against it. `reseals` says that a carried final seal signs the same batch as the held one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match out {
+        Ok(()) => held_last >= end && same_end && reseals,
+        Err(ContinuityRefusal::HeldBehind) => held_last < end,
+        Err(ContinuityRefusal::ResealMismatch) => held_last >= end && !(same_end && reseals),
+        Err(_) => false,
+    },
+))]
+pub(crate) fn held_agrees(held_last: u64, end: u64, same_end: bool, reseals: bool) -> Result<(), ContinuityRefusal> {
+    if held_last < end {
+        Err(ContinuityRefusal::HeldBehind)
+    } else if same_end && reseals {
+        Ok(())
+    } else {
+        Err(ContinuityRefusal::ResealMismatch)
+    }
+}
+
 /// [`carried_end_spec`]: the carried end and chain, or the first refusal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == carried_end_spec(carried, base)))]
 pub(crate) fn carried_end<C: Copy>(carried: Carried<C>, base: u64) -> Result<(u64, C), ContinuityRefusal> {

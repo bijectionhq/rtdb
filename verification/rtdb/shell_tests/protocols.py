@@ -1035,7 +1035,7 @@ class ProtocolsShellTests(ShellCase):
 
     def test_roll_and_park_require_their_own_authenticated_continuity_evidence(self):
         quorum = "!= Some((end.last, end.chain, true))"
-        held = "if held_end != end || final_seal.is_some_and(|seal| !seal.reseals(held)) {"
+        held = "final_seal.is_none_or(|seal| seal.reseals(held))"
         checkpoint = "if !matches!(&checkpoint.evidence, CheckpointEvidence::Sealed { .. })"
         for law, original, replacements in (
             ("a recovered fence uses the consistent segment and its own append limit", "if !segment.genesis.well_formed_with_replication(verifier.replication())",
@@ -1054,7 +1054,7 @@ class ProtocolsShellTests(ShellCase):
             ("a roll requires an authenticated quorum for the same end and chain", quorum,
              (".map(|(last, chain, _)| (last, chain)) != Some((end.last, end.chain))",
               ".map(|(last, _, quorum)| (last, quorum)) != Some((end.last, true))")),
-            ("continuity succeeds only after matching the held evidence", held, ("if held_end != end {",)),
+            ("continuity succeeds only after matching the held evidence", held, ("true",)),
             ("checkpoint continuation names the held predecessor header", "checkpoint.genesis() == &prior_header && ", ("",)),
             ("a parked continuation requires verified sealed evidence and its masking mark",
              "!self.well_formed_with_replication(replication)", ("!self.header().well_formed_with_replication(replication)",)),

@@ -5,7 +5,7 @@ use rtdb_history::writer_evidence::{BatchEnd, SealVerificationError, VerifiedSea
 
 mod carried;
 
-use carried::{Carried, carried_end};
+use carried::{Carried, carried_end, held_agrees};
 pub use carried::ContinuityRefusal;
 
 /// A Cold wake has no prior segment to roll from.
@@ -109,12 +109,8 @@ impl SegmentContinuation for SegmentGenesis {
         }
         if let Some(held) = held {
             let held_end = VerifiedSeal::verify(prior, held)?.end();
-            if held_end.last < end.last {
-                return Err(HeldBehind);
-            }
-            if held_end != end || final_seal.is_some_and(|seal| !seal.reseals(held)) {
-                return Err(ResealMismatch);
-            }
+            let reseals = final_seal.is_none_or(|seal| seal.reseals(held));
+            held_agrees(held_end.last.0, end.last.0, held_end == end, reseals)?;
         }
         Ok(end)
     }

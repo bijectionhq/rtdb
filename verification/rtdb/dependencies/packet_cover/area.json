@@ -240,10 +240,45 @@
     "proof::clock_envelope::ClockEnvelope::observe": "rust/crates/log/src/clock_envelope.rs",
     "proof::clock_envelope::ClockEnvelope::fleet_bounds": "rust/crates/log/src/clock_envelope.rs",
     "proof::clock_envelope::ClockEnvelope::authenticated": "rust/crates/log/src/clock_envelope.rs",
+    "proof::carried::held_agrees": "rust/crates/log/src/segment_continuity/carried.rs",
     "proof::carried::carried_end": "rust/crates/log/src/segment_continuity/carried.rs",
     "proof::carried::carried_end_is_carried": "rust/crates/log/src/segment_continuity/carried.rs"
   },
   "controls": {
+    "a_stale_held_seal_disputes_the_end": {
+      "defect": "A seal that has yet to reach the carried end counts as a dispute of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "find": "        Err(ContinuityRefusal::HeldBehind)\n    }",
+          "replace": "        Err(ContinuityRefusal::ResealMismatch)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "function": "held_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_seal_of_another_batch_agrees": {
+      "defect": "A final seal that signs another batch than the held one is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "find": "} else if same_end && reseals {",
+          "replace": "} else if same_end {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_continuity/carried.rs",
+          "function": "held_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "carried_gap_unchecked": {
       "defect": "A successor that does not begin right after the carried end is taken as its continuation.",
       "mutate": [
