@@ -623,8 +623,10 @@ mod tests {
 
     #[test]
     fn a_receipt_tells_how_a_member_had_ended_and_never_guesses() {
-        let ended = |cause| Head::End { end: Lsn(7), chain: EMPTY_CHAIN, cause };
-        let terminal = |memo: &'static [u8]| EndCause::Terminal { expected_end: Lsn(7), memo: bytes::Bytes::from_static(memo) };
+        let ended = |cause| Head::End {
+            end: Lsn(7), root: None, chain: EMPTY_CHAIN, basis: RootBasis::Empty, cause, last_masking: Lsn(0),
+        };
+        let terminal = |memo: &'static [u8]| EndCause::Terminal { last: None, held: None, memo: bytes::Bytes::from_static(memo) };
         assert_eq!(member_end(&ended(terminal(b""))), Some(MemberEnd::Dropped));
         assert_eq!(member_end(&ended(terminal(b"order"))), Some(MemberEnd::TerminalSeal), "others carry its data on");
         assert_eq!(member_end(&ended(EndCause::Lost { successor: None })), None);
