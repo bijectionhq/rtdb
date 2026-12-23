@@ -4028,8 +4028,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/occupancy.rs",
-          "find": "        match self.served { Some(high) => high < epoch, None => true }",
-          "replace": "        match self.served { Some(high) => high <= epoch, None => true }"
+          "find": "    match marks.served { Some(high) => high < epoch, None => true }",
+          "replace": "    match marks.served { Some(high) => high <= epoch, None => true }"
         }
       ],
       "expect": [

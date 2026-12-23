@@ -117,23 +117,29 @@ pub struct SeatEpochs {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+/// Whether a writer at `epoch` may start serving: it lies above every epoch the seat served.
+// lean-link: seat_machine
+pub(super) open spec fn epoch_admits(marks: SeatEpochs, epoch: u64) -> bool {
+    match marks.served { Some(high) => high < epoch, None => true }
+}
+
+/// The mark after an attempt to start a writer at `epoch`.
+// lean-link: seat_machine
+pub(super) open spec fn epoch_occupied(marks: SeatEpochs, epoch: u64) -> SeatEpochs {
+    if epoch_admits(marks, epoch) { SeatEpochs { served: Some(epoch) } } else { marks }
+}
+
 impl SeatEpochs {
-    /// Whether a writer at `epoch` may start serving: it lies above every epoch the seat served.
-    // lean-link: seat_machine
-    pub(super) open spec fn admits(self, epoch: u64) -> bool {
-        match self.served { Some(high) => high < epoch, None => true }
-    }
+    /// [`epoch_admits`] of this mark.
+    pub(super) open spec fn admits(self, epoch: u64) -> bool { epoch_admits(self, epoch) }
 
     /// Whether `epoch` lies at or below the mark: a writer at it served here, or never may.
     pub(super) open spec fn spent(self, epoch: u64) -> bool {
         match self.served { Some(high) => epoch <= high, None => false }
     }
 
-    /// The mark after an attempt to start a writer at `epoch`.
-    // lean-link: seat_machine
-    pub(super) open spec fn occupied(self, epoch: u64) -> Self {
-        if self.admits(epoch) { SeatEpochs { served: Some(epoch) } } else { self }
-    }
+    /// [`epoch_occupied`] of this mark.
+    pub(super) open spec fn occupied(self, epoch: u64) -> Self { epoch_occupied(self, epoch) }
 }
 }
 

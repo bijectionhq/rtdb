@@ -30,8 +30,8 @@
   {
     "name": "seat_occupy_over_serving",
     "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
-    "find": "        SeatEvent::Occupy(e) => if serving is None && marks.admits(e) {",
-    "replace": "        SeatEvent::Occupy(e) => if marks.admits(e) {",
+    "find": "        SeatEvent::Occupy(e) => if serving is None && epoch_admits(marks, e) {",
+    "replace": "        SeatEvent::Occupy(e) => if epoch_admits(marks, e) {",
     "theorem": "link_seat_step"
   },
   {

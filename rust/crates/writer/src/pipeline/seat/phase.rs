@@ -9,6 +9,8 @@
 
 use super::occupancy::{SeatEpochs, Seated};
 #[cfg(verus_keep_ghost)]
+use super::occupancy::{epoch_admits, epoch_occupied};
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// What a writer admits while its seat is not parking.
@@ -87,7 +89,7 @@ pub(super) open spec fn seat_fresh() -> SeatModel {
 pub(super) open spec fn seat_step(s: SeatModel, ev: SeatEvent) -> SeatModel {
     let (marks, serving, held) = s;
     match ev {
-        SeatEvent::Occupy(e) => if serving is None && marks.admits(e) { (marks.occupied(e), Some(e), held) } else { s },
+        SeatEvent::Occupy(e) => if serving is None && epoch_admits(marks, e) { (epoch_occupied(marks, e), Some(e), held) } else { s },
         SeatEvent::Withdraw => (marks, None, held),
         SeatEvent::Take => match serving {
             Some(e) => (marks, None, Set::new(|x: u64| x == e || held.contains(x))),
