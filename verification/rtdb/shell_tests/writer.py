@@ -2631,7 +2631,7 @@ class WriterShellTests(ShellCase):
              "let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {\n                epoch, grant, options: attempt, reply,",
              "let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {\n                epoch: 0, grant, options: attempt, reply,"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
-             ".open_adapter_witnesses(database, self.tokens.as_ref(), holds, options.is_writer_bound)).await;",
+             ".open_adapter_witnesses(database, self.tokens.as_ref(), holds, &self.answer_floor, options.is_writer_bound)).await;",
              ").await;"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "let slot = self.input.reserve().await",

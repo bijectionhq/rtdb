@@ -3940,3 +3940,20 @@ mod erase_retirement {
             rtdb_erase_ledger::errors::ERASE_RETIRED);
     }
 }
+
+#[test]
+fn a_disposal_that_fails_on_damaged_bytes_names_the_object_and_an_outage_names_none() {
+    use crate::passes::erasure::ErasureIncident;
+    use rtdb_value::error::Anomaly;
+
+    let database = Uuid::from_u128(7);
+    let object = ObjectKey::new("catalog/page").unwrap();
+    let damaged = Anomaly::from(rtdb_blob::error::Error::CorruptUnit { key: object.to_string(), reason: "torn".into() });
+    assert_eq!(super::damage_told(database, &damaged), Some(ErasureIncident::ObjectUnsettled { database, object }));
+
+    let unnamed = Anomaly::from_code(rtdb_blob::error::CORRUPT_UNIT, "torn");
+    assert!(matches!(super::damage_told(database, &unnamed), Some(ErasureIncident::DisposalWaits { .. })));
+
+    let away = Anomaly::from(rtdb_blob::error::Error::ReadQueueFull);
+    assert_eq!(super::damage_told(database, &away), None);
+}

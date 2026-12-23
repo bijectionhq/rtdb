@@ -359,7 +359,10 @@ impl ByReachability {
             Err(error) if matches!(error.kind, Kind::Incorrect(IncorrectKind::NotDisposed) | Kind::Fault(FaultKind::DisposedMarkLost)) => {
                 Ok(DisposalStep::Deferred)
             }
-            Err(error) => Err(error),
+            Err(error) => {
+                if let Some(incident) = damage_told(ended.db(), &error) { incident.raise(storage.incidents()); }
+                Err(error)
+            }
         }
     }
 
@@ -684,6 +687,20 @@ fn names_all(db: Uuid, walked: &Walked<super::erasure::Replaced, Anomaly>) -> bo
 /// Whether `error` says that an object is stored and does not decode. Reading it again answers the same until its bytes are
 /// restored, so a pass sets the object aside and does its other work.
 fn is_damaged(error: &Anomaly) -> bool { error.is(&Kind::Fault(FaultKind::CorruptObject)) }
+
+/// What an operator is told of a disposal of `database` that failed on damaged bytes: the object, or only the code where the
+/// error names none. Nothing but restored bytes lets such a disposal go on, so it is never taken as finished, and its due
+/// tries again with a growing pause.
+fn damage_told(database: Uuid, error: &Anomaly) -> Option<super::erasure::ErasureIncident> {
+    if !is_damaged(error) && error.code != rtdb_blob::error::MALFORMED_UNIT { return None; }
+    let named = error.context.get("key").and_then(|key| key.as_str()).and_then(|key| ObjectKey::new(key).ok());
+    Some(match named {
+        Some(object) => super::erasure::ErasureIncident::ObjectUnsettled { database, object },
+        None => super::erasure::ErasureIncident::DisposalWaits {
+            database, wait: disposal_evidence::UnreadWait::Unavailable { code: error.code.name.to_string() },
+        },
+    })
+}
 
 /// How many of the objects that a recovery point misses its refusal names.
 const NAMED_MISSING: usize = 16;
