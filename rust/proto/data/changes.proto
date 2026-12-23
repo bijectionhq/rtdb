@@ -132,6 +132,22 @@ message Interest {
 // An acknowledged partial cursor retains its whole commit.
 // The same principal can reopen a live pin at its acknowledged commit without extending the deadline.
 // Disconnect leaves the hold live until that deadline.
+//
+// New kinds. A new field that a client can ignore and still hold the right rows
+// needs nothing more: RowEvent.replaced is one. A new arm of RowEvent.event,
+// ChangesReply.outcome or RowChangePage.left_out comes with a feature, which its
+// comment names. The server sends the arm only on a call that names the feature
+// in x-rtdb-require. For any other call there are two cases, and the comment of
+// the arm says which one holds.
+// - A client that misses it holds no wrong row: the server leaves the arm out.
+// - A client that misses it can hold a wrong row: where a page would carry the
+//   arm, the server ends the interest with InterestEnded, or the feed if the arm
+//   belongs to no interest. The refusal is Unsupported with the feature. If the
+//   target of an interest always gives the arm, its registration is refused so.
+// A feed that never meets the arm goes on, so an upgrade ends no other client.
+// The arms below are older than this rule and need no feature. A client that does
+// not read left_out must not follow a keyed lane, and one that does not read
+// RowEvent.schema must not follow a table that can be dropped.
 
 message ChangesOpen {
   bytes database_id = 1;

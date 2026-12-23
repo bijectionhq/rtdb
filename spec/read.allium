@@ -1385,6 +1385,9 @@ entity SealedSnapshotRead {
 -- A live typed Changes page, with the witness invalidations it drains, is released jointly by every live interest's authority after its snapshot, never by the stream opener's.
 -- Sealed reads use the request's authority.
 -- Every Changes page says what its start leaves out: nothing, the changes through a named version with the reason, or a loss whose end nobody recorded. A page that does not say is refused by its reader.
+-- A kind of event, reply or loss that is added to the typed feed later goes only to a call that names its feature in x-rtdb-require.
+-- For another call the feed leaves it out if no reader holds a wrong row without it, and otherwise ends the interest, or the feed, as Unsupported with the name of the feature, where a page would carry it.
+-- No feed is refused at its opening for a kind that it may never meet, because a feed opens without its interests.
 -- Only a page of a keyed lane leaves changes out, because it lists them by their signed addresses. The named version is the one that the firing gate computes for the same range, and the page holds every selected change after it.
 
 entity NativeChangesPage {
