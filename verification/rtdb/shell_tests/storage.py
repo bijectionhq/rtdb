@@ -455,6 +455,8 @@ class StorageShellTests(ShellCase):
              "for header in chain {", "for header in chain.iter().skip(1) {"),
             ("closure replay starts at each issuer's first closure, since an image claims no mark",
              "let mut marks = BTreeMap::new();\n    for header in chain {", "let mut marks = claimed;\n    for header in chain {"),
+            ("an image with an erase that its family head does not hold bears no replacement",
+             "require_sealed_erase(image, erase)?;", "require_sealed_erase(image, erase).ok();"),
             ("a replacement writes its files under every closure its birth owes",
              ".admit_lineage_erasures(&masks);", ";"),
             ("a replacement writes its files under every closure its birth owes",

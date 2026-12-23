@@ -1126,6 +1126,50 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
     assert!(after.closes(&unit) && after.unresolved().is_empty());
 }
 
+/// The source commits an erase by unit and is lost before the family head holds it. No replacement is born.
+/// An image whose family head holds the erase at another version, or without one of its units, is refused too.
+#[tokio::test]
+async fn an_image_whose_newest_erase_the_family_head_does_not_hold_bears_no_replacement() {
+    use rtdb_typed::submit::{EraseUnits, Evidence, Mutation, Submit};
+    use rtdb_value::{coord::{DatabaseId, LogId}, unit_digest::UnitDigest};
+
+    let (source_cell, _, _) = source().await;
+    let mut issuer = source_cell.writer(DATABASE, 1).await;
+    let epoch = issuer.writes().adapter_writer().await.unwrap().epoch;
+    source_cell.reach(issuer.head().cut().system_time.0.max(0) + 1);
+    let raw = [b"unit/unsealed".to_vec(), b"unit/unsealed-other".to_vec()];
+    let units = raw.each_ref().map(|unit| UnitDigest::of(unit).0);
+    let receipt = issuer.writes().adapter_submit(epoch, [4; 32], Submit {
+        fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId::from(DATABASE)).bytes(),
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(), guards: vec![],
+        ops: vec![Mutation::Erase(EraseUnits { units: raw.into(), permit: [7; 32], hold: None, requested_at: None })],
+        alternative: None, within: None,
+    }, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+    let at = *issuer.erasure().ledger().listed().await.unwrap().last().unwrap();
+    let cut = committed_cut(&source_cell).await;
+    let effect = |units: &[[u8; 32]]| FamilyEraseEffect {
+        t_e: Timestamp(5), erase_by: Timestamp(50), inflight_micros: 3_600_000_000, units: units.iter().copied().collect(),
+    }.encode().unwrap();
+
+    for (sealed, admitted) in [
+        (None, false),
+        (Some((DATABASE, at, effect(&units[..1]))), false),
+        (Some((DATABASE, at - 1, effect(&units))), false),
+        (Some((Uuid::from_u128(0x5eed), at, effect(&units))), false),
+        (Some((DATABASE, at, effect(&units))), true),
+    ] {
+        let mut image = certified(&source_cell, cut).await;
+        assert!(image.suffix().iter().any(|record| record.version == at), "the erase stands above the base root");
+        if let Some((issuer, position, effect)) = &sealed { image.apply_closure(*issuer, *position, effect).unwrap(); }
+        let cell = partner().await;
+        let born = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await;
+        assert_eq!(born.as_ref().err().map(|refused| refused.code), (!admitted).then_some(crate::errors::RECOVERY_ERASE_UNSEALED));
+        let birth = birth_object(cell.store.as_ref(), REPLACEMENT).await.unwrap();
+        assert_eq!(birth.is_some(), admitted, "a refused image leaves no birth");
+    }
+}
+
 /// P4-1 (unrun). The source flushed one row of a unit and holds another in its suffix, and nothing purged the erase of the
 /// unit. Read under no mask at all, the replacement's own files hold neither row's cells. Control: without the erase they
 /// hold both.

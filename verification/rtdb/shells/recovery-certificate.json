@@ -206,6 +206,7 @@
         "rust/crates/writer/src/pipeline/fork/import.rs"
       ],
       "require": {
+        "an image with an erase that its family head does not hold bears no replacement": "state\\.apply_log\\(&source_log,[\\s\\S]*?owed_notice\\(\\)\\.filter\\(\\|erase\\|\\s+erase\\.at\\(\\)\\s+==\\s+Version\\(record\\.version\\)\\)\\s+\\{\\s+require_sealed_erase\\(image,\\s+erase\\)\\?;[\\s\\S]*?projection\\.rebuild\\(",
         "a replacement writes its files under every closure its birth owes": "let\\s+owed\\s+=\\s+image\\.birth_closures\\(\\);\\s+let\\s+masks\\s+=\\s+Arc::new\\(rtdb_erase_ledger::erase_ledger::birth_masks\\(&owed\\)\\?\\);\\s+let\\s+head\\s+=[^;]*\\.admit_lineage_erasures\\(&masks\\);[\\s\\S]*?rewrite_excluding\\(&closed\\)\\?;[\\s\\S]*?projection\\.rebuild\\(&head,\\s+Selection::Whole,[\\s\\S]*?ImportedRoot\\s+\\{[\\s\\S]*?\\bowed,\\s+custody_edep:"
       }
     },

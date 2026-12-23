@@ -975,8 +975,9 @@ invariant ReplacedRegionIsOutstanding {
     -- A drop in a replacement destroys the copies of this storage domain only and does not wait. Each pass of its disposal raises the same incident before it destroys anything, so the drop's deadline is never taken as kept in the lost region.
     -- RTDB checks who took the statement and cannot check that it is true. The purge receipt names every lost region with the statement's digest, and is never dated before it.
     -- Lean: RTDB.Erase.ReplacedRegion. Rust: erasure settlement/source_region.rs and settlement/lost_regions.rs, lineage_secrets.rs (inherit_birth, region_destruction, record_region_destruction), cell-records founder_authority.rs (sign_destroyed_region, ControlStatementCheck), keys family_head/recovery/replaced.rs.
-    -- The birth root of a replacement asks for no masking mark, and the certified image does not state how far the source's had come. So the newest erase of the image may never have been published to the source's descendants, and the replacement holds no notice of it.
-    -- RecoveryActivation must not admit an import before that is repaired: either the certificate states the mark and the image is refused above it, or the birth owes that erase as it owes a family erase that the source had not applied.
+    -- The source's ledger and masking mark are lost with its region, so a recovered descendant learns an erase of the source from the family head alone.
+    -- An import refuses an image whose records above its base root hold an erase that the source issued and the family head does not hold with every unit it closed (rtdb.writer/recovery-erase-unsealed). It writes nothing, no row and no birth.
+    -- Not covered: an erase below the base root, and one above the certified cut. RecoveryActivation must not admit an import before the E4 seal puts every acknowledged erase into the family head.
     for replacement in RegionalReplacements:
         for lost in replacement.lost_regions:
             for erase in replacement.erases:

@@ -422,8 +422,12 @@ Its retirement is the retirement of any other keyring, and counts only once `Uni
 
 Not built, and it blocks the activation of regional recovery:
 
-- The birth root of a replacement asks for no masking mark, unlike every other root, and the certificate does not state how far the source's mark had come.
-  So the newest erase of the image may never have been published to the source's descendants, and nobody publishes it after the import. Either the certificate states the mark and the image is refused above it, or the birth owes that erase.
+- An erase can be acknowledged and stand in no family head, and then a recovered descendant of its issuer shows the erased rows.
+  The descendant normally learns the erase from the issuer's ledger and masking mark, and both are lost with the source region. After a recovery it learns erases from the family head alone. Only the E4 erase seal writes them there, and its gate (`EraseActivation`) is closed too.
+  The import refuses an image whose log records above its base root hold an erase that the family head lacks (`rtdb.writer/recovery-erase-unsealed`), and writes nothing. That covers only what one image shows. It does not see an erase below the base root, and it does not see one above the certified cut. The descendant's own image shows neither.
+  So the order of the gates decides. Proposed: `RecoveryActivation` opens only after the E4 seal runs for every erase before its acknowledgement, and after the family head holds each older erase that a descendant still owes. The owner decides this.
+- The family head holds only erases by unit. An erase of whole rows has no family effect, so an image with one above its base root is always refused, until a newer base root covers it.
+  Either such an erase gets a family effect, or a database that has descendants refuses it once recovery runs. This is a stored form and also the owner's.
 
 ### Where the way back can stop
 

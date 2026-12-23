@@ -885,6 +885,7 @@ The export cannot instead cut the suffix at a published root: the barrier fixes 
 Each record keeps its keeper position, logical version, committed system time (an untimed frame keeps the time already reached) and opened record bytes, split into suffix objects of at most `SUFFIX_RECORDS` batches.
 It refuses a cut above the committed position (`rtdb.writer/recovery-uncommitted`), a cut below the database's first root of its own (`rtdb.writer/recovery-unrooted`), and a cut whose records are no longer retained or whose recorded time differs (`rtdb.writer/recovery-cut-unreachable`).
 The scan always reaches the record at the cut, even when the root already covers it, and refuses a cut whose record carries another writer epoch than the barrier names (`rtdb.writer/recovery-writer-epoch`), so a certified cut always belongs to the tenure that the certificate's writer key must match.
+The import refuses an image whose records above its root hold an erase that the family head does not hold (`rtdb.writer/recovery-erase-unsealed`), before it writes anything.
 
 ## Runtime selection
 

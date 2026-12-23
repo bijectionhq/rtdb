@@ -38,6 +38,10 @@ pub const RECOVERY_CUT_UNREACHABLE: Code =
 /// The record at a recovery cut was written under another writer tenure than the cut names.
 pub const RECOVERY_WRITER_EPOCH: Code =
     Code::new("rtdb.writer/recovery-writer-epoch", Kind::Conflict(ConflictKind::Fenced));
+/// The suffix of a recovery image holds an erase that the family head does not. A replacement would hide the erased rows, but
+/// nothing would tell the other databases of the family, which can hold them too. So no replacement is born from the image.
+pub const RECOVERY_ERASE_UNSEALED: Code =
+    Code::new("rtdb.writer/recovery-erase-unsealed", Kind::NotFound(NotFoundKind::IncompleteHistory));
 /// A fresh attempt under a key a definite refusal fenced while the placements it freed would still hold: never applied,
 /// so no freed placement is recorded by a later retry (RTDB.Core.PinSettlement `freed_placement_never_recorded`).
 pub const PIN_REQUEST_REFUSED: Code = Code::new("rtdb.writer/pin-request-refused", Kind::Conflict(ConflictKind::KeyConflict));
