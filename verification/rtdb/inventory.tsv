@@ -4115,7 +4115,7 @@ verification/verus/ranked_plan/area.json	-	verus	keep	r-w4-query	RANKED-PLAN-1: 
 verification/verus/ranked_plan/area.json	ranked_plan	verus	keep	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	active
 verification/verus/ranked_plan/proof.rs	-	verus	keep	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	active
 verification/verus/ranked_plan/proof.rs	ranked_plan	verus	keep	r-w4-query	RANKED-PLAN-1: a ranked read is maintained only where its window is bounded and its scores are exact and local to the rows shown	design	active
-rust/crates/fold-persisted/src/byte_sum.rs	byte_sum	verus	keep	r-w2-fold	The byte sum that an allocation of the live index, a snapshot or a page read is funded with	design	active
+rust/crates/value/src/byte_sum.rs	byte_sum	verus	keep	r-w2-fold	The byte sum that an allocation of the live index, a snapshot or a page read is funded with	design	active
 verification/verus/byte_sum/area.json	-	verus	keep	r-w2-fold	The byte sum that an allocation of the live index, a snapshot or a page read is funded with	design	active
 verification/verus/byte_sum/area.json	byte_sum	verus	keep	r-w2-fold	The byte sum that an allocation of the live index, a snapshot or a page read is funded with	design	active
 verification/verus/byte_sum/laws.rs	-	verus	keep	r-w2-fold	The byte sum that an allocation of the live index, a snapshot or a page read is funded with	design	active

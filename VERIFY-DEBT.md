@@ -5191,3 +5191,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - `refactor(net)`: the listener takes its pause after a failed accept from `rtdb_value::pause::next_pause`.
   The first pause, the doubling, the cap and the reset on an accepted stream are the same.
   Owes a build, `cargo test --locked -p rtdb-net listen`, the area `pause_step` and clippy.
+- **`ByteSum` belongs to `rtdb_value` (2026-12-23).** The file moves from `fold-persisted` as it is, with its area and its users. Owed: `cargo test --locked -p rtdb-value byte_sum`, `cargo check --locked -p rtdb-fold-persisted` and Verus area `byte_sum`.

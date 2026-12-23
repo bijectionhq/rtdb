@@ -29,7 +29,7 @@ use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, time::EventOp, id::I
 
 use rtdb_catalog::CatalogTrie;
 use rtdb_format::{metadata::iid_path::path_too_long, page_walk::{self, Kind as NodeKind, Nodes, Selection, Walker}};
-use crate::byte_sum::ByteSum;
+use rtdb_value::byte_sum::ByteSum;
 use crate::live::IndexBatch;
 
 /// Default number of persisted pages prefetched concurrently ahead of the active page.

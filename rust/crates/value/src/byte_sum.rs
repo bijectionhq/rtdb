@@ -8,7 +8,7 @@
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-pub(crate) struct ByteSum {
+pub struct ByteSum {
     bytes: Option<usize>,
 }
 
@@ -28,12 +28,12 @@ impl ByteSum {
 
 impl ByteSum {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands_for(bytes as nat)))]
-    pub(crate) fn of(bytes: usize) -> Self { Self { bytes: Some(bytes) } }
+    pub fn of(bytes: usize) -> Self { Self { bytes: Some(bytes) } }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|total: nat| #[trigger] self.stands_for(total) ==> out.stands_for(total + more as nat),
     ))]
-    pub(crate) fn plus(self, more: usize) -> Self {
+    pub fn plus(self, more: usize) -> Self {
         let bytes = match self.bytes {
             Some(bytes) => bytes.checked_add(more),
             None => None,
@@ -44,7 +44,7 @@ impl ByteSum {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|a: nat, b: nat| #[trigger] self.stands_for(a) && #[trigger] other.stands_for(b) ==> out.stands_for(a + b),
     ))]
-    pub(crate) fn with(self, other: Self) -> Self {
+    pub fn with(self, other: Self) -> Self {
         match other.bytes {
             Some(more) => self.plus(more),
             None => other,
@@ -55,7 +55,7 @@ impl ByteSum {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|total: nat| #[trigger] self.stands_for(total) && count > 0 ==> out.stands_for(total * count as nat),
     ))]
-    pub(crate) fn times(self, count: usize) -> Self {
+    pub fn times(self, count: usize) -> Self {
         let bytes = match self.bytes {
             Some(bytes) => bytes.checked_mul(count),
             None => None,
@@ -76,7 +76,7 @@ impl ByteSum {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         forall|total: nat| #[trigger] self.stands_for(total) ==> out == addressable(total),
     ))]
-    pub(crate) fn get(self) -> Option<usize> { self.bytes }
+    pub fn get(self) -> Option<usize> { self.bytes }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

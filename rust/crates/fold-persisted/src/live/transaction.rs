@@ -18,7 +18,7 @@ use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, PLACEMENT_IMMUTABLE, PLACEMENT_LOCALITY, Place, PlacementClass, RowIids, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, position::TransactionKey, value::Value},
 };
 
-use crate::byte_sum::ByteSum;
+use rtdb_value::byte_sum::ByteSum;
 use crate::live::{IndexBatch, LiveTable, SqlIndexEdit, StagedWrite, TableWrite, document_type_bytes};
 #[cfg(test)]
 use crate::live::{LiveIndex, identical_types};

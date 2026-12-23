@@ -18,7 +18,7 @@ use {
     rtdb_value::{coord::{DatabaseId, Version}, position::{TransactionKey, TxId}, error::{Anomaly, Result}, id::{EntityId, Iid, IidReader, TableIids, TableRef}, time::{EventHeader, EventOp, EventPosition, Interval, RowVersion}, logical::LogicalType, timestamp::Timestamp, value::Value},
 };
 
-use crate::byte_sum::ByteSum;
+use rtdb_value::byte_sum::ByteSum;
 use crate::live::coverage::Leaving;
 use crate::live::{IndexBatch, LiveRelation, LiveRowLineage, RowSource};
 use rtdb_catalog::TableMeta;

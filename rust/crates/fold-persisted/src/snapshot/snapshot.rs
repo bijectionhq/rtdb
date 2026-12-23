@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::{any::Any, borrow::Cow};
 
-use crate::byte_sum::ByteSum;
+use rtdb_value::byte_sum::ByteSum;
 use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
 use super::{CatalogCheckpoint, CatalogCut, CatalogPublication};
 

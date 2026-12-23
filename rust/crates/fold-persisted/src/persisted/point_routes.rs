@@ -68,7 +68,7 @@ impl PointRoutes {
         let upper = Iid((point | mask).to_be_bytes());
         let key = (files, lower);
         // Include both key copies, tree and queue slack and reservation bookkeeping.
-        let bytes = crate::byte_sum::ByteSum::of(size_of::<u32>()).times(rows).plus(1024).get()?;
+        let bytes = rtdb_value::byte_sum::ByteSum::of(size_of::<u32>()).times(rows).plus(1024).get()?;
         if bytes > Self::limit(pool) || self.0.lock().routes.contains_key(&key) { return None; }
         let charge = pool.reserve(bytes).ok()?;
         let route = Route { upper, fingerprints: Vec::with_capacity(rows), charge };

@@ -2,7 +2,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use arrow_array::{Array, RecordBatch, StructArray, UnionArray};
 use rtdb_columnar::{ArrowCell, FundedBatch, estimate_read_value_bytes, from_field, read_entity_id, read_execution_value, to_field};
-use crate::byte_sum::ByteSum;
+use rtdb_value::byte_sum::ByteSum;
 use super::relation::{self, MAX_PACKED_BYTES, MAX_PACKED_ROWS, Packing, Stack};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::{EncodedEvent, StoredEvent, StoredOperation};

@@ -3,7 +3,6 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 
-mod byte_sum;
 pub mod derived_kinds;
 pub mod catalog;
 pub mod census;
