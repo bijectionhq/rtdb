@@ -98,7 +98,7 @@ pub(super) fn answered(same_origin: bool, at: u64, end: u64, first: u64, last: u
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn tenure(sending: Sending) -> bool {
+pub(super) open spec fn tenure(sending: Sending) -> bool {
     !sending.withdrawn && sending.seated && sending.sent && sending.same_database
 }
 

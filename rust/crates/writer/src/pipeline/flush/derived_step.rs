@@ -36,7 +36,7 @@ pub(super) enum DerivedStep {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn derived(applied: bool, lacks_sketches: bool, root: PlanningRoot) -> DerivedStep {
+pub(super) open spec fn derived(applied: bool, lacks_sketches: bool, root: PlanningRoot) -> DerivedStep {
     if !applied {
         DerivedStep::Answer
     } else if lacks_sketches {

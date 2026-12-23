@@ -7,6 +7,7 @@ use super::stages::{Published, queue};
 use super::stages::{reply, sparse};
 use super::submission_time::{BurstTime, FrontierEvent};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod burst_step;
 mod receipt_span;
 use burst_step::{Ended, SendGate, holds_none, may_send, sends_again, tells_unknown};

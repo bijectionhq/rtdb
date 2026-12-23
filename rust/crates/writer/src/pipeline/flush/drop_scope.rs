@@ -48,7 +48,7 @@ verus! {
 
 /// The log may begin after `boundary`: its records may go, and a recovery finds the root there that says what the first
 /// kept record may use.
-pub open spec fn may_begin_after(boundary: Boundary, drop_end: u64) -> bool {
+pub(super) open spec fn may_begin_after(boundary: Boundary, drop_end: u64) -> bool {
     boundary.protected && boundary.end <= drop_end
 }
 

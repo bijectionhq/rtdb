@@ -41,7 +41,7 @@ pub(super) enum AfterCompare {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn failed(sent: bool, busy: bool, definite: bool) -> AfterFailure {
+pub(super) open spec fn failed(sent: bool, busy: bool, definite: bool) -> AfterFailure {
     if !definite {
         AfterFailure::Unknown
     } else if busy && !sent {
@@ -51,7 +51,7 @@ pub open spec fn failed(sent: bool, busy: bool, definite: bool) -> AfterFailure 
     }
 }
 
-pub open spec fn compared(answer: Compared, end_settles: bool) -> AfterCompare {
+pub(super) open spec fn compared(answer: Compared, end_settles: bool) -> AfterCompare {
     match answer {
         Compared::Settled => AfterCompare::Done,
         Compared::Moved => AfterCompare::Again,

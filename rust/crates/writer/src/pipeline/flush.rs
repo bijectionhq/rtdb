@@ -52,6 +52,7 @@ use rtdb_log::segment_log::next;
 mod commit_step;
 mod cut_root;
 mod derived_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod drop_scope;
 mod idle_root;
 mod root_step;
