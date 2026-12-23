@@ -351,6 +351,19 @@ A native `Transact` that names the column `_units`, in a put or in a declared sc
 An erase of the unit hid such a row, and no feed told of it.
 Attach units through a typed submission. SQL and document writes refused the column already.
 
+Rows that an earlier build took this way stay readable. To find their tables, ask each database for a `_units` column outside the typed schemas:
+
+[source,sql]
+----
+SELECT table_schema, table_name FROM information_schema.columns
+WHERE column_name = '_units' AND table_schema NOT IN ('app', 'sys')
+----
+
+An erase of the unit hides such a row at once, and its purge removes the stored bytes.
+Before this release the purge did not read the files of these tables, so a purge receipt of an earlier build does not cover them.
+A maintenance rewrite may have removed the row since. Erase the unit again to obtain a receipt that covers it.
+No ledger entry names the row and no change feed tells of it, so a copy that a feed built keeps it. Rebuild such a copy, or delete the row by its id before the erase.
+
 === Erased deletes in change feeds
 
 A delete over an erased image is now an `erased` event with the place and the id of the row, where it was an `erased_address` without a name.

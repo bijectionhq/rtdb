@@ -15,6 +15,7 @@ use rtdb_catalog::NoSuccessors;
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::{erasure::{EraseMark, ErasedSubjects, dependency}, temporal::time_map::receipts_table};
 use rtdb_index::generation::{router_models_table, router_section_identity};
+use rtdb_typed::client_write::untyped_may_write;
 use rtdb_value::unit_digest::UnitDigest;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
@@ -272,6 +273,27 @@ impl Erased<'_> {
         Ok(undone)
     }
 
+    /// The tables outside the unit index of which a stored file may hold a version that carries a closed unit. The decision of
+    /// an erase finds rows through that index alone, so no ledger entry names such a version. An earlier build let a native
+    /// write attach units there.
+    async fn unposted_tables(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<BTreeSet<TableRef>> {
+        let mut found = BTreeSet::new();
+        for member in members {
+            for catalog in plan.retained_catalogs(member).await? {
+                for table in catalog.table_catalog().tables().keys() {
+                    if found.contains(table) || !untyped_may_write(table) { continue; }
+                    for file in catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?.files() {
+                        if may_hold_attachment_versions(table, &file.descriptor, self.closed_units)? {
+                            found.insert(table.clone());
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(found)
+    }
+
     /// Includes every table that could carry a tainted generation, even if its own row versions all survive.
     pub(super) async fn tables(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Visited> {
         let mut tables = self.subjects.table_refs();
@@ -281,6 +303,7 @@ impl Erased<'_> {
             let held = rtdb_typed::model::legal_hold_definition().table;
             tables.insert(held.table_ref());
             tables.insert(rtdb_typed::seek::Index::Units.of(&held));
+            tables.extend(self.unposted_tables(plan, members).await?);
         }
         // A receipt that depends on anything the erase closes keeps its slot and loses its body bytes (`spec/erasure.allium`
         // ReceiptsRedactWhatErasureCovers). Every erase closes the lineage-wide entry, so every pass covers the receipt ledger.
@@ -509,10 +532,11 @@ impl ReceiptDependencies {
 }
 
 /// Whether `file` of `table` may hold a version an erase by unit reaches through its attachment rather than its ledger
-/// subjects: a held copy, or a receipt whose `_units` name a closed unit. A receipt file without attachment evidence may.
+/// subjects: a held copy, a receipt whose `_units` name a closed unit, or a row of a table outside the unit index
+/// ([`Erased::unposted_tables`]). A file of a receipt or of such a table without attachment evidence may.
 pub(super) fn may_hold_attachment_versions(table: &TableRef, file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
     let attached = table.is_legal_hold() || rtdb_typed::seek::is_held_units(table)
-        || *table == receipts_table();
+        || *table == receipts_table() || untyped_may_write(table);
     if closed_units.is_empty() || !attached {
         return Ok(false);
     }
@@ -1001,6 +1025,22 @@ mod tests {
             assert!(may_hold_attachment_versions(&table, &file, &[attached.0]).unwrap());
             assert!(!may_hold_attachment_versions(&table, &file, &[absent.0]).unwrap());
             assert!(may_hold_attachment_versions(&table, &publication::File::default(), &[attached.0]).is_err());
+        }
+    }
+
+    /// No ledger entry names a row of such a table, so its files are searched. The rows of a typed table are named.
+    #[test]
+    fn a_file_of_a_table_outside_the_unit_index_is_searched_by_unit() {
+        let attached = UnitDigest::of(b"attached");
+        let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        for (schema, searched) in [("public", true), ("app", false)] {
+            let table = TableRef::new(schema, "docs");
+            let mut units = rtdb_catalog::SegmentUnits::for_table(&table);
+            units.observe_unit(attached, &memory).unwrap();
+            let file = publication::File { unit_filter: Some(units.finish().unwrap().filter), ..Default::default() };
+            assert_eq!(may_hold_attachment_versions(&table, &file, &[attached.0]).unwrap(), searched, "{schema}");
+            assert_eq!(may_hold_attachment_versions(&table, &publication::File::default(), &[attached.0]).unwrap(), searched, "{schema}");
+            assert!(!may_hold_attachment_versions(&table, &file, &[UnitDigest::of(b"absent").0]).unwrap(), "{schema}");
         }
     }
 

@@ -4,7 +4,8 @@ import Std
 # An erase by unit leaves no stored row out
 
 An erase by unit names the versions that its decision finds through the unit postings: those of every live, redefined and
-dropped table of the history that stands. A restore in place takes the versions of an interval out of that history. No
+dropped typed table of the history that stands. A table that no typed definition can name has no postings. An earlier build
+let a native write attach units there, so the purge searches each file of such a table by unit (`Erased::unposted_tables`). A restore in place takes the versions of an interval out of that history. No
 decision finds them, and their file stays stored. So the purge searches files by unit, and this law says which files are enough.
 
 A restore back to `cap`, recorded at `marker`, undid the versions strictly between the two. `through` is the position a cap is
@@ -24,7 +25,7 @@ Verus `dated_file` proves that a filter finds each value that was added to it (`
 
 Premises, read in the source: a row above the cut carries its position, the first and last version of a file bound its rows,
 each writer of a base file adds the unit of every row it writes, and the bitmap of a filter is a set and survives its encoding.
-`standing` is the seek of the postings.
+`standing` is the seek of the postings. `unposted` is `may_hold_attachment_versions`: the table's name alone decides it.
 -/
 
 namespace RTDB.Erase.UndoneRows
@@ -68,13 +69,16 @@ theorem the_newest_root_searches_every_undone_row {spans : List Span} {file : Fi
     exact ⟨position, lies, Nat.lt_of_le_of_lt below (Nat.lt_of_lt_of_le inside.1 (bounded v held).2)⟩
   · exact absurd inside (merged span listed (Nat.le_of_not_lt before) v held)
 
-theorem every_stored_row_is_named_or_searched {spans : List Span} {file : File} {carries named : Nat → Prop} {searched : Prop}
-    (standing : ∀ v, file.holds v → carries v → ¬ undone spans v → named v)
+theorem every_stored_row_is_named_or_searched {spans : List Span} {file : File} {carries named : Nat → Prop} {posted searched : Prop}
+    (standing : posted → ∀ v, file.holds v → carries v → ¬ undone spans v → named v)
+    (unposted : ¬ posted → ∀ v, file.holds v → carries v → searched)
     (search : ∀ v, file.holds v → undone spans v → searched)
     {v : Nat} (held : file.holds v) (attached : carries v) : named v ∨ searched := by
   by_cases gone : undone spans v
   · exact Or.inr (search v held gone)
-  · exact Or.inl (standing v held attached gone)
+  · by_cases indexed : posted
+    · exact Or.inl (standing indexed v held attached gone)
+    · exact Or.inr (unposted indexed v held attached)
 
 /-- A decision that names all that stands leaves this version stored and unnamed. -/
 theorem the_entry_alone_misses_an_undone_row :

@@ -7649,7 +7649,7 @@ async fn a_legal_hold_captures_a_retained_version_after_its_table_is_dropped() {
     assert_eq!(named_versions(&root, DATABASE, position).await.len(), 1, "the hold copies the version once, and the erase names it");
 }
 
-/// The stored versions that carry `unit` in the adapter table or its unit postings, read from every page of the files that
+/// The stored versions that carry `unit` in the adapter table, its unit postings or the untyped docs table, read from every page of the files that
 /// `writer`'s catalog names, each as it is stored and as its patches leave it. A punctured page opens for nobody.
 async fn stored_with_unit(cell: &Cell, writer: &WriterCore, unit: &[u8]) -> usize {
     use rtdb_fold_persisted::persisted::held_versions_of;
@@ -7660,7 +7660,7 @@ async fn stored_with_unit(cell: &Cell, writer: &WriterCore, unit: &[u8]) -> usiz
     let followed = head.catalog().clone();
     let stored = followed.with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let mut found = 0;
-    for table in [adapter_table().table_ref(), rtdb_typed::seek::Index::Units.of(&adapter_table())] {
+    for table in [adapter_table().table_ref(), rtdb_typed::seek::Index::Units.of(&adapter_table()), TableRef::new("public", "docs")] {
         let Some(slug) = followed.table_catalog().entry(&table).map(|entry| entry.slug.clone()) else { continue };
         for tries in [followed.erasure_tries(&table).await.unwrap(), stored.erasure_tries(&table).await.unwrap()] {
             for file in tries.files() {
@@ -7920,6 +7920,26 @@ async fn a_purge_finds_the_version_a_restore_undid_that_no_erase_entry_names() {
     purge_newest(&cell, &root).await;
     assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0);
     assert!(adapter_rows(&root).await.iter().any(|(id, _)| id == b"kept"), "the rows that stand are kept");
+}
+
+/// Unrun. A row of an untyped table has no unit index entry, so the erase of its unit hides it and names nothing. The purge
+/// finds it by its unit and reports the data gone only then.
+#[tokio::test]
+async fn a_purge_finds_the_row_of_an_untyped_table_that_no_erase_entry_names() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    assert_eq!(root.apply_transaction(&put_carrying(20, 20, &[UNIT])).await.unwrap().outcome, Outcome::Then);
+    assert_eq!(root.apply_transaction(&put_carrying(21, 21, &[b"unit/other"])).await.unwrap().outcome, Outcome::Then);
+    root.forks().retained_root(None).await.unwrap();
+    assert!(stored_with_unit(&cell, &root, UNIT).await > 0);
+
+    let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    root.forks().retained_root(None).await.unwrap();
+    purge_newest(&cell, &root).await;
+    assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0);
+    assert!(stored_with_unit(&cell, &root, b"unit/other").await > 0, "a row of another unit is kept");
 }
 
 #[tokio::test]
