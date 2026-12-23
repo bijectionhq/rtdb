@@ -1213,6 +1213,8 @@ The deciding writer rechecks those marks before attaching the unit and records t
 
 ## Family-head proof preparation
 
+**No shipped build runs this, because `EraseActivation` is closed.**
+
 The planned family head orders closure, pins, destructive authorization, shipping freeze and certification through one founder-scoped witness.
 The finite model has independent regional preparations and reads based on the witness journal.
 It exercises exact retry after competition, post-expiry tenure fencing, restore invalidation and terminal recovery evidence.
@@ -1326,7 +1328,7 @@ Claim lookup may scan every pass per member.
 A later registration after the last observation still requires writer-side fencing or independent custody.
 The archive cannot be extended by a retry.
 
-The separate gated `ReplicaSettlement::for_erase` reopens the two registration namespaces around settlement and checks the freeze again.
+`ReplicaSettlement::for_erase` runs in no shipped build, because its gate is closed. It reopens the two registration namespaces around settlement and checks the freeze again.
 For N registrations the two reads retain O(N) bodies plus their suffix bytes, with O(N log N) map operations and one settlement per distinct physical bucket.
 Matching reads cannot detect two identical omissions or replace a working shipment fence.
 Neither the ordinary recovery-medium line nor local Logkeeper cleanup authorizes disposal of an independent regional installation.

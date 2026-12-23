@@ -350,7 +350,7 @@ Where the log removes something, see "Where a removal can stop" in [writer.md](w
 | Family head, `FamilyHead::commit` | Both regions are prepared and the witness compares the head. | the preparation, or the witness | The witness alone says which head stands. An epoch that is still open stays pending. | It reads the outcome and settles both regions by it. |
 
 The last two run only behind `RecoveryActivation` and `EraseActivation`, which refuse in production.
-The comment at each gate names the defects to fix before it opens.
+What blocks `RecoveryActivation` is in [storage.md](storage.md#what-a-region-recovery-promises), and the comment at `EraseActivation` says what blocks the other.
 A disposal without a `KeyRetirement` refuses with `rtdb.erasure/disposal-without-retirement` before it spends the id of the database, so the tombstone stays and leads a later pass to the keys.
 `erase-ledger/src/masking_mark.rs` and `fold-persisted/src/persisted/page_reader.rs` delete in tests only.
 Caches and in-memory indexes are not listed: a miss reads the store again.

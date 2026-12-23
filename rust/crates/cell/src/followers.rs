@@ -238,6 +238,8 @@ pub(crate) async fn open_pool_follower(
     Ok((DatabaseHandle::follow_pool(Arc::new(seat), scope).await?, head.version))
 }
 
+/// Only tests use this hub: no process sends a notification, and a follower learns of new frames from its poll.
+///
 /// Non-blocking per-database push-tail hub (Monitor Object) routing quorum-authenticated committed batch
 /// notifications to local follower replicas.
 ///
@@ -297,6 +299,7 @@ impl FollowerPushHub {
     }
 }
 
+/// Only tests open one ([`open_push_replica`]).
 /// A push-tailing followed replica opened at a checked head, paired with its log-backed scope authority.
 pub struct PushFollowedReplica {
     _owner: Arc<()>,
@@ -330,6 +333,7 @@ impl PushFollowedReplica {
     }
 }
 
+/// Only tests call this.
 /// Opens a push-tailing pool follower at the database's checked head, waking immediately on verified
 /// [`PushBatchNotification`]s from `push` and falling back cleanly to Logkeeper on `Lagged` or channel close.
 pub async fn open_push_replica(

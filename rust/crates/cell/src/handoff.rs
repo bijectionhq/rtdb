@@ -191,6 +191,8 @@ pub struct CutoverReport {
     pub phase2_cutover_duration: Duration,
 }
 
+/// Only tests stage one: no process runs a pre-warmed handoff.
+///
 /// Phase-1 staged read-only seat on Target Node B (Passive Object).
 ///
 /// Holds a read-only [`WriterHandle`] whose cold root is already hydrated and whose log prefix is caught up to
@@ -458,6 +460,8 @@ pub trait PreWarmPort: Send + Sync {
     ) -> std::result::Result<PreWarmReady, PreWarmAbort>;
 }
 
+/// Only tests build one: no process runs a pre-warmed handoff.
+///
 /// Target-side staging host implementing [`PreWarmPort`]: stages read-only [`PreWarmedSeat`]s from Phase 1
 /// until Phase 2 claims them for delta-only writer activation or discards them on abort.
 pub struct PreWarmedTargetHost {

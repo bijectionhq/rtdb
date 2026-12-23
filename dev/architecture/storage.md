@@ -386,7 +386,7 @@ Its retirement is the retirement of any other keyring, and counts only once `Uni
 
 ### What a region recovery promises
 
-**No shipped build runs any of this, because `RecoveryActivation` is closed.** This section and the three after it say what the code does once the owner opens the gate. Today the loss of a region loses its Cells.
+**No shipped build runs any of this, because `RecoveryActivation` is closed.** This section and the ones after it on regional recovery say what the code does once the owner opens the gate. Today the loss of a region loses its Cells.
 
 - A replacement holds every commit of its source at or below the certified cut, and none above it.
 - Each database has its own cut. One that the newest pass did not certify keeps the cut it had, and the manifest names it with the census time of that cut (`CellManifest::behind`). So a loss can bring two databases of one Cell back at different times. The cuts of one pass are not of one instant either, since its census reads the heads one after another.
@@ -431,6 +431,8 @@ Not built, and it blocks the activation of regional recovery:
 
 ### Where the way back can stop
 
+**No shipped build runs this, because `RecoveryActivation` is closed.**
+
 The way is: the barrier, an image of each database in both regions, the manifest, the declared loss with its fence, the import, and the first write of the replacement.
 What comes back is the newest published manifest alone, and a pass takes no database's cut away (`RTDB.System.RegionReturn`).
 The test `after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_comes_back_and_takes_writes` in `cell/src/lifecycle/region_recovery/whole_way.rs` runs the way over the production objects.
@@ -450,6 +452,8 @@ Every database has to be imported before. The window is short on purpose, since 
 `ReadCellRecovery` shows the buckets of the last cut, each with the time at which it ends. Choose `windowSeconds` by the time that people need to declare a loss and import every database of the Cell.
 
 ### What a rebuilt cell receives
+
+**No shipped build runs this, because `RecoveryActivation` is closed.**
 
 A region loss is a Control-declared event; RTDB decides nothing about it.
 A cell rebuilt in the recovery region is a new RTDB cell: it gets fresh registers, a fresh deployment and identity, fresh pool signers and fresh grant roots, and its callers mint fresh roots of their own.
@@ -551,6 +555,8 @@ A regional replacement inherits the source lineage, so `RecoveryKeys::source_lin
 
 ### Recovery witness
 
+**No shipped build runs this, because `RecoveryActivation` is closed.** A node opens no witness table until then.
+
 Every quorum-confirmed fact of whole-Cell recovery lives in one recovery witness, `rtdb_keys::family_head::recovery::witness::RecoveryWitness`.
 It implements the family witness, the Cell writer journal, the coverage journal, the Cell coverage and recovery reads, the certificate publication journal and the exposure registrations over one narrow port, `WitnessRegisters`: a strongly consistent single-item get and a version-conditioned single-item put.
 Production backs that port with an Amazon DynamoDB global table in multi-Region strong consistency (MRSC), `rtdb_s3::witness_registers::DynamoWitnessRegisters`, provisioned by `aws/terraform/rtdb-cell/witness.tf`.
@@ -601,6 +607,8 @@ A node mounts its writer enrollment and coverage read from the witness only once
 The declared-loss source assumes the admitted loss's dedicated `rtdb-loss` reader role with a session policy that grants only `s3:GetObject` and the prefix-conditioned `s3:ListBucket` under the manifest prefix and `kms:Decrypt` through S3 for that bucket, all before the reader expiry.
 
 ## Family-head commit protocol
+
+**No shipped build commits a family head, because `RecoveryActivation` and `EraseActivation` are closed.**
 
 `rtdb-keys` supplies the passive family-head protocol over the recovery witness and two independent regional material ports.
 The material ports prepare the candidate and keep its referenced content in custody while its compare can still win.

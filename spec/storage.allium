@@ -51,6 +51,7 @@
 -- A whole-log tile ends at the exact terminal identity and position and accounts for every settled row even when several empty segments have equal spans.
 -- The stored terminal deadline is a witnessed deadline from one of those rows and preserves every future expiry decision on the tile.
 
+-- No shipped build runs the family head, the recovery witness or any other step of a regional recovery, because RecoveryActivation is closed.
 -- The passive family-head protocol prepares identical digest-addressed contents and all referenced material in both regions before the witness compares the predecessor and appends the successor.
 -- A family-header digest binds the storage domain, founder, revision, predecessor, operation and state root.
 -- The canonical regional header bytes are the committed digest preimage.
@@ -550,6 +551,7 @@ entity PublicationReceipt {
 -- The newest root whose object the recovery history holds whole is the last complete point. A pass neither reads nor sends what that root's own pages name. It sends the rest: what is new, and each object that an erase put in place of another.
 -- So the passes do not notice that an object, or its copy, was damaged after its point was complete. A read of the object does.
 -- An erase ledger object that comes back from its copy has to open under its seal, and the entry then has to say what the committed record of the erase says before its mark advances. A certified image is read against the digests that its certificate signs.
+-- The rest on regional recovery runs in no shipped build either, because RecoveryActivation is closed.
 -- What the loss of the region costs a database is its acknowledged versions above the newest certified cut.
 -- The node that writes a database exports that number and a time of the keepers by which the certified cut of that database holds every commit, and ServingScope and ConfirmScopes state the covered version, that time and the time of the reading.
 -- A cell that states maxUncoveredCommits refuses a user write rtdb/region-uncovered when its version would exceed the covered version by more than that number. Nothing is written, and a newer image admits it again.

@@ -1033,7 +1033,7 @@ It has two parts, and the first is of no use without the second.
 
 *A refusal that binds readers only.*
 
-- **Where it is asked.** Beside `require_unquarantined` in the three places that open a reader: `checked_reader`, `open_push_replica` and the family reader. The check that an open reader repeats (`StandingScope`) asks it too, or a reader that is open already goes on.
+- **Where it is asked.** Beside `require_unquarantined` in the three places that open a reader: `checked_reader`, `open_push_replica` (only tests call it) and the family reader. The check that an open reader repeats (`StandingScope`) asks it too, or a reader that is open already goes on.
 - **Where it is not asked.** `ErasureReader::refresh`. A writer of the descendant opens through it and reads its masks through it, so a refusal there would stop the one writer that can repeat the erase.
 - **What it reads.** The mark of each ancestor. Where that mark reads as never erased, also `lineage/<ancestor>/lost-mark`, and it asks `LostMark::unsettled_silence` for this descendant.
 - **Who is hit.** Only a descendant whose line leaves the ancestor below the lost erase, so the birth cut is compared with the position in the record. The ancestor and the descendants born later go on.
