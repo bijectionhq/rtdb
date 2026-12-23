@@ -20,6 +20,7 @@ is what the heads of a run went through, across commits, writer replacements, cr
 * `own_outcome`: whoever asks for a decided key, at the head of the current writer and before the promised time, is told the
   position of that decision, and the outcome of that decision or that an erase took it.
 * `a_decided_key_keeps_its_outcome`: both, for an acknowledged packet and at every later instant of an execution.
+* `an_acknowledged_append_has_one_record`: that one record keeps the operations of the applied arm, whole and in order.
 
 `OneDecision.one_decision_per_slot` says that a slot keeps its position between any two states, and takes `Judges` at the
 later one. `Looks.judges` supplies it.
@@ -199,6 +200,72 @@ theorem a_decided_key_keeps_its_outcome {policy : _root_.Logkeeper.QuorumMeet.Po
 
 end
 
+/-! ## What the one record says of the request -/
+
+inductive Arm
+  | primary
+  | alternative
+  deriving DecidableEq
+
+/-- What a client sends: its key and its two arms, each a list of operations. -/
+structure Submission (Y Op : Type) where
+  key : Y
+  primary : List Op
+  alternative : Option (List Op)
+
+def Submission.arm {Y Op : Type} (s : Submission Y Op) : Arm → Option (List Op)
+  | .primary => some s.primary
+  | .alternative => s.alternative
+
+/-- The decision `a` is one of `s` that applied `arm`. `applied` is what a reader of the record finds: the applied arm, and
+its operations. Verus `kept_arm` states the second field of the functions that write and read the record. -/
+structure Applies {A Y Op : Type} (asked : A → Y) (applied : A → Option (Arm × List Op)) (s : Submission Y Op) (arm : Arm)
+    (a : A) : Prop where
+  key : asked a = s.key
+  keeps : ∃ ops, s.arm arm = some ops ∧ applied a = some (arm, ops)
+
+section
+variable {decides : R → Option A} {asked : A → Y} {horizon : Y → Option Int} {witnessed : R → Option Int}
+  {drops : R → Nat → Prop}
+
+/-- **An acknowledged append has one record, and it keeps the applied arm.** The record at `p` decided the submission `s` and
+applied `arm`, and its packet was acknowledged at instant `n`. At every later instant the history holds that record at `p`,
+with the submitted operations of that arm in their order. No other record of the history decides the key, whatever arm or
+operations it names. So a retry added none.
+
+It speaks of the operations. The rows that they changed are derived by the judge, and nothing here says what they are. It
+speaks of the history, and a segment that a checkpoint covers can be dropped from storage. An append that changes nothing is
+answered without a record, so it is no case of this. -/
+theorem an_acknowledged_append_has_one_record {Op : Type} {policy : _root_.Logkeeper.QuorumMeet.Policy}
+    {t : Execution W R X} {c : CallsAt Nat Nat W R D X} {Produces : LogCalls.Operation → Nat → Prop} {n m S p last : Nat}
+    (performed : Performed policy H d0 t c Produces) (back : Backed H d0 t c) (later : n ≤ m) (inside : m ≤ t.length)
+    (looks : Looks decides asked horizon witnessed drops (t.state m)) {g : Genesis Nat W} {votes : List (Vote Nat)}
+    (ack : Acknowledged policy c n S g votes last) (pos : 0 < p) (low : p ≤ last)
+    (kept : ∀ L, (t.state m).lost S = some L → p ≤ L.through) {applied : A → Option (Arm × List Op)}
+    {s : Submission Y Op} {arm : Arm} {a : A} (decided : decides ((t.state n).log S p) = some a)
+    (applies : Applies asked applied s arm a) :
+    journalCovered (t.state m) p ∧ decides (history (t.state m) p) = some a ∧
+      (∃ ops, s.arm arm = some ops ∧ applied a = some (arm, ops)) ∧
+      ∀ q b, 0 < q → journalCovered (t.state m) q → decides (history (t.state m) q) = some b → asked b = s.key →
+        q = p ∧ b = a := by
+  have answered := commit_step performed back later inside looks.judges ack pos low kept
+  have here : decides (history (t.state m) p) = some a := by
+    rw [answered.durable.record]
+    exact decided
+  refine ⟨answered.durable.covered, here, applies.keeps, ?_⟩
+  intro q b posQ covered there same
+  have place : q = p := answered.alone a decided q b posQ covered there (same.trans applies.key.symm)
+  rw [place, here] at there
+  exact ⟨place, (Option.some.inj there).symm⟩
+
+end
+
+/-- Control: a record that keeps the other arm is no record of this submission. -/
+theorem a_swapped_arm_is_not_kept :
+    ¬ Applies (fun _ : Unit => ()) (fun _ => some (Arm.primary, [(1 : Nat)])) ⟨(), [1], some [2]⟩ .alternative () := by
+  rintro ⟨-, ops, _, reads⟩
+  simp at reads
+
 /-- Control: a head whose bound is ahead of the true time says that a key expired which is still promised. -/
 theorem a_bound_ahead_of_time_breaks_the_promise :
     Looked (fun x : Option Unit => x) id (fun _ => some 5) (fun _ => some ()) 1 () (fun _ => True) (some 6) .expired ∧
@@ -210,5 +277,6 @@ theorem a_bound_ahead_of_time_breaks_the_promise :
 #print axioms own_outcome
 #print axioms one_outcome
 #print axioms a_decided_key_keeps_its_outcome
+#print axioms an_acknowledged_append_has_one_record
 
 end RTDB.System.KeptOutcome

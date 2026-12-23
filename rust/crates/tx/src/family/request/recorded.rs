@@ -16,6 +16,7 @@ use rtdb_typed::submit::{AdmittedBoundFit, BoundedAdd, Branch, Commitments, Muta
 use rtdb_value::{error::Result, hash::Digest, id::Place, retry_identity::RetryIdentity};
 use sha2::{Digest as _, Sha256};
 
+use super::kept_arm::{self, Answered, KeptArm};
 use super::{
     CanonicalRequest, bind_client_admission, bind_custody_edep, bind_place, split_anchor, split_client_admission_tag, split_custody_edep,
 };
@@ -28,29 +29,11 @@ pub use super::canonical::RecordedRequest;
 
 const NATIVE_COMMITMENT: &[u8] = b"rtdb.tx/native-request/v1\0";
 
-/// How a typed submission was answered, as far as its record keeps an arm of it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Answered {
-    /// It applied this arm.
-    Applied(Branch),
-    /// A bound had no room for this arm, whose closed units were judged first.
-    Full(Branch),
-    /// It was refused before or without a bound's judgment, and keeps no arm.
-    Refused,
-}
-
 impl Answered {
     pub(crate) fn of(outcome: &BatchOutcome) -> Self {
         match outcome {
             BatchOutcome::Writes { branch, .. } => Self::Applied(*branch),
             BatchOutcome::Refused(cause) => cause.bound_denial().map_or(Self::Refused, |(branch, _)| Self::Full(branch)),
-        }
-    }
-
-    fn kept(self) -> Option<Branch> {
-        match self {
-            Self::Applied(branch) | Self::Full(branch) => Some(branch),
-            Self::Refused => None,
         }
     }
 }
@@ -104,7 +87,7 @@ impl RecordedSubmission {
 
     /// The operations of `branch`, where the submission applied it.
     pub fn applied_ops(&self, branch: Branch) -> Option<&[Mutation]> {
-        (self.answered == Answered::Applied(branch)).then_some(self.submit.ops.as_slice())
+        kept_arm::applied(self.answered, &self.submit.ops, branch)
     }
 
     /// The operations of the arm the record keeps, none where it keeps no arm.
@@ -284,9 +267,10 @@ impl Recorded {
                 // Replay reads that an arm writes a fence from the lineage alone.
                 if !submit.fence_lineage_matches_writes() { return Err(invalid_record()); }
                 let commitments = commitments(submit);
-                let ops = match kept {
-                    Some(branch) => submit.selected_ops(branch).ok_or_else(invalid_record)?.to_vec(),
-                    None => Vec::new(),
+                let ops = match kept_arm::arm_of(answered, &submit.ops, submit.selected_ops(Branch::Alternative)) {
+                    KeptArm::Whole(ops) => ops.to_vec(),
+                    KeptArm::Nothing => Vec::new(),
+                    KeptArm::Missing => return Err(invalid_record()),
                 };
                 Body::Typed(Box::new(RecordedSubmission {
                     principal: adapter.principal,

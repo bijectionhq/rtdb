@@ -96,6 +96,41 @@ A caller that needs evidence asks for a recorded decision.
 A recorded refusal of the closing request shows that the earlier send was not applied, because a key has one decision.
 A request that also writes a row is answered by an `Applied` with its proof in place of `Validated`.
 
+## What the log holds of an append
+
+These two statements are for a caller who builds on the log or on the change feed.
+They differ, because the log keeps what was asked and the feed shows what changed.
+
+**The log.** For each typed append that RTDB acknowledges as applied, the log of that database holds one record that decided its key for that principal and anchor.
+The record keeps the operations of the applied arm, whole and in the submitted order, and names the arm.
+Of the guards, the condition and the other arm it keeps only digests.
+A retry in the same database adds no record while its key is known, and is refused once the key has expired.
+This holds as long as no declared loss gave the position up.
+A filtered fork is another database and can decide the key once itself.
+
+- An append whose arm changes nothing is answered `Validated`. It has no record and leaves its key free, so a later request under the key is decided afresh. A `Publish` with such an arm does record its settlement.
+- The alternative arm runs when its condition fails: a guard of the condition, a unique tuple, a scoped tuple or the fit of a bound. A failed guard of the request itself refuses the append and runs no arm.
+- A refusal can have a record too. One for a full bound keeps the arm that had no room, and that arm never reads as applied.
+- A native or SQL write keeps a digest of its request, and its effects.
+- RTDB drops the record with its segment, at some time after a checkpoint covers it. An erase of its content requires that drop. No client call returns the operations.
+- The log also holds records that no append asked for, such as beacons, holds, parts of an erase, published roots and expiry sweeps. Their kind, their receipt namespace or their principal tells them apart.
+- Beside the operations the record holds the row changes that they led to. An add is there with the whole resulting row. RTDB adds the ledger rows of bounds, unit bindings, copies for holds and ended expiries. Within a record nothing marks them. Replay asks that an operation names each other row change, or that the change lies in a table of RTDB's own.
+
+`KeptOutcome.an_acknowledged_append_has_one_record` states this, and Verus `kept_arm` states the step that chooses the kept arm.
+Neither says that each operation led to its row change. That is the judge's work, and no law states it.
+
+**The change feed** of typed tables shows the row changes, not the operations.
+Within its retained window and the scope of the reader, the events of a commit come in the order in which the writes were made.
+Two writes to one row in one commit are two events, and an add shows the resulting row.
+An operation that changed no row shows nothing, and neither does a deadline, a reaction or a fence.
+
+- Rows that RTDB wrote on its own account appear under its own tables.
+- An erase replaces the content of an earlier event with an erased event. A restore takes the undone interval out.
+- An interest in the latest row alone leaves out the earlier events.
+- The SQL and native feed differs: it reports each valid instant once, by the last write of the commit that covers it (`RTDB.Read.BatchOrder`).
+
+The order rests on the event key, which starts with the ordinal of the write (`rtdb_format::event::change_event_key`). It is read and tested, and no law states it end to end.
+
 ## Ordered point decisions
 
 The hosted and memory judges give the passive `AtCommit` one assigned time.

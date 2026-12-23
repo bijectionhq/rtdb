@@ -2417,10 +2417,10 @@ class TransactionShellTests(ShellCase):
              "cause.bound_denial().map_or(Self::Refused, |(branch, _)| Self::Full(branch))",
              # A refusal by the window or a fence would keep an arm nobody judged.
              ("Self::Full(cause.bound_denial().map_or(Branch::Primary, |(branch, _)| branch))",)),
-            ("only an applied arm, or the arm a bound had no room for, is kept",
-             "Self::Refused => None,", ("Self::Refused => Some(Branch::Primary),",)),
+            ("only an applied arm reads as applied",
+             "kept_arm::applied(self.answered, &self.submit.ops, branch)", ("Some(self.submit.ops.as_slice())",)),
             ("a record takes its operations from the kept arm alone and withholds every guard and the other arm",
-             "None => Vec::new(),\n                };", ("None => submit.ops.clone(),\n                };",)),
+             "KeptArm::Nothing => Vec::new(),", ("KeptArm::Nothing => submit.ops.clone(),",)),
             ("a record takes its operations from the kept arm alone and withholds every guard and the other arm",
              "guards: Vec::new(),\n                        ops,\n                        alternative: None,",
              ("guards: submit.guards.clone(),\n                        ops,\n                        alternative: None,",

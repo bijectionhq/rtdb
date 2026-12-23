@@ -382,6 +382,8 @@ message SubmitRequest {
   // whole submit.
   EpochExpectation expect_epochs = 35;
   // Typed retry identity. Stable across sessions. The authenticated principal scopes this key.
+  // Only a recorded decision uses the key up, applied or refused. After a reply of Validated the key is free, and the next
+  // request under it is decided afresh, whether it is the same request or another.
   RetryKey retry_identity = 36;
   // Exactly 32 bytes, one value for each retry key, that nobody can compute from what the log and the receipts hold: a random
   // value, or a keyed hash of the retry key under a secret that is never sent to RTDB. With it, what RTDB keeps of the request
@@ -640,7 +642,8 @@ message AddResult {
 // A caller that needs evidence also writes a row, and is then answered by Applied.
 message Validated {
   // The cut at which the write-free outcome was validated.
-  // Its time is the last history time at that cut. A resend can revalidate.
+  // Its time is the last history time at that cut.
+  // The retry key stays free. A resend is decided afresh at a later cut, and it can then select the other arm and write.
   Cut cut = 1;
   bool took_alternative = 2;
 }

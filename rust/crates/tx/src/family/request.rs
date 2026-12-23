@@ -7,11 +7,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 mod canonical;
+mod kept_arm;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod placed;
 mod recorded;
 pub use canonical::CanonicalRequest;
-pub(crate) use recorded::Answered;
+pub(crate) use kept_arm::Answered;
 pub use recorded::{Recorded, RecordedRequest, RecordedSubmission};
 
 use {
