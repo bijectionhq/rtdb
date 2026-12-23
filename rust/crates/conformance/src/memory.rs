@@ -81,7 +81,7 @@ impl Runner for Memory {
         let held = self.parent.changes_held(
             enrolled, ChangeCursor::Commit(Version(after)), Some(through), ChangeLimits::default(), selection, &ReaderScope::Unrestricted,
         )?;
-        let Changes::Page { groups, .. } = held.changes else { return Err("unexpected restore in a pinned feed".into()) };
+        let Changes::Page { groups, .. } = held.changes else { return Err("the pinned feed gave no page".into()) };
         Ok(groups.into_iter().flat_map(|group| group.events).map(|event| {
             let change = event.change;
             Change { matched: event.transition.map(|value| value.matched), place: change.place, id: change.id, before: change.before, action: change.action }
@@ -125,7 +125,7 @@ impl Runner for Memory {
     async fn sealed_indexed_changes(&mut self, after: u64, selection: &Selection) -> Result<SealedWindow> {
         let indexed = IndexedSelection::new(selection.clone()).ok_or("a sealed indexed window needs an indexed selection")?;
         let keys = |changes: Changes| -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
-            let Changes::Page { groups, .. } = changes else { return Err("unexpected restore in a sealed window".into()) };
+            let Changes::Page { groups, .. } = changes else { return Err("the sealed window gave no page".into()) };
             Ok(groups.into_iter().flat_map(|group| group.events).map(|event| (event.change.place, event.change.id)).collect())
         };
         match self.parent.sealed_indexed_changes(
@@ -135,7 +135,7 @@ impl Runner for Memory {
             IndexedSealedChanges::RegistryChanged { prefix, registry_pin, .. } => Ok(SealedWindow {
                 keys: keys(prefix)?, registry_changed_at: Some(registry_pin.cut.basis.position()),
             }),
-            IndexedSealedChanges::Restored { .. } => Err("unexpected restore in a sealed window".into()),
+            IndexedSealedChanges::Restored { .. } | IndexedSealedChanges::Expired(_) => Err("the sealed window gave no page".into()),
         }
     }
 
@@ -318,7 +318,7 @@ impl Runner for Memory {
             &ReaderScope::Unrestricted,
         )?
         else {
-            return Err("unexpected restore in change feed".into());
+            return Err("the change feed gave no page".into());
         };
         groups
             .into_iter()

@@ -417,7 +417,7 @@ impl MissedRestores {
 pub enum AdapterChanges {
     /// The cursor is at or inside the undone interval `[cap, at)` of a restore; `cap_time` is the batch time at `cap`.
     Restored { past: PastRestore, cap_time: Option<Timestamp> },
-    /// The cursor precedes the retained history, whose oldest position is `floor`, at batch time `floor_time` while
+    /// The cursor precedes the retained history. `floor` is a whole commit after the cursor from which the feed can go on, at batch time `floor_time` while
     /// that batch still reads. `restores` names the newest restore whose record lies at or below the floor. A feed that an erase ends answers this with the applied head as the floor, also where
     /// a restore undid the batch of the erase.
     Expired { floor: u64, floor_time: Option<Timestamp>, restores: MissedRestores },
@@ -462,7 +462,7 @@ pub async fn read_adapter_changes_from_floor(
         through_time = time(through).await?;
     }
     let mut touches = match collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, &nomination, &time, head.fold(), None).await {
-        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return expired_floor(&FeedHistory::from_head(head), seen, &time).await,
+        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return expired_floor(&FeedHistory::from_head(head), request.start(), seen, &time).await,
         touches => touches?,
     };
     add_schema_touches(head, storage, request, page_end(through, frontier), |_| true, &mut budget, &mut touches).await?;
@@ -517,7 +517,7 @@ pub(crate) async fn read_adapter_keyed_changes(
         Ok::<_, Anomaly>(page)
     }.await;
     let mut page = match page {
-        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return expired_floor(&FeedHistory::from_head(head), seen, &time).await,
+        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return expired_floor(&FeedHistory::from_head(head), request.start(), seen, &time).await,
         page => page?,
     };
     // A definition has no key, so every lane of the table is owed it.
@@ -657,7 +657,7 @@ pub async fn read_adapter_owner_changes(
     let mut touches = match collect_touches(owner, storage, request, &mut budget, after, after_time, through, through_time,
         &nomination, &time, home.fold(), cells).await
     {
-        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return expired_floor(&history, complete, &time).await,
+        Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return expired_floor(&history, request.start(), complete, &time).await,
         touches => touches?,
     };
     touches.sort_by_key(|touch| (touch.at, touch.event_key));
@@ -1538,18 +1538,18 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
             .unwrap_or(home.cut().basis.position()).min(seen).max(min_floor))
     };
     if after < min_floor {
-        return expired_floor(&history, floor().await?, time).await.map(Err);
+        return expired_floor(&history, start, floor().await?, time).await.map(Err);
     }
     if let Follows::Rows(request) = &follows
         && let Some(shown) = copies_shown_after(home, &request.table, after)
     {
-        return expired_floor(&history, shown, time).await.map(Err);
+        return expired_floor(&history, start, shown, time).await.map(Err);
     }
     let restore = history.restore(after);
     let finishes_cap = start.finishes(restore.map(|mark| mark.position));
     if let Some(mark) = restore.filter(|_| !finishes_cap) {
         let Some(past) = past_restore(owner, home.fold(), storage, after, mark, follows, cells).await? else {
-            return expired_floor(&history, seen.max(mark.at), time).await.map(Err);
+            return expired_floor(&history, start, seen.max(mark.at), time).await.map(Err);
         };
         let cap_time = if mark.position == 0 { None } else { optional_batch_time(time, mark.position).await? };
         return Ok(Err(AdapterChanges::Restored { past, cap_time }));
@@ -1558,10 +1558,10 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the applied head"));
     }
     let Some(after_time) = optional_batch_time(time, after).await? else {
-        return expired_floor(&history, floor().await?, time).await.map(Err);
+        return expired_floor(&history, start, floor().await?, time).await.map(Err);
     };
     if cursor_is_expired(home, storage, after, min_floor, after_time, floor_time).await? {
-        return expired_floor(&history, floor().await?, time).await.map(Err);
+        return expired_floor(&history, start, floor().await?, time).await.map(Err);
     }
     let through = if finishes_cap { after } else { history.bound(after, upper)?.through };
     Ok(Ok((after_time, through)))
@@ -1781,9 +1781,12 @@ async fn optional_batch_time<Fut: Future<Output = Result<Timestamp>> + Send>(
     }
 }
 
+/// The end of the feed that a page from `start` belongs to. Its floor lies after the cursor, also where the versions that this
+/// head serves end at it.
 async fn expired_floor<Fut: Future<Output = Result<Timestamp>> + Send>(
-    history: &FeedHistory<'_>, floor: u64, time: &(impl Fn(u64) -> Fut + Sync),
+    history: &FeedHistory<'_>, start: PageStart, floor: u64, time: &(impl Fn(u64) -> Fut + Sync),
 ) -> Result<AdapterChanges> {
+    let floor = rtdb_typed::changes::floor_after(start.after, start.inside, floor);
     let restores = match history.coverage(floor) {
         None => MissedRestores::Never,
         Some(mark) => MissedRestores::Last(ExpiredRestore {
@@ -2776,6 +2779,13 @@ mod tests {
                 None => assert!(matches!(window, ChangeWindow::Open { after_time: Timestamp::MIN, through: 4, .. }), "{floor_time}"),
                 Some(first) => assert!(matches!(window,
                     ChangeWindow::Stopped(AdapterChanges::Expired { floor, .. }) if floor == first), "{floor_time}"),
+            }
+            if floor_time == 40 {
+                // The time floor passed every version that this head serves. The end still names a floor after the cursor.
+                for (inside, next) in [(false, 5), (true, 4)] {
+                    let window = change_window(&head, &storage, PageStart { after: 4, inside }, None, 0, Follows::Every(&[&ReaderScope::Unrestricted])).await.unwrap();
+                    assert!(matches!(window, ChangeWindow::Stopped(AdapterChanges::Expired { floor, .. }) if floor == next), "{inside}");
+                }
             }
         }
     }

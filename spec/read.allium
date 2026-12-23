@@ -1460,6 +1460,11 @@ entity TypedFeedPage {
     -- The page resumes exclusively after the last delivered event identity and interest id when a commit was only partly delivered.
     -- A resumed partial commit retains its version in both boundaries until it is complete.
     -- An expired cursor reports the first retained version, at or above the raised position and at or after the time floor.
+    -- Whatever ends a typed feed, the hosted and the embedded engine name a floor: a whole commit after the refused cursor, from which the same feed can go on.
+    -- A cursor inside a commit can get that same commit as its floor, because the end of a commit lies after each event in it.
+    -- The floor of a cursor below the retained history is the retained floor, that of an erase is the applied head, or the version through which every shard is complete, and that of an erase under a restore is at or after the marker.
+    -- Where the versions that the serving head can show end at the cursor, the floor is the next version, and the reader waits until the head holds it.
+    -- The embedded feed gives this end as `Changes::Expired`, beside the marker of a restore, with the time of the floor and the newest restore at or below it. A cursor past the head stays an error.
     -- Its time floor uses History's surviving version map, including the authenticated marker that follows an undone interval.
     -- A time floor includes every version at that timestamp unless a positional raise excludes it.
     -- Retained-history projection starts at the boundary's writer receipt before materializing its images.

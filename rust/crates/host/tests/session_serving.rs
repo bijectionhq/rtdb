@@ -4746,6 +4746,8 @@ async fn adapter_changes_page_across_a_flush_and_mark_a_cursor_inside_a_restore(
     let AdapterChanges::Expired { floor, floor_time, restores } = expired else { panic!("a cursor below the floor expires: {expired:?}") };
     assert!(floor > first.basis.position());
     assert!(floor_time.is_none_or(|time| time > first.system_time), "the floor's batch time is above the expired cursor's");
+    let resumed = driver.adapter_changes(request(floor, None), &cancel).await.unwrap();
+    assert!(!matches!(resumed, AdapterChanges::Expired { .. }), "the feed goes on from its floor: {resumed:?}");
     match restores {
         MissedRestores::Last(restore) => assert_eq!((restore.cap, restore.at), (cap, at), "the restore whose record lies at or below the floor"),
         MissedRestores::Never => assert!(at > floor, "only a restore above the floor is left for the feed to report"),
@@ -4790,12 +4792,14 @@ async fn adapter_changes_give_no_marker_over_an_erase_the_reader_may_hold() {
         clock.advance_by(10);
         seat.maintenance().restore_to(first.system_time).await.unwrap();
         for ranges in [Vec::new(), place(b"public")] {
-            let answer = driver.adapter_changes(request(cap, ranges), &cancel).await.unwrap();
+            let answer = driver.adapter_changes(request(cap, ranges.clone()), &cancel).await.unwrap();
             let AdapterChanges::Expired { floor, restores: MissedRestores::Last(restore), .. } = answer else {
                 panic!("the reader never hears of the erase again: {answer:?}")
             };
             assert_eq!(restore.cap, cap);
             assert!(erased.basis.position() < restore.at && restore.at <= floor);
+            let resumed = driver.adapter_changes(request(floor, ranges), &cancel).await.unwrap();
+            assert!(matches!(resumed, AdapterChanges::Touches { .. }), "the feed goes on from its floor: {resumed:?}");
             markers.push(restore.at);
         }
         let marker = *markers.last().unwrap();

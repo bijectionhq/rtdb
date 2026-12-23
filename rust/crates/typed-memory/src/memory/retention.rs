@@ -18,7 +18,7 @@ use rtdb_value::{
 };
 
 use rtdb_typed::{
-    changes::{ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, FeedWindow, KeyedSelection, PinnedChanges, feed_window, lanes::Lane},
+    changes::{ChangeCursor, ChangeLimits, Changes, CursorPinLapsing, ExpiredFeed, FeedWindow, KeyedSelection, PinnedChanges, feed_window, lanes::Lane},
     filter::ValidSelect,
     interest::{IndexedSelection, RegistryHistory, RegistryPin, RegistrySnapshot, Selection, indexed_change_window},
 };
@@ -31,6 +31,7 @@ pub enum IndexedSealedChanges {
     Page { changes: Changes, registry_frontier: RegistryPin },
     RegistryChanged { prefix: Changes, registry_frontier: RegistryPin, registry_pin: RegistryPin },
     Restored { cap: Version, at: Version, cap_time: Option<Timestamp> },
+    Expired(ExpiredFeed),
 }
 
 struct EmbeddedRegistryHistory<'a> {
@@ -233,12 +234,11 @@ impl MemoryDatabase {
         if after > through || through > self.head {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid sealed change page bound"));
         }
-        if after < self.retention.floor {
-            self.retained(after)?;
-        }
+        let expired = |floor| Ok(IndexedSealedChanges::Expired(self.expired_feed(ChangeCursor::Commit(Version(after)), floor)));
+        if after < self.retention.floor { return expired(self.retention.floor); }
         let through = match feed_window(after, through, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
             FeedWindow::Restored(&restore) => {
-                let past = self.past_restore(after, restore, after == 0, None, scope)?;
+                let Some(past) = self.past_restore(after, restore, after == 0, None, scope) else { return expired(self.head); };
                 let cap_time = self.history.get(&past.cap()).and_then(|entry| entry.state.time);
                 return Ok(IndexedSealedChanges::Restored { cap: Version(past.cap()), at: Version(past.at()), cap_time });
             }
@@ -248,8 +248,10 @@ impl MemoryDatabase {
         let window = indexed_change_window(after, through, expected, &mut history).await?;
         let page = self.change_page(ChangeCursor::Commit(Version(after)), Some(window.through.basis.position()),
             limits, window.opening.rows(interest.0), ValidSelect::All, scope)?;
-        let Changes::Page { mut through, cursor, mut groups, range_completeness } = page else {
-            return Err(DerivedReadToken::invalid());
+        let (mut through, cursor, mut groups, range_completeness) = match page {
+            Changes::Page { through, cursor, groups, range_completeness } => (through, cursor, groups, range_completeness),
+            Changes::Expired(ended) => return Ok(IndexedSealedChanges::Expired(ended)),
+            Changes::Restored { .. } => return Err(DerivedReadToken::invalid()),
         };
         if cursor.ordinal().is_some() {
             let partial = through.basis.version();

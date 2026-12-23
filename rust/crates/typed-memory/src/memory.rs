@@ -9,7 +9,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink, basis_ahead, cut_retired};
+use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink, basis_ahead};
 use rtdb_history::fork_filter::{ForkFilter, admit_fork_filter};
 use rtdb_history::row_deadline::{RowAddress, Slots};
 use rtdb_crypto::row_iid::RowIidKey;
@@ -27,7 +27,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::change_positions::HashRangeIndex;
 use rtdb_index::lifecycle::SectionCoverage;
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, PastRestore, PriorImage, PutOrigin, ReceiptedChange, Replaced, RowChange, Selected, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows, surviving_slices},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, Replaced, RowChange, Selected, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows, surviving_slices},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -1349,14 +1349,22 @@ impl MemoryDatabase {
     }
 
     /// The restore as a marker for a cursor in `[cap, at)`. An erase that the restore undid the batch of stays applied, and
-    /// the feed that resumes after the marker never tells of it: a reader at the cap who may hold its row is refused as at
-    /// any erase that ends a feed. A feed that names no rows may depend on every table.
+    /// the feed that resumes after the marker never tells of it: the feed of a reader at the cap who may hold its row ends,
+    /// and there is no marker. A feed that names no rows may depend on every table.
     fn past_restore(
         &self, after: u64, (cap, at): (u64, u64), starts_empty: bool, rows: Option<&Selection>, scope: &ReaderScope,
-    ) -> Result<PastRestore> {
-        if let Some(past) = PastRestore::inside(after, cap, at) { return Ok(past); }
-        PastRestore::new(starts_empty, &self.interval_erases((cap, at), rows, scope))
-            .ok_or_else(|| cut_retired(Version(after), Version(self.head)))
+    ) -> Option<PastRestore> {
+        PastRestore::inside(after, cap, at)
+            .or_else(|| PastRestore::new(starts_empty, &self.interval_erases((cap, at), rows, scope)))
+    }
+
+    /// The end of a feed at `cursor`, which can go on from `floor`.
+    fn expired_feed(&self, cursor: ChangeCursor, floor: u64) -> ExpiredFeed {
+        let floor = rtdb_typed::changes::floor_after(cursor.version().0, cursor.ordinal().is_some(), floor);
+        let time = |at: u64| self.history.get(&at).and_then(|entry| entry.state.time);
+        let last_restore = self.restores.iter().rev().find(|(_, at)| *at <= floor)
+            .map(|&(cap, at)| LastRestore { cap: Version(cap), at: Version(at), cap_time: time(cap) });
+        ExpiredFeed { floor: Version(floor), floor_time: time(floor), last_restore }
     }
 
     /// Every erase of `(cap, at]` that removed a row of `rows`, or of any table without them.
@@ -1456,9 +1464,11 @@ impl MemoryDatabase {
         self.check_fault("changes")?;
         self.require_live()?;
         let after = cursor.version().0;
-        if after < self.retention.floor || after > self.head {
-            self.retained(after)?;
+        if after < self.retention.floor {
+            return Ok(Changes::Expired(self.expired_feed(cursor, self.retention.floor)));
         }
+        if after > self.head { return Err(basis_ahead()); }
+        let ended = || Ok(Changes::Expired(self.expired_feed(cursor, self.head)));
         let invalid = || Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid change page bound");
         let upper = through.unwrap_or(self.head);
         if upper > self.head || upper < after {
@@ -1469,7 +1479,9 @@ impl MemoryDatabase {
             FeedWindow::Restored(&(cap, _)) if cap == after && cursor.ordinal().is_some() => cap,
             FeedWindow::Restored(&restore) => {
                 let starts_empty = after == 0 && cursor.ordinal().is_none();
-                let past = self.past_restore(after, restore, starts_empty, selection.map(FeedSelection::rows), scope)?;
+                let Some(past) = self.past_restore(after, restore, starts_empty, selection.map(FeedSelection::rows), scope) else {
+                    return ended();
+                };
                 let cap_time = self.history.get(&past.cap()).and_then(|entry| entry.state.time);
                 return Ok(Changes::Restored { cap: Version(past.cap()), at: Version(past.at()), cap_time });
             }
@@ -1526,8 +1538,7 @@ impl MemoryDatabase {
         for (&at, entry) in self.history.range((start, Included(through))) {
             for IntervalErase { reads, may_read, .. } in entry.erased.series_erases(at, &entry.state, Some(rows), scope) {
                 if erase_notice(ErasedRow { reads, may_read, starts_empty, named: false }) == EraseNotice::End {
-                    let retired = cut_retired(Version(after), Version(self.head));
-                    return Err(retired);
+                    return ended();
                 }
             }
         }
@@ -1543,11 +1554,11 @@ impl MemoryDatabase {
         for ((at, ordinal), time, stored) in candidates {
             if stored.change.table != rows.table { continue; }
             if let FeedSelection::Keyed(keyed, _) = selection && self.erased_off_the_range(keyed, at, stored, scope, starts_empty) {
-                return Err(cut_retired(Version(after), Version(self.head)));
+                return ended();
             }
             let Some(Selected { change, replaced }) = stored.select(rows, valid, scope, &erased, time, def, (&self.history[&at], at))? else {
                 if rows.admits_place(&stored.change.place) && stored.ends_feed(scope, &self.history[&at].erased, starts_empty) {
-                    return Err(cut_retired(Version(after), Version(self.head)));
+                    return ended();
                 }
                 continue;
             };

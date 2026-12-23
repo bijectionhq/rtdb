@@ -28,7 +28,7 @@ pub use coverage::{Coverage, Interval, Reach};
 mod scoped_number;
 pub use scoped_number::scoped_number;
 mod delivery;
-pub use delivery::{Keep, examined, expired, keep, owed, within};
+pub use delivery::{Keep, examined, expired, floor_after, keep, owed, within};
 mod replaced;
 pub use replaced::{PutOrigin, Replaced};
 pub mod events;
@@ -238,6 +238,28 @@ pub enum Changes {
         range_completeness: Vec<RangeCompleteness>,
     },
     Restored { cap: Version, at: Version, cap_time: Option<Timestamp> },
+    Expired(ExpiredFeed),
+}
+
+/// The history after the cursor is not there to deliver: it lies below the retained floor, or an erase took a row that the
+/// reader may hold and left nothing to show it by. The two look alike, so the answer tells of no row and no erase. The
+/// reader takes a new read at `floor` or later and follows from its cut.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExpiredFeed {
+    /// A whole commit after the cursor ([`floor_after`]).
+    pub floor: Version,
+    /// `None` if the commit at `floor` keeps no time.
+    pub floor_time: Option<Timestamp>,
+    /// The newest restore whose marker lies at or below `floor`.
+    pub last_restore: Option<LastRestore>,
+}
+
+/// A restore to `cap` whose marker is the commit `at`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LastRestore {
+    pub cap: Version,
+    pub at: Version,
+    pub cap_time: Option<Timestamp>,
 }
 
 /// A storage-key range covered by the admitted selection through a whole version.

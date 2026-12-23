@@ -150,9 +150,11 @@ message Refusal {
     uint32 mutation_index = 1;
     bytes owner = 2;
   }
-  // A changes cursor below the retained history, whose oldest position is
-  // floor. floor's time is absent once the batch at floor is no longer
-  // readable. restores names the newest in-place restore whose record lies at
+  // The history after a changes cursor is not there to deliver: it lies below
+  // the retained history, or an erase took a row that the reader may hold.
+  // floor is a whole commit after the cursor, from which the same feed can go
+  // on. For a cursor inside a commit it can be that commit. floor's time is
+  // absent once the batch at floor is no longer readable. restores names the newest in-place restore whose record lies at
   // or below floor, kept past the history window, or confirms that the
   // database never folded one. Absent, the refusal carries no evidence either
   // way. last_restore's cap_time_micros is absent once the batch at cap is no

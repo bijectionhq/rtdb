@@ -61,6 +61,20 @@ pub fn expired(after: u64, floor: u64, after_time: i64, floor_time: i64, dropped
     dropped && after_time < floor_time
 }
 
+/// The floor that a feed names when it ends at a cursor: `floor`, or the first commit after the cursor if that is later. The
+/// end of the commit that holds the cursor lies after a cursor `inside` it. So a follower that starts again there never
+/// meets the same end at the same cursor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out >= floor,
+    out >= after,
+    !inside && after < u64::MAX ==> out > after,
+    out == floor || out == after || (!inside && out == after + 1),
+))]
+pub fn floor_after(after: u64, inside: bool, floor: u64) -> u64 {
+    let next = if inside || after == u64::MAX { after } else { after + 1 };
+    if floor < next { next } else { floor }
+}
+
 /// The receipts a page examines to deliver up to `limit`. A page that resumes inside a commit reads its cursor's receipt
 /// again, for the interests that have not had it, and needs another one to advance.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

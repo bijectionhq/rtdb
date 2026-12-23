@@ -1459,10 +1459,11 @@ fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
     let follow_from = |db: &MemoryDatabase, after: u64, place: &[u8], scope: &ReaderScope| {
         let selection = Selection { table: table(), places: [place.to_vec()].into(), families: BTreeSet::new(), filter: None,
             projection: rtdb_typed::interest::ChangeProjection::Full };
-        db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope).map(|page| match page {
-            Changes::Page { groups, .. } => groups.into_iter().flat_map(|group| group.events).map(|event| event.change.action).collect::<Vec<_>>(),
+        match db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope).unwrap() {
+            Changes::Page { groups, .. } => Ok(groups.into_iter().flat_map(|group| group.events).map(|event| event.change.action).collect::<Vec<_>>()),
+            Changes::Expired(ended) => Err(ended),
             Changes::Restored { .. } => panic!("no restore"),
-        })
+        }
     };
     let follow = |db: &MemoryDatabase, place: &[u8], scope: &ReaderScope| follow_from(db, 2, place, scope);
     for column in ["label", rtdb_typed::model::PLACE] {
@@ -1482,7 +1483,8 @@ fn a_scoped_feed_ends_at_an_erase_only_for_a_reader_who_may_hold_the_row() {
             assert_eq!(follow(&db, b"one", &scoped(b"other")).unwrap(), []);
         } else {
             let ended = follow(&db, b"one", &scoped(b"one")).unwrap_err();
-            assert_eq!(ended, rtdb_history::basis::cut_retired(Version(2), Version(3)));
+            assert_eq!(ended, ExpiredFeed { floor: Version(3), floor_time: Some(Timestamp(3)), last_restore: None });
+            assert_eq!(follow_from(&db, ended.floor.0, b"one", &scoped(b"one")).unwrap(), [], "the feed goes on from its floor");
             assert_eq!(follow(&db, b"one", &scoped(b"other")).unwrap(), [], "a reader of another label learns nothing");
             assert_eq!(follow_from(&db, 0, b"one", &scoped(b"one")).unwrap(), [ChangeAction::Schema], "a reader from genesis holds nothing");
             let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
@@ -1665,7 +1667,9 @@ fn a_reader_at_the_cap_of_a_restore_rebuilds_over_an_erase_of_a_row_it_may_hold(
             for holder in [ReaderScope::Unrestricted, scoped(b"one")] {
                 let page = follow(&db, 2, b"one", &holder);
                 if erases {
-                    assert_eq!(page.unwrap_err(), rtdb_history::basis::cut_retired(Version(2), Version(marker)));
+                    let Changes::Expired(ended) = page.unwrap() else { panic!("the reader may hold the erased row") };
+                    assert_eq!((ended.floor, ended.last_restore.map(|restore| (restore.cap, restore.at))),
+                        (Version(marker), Some((Version(2), Version(marker)))));
                 } else {
                     restored(page.unwrap(), marker);
                 }
@@ -6828,13 +6832,19 @@ fn a_keyed_feed_ends_where_the_erase_of_its_row_is_told_under_another_value_of_t
     let read = |db: &MemoryDatabase, hash: u32, after| {
         let range = KeyHashRange::new(hash, u64::from(hash) + 1).unwrap();
         let keyed = KeyedSelection::new(table(), b"one".to_vec(), range, column.clone(), false).unwrap();
-        db.keyed_changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &keyed, &ReaderScope::Unrestricted)
+        let page = db.keyed_changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &keyed, &ReaderScope::Unrestricted);
+        match page.unwrap() {
+            Changes::Page { .. } => None,
+            Changes::Expired(ended) => Some(ended.floor),
+            Changes::Restored { .. } => panic!("no restore"),
+        }
     };
-    assert!(read(&db, east, 3).is_ok(), "the delete names its row");
+    assert_eq!(read(&db, east, 3), None, "the delete names its row");
     apply(&mut db, 6, vec![erase_unit(b"fixture/a")]);
-    assert!(read(&db, east, 3).is_err(), "the reader holds the erased row, and its marker is in the other range");
-    assert!(read(&db, west, 3).is_ok());
-    assert!(read(&db, east, 4).is_ok(), "the reader passed the delete");
+    assert_eq!(read(&db, east, 3), Some(Version(6)), "the reader holds the erased row, and its marker is in the other range");
+    assert_eq!(read(&db, east, 6), None, "the feed goes on from its floor");
+    assert_eq!(read(&db, west, 3), None);
+    assert_eq!(read(&db, east, 4), None, "the reader passed the delete");
 }
 
 #[test]
@@ -7340,7 +7350,7 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
                 assert_eq!(cursor, ChangeCursor::Commit(Version(4)));
                 groups
             }
-            Changes::Restored { .. } => panic!("a retained feed page"),
+            Changes::Restored { .. } | Changes::Expired(_) => panic!("a retained feed page"),
         };
         let groups = [groups(plain), groups(point), groups(lane)];
         assert_eq!(groups[0], groups[1]);
@@ -7950,6 +7960,46 @@ fn a_positioned_held_witness_drains_embedded_rows_before_invalidation() {
     db.reclaim(Version(2)).unwrap();
     assert!(db.register_held_witness(&answer.sealed, Some(&answer.recipe), &scope, true)
         .err().unwrap().is(&AnswerReadToken::invalid().kind));
+}
+
+/// The end of a feed says from where it goes on, whatever ended it and wherever the cursor stands in its commit.
+#[test]
+fn an_embedded_feed_that_ends_names_a_floor_after_its_cursor_from_which_it_goes_on() {
+    use rtdb_value::labels::LabelScope;
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { panic!("a table definition") };
+    def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } }]);
+    let labelled = |id, unit: &[u8]| {
+        let Mutation::Put { table, mut row } = put(id, "fox", unit) else { panic!("a put") };
+        row.columns.insert("label".into(), Term::Value(Value::Binary(b"one".to_vec())));
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![labelled(1, b"unit/ada")]);
+    apply(&mut db, 3, vec![labelled(2, b"unit/bob"), labelled(3, b"unit/bob")]);
+    let selection = Selection { table: table(), places: [b"one".to_vec()].into(), families: BTreeSet::new(), filter: None,
+        projection: rtdb_typed::interest::ChangeProjection::Full };
+    let reader = ReaderScope::scoped(LabelScope { read: [b"one".to_vec()].into(), ..Default::default() });
+    let read = |db: &MemoryDatabase, cursor| db.changes(cursor, None, ChangeLimits::default(), &selection, &reader).unwrap();
+    let inside = |at, ordinal| ChangeCursor::Event { version: Version(at), ordinal: NonZeroU64::new(ordinal).unwrap() };
+    let ends = |db: &MemoryDatabase, cursor: ChangeCursor, floor| {
+        let Changes::Expired(ended) = read(db, cursor) else { panic!("the feed ends at {cursor:?}") };
+        assert_eq!(ended.floor, Version(floor));
+        assert!(ChangeCursor::Commit(ended.floor) != cursor && ChangeCursor::Commit(ended.floor).covers(cursor));
+        assert!(matches!(read(db, ChangeCursor::Commit(ended.floor)), Changes::Page { .. }));
+    };
+    apply(&mut db, 4, vec![erase_unit(b"unit/ada")]);
+    for cursor in [ChangeCursor::Commit(Version(2)), inside(2, 1), ChangeCursor::Commit(Version(3)), inside(3, 1)] {
+        ends(&db, cursor, 4);
+    }
+    db.reclaim(Version(4)).unwrap();
+    apply(&mut db, 5, vec![labelled(4, b"unit/cid")]);
+    for cursor in [ChangeCursor::Commit(Version(0)), ChangeCursor::Commit(Version(3)), inside(3, 2)] {
+        ends(&db, cursor, 4);
+    }
+    assert!(db.changes(ChangeCursor::Commit(Version(6)), None, ChangeLimits::default(), &selection, &reader).is_err(),
+        "a cursor past the head did not expire");
 }
 
 #[test]
@@ -11661,15 +11711,16 @@ fn series_purge_scrubs_retained_cuts_and_a_child_born_before_closure() {
         db.changes(ChangeCursor::Commit(Version(after)), None, ChangeLimits::default(), &selection, scope)
     };
     for database in [&parent, &child] {
-        let ended = follow(database, cap, b"one", &ReaderScope::Unrestricted).unwrap_err();
-        assert_eq!(ended, rtdb_history::basis::cut_retired(Version(cap), Version(database.head)));
+        let Changes::Expired(ended) = follow(database, cap, b"one", &ReaderScope::Unrestricted).unwrap() else { panic!("the reader may hold the sample") };
+        assert_eq!(ended.floor, Version(database.head));
+        assert!(ended.floor > Version(cap));
         assert!(matches!(follow(database, cap, b"two", &ReaderScope::Unrestricted).unwrap(), Changes::Page { .. }));
         assert!(matches!(follow(database, database.head, b"one", &ReaderScope::Unrestricted).unwrap(), Changes::Page { .. }));
     }
     let reopened = MemoryDatabase::from_snapshot_bytes([9; 32], &parent.export_snapshot_bytes().unwrap()).unwrap();
-    assert!(follow(&reopened, cap, b"one", &ReaderScope::Unrestricted).is_err());
+    assert!(matches!(follow(&reopened, cap, b"one", &ReaderScope::Unrestricted).unwrap(), Changes::Expired(_)));
     parent.restore(cap, Timestamp(5)).unwrap();
-    assert!(follow(&parent, cap, b"one", &ReaderScope::Unrestricted).is_err());
+    assert!(matches!(follow(&parent, cap, b"one", &ReaderScope::Unrestricted).unwrap(), Changes::Expired(_)));
     assert!(matches!(follow(&parent, cap, b"two", &ReaderScope::Unrestricted).unwrap(), Changes::Restored { .. }));
     for database in [&parent, &child] {
         assert_eq!(database.state.instant_series[&key].keys().copied().collect::<Vec<_>>(), [1]);
