@@ -60,6 +60,15 @@ pub struct Answered<R> {
     pub handed_off: bool,
 }
 
+/// Gives `port` only a request that names the bound database, and says whether the port got it. Any other request is
+/// refused as rebound.
+async fn at_bound<T, F>(bound: DatabaseId, named: Option<DatabaseId>, port: impl FnOnce() -> F) -> (Outcome<T>, bool)
+where
+    F: Future<Output = Outcome<T>>,
+{
+    if named == Some(bound) { (port().await, true) } else { (Err(rebound(bound)), false) }
+}
+
 /// One admitted submit session, with its fixed writer binding.
 pub struct SubmitSession {
     writer: WriterBinding,
@@ -90,16 +99,15 @@ impl SubmitSession {
         use proto::{refusal::Reason, submit_reply::Outcome};
         let database = to_wire(request.database);
         let mut after_handoff = false;
-        let SubmitAnswer { outcome: resolved, work } = if self.writer.database == request.database {
-            match request.order {
+        let SubmitAnswer { outcome: resolved, work } = match admit(self.writer.database, &request.database.0) {
+            Ok(()) => match request.order {
                 Some(order) => {
                     after_handoff = true;
                     dispatch(self.writer, order).await
                 }
                 None => SubmitAnswer { outcome: Err(Reason::AppendEnvelopeExceeded(proto::Empty {})), work: None },
-            }
-        } else {
-            SubmitAnswer { outcome: Err(rebound(self.writer.database)), work: None }
+            },
+            Err(rebound) => SubmitAnswer { outcome: Err(rebound), work: None },
         };
         let post = |error| status_after_handoff(Verb::Submit, error);
         let (mut refusal_site, mut refusal_evidence) = (None, None);
@@ -887,12 +895,7 @@ where
 {
     use proto::handoff_reply::Outcome;
     let predecessor = request.predecessor;
-    let after_handoff = request.database == bound;
-    let handed_off = if after_handoff {
-        hand_off(predecessor).await
-    } else {
-        Err(rebound(bound))
-    };
+    let (handed_off, after_handoff) = at_bound(bound, Some(request.database), || hand_off(predecessor)).await;
     let post = |error| status_after_handoff(Verb::Handoff, error);
     let outcome = match handed_off {
         Ok((observed, handoff)) => {
@@ -929,37 +932,32 @@ where
     F: Future<Output = Outcome<proto::Cut>>,
 {
     use proto::pin_feed_reply::Outcome;
-    let admitted = match request.order {
-        PinFeedOrder::MissingExpiry => Err(proto::refusal::Reason::OutOfWindow(
+    let (recorded, after_handoff) = match request.order {
+        PinFeedOrder::MissingExpiry => (Err(proto::refusal::Reason::OutOfWindow(
             proto::refusal::OutOfWindow {
                 latest_until_micros: None,
             },
-        )),
-        PinFeedOrder::Unclassed | PinFeedOrder::InvalidSettlement => Err(proto::refusal::Reason::InvalidRequest(proto::Empty {})),
-        PinFeedOrder::Record(hold, settlement) if hold.database == bound => Ok((hold, settlement)),
-        PinFeedOrder::Record(..) | PinFeedOrder::UnboundDatabase => Err(rebound(bound)),
-    };
-    let mut after_handoff = false;
-    let post = |error| status_after_handoff(Verb::PinFeed, error);
-    let outcome = match admitted {
-        Ok((hold, settlement)) => {
-            let after = hold.after;
-            after_handoff = true;
-            match record(hold, settlement).await {
-                Ok(cut) => {
-                    fields::outcome_cut(Some(&cut), &bound.0).map_err(post)?;
-                    if cut.position <= after.0 {
-                        return Err(internal_status(
-                            "adapter feed pin did not follow its cursor",
-                            RefusalEffect::MayHaveApplied,
-                        ));
-                    }
-                    Outcome::Recorded(cut)
-                }
-                Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PinFeed, reason, true)),
-            }
+        )), false),
+        PinFeedOrder::Unclassed | PinFeedOrder::InvalidSettlement => (Err(proto::refusal::Reason::InvalidRequest(proto::Empty {})), false),
+        PinFeedOrder::UnboundDatabase => (Err(rebound(bound)), false),
+        PinFeedOrder::Record(hold, settlement) => {
+            let (cut, handed_off) = at_bound(bound, Some(hold.database), || record(hold, settlement)).await;
+            (cut.map(|cut| (hold.after, cut)), handed_off)
         }
-        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PinFeed, reason, false)),
+    };
+    let post = |error| status_after_handoff(Verb::PinFeed, error);
+    let outcome = match recorded {
+        Ok((after, cut)) => {
+            fields::outcome_cut(Some(&cut), &bound.0).map_err(post)?;
+            if cut.position <= after.0 {
+                return Err(internal_status(
+                    "adapter feed pin did not follow its cursor",
+                    RefusalEffect::MayHaveApplied,
+                ));
+            }
+            Outcome::Recorded(cut)
+        }
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PinFeed, reason, after_handoff)),
     };
     Ok(Answered {
         reply: proto::PinFeedReply {
@@ -981,12 +979,7 @@ where
     F: Future<Output = Outcome<()>>,
 {
     use proto::release_feed_pin_reply::Outcome;
-    let after_handoff = request.database == Some(bound);
-    let outcome = if after_handoff {
-        release(request.pin_id).await
-    } else {
-        Err(rebound(bound))
-    };
+    let (outcome, after_handoff) = at_bound(bound, request.database, || release(request.pin_id)).await;
     let outcome = match outcome {
         Ok(()) => Outcome::Released(proto::Empty {}),
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ReleaseFeedPin, reason, after_handoff)),
@@ -1011,7 +1004,7 @@ where
 {
     use proto::read_pin_register_reply::Outcome;
     let accounts = rtdb_adapter_api::typed::pin_register_accounts(request)?;
-    let answered = if DatabaseId::from_slice(&request.database_id) == Some(bound) { read(accounts).await } else { Err(rebound(bound)) };
+    let (answered, _) = at_bound(bound, DatabaseId::from_slice(&request.database_id), || read(accounts)).await;
     let (outcome, evidence) = match answered {
         Ok((register, evidence)) => (Outcome::Register(register), Some(evidence)),
         Err(reason) => (Outcome::Refusal(proto::Refusal::for_verb(Verb::ReadPinRegister, reason, false)), None),
@@ -1032,20 +1025,17 @@ where
     use proto::erase_status_reply::Outcome;
     let database_id = to_wire(request.database);
     let mut held_losses = None;
-    let outcome = if request.database == bound {
-        match status(request).await {
-            Ok(answer) => {
-                held_losses = answer.held_losses;
-                match answer.status {
-                    EraseStatus::Pending(pending) => Outcome::Pending(pending),
-                    EraseStatus::Purged(receipt) => Outcome::Purged(receipt),
-                    EraseStatus::Retired(receipt) => Outcome::Retired(receipt),
-                }
+    let (answered, _) = at_bound(bound, Some(request.database), || status(request)).await;
+    let outcome = match answered {
+        Ok(answer) => {
+            held_losses = answer.held_losses;
+            match answer.status {
+                EraseStatus::Pending(pending) => Outcome::Pending(pending),
+                EraseStatus::Purged(receipt) => Outcome::Purged(receipt),
+                EraseStatus::Retired(receipt) => Outcome::Retired(receipt),
             }
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
         }
-    } else {
-        Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, rebound(bound), false))
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::EraseStatus, reason, false)),
     };
     Ok(proto::EraseStatusReply { database_id, outcome: Some(outcome), held_losses })
 }
@@ -1062,16 +1052,13 @@ where
 {
     use proto::raise_floor_reply::Outcome;
     let database_id = to_wire(request.database);
-    let outcome = if request.database == bound {
-        match raise(request.floor).await {
-            Ok(raised) => {
-                data::raised_floor(request, &raised)?;
-                Outcome::Raised(raised)
-            }
-            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RaiseFloor, reason, true)),
+    let (answered, after_handoff) = at_bound(bound, Some(request.database), || raise(request.floor)).await;
+    let outcome = match answered {
+        Ok(raised) => {
+            data::raised_floor(request, &raised)?;
+            Outcome::Raised(raised)
         }
-    } else {
-        Outcome::Refusal(proto::Refusal::for_verb(Verb::RaiseFloor, rebound(bound), false))
+        Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::RaiseFloor, reason, after_handoff)),
     };
     Ok(proto::RaiseFloorReply { database_id, outcome: Some(outcome) })
 }

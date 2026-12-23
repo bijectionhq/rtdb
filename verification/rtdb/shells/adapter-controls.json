@@ -5,9 +5,9 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "handoff dispatches the admitted predecessor and checks the returned successor": "(?s)let predecessor = request\\.predecessor;\\s*let after_handoff = request\\.database == bound;\\s*let handed_off = if after_handoff \\{\\s*hand_off\\(predecessor\\)\\.await.*?data::handoff_cut\\(handoff\\.cut\\.as_ref\\(\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if predecessor\\.is_some_and\\(\\|epoch\\| epoch != observed\\)\\s*\\|\\| observed\\.0\\.checked_add\\(1\\) != Some\\(handoff\\.epoch\\)",
-        "erase status dispatches on the decoded database": "let outcome = if request\\.database == bound \\{\\s*match status\\(request\\)\\.await \\{",
-        "raise floor dispatches the admitted cut and checks the same decoded request": "let outcome = if request\\.database == bound \\{\\s*match raise\\(request\\.floor\\)\\.await \\{\\s*Ok\\(raised\\) => \\{\\s*data::raised_floor\\(request, &raised\\)\\?;"
+        "handoff dispatches the admitted predecessor and checks the returned successor": "(?s)let predecessor = request\\.predecessor;\\s*let \\(handed_off, after_handoff\\) = at_bound\\(bound, Some\\(request\\.database\\), \\|\\| hand_off\\(predecessor\\)\\)\\.await;.*?data::handoff_cut\\(handoff\\.cut\\.as_ref\\(\\), &bound\\.0\\)\\.map_err\\(post\\)\\?;\\s*if predecessor\\.is_some_and\\(\\|epoch\\| epoch != observed\\)\\s*\\|\\| observed\\.0\\.checked_add\\(1\\) != Some\\(handoff\\.epoch\\)",
+        "erase status dispatches on the decoded database": "at_bound\\(bound, Some\\(request\\.database\\), \\|\\| status\\(request\\)\\)\\.await;",
+        "raise floor dispatches the admitted cut and checks the same decoded request": "let \\(answered, after_handoff\\) = at_bound\\(bound, Some\\(request\\.database\\), \\|\\| raise\\(request\\.floor\\)\\)\\.await;\\s*let outcome = match answered \\{\\s*Ok\\(raised\\) => \\{\\s*data::raised_floor\\(request, &raised\\)\\?;"
       }
     },
     {
@@ -48,6 +48,14 @@
       ],
       "require": {
         "a fence swap runs only under a verb that the table calls a change": "call\\.permit_change\\(\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?heads\\.swap_fence_lineage\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/verbs.rs"
+      ],
+      "require": {
+        "a port gets only a request that names the bound database": "async fn at_bound<T, F>\\([^{]*\\{\\s*if named == Some\\(bound\\) \\{ \\(port\\(\\)\\.await, true\\) \\} else \\{ \\(Err\\(rebound\\(bound\\)\\), false\\) \\}\\s*\\}"
       }
     }
   ]

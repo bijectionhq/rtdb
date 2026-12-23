@@ -354,8 +354,8 @@ class ProtocolsShellTests(ShellCase):
     def test_handoff_binds_the_database_predecessor_and_successor(self):
         law = "handoff dispatches the admitted predecessor and checks the returned successor"
         for original, mutants in (
-            ("let after_handoff = request.database == bound;", ("let after_handoff = true;",)),
-            ("hand_off(predecessor).await", ("hand_off(None).await",)),
+            ("at_bound(bound, Some(request.database), || hand_off(", ("at_bound(bound, Some(bound), || hand_off(",)),
+            ("hand_off(predecessor)).await", ("hand_off(None)).await",)),
             ("predecessor.is_some_and(|epoch| epoch != observed)", ("false",)),
             ("observed.0.checked_add(1) != Some(handoff.epoch)", ("false",)),
         ):
@@ -364,8 +364,9 @@ class ProtocolsShellTests(ShellCase):
     def test_erase_status_binds_the_database_and_decoded_ledger_position(self):
         for law, original, mutants in (
             ("erase status dispatches on the decoded database",
-             "let outcome = if request.database == bound {\n        match status(request).await {",
-             ("let outcome = if true {\n        match status(request).await {",)),
+             "at_bound(bound, Some(request.database), || status(request))", ("at_bound(bound, Some(bound), || status(request))",)),
+            ("a port gets only a request that names the bound database",
+             "if named == Some(bound) { (port().await, true) }", ("if true { (port().await, true) }",)),
             ("erase status checks writer scope and reads the decoded erasure position",
              "let (position, ordinal) = request.operation.ok_or(Reason::InvalidRequest(proto::Empty {}))?;",
              ("let (position, ordinal) = (rtdb_value::coord::Version(1), 0);",)),
@@ -384,9 +385,8 @@ class ProtocolsShellTests(ShellCase):
     def test_raise_floor_dispatches_and_checks_the_same_requested_cut(self):
         for law, original, mutants in (
             ("raise floor dispatches the admitted cut and checks the same decoded request",
-             "let outcome = if request.database == bound {\n        match raise(request.floor).await {",
-             ("let outcome = if true {\n        match raise(request.floor).await {",
-              "let outcome = if request.database == bound {\n        match raise(Version(0)).await {")),
+             "at_bound(bound, Some(request.database), || raise(request.floor))",
+             ("at_bound(bound, Some(bound), || raise(request.floor))", "at_bound(bound, Some(request.database), || raise(Version(0)))")),
             ("raise floor reply binds its requested cut, bounds and database",
              "answer(raised.requested == request.floor.0,",
              ("answer(true,",)),
@@ -399,14 +399,13 @@ class ProtocolsShellTests(ShellCase):
     def test_named_feed_pin_controls_bind_the_decoded_database_and_order(self):
         for law, original, mutants in (
             ("a named feed pin dispatches only for the decoded database and records after its cursor",
-             "PinFeedOrder::Record(hold, settlement) if hold.database == bound => Ok((hold, settlement)),",
-             ("PinFeedOrder::Record(hold, settlement)  => Ok((hold, settlement)),",)),
+             "at_bound(bound, Some(hold.database), ||", ("at_bound(bound, Some(bound), ||",)),
             ("a named feed pin dispatches only for the decoded database and records after its cursor",
              "if cut.position <= after.0 {", ("if cut.position < after.0 {",)),
             ("a named feed pin release dispatches only for the decoded database",
-             "let after_handoff = request.database == Some(bound);", ("let after_handoff = true;",)),
+             "at_bound(bound, request.database, ||", ("at_bound(bound, Some(bound), ||",)),
             ("a named feed pin release dispatches only for the decoded database",
-             "release(request.pin_id).await", ("release(0).await",)),
+             "release(request.pin_id)).await", ("release(0)).await",)),
         ):
             self.check_rejected_replacements("history-evidence-requests", law, original, mutants)
 
