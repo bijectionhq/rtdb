@@ -1335,10 +1335,29 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let transition_cut = (disclose_redaction && visible && !source_redacted && !masked_before
             && commit.is_settled()
             && clear_history(events, index, local, before.len())).then_some(local);
+        // An event that names the row as erased ends every slice that a follower holds of it. The marker comes only at the
+        // version of the erase, so each slice that the row holds here is put again beside the event, under its receipt.
+        let ends_row = visible && event.valid_time != Interval::ALL
+            && (masked_before || matches!(change, AdapterChange::ErasedImage | AdapterChange::ErasedRemoval));
         touches.push(AdapterTouch {
             at, event_key: receipt, key: key.to_vec(), change, admission, before, origin,
             transition_cut, visible, withheld, latest_erasure,
         });
+        if !ends_row { continue; }
+        let at_cut = |older: &StoredEvent| event_at_or_before(older, event.system_from, Some(at)) && of_generation(older, generation);
+        for (slice, survivor) in erasures.surviving(events, at_cut) {
+            if std::ptr::eq(survivor, event) || !reads_prior(survivor) { continue; }
+            let StoredOperation::Put(cells) = &survivor.operation else { continue };
+            charge_touch(budget, key, 0)?;
+            let valid = Interval::from_micros(slice.from, slice.to.unwrap_or(i64::MAX))?;
+            let cells = request.retained_image(cells, budget)?;
+            touches.push(AdapterTouch {
+                origin: put_again(head, table, scope, event.system_from, at), transition_cut: None, admission: None,
+                at, event_key: receipt, key: key.to_vec(),
+                change: AdapterChange::Put { cells, valid },
+                before: Vec::new(), visible: true, withheld, latest_erasure,
+            });
+        }
     }
     Ok(latest_erasure)
 }
@@ -2356,7 +2375,8 @@ mod tests {
 
     /// The row holds two slices, and an erase hides the image of one. A commit after the erase that ends or replaces that slice
     /// ends nothing: the marker of the erase did, and it put the other slice again. An `erased` event there would take the
-    /// other slice from a follower, and no marker comes to put it back.
+    /// other slice from a follower, and no marker comes to put it back. A commit before the erase does name the row as erased,
+    /// and puts the other slice again itself, because the marker may be pages away.
     #[tokio::test]
     async fn a_commit_after_the_erase_replaces_no_erased_image() {
         use rtdb_fold_core::erasure::{EraseMark, ErasedSubjects, LineageErasures};
@@ -2401,7 +2421,12 @@ mod tests {
                     4, &|at| at == 4, &|_| false, &|_, _| true,
                     &|_| async { Ok(Timestamp(40)) }, &mut touches,
                 ).await.unwrap();
-                let [touch] = touches.as_slice() else { panic!("one commit in the page: {touches:?}") };
+                let (touch, again) = touches.split_first().expect("the commit in the page");
+                assert_eq!(again.len(), usize::from(masked), "the slice that the row still holds is put again: {touches:?}");
+                for held in again {
+                    assert_eq!((held.at, held.event_key, held.origin), (4, touch.event_key, PutOrigin::Again));
+                    assert!(matches!(&held.change, AdapterChange::Put { valid, .. } if *valid == slice(0, 20)));
+                }
                 assert!(touch.at == 4 && touch.visible && touch.before.is_empty(), "erase at {erase}");
                 if deletes {
                     assert_eq!(touch.change, removal, "erase at {erase}");

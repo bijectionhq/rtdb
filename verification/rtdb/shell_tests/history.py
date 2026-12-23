@@ -2691,6 +2691,13 @@ class HistoryShellTests(ShellCase):
              '        let admission = admission.cloned();\n        if !visible { continue; }\n'),
         ):
             self.check_rejected_replacements("sealed-changes", 'a row history gives one touch for each version its page keeps', original, (replacement,))
+        for original, replacement in (
+            ("            && (masked_before || matches!(change, AdapterChange::ErasedImage | AdapterChange::ErasedRemoval));",
+             "            && matches!(change, AdapterChange::ErasedImage);"),
+            ("if std::ptr::eq(survivor, event) || !reads_prior(survivor) { continue; }", "if !reads_prior(survivor) { continue; }"),
+        ):
+            self.check_rejected_replacements("sealed-changes",
+                "an erased event before the marker is followed by every slice that its row holds at the commit", original, (replacement,))
 
     def test_a_history_leaves_out_no_file_that_may_hold_a_version(self):
         for law, original, replacement in (

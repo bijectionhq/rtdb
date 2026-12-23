@@ -1416,6 +1416,34 @@ impl MemoryDatabase {
         self.read_change_page(cursor, through, limits, selection.map(FeedSelection::Derived), valid, scope)
     }
 
+    /// The slices that a row still holds at the commit `at`, put again beside `told`, the event of the commit as a reader gets
+    /// it. An event that names the row as erased ends every slice that a follower holds of it, and the marker comes only at the
+    /// version of the erase. The event of the erase itself is that marker, and its puts follow it in the history.
+    #[allow(clippy::too_many_arguments)]
+    fn put_again_beside(
+        &self, at: u64, stored: &StoredChange, told: &RowChange, rows: &Selection, valid: ValidSelect, scope: &ReaderScope,
+        erased: &BTreeSet<UnitDigest>, time: Timestamp, def: Option<&rtdb_typed::model::TableDef>,
+    ) -> Result<Vec<Selected>> {
+        if !matches!(told.action, ChangeAction::Erased) { return Ok(Vec::new()); }
+        let RowChange { table, place, id, .. } = &stored.change;
+        let (entry, key) = (&self.history[&at], rtdb_value::place::row_key(place, id));
+        if entry.erased.of(table).any(|(marked, _)| *marked == key) { return Ok(Vec::new()); }
+        let Some(held) = entry.state.tables.get(table) else { return Ok(Vec::new()) };
+        let Some(events) = held.rows.get(&key) else { return Ok(Vec::new()) };
+        let visibility = stored.visibility.as_ref();
+        let access = scope.for_table(visibility.is_some());
+        let origin = if access == RowAccess::All { PutOrigin::Again } else { PutOrigin::Unstated };
+        held.surviving(events, |event| event.erased(erased)).into_iter()
+            .filter(|row| access.admits(visibility.and_then(|label| row.visibility_label(&label.column))))
+            .filter_map(|row| {
+                let put = RowChange {
+                    table: table.clone(), place: place.clone(), id: id.clone(), before: Vec::new(), action: ChangeAction::Put(row),
+                };
+                put.select_valid(rows, valid, true, time.0, def, origin, std::convert::identity::<Row>).transpose()
+            })
+            .collect()
+    }
+
     /// The last version of a page after `cursor` that holds rows of one table alone: the one before the next commit
     /// through `through` that ends the table, unless the page starts at that commit.
     fn before_drop(&self, table: &TableName, cursor: ChangeCursor, through: u64) -> u64 {
@@ -1592,7 +1620,8 @@ impl MemoryDatabase {
             } else {
                 None
             };
-            let charge = change_bytes(&change);
+            let again = self.put_again_beside(at, stored, &change, rows, valid, scope, &erased, time, def)?;
+            let charge = again.iter().fold(change_bytes(&change), |bytes, held| bytes.saturating_add(change_bytes(&held.change)));
             let new_group = groups.last().is_none_or(|group| group.at.0 != at);
             if event_count >= event_limit
                 || bytes.saturating_add(charge) > byte_limit
@@ -1611,7 +1640,9 @@ impl MemoryDatabase {
             if new_group {
                 groups.push(ChangeGroup { at: Version(at), events: Vec::new() });
             }
-            groups.last_mut().expect("current group").events.push(ReceiptedChange { receipt, change, transition, replaced });
+            let group = groups.last_mut().expect("current group");
+            group.events.push(ReceiptedChange { receipt, change, transition, replaced });
+            group.events.extend(again.into_iter().map(|Selected { change, replaced }| ReceiptedChange { receipt, change, transition: None, replaced }));
             event_count += 1;
             bytes += charge;
         }

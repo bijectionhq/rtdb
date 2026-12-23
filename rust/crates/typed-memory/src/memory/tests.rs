@@ -6551,9 +6551,12 @@ fn a_closed_interval_retraction_returns_neither_its_slice_nor_a_later_change_s_a
     apply(&mut db, 4, vec![erase(b"unit/first")]);
     assert_eq!(slices(&db), [1, 0, 0, 1]);
     let events = markers(&db, 2);
-    let [(3, ChangeAction::Erased), (4, ChangeAction::Erased), (4, ChangeAction::Put(left)), (4, ChangeAction::Put(right))] = events.as_slice()
-        else { panic!("the marker and both slices the row still holds: {events:?}") };
-    assert_eq!([left.valid, right.valid], [ValidTime { from: 1, to: Some(8) }, ValidTime { from: 12, to: Some(20) }]);
+    let [(3, ChangeAction::Erased), (3, ChangeAction::Put(early)), (3, ChangeAction::Put(late)),
+        (4, ChangeAction::Erased), (4, ChangeAction::Put(left)), (4, ChangeAction::Put(right))] = events.as_slice()
+        else { panic!("the masked removal and the marker, each with both slices the row still holds: {events:?}") };
+    let slices_held = [ValidTime { from: 1, to: Some(8) }, ValidTime { from: 12, to: Some(20) }];
+    assert_eq!([early.valid, late.valid], slices_held, "a follower that stops before the marker holds both");
+    assert_eq!([left.valid, right.valid], slices_held);
     apply(&mut db, 5, vec![erase(b"unit/second")]);
     assert_eq!(markers(&db, 4), [], "a masked delete is found by no later closure");
 

@@ -1580,6 +1580,8 @@ entity TypedFeedPage {
     -- The event names the row by place and identifier for as long as the row's history names it, before and after the images are purged, and it carries no image.
     -- The same reader learns the row's name from the erase marker, so the event discloses nothing further.
     -- Once only the signed address is left, the event is address-only and keeps its receipt.
+    -- An erased event of an earlier commit than the erase ends every valid-time slice that a follower holds of the row, so each slice that the row holds at that commit follows it as a put, under the receipt of the event.
+    -- A page delivers the event and these puts together. Without them a follower lacked a live slice until it reached the version of the erase, and nothing told it.
     -- A reader of some rows alone gets the plain delete, without a word of the erased image, unless the erase masks the delete's own evidence and the delete ended an image that this reader reads.
     -- The public capability typed.delete-names-erased-row advertises that the event names its row.
     -- The range and keyed readers take predecessors from the row history already loaded for the delete's receipt.
