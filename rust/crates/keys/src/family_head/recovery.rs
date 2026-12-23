@@ -44,12 +44,7 @@ const CHAIN: &[u8] = b"rtdb.recovery-issuer-chain/v1\0";
 
 /// The owner releases this gate after the qualification recorded in VERIFY-DEBT.
 ///
-/// One defect must be fixed first, and `dev/architecture/storage.md` lists what else is not built.
-///
-/// - Witness time is a host clock, and each change of the Cell record keeps the highest reading (`RecoveryWitness`). One clock
-///   that runs fast destroys no bucket any more (`buckets::ExpiredBucket`), but until true time catches up every certificate
-///   is refused as expired, also for the partner of a lost region. Judge the liveness of a certificate on keeper rounds, and
-///   number the barriers without a clock.
+/// `dev/architecture/storage.md` lists what is not built and has to be before it.
 pub struct RecoveryActivation(());
 
 impl RecoveryActivation {

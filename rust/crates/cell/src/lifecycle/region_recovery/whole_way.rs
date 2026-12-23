@@ -83,7 +83,7 @@ impl WriterTenures for Seats {
     }
 }
 
-/// Reserves the committed cut of every database, at the barrier of the witness's time.
+/// Reserves the committed cut of every database, at the barrier that the test's clock numbers.
 struct Barriers {
     storage: DatabaseOpener,
     logs: PoolLog,
@@ -107,7 +107,7 @@ impl BarrierReservation for Barriers {
         let barrier = NonZeroU64::new(self.clock.load(Ordering::SeqCst).unsigned_abs()).unwrap();
         self.witness.reserve_barrier(&CellBarrier {
             cell: cell.to_owned(), source_region: SERVING.into(), partner_region: RECOVERY.into(),
-            prefix: "recovery/source".into(), barrier, databases, parked: Default::default(), unread: Default::default(),
+            prefix: "recovery/source".into(), barrier, census: Timestamp(self.clock.load(Ordering::SeqCst)), databases, parked: Default::default(), unread: Default::default(),
         }).await?;
         Ok(barrier)
     }
@@ -237,7 +237,7 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
     let custody = Arc::new(RegionalCustody::new(serving, recovery.clone()).unwrap());
     let databases = Databases::of(&source);
     let binding = WitnessCaptureBinding::new(
-        witness.clone(), heads, seats.clone(), databases.clone(), domain, CLASS.into(),
+        witness.clone(), heads, seats.clone(), databases.clone(), domain, CLASS.into(), Arc::new(KeeperAt(clock.clone())),
     ).unwrap();
     let logs = source.logs().observer_pool();
     let held = HeldImages::new(
@@ -276,7 +276,7 @@ async fn after_the_loss_of_a_region_exactly_the_newest_cut_of_each_database_come
     write(3).await;
     let gone = seats.held.lock().remove(&DATABASES[1]).unwrap();
     let newest = shipper.ship_once(WITHIN).await.unwrap().manifest;
-    assert_eq!(newest.behind, [(DATABASES[1], Some(whole.barrier))].into());
+    assert_eq!(newest.behind, [(DATABASES[1], Some(whole.census))].into());
     assert_eq!(newest.databases[1], whole.databases[1]);
     let writer = seats.held.lock().get(&DATABASES[0]).cloned().unwrap();
     expected[0] = rows(&source, &writer).await;

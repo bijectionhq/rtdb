@@ -6,7 +6,7 @@
 //! ([`verify_fenced_database_cut`]). The cut of one database is given out only while its own bucket is live, and says nothing
 //! about another one.
 
-use std::{collections::BTreeMap, num::NonZeroU64};
+use std::collections::BTreeMap;
 
 use rtdb_value::{
     error::{Anomaly, Kind, NotFoundKind, Result},
@@ -64,11 +64,11 @@ impl<'a> VerifiedCellCut<'a> {
         self.entry(id).map(|(cut, _)| cut)
     }
 
-    /// Each cut that still restores its database, with the barrier that certified it.
-    pub fn living(&self) -> impl Iterator<Item = (&'a DatabaseCut, NonZeroU64)> {
+    /// Each cut that still restores its database, with the time of the census that certified it.
+    pub fn living(&self) -> impl Iterator<Item = (&'a DatabaseCut, Timestamp)> {
         let manifest = self.manifest;
         manifest.databases.iter().zip(&self.bucket_ends).filter(|(_, end)| end.is_ok())
-            .filter_map(move |(cut, _)| Some((cut, manifest.barrier_of(cut.bucket.database)?)))
+            .filter_map(move |(cut, _)| Some((cut, manifest.census_of(cut.bucket.database)?)))
     }
 
     /// The verified certificate of one database, with its live bucket end and the view's witness time.

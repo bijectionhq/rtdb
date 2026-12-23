@@ -12,12 +12,12 @@ use async_trait::async_trait;
 use logkeeper_contract::{CheckpointEvidence, Head, Refusal};
 use rtdb_cell_records::records::ControlRecords;
 use rtdb_keys::family_head::recovery::{
-    cell::{BarrierDatabase, CellBarrier, CellRecoveryView, DatabaseCut},
+    cell::{BarrierDatabase, CellBarrier, CellRecoveryView, DatabaseCut, KeeperClock},
     witness::{ParkBinding, RecoveryWitness},
 };
 use rtdb_log::{database_scope::DatabaseLog, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
+use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, timestamp::Timestamp};
 
 use super::shipping::{BarrierReservation, ImageHolders};
 use crate::{PoolLogs, databases::WriterDatabases, lifecycle::desk::GenesisDatabase};
@@ -91,18 +91,19 @@ pub struct WitnessBarriers {
     databases: Arc<dyn WriterDatabases>,
     records: ControlRecords,
     holders: Arc<dyn ImageHolders>,
+    clock: Arc<dyn KeeperClock>,
 }
 
 impl WitnessBarriers {
     pub fn new(
         witness: Arc<RecoveryWitness>, cell: Cell, placement: BarrierPlacement, logs: CellDatabaseLogs,
-        databases: Arc<dyn WriterDatabases>, records: ControlRecords, holders: Arc<dyn ImageHolders>,
+        databases: Arc<dyn WriterDatabases>, records: ControlRecords, holders: Arc<dyn ImageHolders>, clock: Arc<dyn KeeperClock>,
     ) -> Result<Self> {
         let BarrierPlacement { source_region, partner_region, root } = &placement;
         if source_region.is_empty() || source_region == partner_region || root.is_empty() || root.ends_with('/') {
             return Err(fault("A recovery barrier needs two distinct regions and a literal history root"));
         }
-        Ok(Self { witness, cell, placement, logs, databases, records, holders })
+        Ok(Self { witness, cell, placement, logs, databases, records, holders, clock })
     }
 
     /// One database that cannot be read does not end the pass of the others.
@@ -244,16 +245,15 @@ fn rotation_due(cut: &DatabaseCut, view: &CellRecoveryView) -> bool {
 
 #[async_trait]
 impl BarrierReservation for WitnessBarriers {
-    /// The barrier is the witness time of a fresh Cell observation, so successive reservations only grow and every
-    /// later barrier advances the current publication.
+    /// The witness numbers the barriers, so every later one advances the current publication whatever a clock says.
+    /// The number comes before the census, so a pass that is overtaken cannot put its older cuts over newer ones.
     async fn reserve(&self, cell: &str) -> Result<NonZeroU64> {
         if cell != self.cell.as_str() {
             return Err(fault("The barrier reservation serves only its own Cell"));
         }
+        let begun = Timestamp(self.clock.round().await?.earliest_end_us());
+        let barrier = self.witness.next_barrier(cell).await?;
         let Census { databases, parked, unread } = self.census().await?;
-        let view = self.witness.view(cell, &[]).await?;
-        let barrier = u64::try_from(view.now.0).ok().and_then(NonZeroU64::new)
-            .ok_or_else(|| fault("The recovery witness time is not a barrier"))?;
         let BarrierPlacement { source_region, partner_region, .. } = &self.placement;
         self.witness.reserve_barrier(&CellBarrier {
             cell: cell.to_owned(),
@@ -261,6 +261,7 @@ impl BarrierReservation for WitnessBarriers {
             partner_region: partner_region.clone(),
             prefix: self.placement.cell_prefix(&self.cell),
             barrier,
+            census: begun,
             databases,
             parked,
             unread,
@@ -314,7 +315,7 @@ mod tests {
             StorageDomain,
             family_head::recovery::{Window, buckets::BucketSchedule, cell::{LiveBucket, WriterGeneration}},
         };
-        use rtdb_value::{coord::Version, timestamp::Timestamp};
+        use rtdb_value::coord::Version;
         use uuid::Uuid;
 
         let window = Window { width_micros: NonZeroU64::new(10).unwrap(), window_micros: NonZeroU64::new(40).unwrap() };

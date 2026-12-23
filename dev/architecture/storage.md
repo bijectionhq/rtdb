@@ -389,10 +389,10 @@ Its retirement is the retirement of any other keyring, and counts only once `Uni
 **No shipped build runs any of this, because `RecoveryActivation` is closed.** This section and the three after it say what the code does once the owner opens the gate. Today the loss of a region loses its Cells.
 
 - A replacement holds every commit of its source at or below the certified cut, and none above it.
-- Each database has its own cut. One that the newest pass did not certify keeps the cut it had, and the manifest names it with the barrier of that cut (`CellManifest::behind`). So a loss can bring two databases of one Cell back at different times. The cuts of one pass are not of one instant either, since its census reads the heads one after another.
+- Each database has its own cut. One that the newest pass did not certify keeps the cut it had, and the manifest names it with the census time of that cut (`CellManifest::behind`). So a loss can bring two databases of one Cell back at different times. The cuts of one pass are not of one instant either, since its census reads the heads one after another.
 - A commit above the cut is lost, also one that was acknowledged. An acknowledgement waits for the keepers of the serving region and never for the partner region.
   What a loss costs one database now is the distance from the covered version to its newest acknowledged version. RTDB's own records take versions too, so the distance never understates the commits.
-  An operator sees it for every database that a node writes (`rtdb_region_uncovered_commits`), with the time of the census that certified its cut (`rtdb_region_covered_timestamp_seconds`). `RtdbRegionCoverageStale` and `RtdbRegionUncovered` page on both.
+  An operator sees it for every database that a node writes (`rtdb_region_uncovered_commits`), with a time of the keepers by which its cut holds every commit (`rtdb_region_covered_timestamp_seconds`). `RtdbRegionCoverageStale` and `RtdbRegionUncovered` page on both.
   A caller reads the covered version, the time of the cut and the time it was read in `recovery_coverage` of `ServingScope` and `ConfirmScopes`, and compares it with the version of its newest receipt.
 - By default nothing bounds that distance: a cell whose shipping stops goes on acknowledging. `recoveryShipping.maxUncoveredCommits` bounds it for each database. The writer then refuses the user write whose version would lie further above the covered one (`rtdb/region-uncovered`, busy, nothing written) until a newer image covers more. So a loss costs at most that many user commits.
   Every node reads the newest cut every ten seconds, and an older reading only refuses more. An erase-only write is never refused, and a retry of an accepted write is still answered.
@@ -420,11 +420,10 @@ Its retirement is the retirement of any other keyring, and counts only once `Uni
 - A second loss forgets nothing. The certified image carries the lost regions of its own source, and the import adds the source to them. Each needs its own statement.
   The image also carries the statements that the source's Control had taken. The importing Control signs each for its own Cell and records it before the birth (`ImportedHistory::take_over_destroyed`). A statement that the source took after the image was made is not carried, and the operator repeats it.
 
-Not built, and each blocks the activation of regional recovery:
+Not built, and it blocks the activation of regional recovery:
 
 - The birth root of a replacement asks for no masking mark, unlike every other root, and the certificate does not state how far the source's mark had come.
   So the newest erase of the image may never have been published to the source's descendants, and nobody publishes it after the import. Either the certificate states the mark and the image is refused above it, or the birth owes that erase.
-- The recovery witness keeps the highest time that any host clock gave it (`WitnessTime`). One clock that runs fast makes every certificate read as expired until true time catches up, also for the partner of a lost region.
 
 ### Where the way back can stop
 
@@ -479,7 +478,7 @@ It judges at opening, at exposure (`RecoveryExposure.now`), at the lineage hand-
 The judgement that admits each act is the one on a round begun after the act completed, and the act's result is discarded on refusal: the regional opening, the exposure's image, the lineage key and each object read (Logkeeper `Lease.use_precedes_end` covers only an act at or before the admitting round's start).
 The round before an act only refuses early; an exposure registration that a later round refuses stays recorded, which over-states custody and never under-states it.
 Control, which has no keepers, keeps only the structural checks (`verify_fenced_database_cut` judges no time).
-The recovery witness's own time (`WitnessTime`, wall clock plus `clock_error_bound_ms`) still stamps its records and refuses a loss decision or fence whose grant it reads as expired: refuse-only.
+The recovery witness's own time (`WitnessTime`, wall clock plus `clock_error_bound_ms`) stands in no record. It refuses a cut whose bucket, and a loss decision or fence whose grant, it reads as expired: refuse-only.
 The family witness and committed tenure evidence come from independent key-home ports.
 The family chain opener holds read ports for the independent witness and the partner material.
 Before decrypting an object, the import checks the exact surviving bucket generation again.
@@ -584,13 +583,15 @@ It is the only principal outside the lost Cell that may put there: its identity 
 An exposure registration is keyed by the loss operation and source database, binds exactly one replacement, and counts only if the family head read before and after the registration is the observed revision.
 The partner's designated node registers it in the lost Cell's recovery-region replica, and is the only principal outside the lost Cell that may put there besides the partner Control: its identity policy (`recovery_node.tf` `RegisterSourceRestoreExposures`) and the replica's resource policy (`recovery_partners.tf`) both condition `dynamodb:PutItem` on every `dynamodb:LeadingKeys` matching `exposure/` and the lost Cell name's hex followed by `/`, so the designated node never writes the Cell record, a fence or another Cell's exposure, and every other partner node role stays read-only.
 
-Witness time is the process's wall clock read after the strongly consistent read returns, raised by the deployment's `recoveryWitness.clockErrorBoundMs`, and never below the newest time committed into the item it read.
+Witness time is the process's wall clock read after the strongly consistent read returns, raised by the deployment's `recoveryWitness.clockErrorBoundMs`.
+No item of the witness holds it, so a host clock that runs past its bound refuses only what its own process asks.
 No reader is admitted on witness time: the partner reader is judged on keeper rounds, as above.
 Witness time's bucket-liveness checks (`check_live_bucket`, `reusable`, `rotation_due`) only refuse: a certificate opens only under generations the destruction journal still holds, so no read follows a bucket's tombstone whatever the clock reads.
 That no publication is eligible is an affirmative answer, so `newest_eligible` judges the expiry on a fresh keeper round, and a round that straddles it answers unavailable.
 Witness time destroys nothing: a bucket's generations are tombstoned only on an online keeper round that lies wholly at or past its expiry (`rtdb_keys` `family_head::recovery::buckets::ExpiredBucket`), and the witness closes only a bucket that was destroyed so (`DestroyedBucket`).
-A host clock that runs past its bound still refuses coverage: each change stores its reading, and every later reading of that item is at least as late until true time catches up.
-The barrier reservation's witness time is an ordering token that only grows (it is raised to the newest committed time it read), not a deadline judgement.
+The witness counts the barriers in the Cell record (`next_barrier`), so no clock orders them.
+A pass takes its number before its census, so one that is overtaken cannot put older cuts over newer ones.
+The census time that a manifest carries is the floor of a keeper round that ended before the census began.
 Each process uses the replica in its own region, through an AWS scope that admits only that region's DynamoDB origin.
 A node mounts its writer enrollment and coverage read from the witness only once `RecoveryActivation` opens; until then it mounts nothing.
 The declared-loss source assumes the admitted loss's dedicated `rtdb-loss` reader role with a session policy that grants only `s3:GetObject` and the prefix-conditioned `s3:ListBucket` under the manifest prefix and `kms:Decrypt` through S3 for that bucket, all before the reader expiry.
@@ -657,10 +658,10 @@ Park publications live under `<root>/<cell>/park` while serving shipments have t
 The manifest binds the common Cell history root, and the declared-loss session admits only the selected database certificate's parent prefix.
 When the successor bucket becomes current, the designated node asks a member of the routed pool to wake the exact Cold version and run a certified park under the same lifecycle turn.
 The new writer appends a beacon if its segment is empty, giving its own tenure a committed record at the final cut even when the last logical write time predates the new bucket.
-The signed bucket time is the witness time of the park capture and preserves the actual recorded cut time separately.
+The signed bucket time is the floor of a keeper round at the park capture and preserves the actual recorded cut time separately.
 A routed Cold head with no matching eligible certificate takes the same refresh path.
 If a refresh fails, the census rereads the routed head and may reuse an eligible certificate only when the head is still Cold at a matching checkpoint.
-Each serving database enters at its committed cut from durable state (`DatabaseOpener::committed_cut`), read through its log in the pool its route names (`CellDatabaseLogs`), so the holder's export at that cut reaches it exactly under the same writer epoch, and the barrier is the witness time of a fresh Cell observation, so every later barrier advances the current publication.
+Each serving database enters at its committed cut from durable state (`DatabaseOpener::committed_cut`), read through its log in the pool its route names (`CellDatabaseLogs`), so the holder's export at that cut reaches it exactly under the same writer epoch, and the witness numbers the barrier, so every later barrier advances the current publication.
 `RecoveryBuckets` reads each database's head the same way.
 After the Cell manifest commits, the shipper records each database's cut as its family's newest publication for its writer generation (`record_publication` through the `PublicationJournal` port), which the surviving-certificate read selects.
 `ImportedHistory` and `RegionalReplacementInstaller` refuse only a ledger: a Cell-pool data database, such as the catalog root Control imports before the installation databases, is born and admitted like any other data database.

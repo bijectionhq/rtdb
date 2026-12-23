@@ -40,6 +40,7 @@ fn certificate() -> CellCertificate {
         partner_region: "west".into(),
         prefix: "recovery/east/7".into(),
         barrier: NonZeroU64::new(7).unwrap(),
+        census: Timestamp(14),
         databases: vec![DatabaseCut {
             bucket: bucket(),
             writer_epoch: NonZeroU64::MIN,

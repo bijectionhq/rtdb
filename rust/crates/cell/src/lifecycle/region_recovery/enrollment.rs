@@ -16,7 +16,7 @@ use logkeeper_contract::{BoxFuture, CellId, ReadResult, Refusal, effects::{Monot
 use parking_lot::Mutex;
 use rtdb_keys::family_head::recovery::{RecoveryActivation, cell::{CellCoverageRead, WriterGeneration, WriterJournal, verify_latest_cell_cut}};
 use rtdb_log::{database_scope::RegionCoverage, region_answer::{RegionAnswer, region_answer}};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio_util::sync::CancellationToken;
 
 use crate::passes::{Spaced, run_job};
@@ -111,7 +111,7 @@ pub struct ShippedCuts {
 /// The version that one certified cut covers of each database that it can restore, and when the census that certified it had
 /// ended.
 #[derive(Default)]
-struct Covered(HashMap<uuid::Uuid, (u64, u64)>);
+struct Covered(HashMap<uuid::Uuid, (u64, Timestamp)>);
 
 /// Monitor: the newest certified cut of the cell, shared by every database of the node.
 struct ObservedCoverage {
@@ -135,7 +135,7 @@ impl ObservedCoverage {
             Some((certificate, view)) => match verify_latest_cell_cut(&certificate, self.cell.as_str(), &view) {
                 Ok(verified) => {
                     let living = verified.cut().living();
-                    Covered(living.map(|(cut, census)| (cut.bucket.database, (cut.covered_version, census.get()))).collect())
+                    Covered(living.map(|(cut, census)| (cut.bucket.database, (cut.covered_version, census))).collect())
                 }
                 Err(error) => {
                     tracing::warn!(code = %error.code.name, "The newest certified cut restores nothing, so a region loss would cost every commit");
@@ -151,7 +151,7 @@ impl ObservedCoverage {
         let observed = self.observed.lock().0.get(&database).copied();
         RegionCoverage {
             covered: observed.map(|(version, _)| version),
-            census_us: observed.map(|(_, census)| census),
+            census_us: observed.map(|(_, census)| census.0),
             limit: self.shipped.max_uncovered_commits,
         }
     }

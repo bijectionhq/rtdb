@@ -117,6 +117,7 @@ pub fn decode(wire: &wire::CellRecoveryCertificate) -> Result<CellCertificate> {
             partner_region: manifest.partner_region.clone(),
             prefix: manifest.prefix.clone(),
             barrier: nonzero(manifest.barrier)?,
+            census: Timestamp(manifest.census_micros),
             databases: manifest.databases.iter().map(database_cut).collect::<Result<_>>()?,
             behind: decode_behind(&manifest.behind)?,
         },
@@ -135,8 +136,8 @@ pub fn decode(wire: &wire::CellRecoveryCertificate) -> Result<CellCertificate> {
     })
 }
 
-fn decode_behind(wire: &[wire::RecoveryBehind]) -> Result<BTreeMap<Uuid, Option<NonZeroU64>>> {
-    let behind = wire.iter().map(|entry| Ok((uuid(&entry.database_id)?, entry.barrier.map(nonzero).transpose()?)))
+fn decode_behind(wire: &[wire::RecoveryBehind]) -> Result<BTreeMap<Uuid, Option<Timestamp>>> {
+    let behind = wire.iter().map(|entry| Ok((uuid(&entry.database_id)?, entry.census_micros.map(Timestamp))))
         .collect::<Result<Vec<_>>>()?;
     if !behind.is_sorted_by(|(a, _), (b, _)| a < b) {
         return Err(invalid());
@@ -156,8 +157,9 @@ pub fn encode(certificate: &CellCertificate) -> wire::CellRecoveryCertificate {
             databases: manifest.databases.iter().map(encode_database_cut).collect(),
             behind: manifest.behind.iter().map(|(database, kept)| wire::RecoveryBehind {
                 database_id: bytes(database.as_bytes()),
-                barrier: kept.map(NonZeroU64::get),
+                census_micros: kept.map(|census| census.0),
             }).collect(),
+            census_micros: manifest.census.0,
         }),
         before: Some(encode_mark(&certificate.before)),
         successors: certificate
@@ -188,10 +190,9 @@ pub fn verify_covered_cut(wire: &wire::CoveredCut, coverage: &VerifiedCoverage<'
     Ok(expected.covered_position)
 }
 
-/// When the census that certified the cut of `database` had ended.
+/// The census time of the pass that certified the cut of `database`. The cut holds whatever was committed by then.
 fn census_micros(cut: &VerifiedCellCut<'_>, database: Uuid) -> Result<i64> {
-    let barrier = cut.manifest().barrier_of(database).ok_or_else(invalid)?;
-    i64::try_from(barrier.get()).map_err(|_| invalid())
+    cut.manifest().census_of(database).map(|census| census.0).ok_or_else(invalid)
 }
 
 pub fn covered_cut(coverage: &VerifiedCoverage<'_>, database: Uuid) -> Result<wire::CoveredCut> {
@@ -545,6 +546,7 @@ mod tests {
             partner_region: "west".into(),
             prefix: "recovery/source/1".into(),
             barrier: NonZeroU64::MIN,
+            census: Timestamp(19),
             databases: vec![cut(1), cut(2)],
             behind: BTreeMap::new(),
         };
@@ -647,8 +649,8 @@ mod tests {
         let database = Uuid::from_u128(2);
         let advert = covered_cut(&cut, database).unwrap();
         assert_eq!(verify_covered_cut(&advert, &cut, database).unwrap(), 12);
-        assert_eq!((advert.covered_version, advert.census_micros, advert.witnessed_micros), (12, 1, 22));
-        let fresher = wire::CoveredCut { census_micros: 2, ..advert.clone() };
+        assert_eq!((advert.covered_version, advert.census_micros, advert.witnessed_micros), (12, 19, 22));
+        let fresher = wire::CoveredCut { census_micros: 20, ..advert.clone() };
         assert!(verify_covered_cut(&fresher, &cut, database).is_err(), "an advert cannot claim a younger cut");
         assert!(verify_covered_cut(&advert, &cut, Uuid::from_u128(1)).is_err());
         let certified = cut.cut().certified(database).unwrap();
@@ -687,8 +689,7 @@ mod tests {
     fn a_database_that_a_pass_missed_states_the_time_of_its_own_cut() {
         let (mut certificate, mut view) = observed();
         let (behind, unknown) = (Uuid::from_u128(2), Uuid::from_u128(3));
-        certificate.manifest.barrier = NonZeroU64::new(9).unwrap();
-        certificate.manifest.behind = [(behind, Some(NonZeroU64::new(4).unwrap())), (unknown, None)].into();
+        certificate.manifest.behind = [(behind, Some(Timestamp(18))), (unknown, None)].into();
         certificate.successors.clear();
         let digest = certificate.manifest.digest().unwrap();
         view.head = ClosureLink { before: certificate.before, position: 101, effect: digest }.after().unwrap();
@@ -698,7 +699,7 @@ mod tests {
         assert_eq!(decoded, certificate);
         let cut = verify_latest_cell_cut(&decoded, "source", &view).unwrap();
         let census = |database| covered_cut(&cut, database).map(|advert| advert.census_micros);
-        assert_eq!((census(Uuid::from_u128(1)).unwrap(), census(behind).unwrap()), (9, 4));
+        assert_eq!((census(Uuid::from_u128(1)).unwrap(), census(behind).unwrap()), (19, 18));
         assert!(census(unknown).unwrap_err().is(&Kind::NotFound(NotFoundKind::IncompleteHistory)));
         assert!(decoded.manifest.names(unknown), "a database without a cut is still named");
 
@@ -707,7 +708,7 @@ mod tests {
         manifest.behind.push(manifest.behind[1].clone());
         assert!(decode(&twice).is_err());
         let mut claimed = certificate.manifest.clone();
-        claimed.behind.insert(unknown, Some(NonZeroU64::MIN));
+        claimed.behind.insert(unknown, Some(Timestamp(18)));
         assert!(claimed.digest().is_err(), "a manifest cannot name a cut that it does not hold");
     }
 

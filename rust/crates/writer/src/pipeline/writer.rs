@@ -682,9 +682,9 @@ pub struct RegionExposure {
     /// The acknowledged versions above the newest certified cut. RTDB's own records take versions too, so at most this
     /// many commits would be lost.
     pub versions: u64,
-    /// When the census that certified that cut had ended, by the recovery witness. `None` when no certified cut holds the
+    /// That cut holds whatever was committed by this time of the keepers. `None` when no certified cut holds the
     /// database.
-    pub census_us: Option<u64>,
+    pub census_us: Option<i64>,
 }
 
 #[derive(Clone)]

@@ -74,7 +74,8 @@
 -- An admitted loss's reader grant only moves to a later live expiry, before the fence settles and after it.
 -- The settled fence itself never changes, and what names it stays valid when the grant moves.
 -- The Cell recovery view names the serving writer generation, with its admitted loss, or the settled fence, from the same observation as the latest manifest.
--- Witness time is the local clock after the strongly consistent read plus the declared clock-error bound, never below the newest time the read item committed.
+-- Witness time is the local clock after the strongly consistent read plus the declared clock-error bound. No item holds it, so a clock that runs fast refuses only what its own process asks.
+-- The Cell record counts the barriers, and a pass takes its number before its census. No clock orders two passes.
 -- Witness time admits no reader: the partner reader is admitted only on a fresh keeper round of the reading node's pool, judged by Logkeeper's judge_witness at the grant's expiry, and only a round whose ceiling lies strictly before the expiry admits it (Phase 20 G20).
 -- A round that reaches the expiry refuses KeyExpired; a round that straddles it (undetermined) refuses `rtdb.clock/round-undetermined`, which is no evidence the grant ended, and a fresh round decides.
 -- Every remaining use of witness time refuses or delays and admits nothing past a keeper-judged grant: a loss decision or fence whose grant it reads as expired is refused, and a fast or slow local clock changes only when that refusal happens.
@@ -550,7 +551,7 @@ entity PublicationReceipt {
 -- So the passes do not notice that an object, or its copy, was damaged after its point was complete. A read of the object does.
 -- An erase ledger object that comes back from its copy has to open under its seal, and the entry then has to say what the committed record of the erase says before its mark advances. A certified image is read against the digests that its certificate signs.
 -- What the loss of the region costs a database is its acknowledged versions above the newest certified cut.
--- The node that writes a database exports that number and the witness time of the census that certified the cut of that database, and ServingScope and ConfirmScopes state the covered version, that time and the time of the reading.
+-- The node that writes a database exports that number and a time of the keepers by which the certified cut of that database holds every commit, and ServingScope and ConfirmScopes state the covered version, that time and the time of the reading.
 -- A cell that states maxUncoveredCommits refuses a user write rtdb/region-uncovered when its version would exceed the covered version by more than that number. Nothing is written, and a newer image admits it again.
 -- An erase-only write and the records RTDB writes for itself are never refused so. They take versions and so use up the number.
 -- A cut that cannot be verified covers nothing, and a database whose bucket expired or whose floor rose above its cut is not covered. A reading that the witness did not answer leaves the last one in place, which overstates the distance.
@@ -564,7 +565,7 @@ entity PublicationReceipt {
 -- A wake ends park reuse in future censuses, and a later park binds the new segment and root.
 -- When a successor bucket becomes current, the routed pool briefly seats the exact Cold head and re-parks it under the new tenure.
 -- An empty segment appends a beacon before it parks, so the final position lies within the keeper-authenticated tenure of the new writer.
--- A park certificate signs the witness time that selects its bucket separately from its final cut's recorded time.
+-- A park certificate signs the floor of a keeper round that selects its bucket separately from its final cut's recorded time.
 -- A birth record without a route is left out only when its create-only head slot is read empty or fenced unborn. Its age proves nothing.
 -- Any other database with a birth record and no route enters the census by name alone, because its history and writer authority cannot be established. So does one whose head, committed cut or parked image cannot be read.
 -- A node holding no seat of the database at the barrier's writer epoch refuses before writing anything, and the next barrier certifies the database under its current writer.
@@ -577,7 +578,7 @@ entity PublicationReceipt {
 -- A designated node answers recovery requests only from its own cell's Control over the authenticated peer channel.
 -- An E2 barrier freezes the complete database census, with the cut of each database that could be read. The heads are read one after another, so the cuts of two databases are not of one instant.
 -- One database holds no other back. A pass publishes the cuts that it certified within three quarters of its period.
--- Every other database of the census keeps the cut of the newest publication, and the manifest names it with the barrier that certified that cut, or as having none.
+-- Every other database of the census keeps the cut of the newest publication, and the manifest names it with the census time of that cut, or as having none.
 -- The witness makes the same comparison with the newest publication, so no pass can leave out a cut that a database still has.
 -- A pass that certified no database publishes nothing.
 -- Each prepared database certificate binds the exact cut, keeper-authenticated writer tenure, object inventory and regional bucket-key generations in a canonical CBOR payload signed with COSE_Sign1.

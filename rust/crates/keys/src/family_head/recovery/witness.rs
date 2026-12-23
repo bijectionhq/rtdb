@@ -12,14 +12,13 @@
 //! Immutable facts (family revisions, barriers, manifests) are create-only items that never change once written. A barrier or
 //! manifest of a large Cell exceeds one item and is stored in parts ([`create_immutable`]).
 //! Witness time is the local wall clock read after the strongly consistent read returns, raised by the configured
-//! clock-error bound and never below the newest time written into the record it read.
+//! clock-error bound. No record holds it, so a host clock that runs fast refuses only what its own process asks.
 //! Witness time admits no reader: a recovery reader is admitted only on a fresh keeper round
-//! ([`super::cell::ReaderGrant::admit_reader`]). Its remaining uses stamp records (`written_at`), order observations and
-//! refuse a loss decision or fence whose reader grant it reads as expired: refuse-only and liveness-only.
+//! ([`super::cell::ReaderGrant::admit_reader`]). It only refuses: a cut whose bucket it reads as expired, and a
+//! loss decision or fence whose reader grant it reads as expired. What another process reads later comes from a keeper round:
+//! the time of a census ([`super::cell::CellBarrier::census`]) and the bucket time of a park.
 //! It destroys nothing either: a bucket's keys go only on a keeper round past its expiry ([`super::buckets::ExpiredBucket`]),
 //! and only such a round rules out the newest publication of a database.
-//! One host clock that runs fast still raises the record's witness time for every later reader, so coverage is refused until
-//! true time has caught up.
 
 use std::{collections::BTreeSet, num::NonZeroU64, sync::Arc, time::Duration};
 
@@ -174,9 +173,8 @@ impl WitnessTime {
         Self { clock, error_bound }
     }
 
-    /// Never below `written`, the newest time committed into the item this observation read.
-    fn after_read(&self, written: Timestamp) -> Timestamp {
-        Timestamp(self.clock.now().saturating_add(self.error_bound).as_micros()).max(written)
+    fn now(&self) -> Timestamp {
+        Timestamp(self.clock.now().saturating_add(self.error_bound).as_micros())
     }
 }
 
@@ -411,7 +409,8 @@ struct CellRecord {
     head: IssuerMark,
     latest: Option<PublicationRecord>,
     writer: WriterRecord,
-    written_at: Timestamp,
+    /// How many barriers were numbered. No clock numbers them, so none can hold back the ones after it.
+    barriers: u64,
 }
 
 #[derive(Serialize)]
@@ -423,7 +422,7 @@ enum CellChange<'a> {
 
 impl CellRecord {
     /// Append one non-publication change to the issuer chain and to the latest publication's successors.
-    fn link(&mut self, change: &CellChange<'_>, now: Timestamp) -> Result<()> {
+    fn link(&mut self, change: &CellChange<'_>) -> Result<()> {
         let effect = Sha256::digest(canonical(CHANGE, change)?).into();
         let position = self.head.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;
         let link = ClosureLink { before: self.head, position, effect };
@@ -431,7 +430,6 @@ impl CellRecord {
         if let Some(latest) = &mut self.latest {
             latest.successors.push(LinkRecord { before: link.before, position, effect });
         }
-        self.written_at = self.written_at.max(now);
         Ok(())
     }
 
@@ -483,6 +481,7 @@ struct BarrierRecord {
     partner_region: String,
     prefix: String,
     barrier: NonZeroU64,
+    census: Timestamp,
     databases: Vec<BarrierEntry>,
 }
 
@@ -494,6 +493,7 @@ impl From<&CellBarrier> for BarrierRecord {
             partner_region: barrier.partner_region.clone(),
             prefix: barrier.prefix.clone(),
             barrier: barrier.barrier,
+            census: barrier.census,
             databases: barrier.databases.iter().map(|at| match barrier.parked.get(&at.database) {
                 Some(cut) => BarrierEntry::Parked(Box::new(cut.clone())),
                 None => BarrierEntry::Serving {
@@ -527,6 +527,7 @@ impl From<BarrierRecord> for CellBarrier {
             partner_region: record.partner_region,
             prefix: record.prefix,
             barrier: record.barrier,
+            census: record.census,
             databases,
             parked,
             unread,
@@ -577,8 +578,7 @@ impl RecoveryWitness {
         if record.cell != cell {
             return Err(fault("The Cell witness record names another Cell"));
         }
-        let now = self.time.after_read(record.written_at);
-        Ok(Some((record, now)))
+        Ok(Some((record, self.time.now())))
     }
 
     async fn enrolled_cell(&self, cell: &str) -> Result<(CellRecord, Timestamp)> {
@@ -600,8 +600,7 @@ impl RecoveryWitness {
             if let Some(outcome) = done(&record) {
                 return Ok(Step::Done(outcome));
             }
-            let now = time.after_read(record.written_at);
-            let outcome = decide(&mut record, now)?;
+            let outcome = decide(&mut record, time.now())?;
             Ok(Step::Write(record, outcome))
         }).await
     }
@@ -645,14 +644,13 @@ impl RecoveryWitness {
         if cell.is_empty() || issuer.is_nil() {
             return Err(fault("Invalid Cell witness enrollment"));
         }
-        let now = self.time.after_read(Timestamp::MIN);
         update(self.registers(), &WitnessKey::cell(cell), |record: Option<CellRecord>| match record {
             None => Ok(Step::Write(CellRecord {
                 cell: cell.to_owned(),
                 head: IssuerMark { issuer, position: 0, chain: [0; 32] },
                 latest: None,
                 writer: WriterRecord::Serving { generation, admitted: None },
-                written_at: now,
+                barriers: 0,
             }, ())),
             Some(record) if record.cell == cell && record.head.issuer == issuer => Ok(Step::Done(())),
             Some(_) => Err(fault("The Cell is enrolled under another issuer")),
@@ -751,6 +749,16 @@ impl RecoveryWitness {
         Ok(cut)
     }
 
+    /// The number of the next pass. Each call gives a higher one, so a pass that never published leaves a gap.
+    pub async fn next_barrier(&self, cell: &str) -> Result<NonZeroU64> {
+        self.change_cell(cell, |record, _| {
+            let next = record.barriers.checked_add(1).and_then(NonZeroU64::new)
+                .ok_or_else(|| fault("Cell barrier numbers exhausted"))?;
+            record.barriers = next.get();
+            Ok(next)
+        }, |_| None).await
+    }
+
     /// Reserve a barrier with its complete ordered census. The item is immutable once written.
     pub async fn reserve_barrier(&self, barrier: &CellBarrier) -> Result<()> {
         if barrier.cell.is_empty() || !barrier.databases.is_sorted_by(|a, b| a.database < b.database)
@@ -821,7 +829,7 @@ impl RecoveryWitness {
     /// The live bucket generation and the witness time of one fresh observation of its page.
     pub async fn live_bucket(&self, cell: &str, bucket: &Bucket) -> Result<(LiveBucket, Timestamp)> {
         let page = self.read_page(cell, bucket_page(bucket.database)).await?;
-        let now = self.time.after_read(page.closed_through);
+        let now = self.time.now();
         let live = page.live_bucket(bucket).ok_or_else(|| Anomaly::from_code(
             Kind::NotFound(NotFoundKind::KeyExpired).code(), "The recovery bucket generation is not live",
         ))?;
@@ -969,7 +977,7 @@ impl WriterJournal for RecoveryWitness {
                 WriterRecord::Serving { admitted: held, .. } => *held = Some(admitted.clone()),
                 WriterRecord::Retired(grant) => grant.expires_at = reader_expires_at,
             }
-            record.link(&change, now)?;
+            record.link(&change)?;
             Ok(())
         }, |record| match &record.writer {
             WriterRecord::Serving { admitted: Some(current), .. }
@@ -997,7 +1005,7 @@ impl WriterJournal for RecoveryWitness {
                 _ => return Err(writer_fenced()),
             }
             record.writer = WriterRecord::Retired(receipt.clone());
-            record.link(&CellChange::Retire(receipt), now)?;
+            record.link(&CellChange::Retire(receipt))?;
             Ok(())
         }, |record| matches!(&record.writer, WriterRecord::Retired(grant) if grant.fence == receipt.fence).then_some(())).await
     }
@@ -1064,7 +1072,6 @@ impl CoverageJournal for RecoveryWitness {
             let position = before.position.checked_add(1).ok_or_else(|| fault("Cell witness position exhausted"))?;
             record.head = ClosureLink { before, position, effect: digest }.after()?;
             record.latest = Some(PublicationRecord { digest, barrier: manifest.barrier, before, successors: Vec::new() });
-            record.written_at = record.written_at.max(now);
             Ok(before)
         }, |record| record.latest.as_ref().filter(|latest| latest.digest == digest).map(|latest| latest.before)).await
     }

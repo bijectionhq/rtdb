@@ -249,7 +249,8 @@ A running node looks for some of them and finds none.
 So their form changes at will until the gate opens, and closes no database.
 
 - `replaced-regions` is format 3 and the image base is version 11: each lost region names the end of its images. The lineage key of an imported family waits that long for a sibling that is still to come.
-- The manifest of a Cell is `v3` and the barrier record names databases that could not be read. A database that a pass missed keeps its cut, with the barrier that certified it.
+- The manifest of a Cell is `v3` and the barrier record names databases that could not be read. A database that a pass missed keeps its cut, with the time of the census that certified it.
+- The Cell record of the witness holds no time and counts the barriers. The barrier record and the manifest name the time of their census, by the keepers.
 - The settled fence of a lost Cell holds no expiry. The end of the reader grant stands beside it in the Cell record of the witness alone, so the signed birth, the import record and the exposure lose that field.
 
 ## What was not found

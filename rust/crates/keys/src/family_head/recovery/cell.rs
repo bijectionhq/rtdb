@@ -76,13 +76,15 @@ pub struct CellManifest {
     pub partner_region: String,
     /// The Cell history root. Loss readers are granted the selected database certificate’s object prefix.
     pub prefix: String,
-    /// The consistent-cut reservation from the Cell witness.
+    /// The witness's reservation of this pass. A later pass has a higher number.
     pub barrier: NonZeroU64,
+    /// A time before the census of this pass ([`CellBarrier::census`]).
+    pub census: Timestamp,
     /// Strictly ordered by database identity: the cut of each database of the census that has one.
     pub databases: Vec<DatabaseCut>,
-    /// Each database of the census that this pass did not certify, with the earlier barrier that certified the cut it keeps, or
-    /// `None` when it has no cut.
-    pub behind: BTreeMap<Uuid, Option<NonZeroU64>>,
+    /// Each database of the census that this pass did not certify, with the time of the earlier census that certified the cut it
+    /// keeps, or `None` when it has no cut.
+    pub behind: BTreeMap<Uuid, Option<Timestamp>>,
 }
 
 impl CellManifest {
@@ -101,11 +103,11 @@ impl CellManifest {
         self.behind.contains_key(&database) || self.cut_of(database).is_some()
     }
 
-    /// The barrier that certified the cut of `database`, if it has one.
-    pub fn barrier_of(&self, database: Uuid) -> Option<NonZeroU64> {
+    /// The time of the census that certified the cut of `database`, if it has one.
+    pub fn census_of(&self, database: Uuid) -> Option<Timestamp> {
         match self.behind.get(&database) {
             Some(kept) => *kept,
-            None => self.cut_of(database).map(|_| self.barrier),
+            None => self.cut_of(database).map(|_| self.census),
         }
     }
 
@@ -124,9 +126,7 @@ impl CellManifest {
             || self.partner_region.is_empty()
             || self.source_region == self.partner_region
             || !self.databases.is_sorted_by(|a, b| a.bucket.database < b.bucket.database)
-            || self.behind.iter().any(|(database, kept)| {
-                kept.is_some() != self.cut_of(*database).is_some() || kept.is_some_and(|barrier| barrier >= self.barrier)
-            })
+            || self.behind.iter().any(|(database, kept)| kept.is_some() != self.cut_of(*database).is_some())
         {
             return Err(fault("Invalid Cell recovery manifest coordinates"));
         }
@@ -158,6 +158,8 @@ pub struct CellBarrier {
     pub partner_region: String,
     pub prefix: String,
     pub barrier: NonZeroU64,
+    /// The floor of a keeper round that ended before the census began, so the cuts hold whatever was committed by then.
+    pub census: Timestamp,
     pub databases: Vec<BarrierDatabase>,
     /// Immutable park publications selected by the census, keyed by database.
     pub parked: BTreeMap<Uuid, DatabaseCut>,
@@ -203,8 +205,8 @@ impl CellBarrier {
             if held.contains_key(&database) {
                 continue;
             }
-            let kept = previous.and_then(|point| point.barrier_of(database).zip(point.cut_of(database)));
-            behind.insert(database, kept.map(|(barrier, _)| barrier));
+            let kept = previous.and_then(|point| point.census_of(database).zip(point.cut_of(database)));
+            behind.insert(database, kept.map(|(census, _)| census));
             if let Some((_, cut)) = kept {
                 held.insert(database, cut.clone());
             }
@@ -215,6 +217,7 @@ impl CellBarrier {
             partner_region: self.partner_region.clone(),
             prefix: self.prefix.clone(),
             barrier: self.barrier,
+            census: self.census,
             databases: held.into_values().collect(),
             behind,
         })

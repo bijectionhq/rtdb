@@ -419,6 +419,7 @@ mod tests {
                 partner_region: "b".into(),
                 prefix: "recovery/source".into(),
                 barrier: NonZeroU64::MIN,
+                census: Timestamp(5),
                 databases: vec![installation.clone(), catalog_root.clone()],
                 behind: Default::default(),
             },
@@ -437,7 +438,7 @@ mod tests {
     fn barrier(databases: Vec<BarrierDatabase>) -> CellBarrier {
         CellBarrier {
             cell: "source".into(), source_region: "a".into(), partner_region: "b".into(),
-            prefix: "recovery/source".into(), barrier: NonZeroU64::MIN, databases, parked: Default::default(), unread: Default::default(),
+            prefix: "recovery/source".into(), barrier: NonZeroU64::MIN, census: Timestamp(5), databases, parked: Default::default(), unread: Default::default(),
         }
     }
 

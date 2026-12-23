@@ -22,7 +22,7 @@ use rtdb_keys::{
         FamilyAddress, FamilyHead, HeadIdentity,
         recovery::{
             Bucket,
-            cell::{BarrierDatabase, LiveBucket},
+            cell::{BarrierDatabase, KeeperClock, LiveBucket},
             family_state::FamilyHeads,
             image::{FounderBound, ImageAccess, ImageBase, ImageBirth, ImageCapture, ImageClass},
             Tenure,
@@ -188,8 +188,8 @@ impl WriterImageSource {
 }
 
 /// Binds the founder's family head, live bucket and retirement effects to a capture.
-/// A serving capture uses the committed record time. A park uses witness time since its final position can be new
-/// while its last logical write time predates that bucket.
+/// A serving capture uses the committed record time. A park uses the floor of a keeper round, since its final position can be
+/// new while its last logical write time predates that bucket. No other node then reads that time as one to come.
 pub struct WitnessCaptureBinding {
     witness: Arc<RecoveryWitness>,
     heads: Arc<FamilyHeads>,
@@ -197,17 +197,18 @@ pub struct WitnessCaptureBinding {
     databases: Arc<dyn WriterDatabases>,
     domain: StorageDomain,
     class: String,
+    clock: Arc<dyn KeeperClock>,
 }
 
 impl WitnessCaptureBinding {
     pub fn new(
         witness: Arc<RecoveryWitness>, heads: Arc<FamilyHeads>, tenures: Arc<dyn WriterTenures>,
-        databases: Arc<dyn WriterDatabases>, domain: StorageDomain, class: String,
+        databases: Arc<dyn WriterDatabases>, domain: StorageDomain, class: String, clock: Arc<dyn KeeperClock>,
     ) -> Result<Self> {
         if class.is_empty() {
             return Err(fault("A capture binding needs its certified bucket class"));
         }
-        Ok(Self { witness, heads, tenures, databases, domain, class })
+        Ok(Self { witness, heads, tenures, databases, domain, class, clock })
     }
 
     async fn bind(&self, cell: &str, database: Uuid, recorded_time: Option<Timestamp>) -> Result<CaptureAuthority> {
@@ -216,7 +217,10 @@ impl WitnessCaptureBinding {
         let (head, header) = self.heads.founded(&family).await?;
         let state = self.heads.committed_state(&header).await?;
         let view = self.witness.view(cell, &[database]).await?;
-        let bucket_time = recorded_time.unwrap_or(view.now);
+        let bucket_time = match recorded_time {
+            Some(time) => time,
+            None => Timestamp(self.clock.round().await?.earliest_end_us()),
+        };
         let bucket = covering(&view.live_buckets, database, bucket_time, &self.class, founder)?.clone();
         Ok(CaptureAuthority {
             family: head,

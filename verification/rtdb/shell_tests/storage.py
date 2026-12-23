@@ -139,6 +139,8 @@ class StorageShellTests(ShellCase):
              ("manifest.certified_here().cloned().collect(), None)? != *manifest",)),
             ("the witness takes only the pass of its barrier over the newest point, so no publication drops a cut",
              "if record.latest.as_ref().map(|latest| latest.digest) != over {", ("if false {",)),
+            ("the Cell record numbers each barrier above every one before it, and no clock does",
+             "record.barriers = next.get();", ("",)),
             ("certified database projections carry the live bucket end and witness time of the verifying view",
              "    cut.check_live(live, now)?;\n", ("",)),
             ("a destroyed bucket leaves its page and is never registered there again",

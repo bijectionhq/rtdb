@@ -12,7 +12,7 @@ pub(crate) const INTERACTIVE_CONFLICTS: &str = "rtdb.sql.interactive.conflict";
 
 /// The commits that the loss of the region would cost each database that this node writes, at most.
 pub(crate) const REGION_UNCOVERED: &str = "rtdb.region.uncovered.commits";
-/// When the census of the newest certified cut had ended, by the recovery witness, as a Unix time.
+/// The newest certified cut holds whatever was committed by this time of the keepers, as a Unix time.
 pub(crate) const REGION_COVERED_TIMESTAMP: &str = "rtdb.region.covered.timestamp.seconds";
 
 pub(crate) struct NodeMetrics {

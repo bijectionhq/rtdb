@@ -94,7 +94,7 @@ impl CellCoverageRead for Cuts {
         let Some((covered_version, now)) = answer else { return Ok(None) };
         let manifest = CellManifest {
             cell: cell.into(), source_region: "east".into(), partner_region: "west".into(), prefix: "recovery/cell/19".into(),
-            barrier: NonZeroU64::new(19).unwrap(),
+            barrier: ONE, census: Timestamp(19),
             databases: vec![DatabaseCut {
                 bucket: bucket(), writer_epoch: ONE, covered_position: covered_version, covered_version,
                 covered_time: Timestamp(18), bucket_time: Timestamp(18),

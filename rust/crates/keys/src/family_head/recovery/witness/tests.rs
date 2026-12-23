@@ -140,6 +140,7 @@ async fn reserve(witness: &RecoveryWitness, barrier: u64, position: u64) -> (Non
         partner_region: RECOVERY.into(),
         prefix: "recovery/source".into(),
         barrier,
+        census: Timestamp(150),
         databases: vec![BarrierDatabase::from(&shipped)],
         parked: Default::default(),
         unread: Default::default(),
@@ -165,6 +166,7 @@ async fn a_cell_with_more_databases_than_one_item_holds_keeps_its_coverage() {
         partner_region: RECOVERY.into(),
         prefix: "recovery/source".into(),
         barrier: NonZeroU64::MIN,
+        census: Timestamp(150),
         databases: parked.iter().map(BarrierDatabase::from).collect(),
         parked: parked.iter().map(|cut| (cut.bucket.database, cut.clone())).collect(),
         unread: Default::default(),
@@ -205,7 +207,7 @@ async fn a_pass_that_misses_a_database_keeps_its_cut_and_cannot_drop_it() {
         let barrier = NonZeroU64::new(barrier).unwrap();
         serving.reserve_barrier(&CellBarrier {
             cell: CELL.into(), source_region: SERVING.into(), partner_region: RECOVERY.into(), prefix: "recovery/source".into(),
-            barrier, databases: cuts.iter().map(BarrierDatabase::from).collect(), parked: Default::default(),
+            barrier, census: Timestamp(i64::try_from(barrier.get()).unwrap()), databases: cuts.iter().map(BarrierDatabase::from).collect(), parked: Default::default(),
             unread: unread.iter().copied().collect(),
         }).await.unwrap();
         let shipped = cuts.into_iter().map(ShippedDatabaseCut::for_test).collect();
@@ -219,7 +221,7 @@ async fn a_pass_that_misses_a_database_keeps_its_cut_and_cannot_drop_it() {
         let point = pass(barrier, &[(1, 10 + barrier)], &[damaged, unborn]).await.unwrap().manifest;
         assert_eq!(point.databases[0].covered_position, 10 + barrier);
         assert_eq!(point.databases[1], whole.databases[1], "the missed database keeps its cut over any number of passes");
-        assert_eq!(point.behind, [(damaged, Some(NonZeroU64::MIN)), (unborn, None)].into());
+        assert_eq!(point.behind, [(damaged, Some(Timestamp(1))), (unborn, None)].into());
 
         let mut dropped = CellManifest { barrier: NonZeroU64::new(barrier + 10).unwrap(), ..point.clone() };
         dropped.databases.pop();
@@ -238,6 +240,26 @@ async fn a_pass_that_misses_a_database_keeps_its_cut_and_cannot_drop_it() {
     let coverage = verify_latest_cell_cut(&certificate, CELL, &view).unwrap();
     assert!(coverage.cut().database(damaged).unwrap_err().is(&Kind::NotFound(NotFoundKind::CutRetired)));
     assert_eq!(coverage.cut().database(Uuid::from_u128(1)).unwrap().covered_position, 14);
+}
+
+#[tokio::test]
+async fn a_host_clock_that_runs_fast_holds_no_other_process_back() {
+    let table = MemoryWitnessTable::new([SERVING, RECOVERY, THIRD]);
+    let fast = witness(&table, SERVING, &Clock::at(5_000));
+    fast.enroll_cell(CELL, Uuid::from_u128(1), NonZeroU64::new(4).unwrap()).await.unwrap();
+    fast.register_bucket(CELL, &bucket(1), window(), Version(0)).await.unwrap();
+    assert_eq!(fast.next_barrier(CELL).await.unwrap().get(), 1);
+
+    let exact = witness(&table, RECOVERY, &Clock::at(150));
+    let barrier = exact.next_barrier(CELL).await.unwrap().get();
+    assert_eq!(barrier, 2, "no clock numbers a barrier");
+    publish(&exact, barrier, 10).await;
+    assert_eq!(fast.next_barrier(CELL).await.unwrap().get(), 3);
+    let (certificate, view) = exact.latest(CELL).await.unwrap().unwrap();
+    assert_eq!(view.now, Timestamp(150));
+    assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_ok());
+    let (certificate, view) = fast.latest(CELL).await.unwrap().unwrap();
+    assert!(verify_latest_cell_cut(&certificate, CELL, &view).is_err(), "the fast clock refuses its own process alone");
 }
 
 #[tokio::test]
@@ -288,6 +310,7 @@ async fn two_barriers_publish_the_same_exact_park_certificate_and_refuse_it_afte
         partner_region: RECOVERY.into(),
         prefix: "recovery/source".into(),
         barrier: NonZeroU64::new(id).unwrap(),
+        census: Timestamp(150),
         databases: vec![BarrierDatabase::from(&observed)],
         parked: [(observed.bucket.database, observed.clone())].into(),
         unread: Default::default(),

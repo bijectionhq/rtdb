@@ -749,7 +749,7 @@ async fn a_pass_certifies_only_cuts_of_its_barrier_and_names_the_databases_that_
         async fn barrier(&self, cell: &str, barrier: NonZeroU64) -> Result<CellBarrier> {
             Ok(CellBarrier {
                 cell: cell.into(), source_region: "east".into(), partner_region: "west".into(),
-                prefix: "recovery/east".into(), barrier, databases: self.members.clone(), parked: Default::default(),
+                prefix: "recovery/east".into(), barrier, census: Timestamp(19), databases: self.members.clone(), parked: Default::default(),
                 unread: Default::default(),
             })
         }
@@ -797,11 +797,11 @@ async fn a_pass_certifies_only_cuts_of_its_barrier_and_names_the_databases_that_
     // The next pass misses one database, which has no cut from before, and then one that has.
     let alone = publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone())], &journal).await.unwrap().manifest;
     assert_eq!((alone.databases.as_slice(), &alone.behind), ([a.clone()].as_slice(), &[(b.bucket.database, None)].into()));
-    journal.previous = Some(CellManifest { barrier: NonZeroU64::new(5).unwrap(), ..manifest });
+    journal.previous = Some(CellManifest { barrier: NonZeroU64::new(5).unwrap(), census: Timestamp(12), ..manifest });
     let kept = publish_cell_cut(&active, "source", barrier, vec![ShippedDatabaseCut::for_test(a.clone())], &journal).await.unwrap().manifest;
     assert_eq!(kept.databases, [a, b.clone()]);
-    assert_eq!(kept.behind, [(b.bucket.database, NonZeroU64::new(5))].into());
-    assert_eq!(kept.barrier_of(b.bucket.database), NonZeroU64::new(5));
+    assert_eq!(kept.behind, [(b.bucket.database, Some(Timestamp(12)))].into());
+    assert_eq!(kept.census_of(b.bucket.database), Some(Timestamp(12)));
 }
 
 #[test]
@@ -818,6 +818,7 @@ fn a_stale_cell_certificate_is_refused_for_recovery() {
         partner_region: "west".into(),
         prefix: "recovery/east/7".into(),
         barrier: NonZeroU64::new(7).unwrap(),
+        census: Timestamp(19),
         databases: vec![DatabaseCut {
             bucket: bucket.clone(), writer_epoch: NonZeroU64::MIN, covered_position: 7, covered_version: 45, covered_time: Timestamp(19),
             bucket_time: Timestamp(19),
