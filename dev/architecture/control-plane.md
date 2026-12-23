@@ -1199,6 +1199,7 @@ When the pool directory reports a changed revision for that range, the tenure pr
 The firing module renews and settles the claim, while the due-report register applies the ordered per-database report after its invitations are armed.
 The source checks the move fence before claiming, before dispatch, and before settlement so staging can still find the invitation when a move overtakes a fire.
 An item is one chain across its generations: an arm finds the item under its own key or under the key a claim or back-off re-timed it to (same kind, same armed deadline), and re-enqueues it as it stands, so reports never add a second chain or re-time a backing-off one (`ArmJoinsTheItemsChain`).
+A collection or a maintenance pass that is armed for now brings forward the later time that an earlier act of its kind asked for, so what an erase owes does not wait for a day-old schedule.
 An arm that meets a claim marks it `rearmed`; the claim's settle then re-times the item to fire again instead of retiring it, so a report the act may have read before is never lost.
 Row-deadline reconciliation clears a deadline only by its id and armed deadline, never a claimed or backed-off successor.
 `DueRunner::run_claimed` schedules renewal every quarter of the escalation ceiling (`Attempt::Renew`).

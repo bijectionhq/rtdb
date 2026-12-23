@@ -206,6 +206,10 @@ impl DueKind {
         }
     }
 
+    /// Whether one act of this kind does all that its database owes by then, whatever time the due was armed for. So one item
+    /// answers every arm for now, and an act that names a later time leaves nothing owed before it.
+    fn pays_all_owed(self) -> bool { matches!(self, Self::Collect | Self::Maintenance) }
+
     /// For these invitations the subject's token is part of the obligation's identity.
     fn keeps_id_when_retimed(self) -> bool {
         matches!(self, Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal | Self::RowDeadline | Self::ReactionConversion
@@ -705,7 +709,8 @@ pub struct ArmedDeadlinePage {
 
 /// The item an arm of `marker` (index key `item`, body `body`) finds already indexed by its subject, the marker it is
 /// indexed under and its entry: `marker`'s own key; for an id with no token, the key a claim or a back-off re-timed the item
-/// to, which keeps the item's kind and the deadline it was armed for under any generation.
+/// to, which keeps the item's kind and the deadline it was armed for under any generation. An arm for now of a kind that
+/// [`DueKind::pays_all_owed`] finds any re-timed item of its kind.
 fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &MarkerBody) -> Option<(String, DueMarker, IndexedMarker)> {
     if let Some(entry) = index.get(item) {
         return Some((item.to_owned(), marker.clone(), entry.clone()));
@@ -714,7 +719,8 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
         .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::ForkStaging | DueKind::ForkEdge | DueKind::LateBirth | DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance | DueKind::IndexExpiry | DueKind::ReactionConversion) && armed.id == marker.id)
-            || (untokened && entry.body.deadline == body.deadline)))
+            || (untokened && entry.body.deadline == body.deadline)
+            || (untokened && marker.at == 0 && marker.kind.pays_all_owed() && armed.id != armed.subject())))
         .map(|(key, entry, armed)| (key.clone(), armed, entry.clone()))
 }
 
@@ -863,7 +869,8 @@ impl DueRegisters<'_> {
     /// ([`Self::armed_occurrence`]): the item is then re-enqueued as it stands, and an arm that meets its claim marks the
     /// claim re-armed in that CAS. An arm of a row deadline writes the register even where the item stands, so that a
     /// clear judged before it finds another write ([`Self::clear_listed`]). An ordinary report never changes the scheduled
-    /// instant. A scope advance can replace an unclaimed invitation with an earlier one in the same index CAS.
+    /// instant. A scope advance can replace an unclaimed invitation with an earlier one in the same index CAS, and so can an
+    /// arm for now that meets a time which an act of its kind asked for: what is owed now is newer than that act.
     async fn arm_indexed(
         &self, marker: &DueMarker, body: MarkerBody, schedule: ArmSchedule, guard: Option<&SelectedMove<'_>>,
     ) -> Result<()> {
@@ -877,7 +884,9 @@ impl DueRegisters<'_> {
             if let Some(index) = &observed
                 && let Some((armed_item, armed, mut entry)) = armed_occurrence(&index.value, marker, &item, &body)
             {
-                if schedule == ArmSchedule::Advance && entry.body.claim.is_none() && marker.at < armed.at {
+                // A claimed, waiting or failing item is indexed later than its deadline, and its own turn comes soon.
+                let postponed = marker.at == 0 && marker.kind.pays_all_owed() && entry.body.deadline == armed.at;
+                if (schedule == ArmSchedule::Advance || postponed) && entry.body.claim.is_none() && marker.at < armed.at {
                     let work = DueWork { marker: armed, shard: entry.shard, generation: entry.generation };
                     entry.body.deadline = entry.body.deadline.min(marker.at);
                     if self.replace_occurrence(&key, index.clone(), &work, marker.at, entry.body).await?.is_some() {
@@ -1499,9 +1508,11 @@ impl DueRegisters<'_> {
         self.retime_occurrence(work, at, attempt, None).await
     }
 
-    /// Ends a fire's claim. A scoped job advanced during the claim is eligible again at once.
+    /// Ends a fire's claim. A scoped job or a maintenance pass that an arm met during the claim is eligible again at once, and
+    /// so is a collection whose act names a later time: it read before that arm.
     pub(crate) async fn retime_fire(&self, work: &DueWork, now: Millis, at: Millis, attempt: Attempt<'_>) -> Result<Option<Retimed>> {
-        let rearm = matches!(work.marker.kind, DueKind::ScopeJob | DueKind::Maintenance).then_some(now);
+        let rearm = (matches!(work.marker.kind, DueKind::ScopeJob | DueKind::Maintenance)
+            || (attempt == Attempt::Succeeded && work.marker.kind.pays_all_owed())).then_some(now);
         self.retime_occurrence(work, at, attempt, rearm).await
     }
 
@@ -1518,6 +1529,7 @@ impl DueRegisters<'_> {
             let failing_since = attempt.failing_since(entry.body.failing_since);
             let claim = attempt.claim(&work.shard, entry.body.claim.clone());
             let mut body = MarkerBody { failures, failing_since, claim, ..entry.body.clone() };
+            if attempt == Attempt::Succeeded && work.marker.kind.pays_all_owed() { body.deadline = at.max(0); }
             // The winning CAS advances the visit before any slow work. Renewals,
             // re-arms, moves and backoff carry that same turn with the occurrence.
             if matches!(attempt, Attempt::Claim { .. }) && work.marker.kind == DueKind::AfterErase && work.marker.id.ends_with("-a") {
@@ -2488,6 +2500,45 @@ mod tests {
         let later = DueMarker { at: 7_000, ..marker.clone() };
         timers.arm_in_pool(&later, "report", None).await.unwrap();
         assert_eq!(timers.markers_of(&pool, marker.subject()).await.unwrap().len(), 2, "another deadline is another item");
+    }
+
+    /// A collection that finds only a pack to look at in a day must not put off what an erase owes in the meantime.
+    #[tokio::test]
+    async fn an_arm_for_now_brings_forward_a_pass_that_an_earlier_act_postponed() {
+        for kind in [DueKind::Collect, DueKind::Maintenance] {
+            let registers = DueStore::in_memory();
+            let pool = Pool::new("p");
+            let timers = registers.timers();
+            let node = NodeId::new("n");
+            let marker = DueMarker::of_db(pool.clone(), 0, kind, db(5));
+            timers.arm_in_pool(&marker, "n", None).await.unwrap();
+            let work = timers.due(&pool, &marker.prefix(), 0, 8).await.unwrap().pop().unwrap();
+            let claim = timers.retime(&work, 60_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+            let postponed = timers.retime_fire(&claim.work, 10, 86_400_000, Attempt::Succeeded).await.unwrap().unwrap();
+            assert_eq!(postponed.work.marker.at, 86_400_000);
+
+            timers.arm_in_pool(&marker, "erase", None).await.unwrap();
+            let held = timers.markers_of(&pool, marker.subject()).await.unwrap();
+            assert_eq!(held.iter().map(|held| held.at).collect::<Vec<_>>(), [0], "one item, due now: {kind:?}");
+
+            let work = timers.due(&pool, &held[0].prefix(), 0, 8).await.unwrap().pop().unwrap();
+            let claim = timers.retime(&work, 60_000, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+            timers.arm_in_pool(&marker, "erase", None).await.unwrap();
+            let again = timers.retime_fire(&claim.work, 20, 86_400_000, Attempt::Succeeded).await.unwrap().unwrap();
+            assert_eq!(again.work.marker.at, 20, "the act read before the arm that met its claim: {kind:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_arm_for_now_leaves_a_deadline_that_has_not_come() {
+        let registers = DueStore::in_memory();
+        let pool = Pool::new("p");
+        let timers = registers.timers();
+        let expiry = DueMarker::of_db(pool.clone(), 7_000, DueKind::Collect, db(5));
+        timers.arm_in_pool(&expiry, "pin", None).await.unwrap();
+        timers.arm_in_pool(&DueMarker { at: 0, ..expiry.clone() }, "erase", None).await.unwrap();
+        let held = timers.markers_of(&pool, expiry.subject()).await.unwrap();
+        assert_eq!(held.iter().map(|held| held.at).collect::<Vec<_>>(), [0, 7_000]);
     }
 
     #[tokio::test]
