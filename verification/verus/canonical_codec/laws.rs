@@ -1,8 +1,9 @@
 // What an owner of stored records relies on, for every record whose codec is derived.
 use crate::codec::{CanonicalCodec, Image, image, image_exact, image_spec, read_image};
 use crate::{
-    census_cursor::CursorHeader, conflict_header::ConflictHeader, edge_page::Page, layout_witness::Witness,
-    payload_custody::Custody, seal_index::Index, terminal_memo::Memo, vector_declaration::Declaration,
+    birth_root::BirthRoot, census_cursor::CursorHeader, conflict_header::ConflictHeader, edge_page::Page,
+    family_birth::FamilyBirth, layout_witness::Witness, payload_custody::Custody, seal_index::Index,
+    terminal_memo::Memo, vector_declaration::Declaration,
 };
 use crate::samples::{Act, Phase, Versioned, Wide};
 use vstd::prelude::*;
@@ -58,7 +59,7 @@ pub fn each_form_reads_back(act: &Act, phase: &Phase, versioned: &Versioned, wid
 /// Each record that is stored or sealed this way has these laws.
 pub fn each_record_reads_back(
     declaration: &Declaration, custody: &Custody, index: &Index, page: &Page, witness: &Witness,
-    header: &ConflictHeader, cursor: &CursorHeader, memo: &Memo,
+    header: &ConflictHeader, cursor: &CursorHeader, memo: &Memo, root: &BirthRoot, birth: &FamilyBirth,
 ) {
     a_written_record_reads_back(declaration);
     a_written_record_reads_back(custody);
@@ -68,6 +69,8 @@ pub fn each_record_reads_back(
     a_written_record_reads_back(header);
     a_written_record_reads_back(cursor);
     a_written_record_reads_back(memo);
+    a_written_record_reads_back(root);
+    a_written_record_reads_back(birth);
 }
 
 /// What follows a header is what was written behind it.

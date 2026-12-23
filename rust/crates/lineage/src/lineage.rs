@@ -26,6 +26,7 @@ mod chain;
 mod custody;
 pub mod hold_fence;
 mod membership;
+mod stored;
 pub mod lost_mark;
 pub mod owed_erase;
 pub mod unread;
@@ -793,9 +794,7 @@ const BIRTH_ROOT_FORMAT: u8 = 2;
 pub async fn reference_birth_root(
     store: &UnitStore, parent: Uuid, child: Uuid, at: u64, root: [u8; 32],
 ) -> Result<()> {
-    let mut body = Vec::with_capacity(40);
-    body.extend_from_slice(&at.to_be_bytes());
-    body.extend_from_slice(&root);
+    let body = rtdb_value::codec::image(&stored::BirthRoot { position: at, root });
     child_entry(parent, BIRTH_ROOTS, child)?.write(store, framed(BIRTH_ROOT_FORMAT, &body)).await?;
     Ok(())
 }
@@ -838,8 +837,8 @@ pub async fn birth_root_reference(store: &UnitStore, parent: Uuid, child: Uuid) 
         Err(error) => return Err(error.into()),
     };
     let body = unframed(&bytes, BIRTH_ROOT_FORMAT, crate::errors::FORK_ROOT_REFERENCE_FORMAT, "A fork root reference")?;
-    let (at, root) = body.split_first_chunk::<8>().ok_or_else(malformed)?;
-    Ok(Some((u64::from_be_bytes(*at), root.try_into().map_err(|_| malformed())?)))
+    let stored::BirthRoot { position, root } = rtdb_value::codec::read_image(body).map_err(|_| malformed())?;
+    Ok(Some((position, root)))
 }
 
 pub async fn birth_root_references(store: &UnitStore, parent: Uuid) -> Result<Listing<BTreeMap<Uuid, (u64, [u8; 32])>>> {
@@ -2489,6 +2488,21 @@ mod tests {
         assert!(refuse_birth(&store, parent, child).await.unwrap());
         assert_eq!(birth_root_references(&store, parent).await.unwrap().into_value(), BTreeMap::from([(sibling, (8, [2; 32]))]));
         assert_eq!(birth_root_references(&store, other).await.unwrap().into_value(), BTreeMap::from([(child, (9, [3; 32]))]));
+    }
+
+    #[tokio::test]
+    async fn a_birth_root_reference_has_one_form_and_every_other_is_refused() {
+        let store = rtdb_unit_store::memory::units();
+        let parent = Uuid::from_u128(1);
+        reference_birth_root(&store, parent, Uuid::from_u128(2), 7, [9; 32]).await.unwrap();
+        let entry = child_entry(parent, BIRTH_ROOTS, Uuid::from_u128(2)).unwrap();
+        let written = store.read_object(entry.key(), ObjectRead::Fresh).await.unwrap();
+        assert_eq!(written, [&[2_u8][..], &7_u64.to_be_bytes(), &[9; 32]].concat());
+        for (child, body) in [(3, &written[1..40]), (4, &[&written[1..], &[0]].concat()[..]), (5, &[][..])] {
+            let child = Uuid::from_u128(child);
+            child_entry(parent, BIRTH_ROOTS, child).unwrap().write(&store, framed(BIRTH_ROOT_FORMAT, body)).await.unwrap();
+            assert_eq!(birth_root_reference(&store, parent, child).await.unwrap_err().code, crate::errors::LINEAGE_MANIFEST);
+        }
     }
 
     #[tokio::test]

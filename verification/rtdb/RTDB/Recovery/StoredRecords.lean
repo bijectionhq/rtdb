@@ -479,6 +479,32 @@ def Page.fields : Iso (List Byte × Nat × List Byte × Nat × List (List Byte))
 def page : Codec Page :=
   (((fixed 16).pair ((word 8).pair ((fixed 32).pair ((word 8).pair (fixed 16).many)))).behind [3]).along Page.fields
 
+/-- `lineage/stored.rs`, behind its format. -/
+structure BirthRoot where
+  position : Nat
+  root : List Byte
+
+def BirthRoot.fields : Iso (Nat × List Byte) BirthRoot where
+  make p := ⟨p.1, p.2⟩
+  split r := (r.position, r.root)
+  split_make _ := rfl
+  make_split _ := rfl
+
+def birthRoot : Codec BirthRoot := (((word 8).pair (fixed 32)).behind [2]).along BirthRoot.fields
+
+/-- `lineage_secrets/stored.rs`, behind its format. The tag of a member is 0 and that of a root is 1. -/
+structure FamilyBirth where
+  root : Bool
+  founder : List Byte
+
+def FamilyBirth.fields : Iso (Bool × List Byte) FamilyBirth where
+  make p := ⟨p.1, p.2⟩
+  split r := (r.root, r.founder)
+  split_make _ := rfl
+  make_split _ := rfl
+
+def familyBirth : Codec FamilyBirth := ((flag.pair (fixed 16)).behind [3]).along FamilyBirth.fields
+
 /-- `submit/reaction/layout/stored.rs`. -/
 structure Witness where
   incarnation : Nat

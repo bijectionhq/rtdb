@@ -20,6 +20,10 @@ pub mod payload_custody;
 pub mod seal_index;
 #[path = "../../../rust/crates/lineage/src/lineage/custody/stored.rs"]
 pub mod edge_page;
+#[path = "../../../rust/crates/lineage/src/lineage/stored.rs"]
+pub mod birth_root;
+#[path = "../../../rust/crates/lineage/src/lineage_secrets/stored.rs"]
+pub mod family_birth;
 #[path = "../../../rust/crates/typed/src/submit/reaction/layout/stored.rs"]
 pub mod layout_witness;
 #[path = "../../../rust/crates/typed/src/reservation/stored.rs"]

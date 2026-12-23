@@ -17,6 +17,7 @@ use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_keys::lineage::{LineageSecret, LineageSecrets}, rtdb_budget::lru::Lru};
 use uuid::Uuid;
 
+mod stored;
 
 fn record(database: Uuid) -> Result<Passthrough> {
     Ok(Passthrough::birth_record(database)?)
@@ -47,21 +48,18 @@ impl FamilyBirth {
         match self { Self::Root(founder) | Self::Member(founder) => founder }
     }
 
-    fn encode(self) -> [u8; 17] {
-        let mut body = [0; 17];
-        body[0] = match self { Self::Member(_) => 0, Self::Root(_) => 1 };
-        body[1..].copy_from_slice(self.founder().as_bytes());
-        body
+    fn encode(self) -> Vec<u8> {
+        rtdb_value::codec::image(&match self {
+            Self::Member(founder) => stored::FamilyBirth::Member(founder.into_bytes()),
+            Self::Root(founder) => stored::FamilyBirth::Root(founder.into_bytes()),
+        })
     }
 
     fn decode(body: &[u8]) -> Option<Self> {
-        let (kind, founder) = body.split_first()?;
-        let founder = Uuid::from_slice(founder).ok()?;
-        match kind {
-            0 => Some(Self::Member(founder)),
-            1 => Some(Self::Root(founder)),
-            _ => None,
-        }
+        Some(match rtdb_value::codec::read_image(body).ok()? {
+            stored::FamilyBirth::Member(founder) => Self::Member(Uuid::from_bytes(founder)),
+            stored::FamilyBirth::Root(founder) => Self::Root(Uuid::from_bytes(founder)),
+        })
     }
 }
 
@@ -518,6 +516,18 @@ mod tests {
         write_birth(&store, GRANDCHILD, CHILD).await.unwrap();
         forget_birth(&store, CHILD).await.unwrap();
         assert_eq!(lineage_of(&store, GRANDCHILD).await.unwrap(), ROOT);
+    }
+
+    #[test]
+    fn a_birth_record_has_one_form_and_every_other_is_refused() {
+        let founder = ROOT.as_bytes();
+        assert_eq!(FamilyBirth::Member(ROOT).encode(), [&[0_u8][..], founder].concat());
+        assert_eq!(FamilyBirth::Root(ROOT).encode(), [&[1_u8][..], founder].concat());
+        assert!(matches!(FamilyBirth::decode(&FamilyBirth::Member(ROOT).encode()), Some(FamilyBirth::Member(read)) if read == ROOT));
+        assert!(matches!(FamilyBirth::decode(&FamilyBirth::Root(ROOT).encode()), Some(FamilyBirth::Root(read)) if read == ROOT));
+        for body in [vec![], [&[2_u8][..], founder].concat(), [&[1_u8][..], &founder[1..]].concat(), [&[1_u8][..], founder, &[0]].concat()] {
+            assert!(FamilyBirth::decode(&body).is_none(), "{body:?}");
+        }
     }
 
     #[tokio::test]
