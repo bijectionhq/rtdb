@@ -5,7 +5,7 @@ Nothing was compiled, run or measured, and every size is an estimate.
 
 **About 950 rows with 100 different terms each are the end of a text index today.**
 Such a table takes no write after a fork or a restore until its text indexes are dropped, and at about 750 of these rows a text index cannot be defined on it at all.
-The recommended form has no limit in rows. Its limit is the vocabulary: about 2.5 million different terms in all text indexes of a database, for the proposed budget of 256 MiB.
+The recommended form has no limit in rows, and [no text index can stop a database](#no-text-index-stops-a-database). An index that is too large for the head loses its sums, and writes go on.
 [The working](#where-the-950-rows-come-from) is below.
 
 1. **Today** the head holds the counts of every row of a text index: about 400 MiB for 100,000 rows with 100 terms, in the writer and in each follower.
@@ -67,7 +67,7 @@ In the recommended form no record carries the counts of rows that it does not wr
 | Limit | In the recommended form |
 |---|---|
 | Rows that an index can be defined over, or that a fork or a restore can have | none. A larger table only takes longer to build |
-| Different terms in the head | 256 MiB at about 100 bytes for each: about 2.5 million. A build that would pass it stays in **building**, and writes go on |
+| Counts in the head | a budget of 2.5 million, about 256 MiB. An index that would pass it loses its sums, and writes go on ([the rules](#no-text-index-stops-a-database), not on the branch yet) |
 | One write | the terms that it changes, about 40 bytes for each: about 100,000 different terms in one commit. Today it is the same order |
 
 A SQL row that begins or ends by valid time no longer meets the second limit when it falls due: a write reads only rows that are due, and counts about 1 MiB of them (`due_rows_with_room`).
@@ -125,9 +125,33 @@ The second stores what the row says already. The third is the only one that neve
 
 ### What stays in the head
 
-The sums of each term stay, about 100 bytes for each different term of a place. A million different terms are about 100 MiB.
-So the head grows with the vocabulary and no longer with the rows. A limit is still needed, and [the budget](#the-budget-of-the-head) is now on the sums.
-If the vocabulary becomes the limit, only the terms in 4096 or more documents need sums, because a search counts the rarer ones from the postings already. That can follow later as its own change.
+On the branch `prep/text-counts` the head keeps a sum for each different term, about 110 bytes in memory and 60 in the root. Each place and each visibility label has its own, because the digest of a term is keyed by its place.
+So the head grows with the vocabulary of each place, and not with the rows or their versions.
+A rewrite that leaves the text, the label and the times of a row as they are changes no sum, and the head keeps its size.
+A row with an expiry or a later boundary of valid time also takes one entry of about 100 bytes until the boundary has passed.
+
+The table estimates the different words by Heaps' law (44 · words^0.49, 700 words in a row of which 500 differ). Numbers, links and ids in the text come on top, and one id in each row adds one term for each row.
+
+| Rows and places | Terms in the head | Memory |
+|---|---|---|
+| 17,000 rows at one place | 130,000 | 14 MB |
+| 17,000 rows at 170 places | 1.8 million | 195 MB |
+| 1,000,000 rows at one place | 1 million, between 0.8 and 2.6 million for other texts | 90 to 290 MB |
+| 1,000,000 rows at 100 places | 10 million | 1.1 GB |
+| 1,000,000 rows at 1,000 places | 32 million | 3.5 GB |
+
+**So the vocabulary is a real limit, and many places reach it first.** The form changes only once, so it should not have this limit:
+
+**Recommended: a sum only for a term in 4096 or more rows of a place.** A search counts every rarer term from its postings already, so no answer changes.
+A row with 500 terms gives each of them one posting, and 4096 postings make one sum. So 1,000,000 such rows have at most 122,000 sums, about 13 MB, at however many places.
+
+- A term without a sum means "count it from the postings", and never "zero" or "rare". So a term that has just become frequent gives right ranks before anybody has noticed it.
+- The build finds the frequent terms. Later the same job looks again when a place has grown by a quarter, and adds the sums of the new ones as a build of one term.
+- A term that falls below the threshold loses its sum.
+- The record of a write names only the terms with a sum, so it is also far smaller than on the branch.
+- The build counts the terms in several passes, each for a range of digests, so it needs no memory for the whole vocabulary.
+
+This is not on the branch.
 
 ### Finding a wrong sum
 
@@ -175,7 +199,14 @@ The writer checks a part against the head alone, and reads no row for it: the st
 
 ## What a search answers meanwhile
 
-Ranks stay exact. They cost more, because the counts are made for each search, and a search that needs too much memory is refused as today.
+Ranks stay exact. The rows and the frequencies are counted from the postings that the search has opened anyway, so at a typed table without visibility by rows the search costs about as much as with sums.
+A subscription and a guard on a ranked read are evaluated again more often, because no published sample keeps them stable.
+
+**A search of a very large index does not answer, with sums or without them.** For each file it fetches the whole section of the index, and holds everything from the list of rows to the last term that it asks for.
+A posting is charged with about 700 bytes there (`entry_read_bytes`). 17,000 rows with 500 terms are 8.5 million postings or about 6 GB, and 1,000,000 rows are 500 million or about 350 GB. A search holds the part up to its last term.
+Above the memory for reads the search is refused as overloaded. That is a search that does not answer, and not a database that stops: writes and other reads go on.
+The cure is to read only the pages of the terms that are asked for. It is a change of its own, and neither form of the sums helps or hinders it.
+
 A ranked search under row visibility can answer `Unsupported`, and cold rows without a section answer `rtdb.index/section-missing`, both as today.
 The refusal should say that the index is being built.
 After a fork or a restore this holds for every text index until its build ends. Today the first write ends it, where the counts fit.
@@ -188,10 +219,29 @@ After a fork or a restore this holds for every text index until its build ends. 
 
 A build that cannot go on stays in **building**: writes go on and ranks stay exact. Two causes are named: erases that keep coming, and the budget below.
 
-## The budget of the head
+## No text index stops a database
 
-A build stops when the sums of all text indexes in a head pass a budget, and says so. Without it, a build that works would end the writer by memory instead.
-It starts at 256 MiB, and the first real table decides whether that is right.
+**The branch `prep/text-counts` does not hold this yet.** Its budget of 2.5 million counts (`HELD_COUNTS`) covers only builds that are under way.
+An index that is counted, or that began on an empty table, grows without a limit. Two things then stop a database:
+
+- A page of its root passes 480 MiB (`ROOT_PAGE_BYTES`). No root is stored any more, and in the end the database takes no write.
+- A record cannot hold what one write changes. That is at about 38,000 different counts, or 76 rows of 500 words that no other row has. A caller can split a write, but not the erase of a unit or the page of an expiry sweep.
+  Rows that begin or end by valid time are all counted by the next write there, so enough of them refuse every write. `main` no longer has this fault for SQL rows.
+
+The rules that close both:
+
+1. **The budget covers everything that text indexes hold in the head:** sums, samples, noted boundaries and builds. It is part of the head and is changed by an ordered entry. It starts at 2.5 million counts.
+2. **A write never fails for it.** If the head would pass the budget, the same record says that an index loses its sums, and which.
+   It is the largest one, also where the write goes to another table. Dropping the index that is written to can free nothing, and then a small index would lose its sums for a large neighbour.
+   A build that would pass the budget ends itself, and takes no sums from an index that is counted.
+3. **The index is then too large for the budget.** This is a state of its own beside building and counted, with the number of counts that it had. No job counts it again.
+   It ends when an ordered entry raises the budget, or orders a new count after rows were deleted. A smaller index, by other columns or another analyzer, is another index and starts anew.
+   The index listing shows the state and the number, and an incident tells an operator once.
+4. **The author decides, and the record carries the decision.** The author judges by the head alone, and a replay does what the record says.
+   So an entry replays in the same way under a build with another limit. On the branch the fold itself compares a part of a build with a constant, and that has to change too.
+5. **A change that does not fit the record is left out in this order:** first rows that wait for valid time, then the counts of erased rows, whose places are then built again, and last the whole change. The index is then built again.
+
+With sums for frequent terms alone, the budget is reached only by a very large number of places, labels or rows with a boundary. The rules stay, because a limit that is seldom reached must not stop a database either.
 
 ## Steps
 
@@ -222,5 +272,7 @@ Both touch `rtdb-fold-persisted`, `rtdb-text-epochs`, `rtdb-tx`, `rtdb-maintenan
 
 **May the counts of single rows leave the head, and an index have the state building, as one change of the stored forms?**
 Recommendation: yes, and in [the one format break](format-changes-before-first-data.md) (row 24) if it is ready in time. It does not depend on the break.
+[The rules that let no text index stop a database](#no-text-index-stops-a-database) and the sums for frequent terms alone belong to this form, so both are built before it lands.
+**The sums can move to pages of their own later without another break.** The records carry changes of sums and do not say where the sums lie, so only the checkpoint gets a new family.
 
 What a no means: the limits in [What fails today](#what-fails-today) stay, and a text index is for tables of some hundred rows, or for tables that had it from the start and are never forked or restored.
