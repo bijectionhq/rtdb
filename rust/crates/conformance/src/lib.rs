@@ -33,6 +33,10 @@ pub use vectors::vectors;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub type Mark = &'static str;
 
+/// Signed statements of how a database ended, with their payloads and the key that signs them, as JSON. A verifier that is
+/// written in another language checks its bytes against them.
+pub const DATABASE_END_VECTORS: &str = include_str!("../../adapter-api/testdata/database-end-v1.json");
+
 /// Cases that require a hosted fixture alongside the portable vector corpus.
 #[derive(Clone, Copy, Debug)]
 pub enum HostedCase {

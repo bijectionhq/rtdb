@@ -1,0 +1,207 @@
+//! What a pool states of how a database ended.
+//!
+//! The statement shows that a holder of the pool's key said so in answer to one request. It is no permission to delete: a key
+//! can leak, a node can read wrongly, and the decision can be wrong. Whoever deletes data because a database ended also reads
+//! the End on the head of the database, with credentials of its own and without asking any pool or node.
+
+use rtdb_crypto::{PublicKey, signed::{Signable, Signed, SigningDomain}};
+use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
+use rtdb_value::{
+    error::{Anomaly, Code, IncorrectKind, Kind, Result},
+    timestamp::Timestamp,
+};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use super::observation::{Asked, Stale};
+
+const DATABASE_END_INVALID: Code = Code::new("rtdb.adapter/database-end-invalid", Kind::Incorrect(IncorrectKind::Invalid));
+const DATABASE_END_NOT_CURRENT: Code = Code::new("rtdb.adapter/database-end-not-current", Kind::Incorrect(IncorrectKind::Invalid));
+
+const FIELDS: u64 = 16;
+const DROPPED: u8 = 1;
+const ENDED: u8 = 2;
+const LOST: u8 = 3;
+
+/// The highest position that a lost database and its successor share, and the time of its last batch at or below it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SharedCut {
+    pub position: u64,
+    pub time: Option<Timestamp>,
+}
+
+/// How a database ended. A fact that nobody recorded is `None`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatedCause {
+    /// Dropped, discarded or expired.
+    Dropped {
+        /// By when its data is unreadable.
+        unreadable_by: Option<Timestamp>,
+        /// A lower bound: the drop was admitted at this time or later.
+        dropped_at: Option<Timestamp>,
+        /// Whether somebody ordered it, or RTDB ended a database that no name served.
+        ordered: Option<bool>,
+    },
+    /// A terminal seal or a split ended it. The databases that its order named carry the data on.
+    Ended,
+    /// Declared lost. The successor carries on what they share.
+    Lost { successor: Uuid, shared: Option<SharedCut> },
+}
+
+/// One statement of `pool`, and no more than that. The End itself is on the head of the database.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EndStatedByPool {
+    pub cell: String,
+    /// The pool that answered and signed. It need not be the pool of the database.
+    pub pool: String,
+    pub database: Uuid,
+    /// [`birth_key_digest`] of the key that the database was born with.
+    pub birth_key_digest: [u8; 32],
+    pub cause: StatedCause,
+    /// The version of the head that holds the End.
+    pub head_version: u64,
+    /// The last position of the database.
+    pub position: u64,
+    /// When the control process recorded the end, by its own clock. `None` until the database was disposed of.
+    pub recorded_at: Option<Timestamp>,
+    pub challenge: [u8; 32],
+    /// The signer's clock, read before anything of the database.
+    pub observed_at: Timestamp,
+}
+
+/// Tells one birth of an id from another. The key is the id itself wherever the creator named none, so the digest hides
+/// nothing and proves nothing about who asks.
+pub fn birth_key_digest(database: Uuid, birth_key: &[u8]) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(b"rtdb.cell.v1/database-end/birth-key/v1\0");
+    digest.update(database.as_bytes());
+    digest.update(birth_key);
+    digest.finalize().into()
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct DatabaseEnd {
+    signer_version: u64,
+    stated: EndStatedByPool,
+}
+
+impl Signable for DatabaseEnd {
+    const DOMAIN: SigningDomain = SigningDomain::DatabaseEnd;
+    const MAX_PAYLOAD_BYTES: usize = 1024;
+
+    fn encode_cbor(&self) -> Vec<u8> {
+        let Self { signer_version, stated } = self;
+        let (cause, unreadable_by, dropped_at, ordered, successor, shared) = match stated.cause {
+            StatedCause::Dropped { unreadable_by, dropped_at, ordered } => (DROPPED, unreadable_by, dropped_at, ordered, None, None),
+            StatedCause::Ended => (ENDED, None, None, None, None, None),
+            StatedCause::Lost { successor, shared } => (LOST, None, None, None, Some(successor), shared),
+        };
+        super::cbor(|out| {
+            out.array(FIELDS)?.str(&stated.cell)?.str(&stated.pool)?.u64(*signer_version)?
+                .bytes(stated.database.as_bytes())?.bytes(&stated.birth_key_digest)?.u8(cause)?
+                .u64(stated.head_version)?.u64(stated.position)?;
+            for time in [unreadable_by, dropped_at] {
+                match time { Some(Timestamp(micros)) => out.i64(micros)?, None => out.null()? };
+            }
+            match ordered { Some(ordered) => out.bool(ordered)?, None => out.null()? };
+            match stated.recorded_at { Some(Timestamp(micros)) => out.i64(micros)?, None => out.null()? };
+            match successor { Some(successor) => out.bytes(successor.as_bytes())?, None => out.null()? };
+            match shared {
+                Some(SharedCut { position, time }) => {
+                    out.array(2)?.u64(position)?;
+                    match time { Some(Timestamp(micros)) => out.i64(micros)?, None => out.null()? };
+                }
+                None => { out.null()?; }
+            }
+            out.bytes(&stated.challenge)?.i64(stated.observed_at.0)
+        })
+    }
+
+    fn decode_cbor(bytes: &[u8]) -> Option<Self> {
+        let mut input = minicbor::Decoder::new(bytes);
+        if input.array().ok()? != Some(FIELDS) { return None; }
+        let cell = input.str().ok()?.to_owned();
+        let pool = input.str().ok()?.to_owned();
+        let signer_version = input.u64().ok()?;
+        let database = Uuid::from_slice(input.bytes().ok()?).ok()?;
+        let birth_key_digest = input.bytes().ok()?.try_into().ok()?;
+        let cause = input.u8().ok()?;
+        let (head_version, position) = (input.u64().ok()?, input.u64().ok()?);
+        let unreadable_by = or_null(&mut input, time)?;
+        let dropped_at = or_null(&mut input, time)?;
+        let ordered = or_null(&mut input, |input| input.bool().ok())?;
+        let recorded_at = or_null(&mut input, time)?;
+        let successor = or_null(&mut input, |input| Uuid::from_slice(input.bytes().ok()?).ok())?;
+        let shared = or_null(&mut input, |input| {
+            if input.array().ok()? != Some(2) { return None; }
+            Some(SharedCut { position: input.u64().ok()?, time: or_null(input, time)? })
+        })?;
+        let challenge = input.bytes().ok()?.try_into().ok()?;
+        let observed_at = time(&mut input)?;
+        if input.position() != bytes.len() { return None; }
+        let cause = match (cause, unreadable_by, dropped_at, ordered, successor, shared) {
+            (DROPPED, unreadable_by, dropped_at, ordered, None, None) => StatedCause::Dropped { unreadable_by, dropped_at, ordered },
+            (ENDED, None, None, None, None, None) => StatedCause::Ended,
+            (LOST, None, None, None, Some(successor), shared) => StatedCause::Lost { successor, shared },
+            _ => return None,
+        };
+        Some(Self { signer_version, stated: EndStatedByPool {
+            cell, pool, database, birth_key_digest, cause, head_version, position, recorded_at, challenge, observed_at,
+        } })
+    }
+}
+
+fn time(input: &mut minicbor::Decoder<'_>) -> Option<Timestamp> { input.i64().ok().map(Timestamp) }
+
+fn or_null<'b, T>(
+    input: &mut minicbor::Decoder<'b>, read: impl FnOnce(&mut minicbor::Decoder<'b>) -> Option<T>,
+) -> Option<Option<T>> {
+    if input.datatype().ok()? == minicbor::data::Type::Null {
+        input.null().ok()?;
+        return Some(None);
+    }
+    read(input).map(Some)
+}
+
+/// Signs `stated` with the signer of its pool. The answer is a complete COSE_Sign1 envelope, which can be kept and shown later.
+pub fn sign_database_end(stated: EndStatedByPool, signer: &PoolSigner) -> Result<Vec<u8>> {
+    Ok(Signed::sign(&DatabaseEnd { signer_version: signer.version(), stated }, signer)?.into_bytes())
+}
+
+/// The birth of a database that a statement has to be about.
+#[derive(Clone, Copy, Debug)]
+pub struct AskedDatabase<'a> {
+    pub database: Uuid,
+    /// The feed key of the birth, and the 16 bytes of the id where the creator named none.
+    pub birth_key: &'a [u8],
+}
+
+/// Verifies that the pool signer of `slot` stated this end for `cell` and `pool`, about `about`, in answer to `asked` and
+/// within its limits of time.
+///
+/// The result says what `pool` states. It does not permit a deletion: the End on the head of the database is still to be read,
+/// at the version and position that the statement names, by a way that asks no pool and no node.
+pub fn verify_end_stated_by_pool(
+    signed: &[u8], cell: &str, pool: &str, slot: &PoolSignerSlot, control: &PublicKey, about: AskedDatabase<'_>, asked: &Asked,
+) -> Result<EndStatedByPool> {
+    if slot.key() == control { return Err(invalid("The key of the control process signs no end of a database")); }
+    let DatabaseEnd { signer_version, stated } = Signed::<DatabaseEnd>::from_bytes(signed)?.verify(slot.key())?;
+    if stated.cell != cell || stated.pool != pool || signer_version != slot.version() {
+        return Err(invalid("The statement names another cell, pool or version of the signer"));
+    }
+    if stated.database != about.database || stated.birth_key_digest != birth_key_digest(about.database, about.birth_key) {
+        return Err(invalid("The statement is about another database or another birth of it"));
+    }
+    asked.judge(Some(&stated.challenge), Some(stated.observed_at)).map_err(not_current)?;
+    Ok(stated)
+}
+
+fn invalid(what: &'static str) -> Anomaly { Anomaly::from_code(DATABASE_END_INVALID, what) }
+
+fn not_current(stale: Stale) -> Anomaly {
+    Anomaly::from_code(DATABASE_END_NOT_CURRENT, match stale {
+        Stale::Unanswered | Stale::OtherChallenge => "The statement of the end answers another request",
+        Stale::Undated | Stale::TooOld => "The statement of the end was made too long ago",
+        Stale::Ahead => "The statement of the end has a time too far ahead of this clock",
+    })
+}

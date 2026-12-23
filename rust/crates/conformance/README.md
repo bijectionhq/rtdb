@@ -4,6 +4,8 @@ Bijection can depend on `rtdb-conformance` at a pinned RTDB Git revision.
 `vectors` returns the C1–C7 corpus as setup batches followed by typed operations and expected outcomes.
 Implement `Runner` and call `run` for each vector to exercise the same contract against another typed engine client.
 The runner supplies a fresh parent or the corpus's own tables in an empty scratch database.
+`DATABASE_END_VECTORS` holds signed statements of how a database ended, for a verifier that is not written in Rust.
+Such a statement says what one pool states, and it is no permission to delete.
 The crate also exports the complete refusal catalogue, including refusals that need injected clock, history or receipt states.
 
 The [RTDB workflow](../../../.github/workflows/rtdb.yml) runs the memory suite and refusal coverage checks with the workspace tests.

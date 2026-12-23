@@ -37,6 +37,7 @@ signing_domains! {
     ReadSelection = "rtdb.data.v1/read-selection/v1",
     RecoveryCertificateRead = "rtdb.data.v1/recovery-certificate-read/v2",
     RegionalHead = "rtdb.cell.v1/regional-head/v1",
+    DatabaseEnd = "rtdb.cell.v1/database-end/v1",
     CopyPublication = "rtdb.cell.v1/copy-publication/v1",
     RowDue = "rtdb.adapter.v1/row-due/v1",
     CapabilityDelegation = "rtdb.trust/capability-delegation/v3",

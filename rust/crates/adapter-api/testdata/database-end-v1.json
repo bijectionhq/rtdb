@@ -1,0 +1,89 @@
+{
+  "cell": "cell",
+  "pool": "pool",
+  "signer_version": 3,
+  "test_signer_seed_base64url": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+  "database_id_base64url": "AQEBAQEBAQEBAQEBAQEBAQ",
+  "challenge_base64url": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU",
+  "observed_at_micros": 1767225600000000,
+  "statements": [
+    {
+      "name": "ordered drop",
+      "birth_key_base64url": "AQEBAQEBAQEBAQEBAQEBAQ",
+      "cause": "dropped",
+      "head_version": 12,
+      "position": 345,
+      "unreadable_by_micros": 1767225599999000,
+      "dropped_at_micros": 1767225599998000,
+      "ordered": true,
+      "recorded_at_micros": 1767225599999500,
+      "successor_base64url": null,
+      "shared_cut": null,
+      "payload_base64url": "kGRjZWxsZHBvb2wDUAEBAQEBAQEBAQEBAQEBAQFYIEF3cm5EP36Q4R12zztCc5fhZVCFGT3gKpfDStEe8UujAQwZAVkbAAZHSEYgPBgbAAZHSEYgODD1GwAGR0hGID4M9vZYIAUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFGwAGR0hGIEAA",
+      "cose_sign1_base64url": "0oRYIqIBJwN4HHJ0ZGIuY2VsbC52MS9kYXRhYmFzZS1lbmQvdjGgWI2QZGNlbGxkcG9vbANQAQEBAQEBAQEBAQEBAQEBAVggQXdybkQ_fpDhHXbPO0Jzl-FlUIUZPeAql8NK0R7xS6MBDBkBWRsABkdIRiA8GBsABkdIRiA4MPUbAAZHSEYgPgz29lggBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUbAAZHSEYgQABYQH0_sboORvcO8wlJZbHnhzgrAT1dH_UzcJal5q3vkc0Ux1vsRRRsZvB4WnjEJYS3LNlgQbjbxKT1j5TjcRKSBQ8"
+    },
+    {
+      "name": "discarded fork, not disposed of yet",
+      "birth_key_base64url": "YmlydGgta2V5",
+      "cause": "dropped",
+      "head_version": 12,
+      "position": 345,
+      "unreadable_by_micros": null,
+      "dropped_at_micros": null,
+      "ordered": null,
+      "recorded_at_micros": null,
+      "successor_base64url": null,
+      "shared_cut": null,
+      "payload_base64url": "kGRjZWxsZHBvb2wDUAEBAQEBAQEBAQEBAQEBAQFYIAzw-iEcwf8KkTvHpSbL4N9Yuj_4i3LVm7y7sVa4qztjAQwZAVn29vb29vZYIAUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFGwAGR0hGIEAA",
+      "cose_sign1_base64url": "0oRYIqIBJwN4HHJ0ZGIuY2VsbC52MS9kYXRhYmFzZS1lbmQvdjGgWHWQZGNlbGxkcG9vbANQAQEBAQEBAQEBAQEBAQEBAVggDPD6IRzB_wqRO8elJsvg31i6P_iLctWbvLuxVrirO2MBDBkBWfb29vb29lggBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUbAAZHSEYgQABYQFDxbTWytEAb8y9dkZPzcV3scT1ImpArqVu2dutRMCkRZCgBoCeLbmMv9uvawWK9vS7-1DgQXzpzUqr2k5Q6-wM"
+    },
+    {
+      "name": "terminal seal",
+      "birth_key_base64url": "AQEBAQEBAQEBAQEBAQEBAQ",
+      "cause": "ended",
+      "head_version": 12,
+      "position": 345,
+      "unreadable_by_micros": null,
+      "dropped_at_micros": null,
+      "ordered": null,
+      "recorded_at_micros": 1767225599999500,
+      "successor_base64url": null,
+      "shared_cut": null,
+      "payload_base64url": "kGRjZWxsZHBvb2wDUAEBAQEBAQEBAQEBAQEBAQFYIEF3cm5EP36Q4R12zztCc5fhZVCFGT3gKpfDStEe8UujAgwZAVn29vYbAAZHSEYgPgz29lggBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUbAAZHSEYgQAA",
+      "cose_sign1_base64url": "0oRYIqIBJwN4HHJ0ZGIuY2VsbC52MS9kYXRhYmFzZS1lbmQvdjGgWH2QZGNlbGxkcG9vbANQAQEBAQEBAQEBAQEBAQEBAVggQXdybkQ_fpDhHXbPO0Jzl-FlUIUZPeAql8NK0R7xS6MCDBkBWfb29hsABkdIRiA-DPb2WCAFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBRsABkdIRiBAAFhAK3JD21mLjG4o2UTuqElrWfuFKIZ84bG0cpNwqu-ORzgBoJE_clRBS7ilYGoamly2d4kZNP-rfkZK_TiL1I0BDw"
+    },
+    {
+      "name": "declared loss",
+      "birth_key_base64url": "AQEBAQEBAQEBAQEBAQEBAQ",
+      "cause": "lost",
+      "head_version": 12,
+      "position": 345,
+      "unreadable_by_micros": null,
+      "dropped_at_micros": null,
+      "ordered": null,
+      "recorded_at_micros": null,
+      "successor_base64url": "AgICAgICAgICAgICAgICAg",
+      "shared_cut": [
+        300,
+        1767225599991000
+      ],
+      "payload_base64url": "kGRjZWxsZHBvb2wDUAEBAQEBAQEBAQEBAQEBAQFYIEF3cm5EP36Q4R12zztCc5fhZVCFGT3gKpfDStEe8UujAwwZAVn29vb2UAICAgICAgICAgICAgICAgKCGQEsGwAGR0hGIBzYWCAFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBRsABkdIRiBAAA",
+      "cose_sign1_base64url": "0oRYIqIBJwN4HHJ0ZGIuY2VsbC52MS9kYXRhYmFzZS1lbmQvdjGgWJGQZGNlbGxkcG9vbANQAQEBAQEBAQEBAQEBAQEBAVggQXdybkQ_fpDhHXbPO0Jzl-FlUIUZPeAql8NK0R7xS6MDDBkBWfb29vZQAgICAgICAgICAgICAgICAoIZASwbAAZHSEYgHNhYIAUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFGwAGR0hGIEAAWECdyaDnZBj0fajlMIDpjjnjTocjKJsXSu_kElMJ5x2StzM5iFAg1v_5dxxp-KFreXIf1a8DLgb9FRCeRyISz4ED"
+    },
+    {
+      "name": "declared loss without a recorded cut",
+      "birth_key_base64url": "AQEBAQEBAQEBAQEBAQEBAQ",
+      "cause": "lost",
+      "head_version": 12,
+      "position": 345,
+      "unreadable_by_micros": null,
+      "dropped_at_micros": null,
+      "ordered": null,
+      "recorded_at_micros": null,
+      "successor_base64url": "AgICAgICAgICAgICAgICAg",
+      "shared_cut": null,
+      "payload_base64url": "kGRjZWxsZHBvb2wDUAEBAQEBAQEBAQEBAQEBAQFYIEF3cm5EP36Q4R12zztCc5fhZVCFGT3gKpfDStEe8UujAwwZAVn29vb2UAICAgICAgICAgICAgICAgL2WCAFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBRsABkdIRiBAAA",
+      "cose_sign1_base64url": "0oRYIqIBJwN4HHJ0ZGIuY2VsbC52MS9kYXRhYmFzZS1lbmQvdjGgWIWQZGNlbGxkcG9vbANQAQEBAQEBAQEBAQEBAQEBAVggQXdybkQ_fpDhHXbPO0Jzl-FlUIUZPeAql8NK0R7xS6MDDBkBWfb29vZQAgICAgICAgICAgICAgICAvZYIAUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFGwAGR0hGIEAAWEDghuO0CjLiLTcAKaCMykf0jqNOXByqLV6XKF5sH_1K0ki5fuvIbShNsNzHIKcNIluvc5Cb7DgEesqKGewipKEG"
+    }
+  ]
+}
