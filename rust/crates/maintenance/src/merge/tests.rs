@@ -349,7 +349,7 @@ async fn redacted_bounded_receipts_reclaim_at_their_horizon_while_redacted_perpe
     let mut inputs2 = vec![InputSegment { name: input_name(1), data: data2, key: TrieKey::compacted(1, None, Vec::new(), [TrieKey::l0(Version(3))?].iter())?, cap: None, owned: None, data_digest: [8; 32], rows: None }];
     let job2 = CompactionJob {
         table: table.clone(), base: Version(5), inputs: Vec::new(), part: Vec::new(),
-        output: inputs2[0].key.clone().with_epoch(1), recency_mode: RecencyMode::Preserve,
+        output: inputs2[0].key.clone().after_epoch(0).unwrap(), recency_mode: RecencyMode::Preserve,
         absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: Some(Timestamp(100)),
         dropped_below: None, mask: None, purge: None,
     };

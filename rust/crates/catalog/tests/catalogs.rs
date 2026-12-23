@@ -47,7 +47,7 @@ fn replacing_a_tables_live_descriptors_leaves_earlier_views_and_other_tables_int
 #[test]
 fn two_published_descriptors_at_one_trie_position_are_refused_even_across_naming_epochs() {
     let first = published("l00-rc-b01", 1);
-    let later_key = first.key.clone().with_epoch(1);
+    let later_key = first.key.renewed().unwrap();
     let second = published(&later_key.to_string(), 3);
     let catalog = TrieCatalog::default().with_live_tries(table(), [first.clone()]).unwrap();
 

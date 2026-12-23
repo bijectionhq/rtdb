@@ -2381,6 +2381,7 @@ surface ReadSurface {
 
 -- Native time-basis and transaction-basis tokens have distinct versioned RTDB identities.
 -- A time basis distinguishes an absent time from the Unix epoch.
+-- No time basis token is written with an instant outside the range that its reader admits.
 -- A history pin retains a cut, and a recorded answer retains authenticated read evidence.
 -- Legal-hold copies and their erasure attachments have their own lifecycle.
 

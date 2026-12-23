@@ -518,10 +518,8 @@ fn redate_capped(
         if redated.iter().any(|other| same_slot(&other.output, &job.output)) { continue; }
         let tainted = slot.iter().any(|(_, tainted)| *tainted);
         if (tainted && witness.is_none()) || slot.iter().any(|(input, _)| taken.contains(&input.meta.object.name)) { continue; }
-        let epoch = slot.iter().map(|(input, _)| input.trie.key.epoch()).max().unwrap_or(0).max(job.base.0)
-            .checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
-            .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
-        job.output = TrieKey::new(job.output.level(), None, job.output.part().to_vec(), job.output.through())?.with_epoch(epoch);
+        let epoch = slot.iter().map(|(input, _)| input.trie.key.epoch()).max().unwrap_or(0).max(job.base.0);
+        job.output = TrieKey::new(job.output.level(), None, job.output.part().to_vec(), job.output.through())?.after_epoch(epoch)?;
         job.recency_mode = RecencyMode::Partition;
         job.absorbs_erase = witness.filter(|_| tainted);
         job.inputs = slot.into_iter().map(|(input, _)| input).collect();
@@ -556,7 +554,7 @@ pub fn plan_purge_jobs(
         .map(|(file, hit)| {
             let meta = &file.meta;
             let input = CompactionInput::from_file(file, tries.table(), fold)?;
-            let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
+            let output = input.trie.key.renewed()?;
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
                 inputs: vec![input], absorbs_erase: if file.tainted { witness } else { None }, horizon: None, certifies_pruning: false, retry_floor: None,
@@ -578,9 +576,8 @@ fn plan_pruning_job(
     let mut inputs = tries.files().iter().map(|file| CompactionInput::from_file(file, tries.table(), fold))
         .collect::<Result<Vec<_>>>()?;
     inputs.sort_by_key(|file| file.meta.object.name);
-    let epoch = inputs.iter().map(|input| input.trie.key.epoch()).max().unwrap_or(0)
-        .checked_add(1).ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
-    let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?.with_epoch(epoch);
+    let epoch = inputs.iter().map(|input| input.trie.key.epoch()).max().unwrap_or(0);
+    let output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?.after_epoch(epoch)?;
     Ok(Some(CompactionJob {
         table: tries.table().clone(), base, inputs, part: Vec::new(), output, recency_mode: RecencyMode::Partition,
         absorbs_erase: witness, horizon: Some(horizon), certifies_pruning: true, retry_floor: None, dropped_below: None, mask: mask.cloned(), purge: None,
@@ -671,9 +668,7 @@ fn plan_trial_jobs(
                 continue;
             }
         }
-        let epoch = input.trie.key.epoch().checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
-            .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
-        let output = input.trie.key.clone().with_epoch(epoch);
+        let output = input.trie.key.renewed()?;
         jobs.push(CompactionJob {
             table: tries.table().clone(), base, part: file.meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
             inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
@@ -709,11 +704,7 @@ fn roll_up(tries: &TableTries, base: Version, inputs: Vec<CompactionInput>, fold
         let key = CompactionInput::from_file(file, tries.table(), fold)?.trie.key;
         if same_slot(&key, &output) { met = met.max(Some(key.epoch().max(base.0))); }
     }
-    if let Some(epoch) = met {
-        let epoch = epoch.checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
-            .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
-        output = output.with_epoch(epoch);
-    }
+    if let Some(epoch) = met { output = output.after_epoch(epoch)?; }
     Ok(CompactionJob {
         table: tries.table().clone(), base, inputs, part: Vec::new(), output, recency_mode: RecencyMode::Partition, absorbs_erase: None,
         horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
@@ -739,7 +730,7 @@ pub fn plan_fork_cap_jobs(
         .map(|file| {
             let meta = &file.meta;
             let input = CompactionInput::from_file(file, tries.table(), Some(fold))?;
-            let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
+            let output = input.trie.key.renewed()?;
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
                 inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
@@ -779,10 +770,7 @@ pub fn plan_receipt_reclamation_jobs(
         .map(|file| {
             let meta = &file.meta;
             let input = CompactionInput::from_file(file, tries.table(), fold)?;
-            let epoch = input.trie.key.epoch().checked_add(1)
-                .filter(|epoch| *epoch <= i64::MAX as u64)
-                .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
-            let output = input.trie.key.clone().with_epoch(epoch);
+            let output = input.trie.key.renewed()?;
             Ok(CompactionJob {
                 table: tries.table().clone(),
                 base,
@@ -824,9 +812,7 @@ fn plan_dropped_table_jobs(
         .take(DROPPED_TABLE_REWRITES_PER_PLAN)
         .map(|file| {
             let input = CompactionInput::from_file(file, tries.table(), fold)?;
-            let epoch = input.trie.key.epoch().checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
-                .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
-            let output = input.trie.key.clone().with_epoch(epoch);
+            let output = input.trie.key.renewed()?;
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: file.meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
                 inputs: vec![input], absorbs_erase: if file.tainted { witness } else { None }, horizon: None,
@@ -885,10 +871,7 @@ pub fn plan_cold_graduation_jobs(
         .map(|entry| {
             let (file, input) = entry?;
             let meta = &file.meta;
-            let epoch = input.trie.key.epoch().checked_add(1)
-                .filter(|epoch| *epoch <= i64::MAX as u64)
-                .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
-            let output = input.trie.key.clone().with_epoch(epoch);
+            let output = input.trie.key.renewed()?;
             Ok(CompactionJob {
                 table: tries.table().clone(),
                 base,
@@ -926,7 +909,7 @@ pub fn plan_mask_jobs(
         .map(|file| {
             let meta = &file.meta;
             let input = CompactionInput::from_file(file, tries.table(), fold)?;
-            let output = input.trie.key.clone().with_epoch(input.trie.key.epoch().saturating_add(1));
+            let output = input.trie.key.renewed()?;
             Ok(CompactionJob {
                 table: tries.table().clone(), base, part: meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
                 inputs: vec![input], absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
@@ -980,9 +963,7 @@ pub fn plan_compaction_jobs(
             .collect::<Result<Vec<_>>>()?.into_iter().find(|(file, _)| same_slot(&file.trie.key, &output));
         if let Some((met, tainted)) = met {
             if (tainted && !masked) || !usable(&met) { continue; }
-            let epoch = met.trie.key.epoch().checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
-                .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
-            output = output.with_epoch(epoch);
+            output = output.after_epoch(met.trie.key.epoch())?;
             inputs.push(met);
         }
         taken.extend(inputs.iter().map(|input| input.meta.object.name));
@@ -1029,11 +1010,9 @@ pub fn plan_compaction_jobs(
         if let Some((_, run, last)) = best {
             // Reuse the last scan position in a fresh epoch. No outside source changes sides
             // of a same-time tie, and the maximum through position survives a resumed scan.
-            let epoch = last.epoch().checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
-                .ok_or_else(|| crate::invalid("Compaction epoch overflow"))?;
             jobs.push(CompactionJob {
                 table: table.clone(), base, inputs: run.to_vec(), part: last.part().to_vec(),
-                output: last.clone().with_epoch(epoch), recency_mode: RecencyMode::Preserve,
+                output: last.renewed()?, recency_mode: RecencyMode::Preserve,
                 absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
             });
         }

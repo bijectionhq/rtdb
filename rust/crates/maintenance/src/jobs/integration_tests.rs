@@ -161,7 +161,7 @@ async fn historical_consolidation_replans_until_published_without_certifying_a_p
     assert_eq!(job.names().collect::<Vec<_>>(), [name(1), name(2), name(3), name(4)]);
     assert_eq!(job.recency_mode(), RecencyMode::Preserve);
     assert_eq!(job.horizon(), None);
-    assert_eq!(job.output(), &job.inputs()[3].trie().key.clone().with_epoch(1));
+    assert_eq!(job.output(), &job.inputs()[3].trie().key.clone().after_epoch(0).unwrap());
     assert_eq!(available_jobs(&before).await.unwrap()[0].key(), job.key());
 
     let mut output = file(6, 1, &[]);

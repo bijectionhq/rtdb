@@ -35,26 +35,30 @@ pub fn decode_tx_basis(token: &str) -> Result<TxBasis> {
         .map(|(name, ids)| (name, ids.message_ids.into_iter().map(TxId).collect())).collect() })
 }
 
-pub fn encode_time_basis(basis: &TimeBasis) -> String {
-    let wire = proto::TimeBasis {
-        databases: basis.databases.iter().map(|(name, times)| (name.clone(), proto::SystemTimes {
-            system_times: times.iter().map(|time| proto::SystemTime {
-                instant: time.map(|time| prost_types::Timestamp { seconds: time.seconds(), nanos: time.nanos() as i32 }),
-            }).collect(),
-        })).collect(),
-    };
-    encode(TIME_BASIS, wire)
+fn supported(seconds: i64) -> Result<i64> {
+    if SUPPORTED_SECONDS.contains(&seconds) { Ok(seconds) } else { Err(invalid("Instant is outside the supported range")) }
+}
+
+/// Refuses an instant that [`decode_time_basis`] would refuse.
+pub fn encode_time_basis(basis: &TimeBasis) -> Result<String> {
+    let databases = basis.databases.iter().map(|(name, times)| {
+        let system_times = times.iter().map(|time| Ok(proto::SystemTime {
+            instant: time.map(|time| Ok::<_, Anomaly>(prost_types::Timestamp {
+                seconds: supported(time.seconds())?, nanos: time.nanos() as i32,
+            })).transpose()?,
+        })).collect::<Result<_>>()?;
+        Ok((name.clone(), proto::SystemTimes { system_times }))
+    }).collect::<Result<_>>()?;
+    Ok(encode(TIME_BASIS, proto::TimeBasis { databases }))
 }
 
 pub fn decode_time_basis(token: &str) -> Result<TimeBasis> {
     let wire: proto::TimeBasis = decode(TIME_BASIS, token)?;
     let databases = wire.databases.into_iter().map(|(name, times)| {
         let times = times.system_times.into_iter().map(|time| time.instant.map(|instant| {
-            if !SUPPORTED_SECONDS.contains(&instant.seconds) {
-                return Err(invalid("Instant is outside the supported range"));
-            }
+            let seconds = supported(instant.seconds)?;
             let nanos = u32::try_from(instant.nanos).map_err(invalid)?;
-            Instant::new(instant.seconds, nanos).map_err(invalid)
+            Instant::new(seconds, nanos).map_err(invalid)
         }).transpose()).collect::<Result<Vec<_>>>()?;
         Ok((name, times))
     }).collect::<Result<_>>()?;
@@ -76,14 +80,18 @@ mod tests {
             ("a".to_owned(), vec![None, Some(Instant::new(0, 0).unwrap())]),
             ("b".to_owned(), vec![Some(Instant::new(-3, 5).unwrap())]),
         ]) };
-        let token = encode_time_basis(&basis);
+        let token = encode_time_basis(&basis).unwrap();
         assert_eq!(decode_time_basis(&token).unwrap(), basis);
+        for seconds in [i64::MIN, *SUPPORTED_SECONDS.start() - 1, *SUPPORTED_SECONDS.end() + 1] {
+            let times = vec![Some(Instant::new(seconds, 0).unwrap())];
+            assert!(encode_time_basis(&TimeBasis { databases: BTreeMap::from([("a".to_owned(), times)]) }).is_err());
+        }
         assert!(decode_time_basis(&format!("{token}=")).is_err());
     }
 
     #[test]
     fn basis_tokens_require_their_own_rtdb_identity() {
-        let time = encode_time_basis(&TimeBasis::default());
+        let time = encode_time_basis(&TimeBasis::default()).unwrap();
         let transactions = encode_tx_basis(&TxBasis { databases: BTreeMap::new() });
         assert!(decode_tx_basis(&time).is_err());
         assert!(decode_time_basis(&transactions).is_err());

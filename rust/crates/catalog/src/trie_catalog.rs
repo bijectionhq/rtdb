@@ -492,7 +492,7 @@ impl TrieCatalog {
         let existing_cold = self.tables.get(&table).map(|existing| existing.cold.clone()).unwrap_or_default();
         let mut state = TableTries { cold: existing_cold, listed: true, ..TableTries::default() };
         for trie in tries {
-            let position = trie.key.clone().with_epoch(0);
+            let position = trie.key.position();
             match state.tries.entry(position) {
                 Entry::Vacant(slot) => {
                     state.capped += usize::from(trie.fork_cap.is_some());
@@ -610,7 +610,7 @@ impl TrieCatalog {
                     format!("Only aged historical r<date> runs may offload to cold manifests: {}", entry.trie_key),
                 ));
             }
-            let position = entry.trie_key.clone().with_epoch(0);
+            let position = entry.trie_key.position();
             let Some(removed) = state.tries.remove(&position) else {
                 return Err(Anomaly::from_code(
                     crate::errors::COLD_MANIFEST,
@@ -703,7 +703,7 @@ impl TrieCatalog {
     }
 
     pub fn trie(&self, table: &TableRef, key: &TrieKey) -> Option<&CatalogTrie> {
-        self.tables.get(table)?.tries.get(&key.clone().with_epoch(0)).filter(|trie| &trie.key == key)
+        self.tables.get(table)?.tries.get(&key.position()).filter(|trie| &trie.key == key)
     }
 
     pub fn has_current_tries(&self, table: &TableRef) -> bool {

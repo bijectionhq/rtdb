@@ -211,8 +211,21 @@ impl TrieKey {
         Self::new(level, recency, part, through)
     }
 
-    /// The same position planned in `epoch`.
-    pub fn with_epoch(self, epoch: u64) -> Self { Self { epoch, ..self } }
+    /// The same position in the first epoch, by which the files of one position are matched.
+    pub fn position(&self) -> Self { Self { epoch: 0, ..self.clone() } }
+
+    /// The same position planned in the epoch after `epoch`. A name holds an epoch up to `i64::MAX`.
+    pub fn after_epoch(self, epoch: u64) -> Result<Self> {
+        let epoch = epoch.checked_add(1).filter(|epoch| *epoch <= i64::MAX as u64)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "The naming epoch is at its limit"))?;
+        Ok(Self { epoch, ..self })
+    }
+
+    /// The same position in the next epoch: the name of a file that replaces this one in place.
+    pub fn renewed(&self) -> Result<Self> { self.clone().after_epoch(self.epoch) }
+
+    /// The same position in the epoch of `planned`.
+    pub fn beside(self, planned: &Self) -> Self { Self { epoch: planned.epoch, ..self } }
     pub fn epoch(&self) -> u64 { self.epoch }
 
     pub fn l0(through: Version) -> Result<Self> { Self::l0_in(Vec::new(), through) }
@@ -405,7 +418,7 @@ impl FromStr for TrieKey {
             digits.bytes().map(|c| c - b'0').collect()
         } else { Vec::new() };
         let through = parse_lex_hex(through.strip_prefix('b').ok_or_else(|| invalid_storage_key(key))?)?;
-        Ok(Self::new(level, recency, part, Version(through))?.with_epoch(epoch))
+        Ok(Self { epoch, ..Self::new(level, recency, part, Version(through))? })
     }
 }
 
