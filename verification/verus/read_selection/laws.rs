@@ -1,5 +1,6 @@
 use crate::bound::ReadConsistency;
 use crate::coord::Cut;
+use crate::erase_line::EraseLine;
 use crate::head_source::Source;
 use crate::placement::AttachmentGeneration;
 use crate::read_selector::{ReadPoint, ReadSelector};
@@ -43,6 +44,15 @@ pub fn a_read_of_the_writer_goes_to_no_replica(writer_epoch: Option<u64>, at: Op
         let through = read.applied_through();
         assert(min_cut == Some(through) || (min_cut is None && at == Some(through)));
     }
+}
+
+// LAW: once a history records for itself, it does so at every later position.
+pub fn a_history_goes_on_by_itself(at: u64, later: u64, forked_at: Option<u64>)
+    requires at <= later,
+{
+    let line = EraseLine::of_position(at, forked_at);
+    let then = EraseLine::of_position(later, forked_at);
+    assert(line is Own ==> then is Own);
 }
 
 }

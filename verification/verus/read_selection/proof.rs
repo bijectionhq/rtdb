@@ -35,6 +35,8 @@ mod placement;
 mod quorum_proof;
 #[path = "../../../rust/crates/database/src/read/bound.rs"]
 mod bound;
+#[path = "../../../rust/crates/database/src/ordered_reads/erase_line.rs"]
+mod erase_line;
 
 mod laws;
 

@@ -12,6 +12,9 @@ use {
     rtdb_value::coord::TimedCut as Cut,
 };
 
+mod erase_line;
+pub use erase_line::EraseLine;
+
 use super::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
 
 /// One ordered range of entity ids to seek at the captured cut.
@@ -173,16 +176,6 @@ pub(crate) fn text_statistics(
     )
 }
 
-/// Whose log recorded an erase that this history reflects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum EraseLine {
-    /// This history's: its batch at that position names the labels that the erase took from readers.
-    Own,
-    /// Another's: the record that reflects it here names no label of it, and a fork keeps the labels of a batch it shares
-    /// only for the rows that it still holds.
-    Inherited,
-}
-
 /// Lineage erase observations for one table on the held head.
 pub struct RangeErasures<'a> {
     order: &'a rtdb_fold_persisted::history::DbHead,
@@ -196,13 +189,13 @@ impl<'a> RangeErasures<'a> {
     }
 
     fn line(&self, boundary: &rtdb_fold_core::erasure::LedgerBoundary) -> EraseLine {
-        if boundary.issuer == self.order.head().basis.database_id() { EraseLine::Own } else { EraseLine::Inherited }
+        EraseLine::of_issuer(boundary.issuer, self.order.head().basis.database_id())
     }
 
     /// Whose log recorded the erase event that a row holds at `at`. A fork that filters its parent keeps the events of the
     /// shared history, and their batches name labels only for the rows that it still holds.
     pub fn line_at(&self, at: u64) -> EraseLine {
-        if self.order.ancestors().first().is_some_and(|parent| at <= parent.forked_at) { EraseLine::Inherited } else { EraseLine::Own }
+        EraseLine::of_position(at, self.order.ancestors().first().map(|parent| parent.forked_at))
     }
 
     /// Each erased row with the receiving version.
