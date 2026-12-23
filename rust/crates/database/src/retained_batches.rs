@@ -10,7 +10,7 @@ use rtdb_format::event::{StoredEvent, StoredOperation};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_format::event::written_basis;
-use rtdb_fold_persisted::persisted::{ColdReadWindow, ReadKey};
+use rtdb_fold_persisted::persisted::ReadKey;
 use super::{read_capture, read_files::{DatabaseFiles, ReadBudget}};
 use rtdb_fold_core::temporal::time_map;
 use {
@@ -145,12 +145,11 @@ pub async fn read_applied_batches(
         }
         let Some(entry) = snapshot.table_entry(&table) else { continue };
         // An offloaded historical run still holds writes of the positions it covers: a feed resuming before it reads it too.
-        let cold = rtdb_fold_persisted::persisted::load_cold_tries(
-            snapshot, storage.engine_files(), memory, &table,
-            ColdReadWindow { from: window.from, to: window.through }, None, None,
+        let cold = rtdb_fold_persisted::persisted::load_cold_tries_covering(
+            snapshot, storage.engine_files(), memory, &table, Version(window.after), Version(window.upper),
         ).await?;
         let mut tries = snapshot.trie_entries_covering(&table, Version(window.after), Version(window.upper))?;
-        tries.extend(cold.iter().filter(|trie| trie.covers(Version(window.after), Version(window.upper))));
+        tries.extend(&cold);
         for trie in tries {
             storage.visit_full_trie_events(memory, &cancellation, &entry.slug, trie, |events| {
                 visit_file_writes(trie, events, &mut keep)

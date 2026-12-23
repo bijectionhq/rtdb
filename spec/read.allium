@@ -324,6 +324,7 @@
 -- So it can learn that a batch met it where none of its rows changed, and it never learns a label, a key or a value of another scope.
 -- A drop whose record names no label shares its number with the cut before it, and a label scope passes it in silence. Builds before d0ea210ccb recorded every drop so, and later ones a drop that shares its commit with a new definition of the table.
 -- A change feed's applied-batch read includes the table's offloaded cold runs covering its positions alongside the hot files, so a resume before an offload reads every write.
+-- It chooses those runs by position alone. A run is filed under a date of valid time, so a commit that writes into the past is read from its run however old that date is.
 -- Ancestral erases keep their full valid interval in owned cells.
 -- ReadFences under Read observes one committed head and returns its incarnation, sealed ranges and current confirmations in the selected namespace.
 -- Point entries are named with their last-change version and page in ascending key order strictly after the cursor.

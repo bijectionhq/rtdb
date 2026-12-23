@@ -6736,6 +6736,66 @@ async fn a_long_hourly_timeline_is_read_and_written_by_valid_time_across_flushes
     assert!(whole.contains(rtdb_value::errors::ROW_PAGE_UNBOUNDED.name), "{whole}");
 }
 
+/// Each commit after the cursor writes a row whose valid time ended long before the cursor, so its run goes to the archive
+/// under a date before every commit of the page.
+#[tokio::test]
+async fn a_change_page_holds_the_writes_into_the_past_that_were_archived() {
+    use rtdb_maintenance::{MergeConfig, compact::cold_tier::ColdTierPolicy, jobs::{JobBuilder, JobKind, JobReply}};
+    const DAY: i64 = 86_400_000_000;
+
+    let wall = Arc::new(AtomicI64::new(400 * DAY));
+    let current = Arc::clone(&wall);
+    let merge = MergeConfig::default()
+        .with_cold_tier(Some(ColdTierPolicy { warm_window: Duration::ZERO, ..ColdTierPolicy::default() }))
+        .with_cold_promotion_now(Some(Timestamp(400 * DAY)));
+    let cell = HostedCell::with_merge_config(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))), 1 << 30, merge);
+    let clock = HostedClock { wall, logs: cell.logs().clone() };
+    clock.advance_to(400 * DAY);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = Arc::new(cell.writer(id, 1).await);
+    let after = writer.transact(write(1, "present", None)).await.unwrap().basis.position();
+    let mut backfilled = Vec::new();
+    for key in 2..12 {
+        clock.advance_by(61_000_000);
+        let mut past = write(key, "past", None);
+        let RowEffect::Put { rows, .. } = &mut past.then.rows[0] else { panic!() };
+        rows[0].id = EntityId::Integer(i64::from(key));
+        rows[0].valid = Some(Interval::from_micros(DAY, 2 * DAY).unwrap().into());
+        backfilled.push(writer.transact(past).await.unwrap().basis.position());
+        writer.flush().await.unwrap();
+    }
+
+    let cancellation = CancellationToken::new();
+    let mut offloads = 0usize;
+    for _ in 0..64 {
+        let Some(root) = writer.job_root().await.unwrap() else { break };
+        let mut requests = cell.jobs().compaction_requests(id, root).await.unwrap();
+        requests.extend(cell.jobs().cold_offload_requests(id, root).await.unwrap());
+        let mut applied = false;
+        for request in requests {
+            let offload = matches!(request.job, JobKind::ColdOffload { .. });
+            let reply = cell.jobs().build_reply(&request, &cancellation).await.unwrap();
+            if matches!(reply, JobReply::Built(_) | JobReply::ColdOffloaded(_))
+                && writer.accept_job(request, reply).await.unwrap() == Some(rtdb_catalog::Decision::Applied)
+            {
+                applied = true;
+                offloads += usize::from(offload);
+            }
+        }
+        if !applied { break; }
+    }
+    assert!(offloads > 0, "a run of the past is archived");
+
+    let database = DatabaseHandle::open(writer);
+    let applied = database.applied_head().await.unwrap();
+    let head = database.admit_replica_read(&applied, None).await.unwrap().mask(&applied);
+    let batches = rtdb_database::retained_batches::read_applied_batches(
+        &head, &database.files(), &cell.memory, &BTreeSet::from([TableRef::new("public", "notes")]), after, u64::MAX,
+    ).await.unwrap();
+    assert_eq!(batches.iter().map(|batch| batch.cut.basis.position()).collect::<Vec<_>>(), backfilled);
+}
+
 /// A request whose guard presented an answer is told that it was applied also after that answer ended. The same guard under
 /// a new key is refused, and nothing runs in either case.
 #[tokio::test]

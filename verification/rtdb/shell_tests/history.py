@@ -2890,6 +2890,17 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_forbidden_replacements("sealed-changes", law, original, (replacement,))
 
+    def test_a_feed_page_reads_archived_runs_by_position(self):
+        for law, original, replacement in (
+            ("the archived runs of a feed page are chosen by position and never by time",
+             "let written = Version(after.0.saturating_add(1));", "let written = upper;"),
+            ("the archived runs of a feed page are chosen by position and never by time",
+             "tries.retain(|trie| trie.covers(after, upper));", "tries.clear();"),
+            ("the selected position window bounds both stored events and the files opened for them",
+             "tries.extend(&cold);", ""),
+        ):
+            self.check_rejected_replacements("change-feed", law, original, (replacement,))
+
     def test_a_restored_database_judges_a_witness_at_the_time_that_stands(self):
         for law, original, replacement in (
             ("a witness is judged at the time its version has in the history that stands",
