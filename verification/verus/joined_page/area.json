@@ -11,48 +11,14 @@
     "proof::joined_page::a_join_grows_at_its_end": "rust/crates/typed/src/maintained/joined_page.rs",
     "proof::joined_page::one_more_left": "rust/crates/typed/src/maintained/joined_page.rs",
     "proof::joined_page::a_full_page": "rust/crates/typed/src/maintained/joined_page.rs",
-    "proof::joined_page::alone": "rust/crates/typed/src/maintained/joined_page.rs",
-    "proof::joined_page::shows_partners": "rust/crates/typed/src/maintained/joined_page.rs",
     "proof::joined_page::page": "rust/crates/typed/src/maintained/joined_page.rs",
     "proof::laws::semi_and_anti_share_the_left_rows": "verification/verus/joined_page/laws.rs",
     "proof::laws::a_left_join_is_the_inner_and_the_anti_join": "verification/verus/joined_page/laws.rs",
-    "proof::laws::a_left_join_omits_nothing": "verification/verus/joined_page/laws.rs"
+    "proof::laws::a_left_join_omits_nothing": "verification/verus/joined_page/laws.rs",
+    "proof::join_mode::shows_right": "rust/crates/typed/src/query/join_mode.rs",
+    "proof::join_mode::left_alone": "rust/crates/typed/src/query/join_mode.rs"
   },
   "controls": {
-    "an_anti_join_keeps_matched_rows": {
-      "defect": "An anti join gives the left rows that have a partner.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/maintained/joined_page.rs",
-          "find": "JoinedMode::Left | JoinedMode::Anti => !matched,\n        JoinedMode::Semi => matched,",
-          "replace": "JoinedMode::Left => !matched,\n        JoinedMode::Semi | JoinedMode::Anti => matched,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/maintained/joined_page.rs",
-          "function": "alone",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_semi_join_shows_partners": {
-      "defect": "A semi join gives a pair for each partner.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/maintained/joined_page.rs",
-          "find": "JoinedMode::Inner | JoinedMode::Left => true,\n        JoinedMode::Semi | JoinedMode::Anti => false,",
-          "replace": "JoinedMode::Inner | JoinedMode::Left | JoinedMode::Semi => true,\n        JoinedMode::Anti => false,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/maintained/joined_page.rs",
-          "function": "shows_partners",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_cut_page_looks_whole": {
       "defect": "A page that ends inside the partners of a left row says that nothing follows.",
       "mutate": [
@@ -87,20 +53,20 @@
         }
       ]
     },
-    "a_left_row_without_a_partner_is_shown_in_an_inner_join": {
-      "defect": "An inner join gives a left row that has no partner.",
+    "a_matched_row_of_a_semi_join_gives_its_partners": {
+      "defect": "Give a pair for each partner whatever the mode.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/maintained/joined_page.rs",
-          "find": "        JoinedMode::Inner => false,\n        JoinedMode::Left | JoinedMode::Anti => !matched,",
-          "replace": "        JoinedMode::Inner | JoinedMode::Left | JoinedMode::Anti => !matched,"
+          "find": "if matched && shows_right(mode) {",
+          "replace": "if matched {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/typed/src/maintained/joined_page.rs",
-          "function": "alone",
-          "category": "postcondition not satisfied"
+          "function": "page",
+          "category": "invariant not satisfied before loop"
         }
       ]
     }

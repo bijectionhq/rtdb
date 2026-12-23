@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_semi_join_names_its_matches",
+    "file": "rust/crates/typed/src/query/join_mode.rs",
+    "find": "        Mode::Semi => false,\n        Mode::Anti => false,",
+    "replace": "        Mode::Semi => true,\n        Mode::Anti => false,",
+    "theorem": "link_shows_right"
+  },
+  {
+    "name": "an_anti_join_keeps_matched_rows",
+    "file": "rust/crates/typed/src/query/join_mode.rs",
+    "find": "        Mode::Semi => matched,\n        Mode::Anti => !matched,",
+    "replace": "        Mode::Semi => matched,\n        Mode::Anti => matched,",
+    "theorem": "link_left_alone"
+  }
+]

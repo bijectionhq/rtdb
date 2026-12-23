@@ -403,6 +403,99 @@ def JoinKind.conditionMoves : JoinKind → Bool → Bool
   | .single, _ => false
   | kind, isLeft => conditionPushesInto kind.conditionKeeps isLeft
 
+/-! ## The four modes of a typed join
+
+A typed equality join asks two questions of its mode: whether a match gives a pair that names its right row
+(`JoinKind.showsRight`), and whether a left row is given alone (`JoinKind.standsAlone`). `rowOutput` is what the answers give
+for one left row, and `mode_rows` shows that they give the four joins above. Rust: `rtdb-typed` `query::join_mode`
+(link area `join_mode`). -/
+
+/-- Whether a match gives a pair that names its right row. -/
+def JoinKind.showsRight : JoinKind → Bool
+  | .semi => false
+  | .anti => false
+  | _ => true
+
+/-- Whether a left row is given alone, once it is known whether some right row matched it. -/
+def JoinKind.standsAlone : JoinKind → Bool → Bool
+  | .left, matched => !matched
+  | .full, matched => !matched
+  | .single, matched => !matched
+  | .anti, matched => !matched
+  | .semi, matched => matched
+  | .inner, _ => false
+  | .right, _ => false
+  | .cross, _ => false
+
+/-- What the two answers give for one left row. -/
+def rowOutput {Left Right : Type} (shows : Bool) (alone : Bool → Bool) (on : Left → Right → Truth) (row : Left)
+    (right : List Right) : List (Option Right) :=
+  match right.filter (fun item => accepts (on row item)) with
+  | [] => if alone false then [none] else []
+  | head :: rest => if shows then (head :: rest).map some else if alone true then [none] else []
+
+/-- Whether some right row matches is whether the accepted rows are not empty. -/
+theorem matched_is_found {Left Right : Type} (on : Left → Right → Truth) (row : Left) (right : List Right) :
+    matched on row right = !(right.filter fun item => accepts (on row item)).isEmpty := by
+  induction right with
+  | nil => rfl
+  | cons item rest ih =>
+    cases h : accepts (on row item)
+    · rw [List.filter_cons_of_neg (p := fun item => accepts (on row item)) (a := item) (l := rest) (by simp [h])]
+      simpa [matched, List.any_cons, h] using ih
+    · rw [List.filter_cons_of_pos (p := fun item => accepts (on row item)) (a := item) (l := rest) (by simp [h])]
+      simp [matched, List.any_cons, h]
+
+/-- A mode that shows no right row gives a left row at most once, by its one answer. -/
+theorem lone_rows {Left Right : Type} (alone : Bool → Bool) (on : Left → Right → Truth) (row : Left) (right : List Right) :
+    rowOutput false alone on row right = if alone (matched on row right) then [none] else [] := by
+  rw [matched_is_found]
+  unfold rowOutput
+  cases right.filter (fun item => accepts (on row item)) with
+  | nil => rfl
+  | cons head rest => rfl
+
+/-- The left rows given alone are those that the answer keeps. -/
+theorem lone_rows_are_kept {Left Right : Type} (alone : Bool → Bool) (on : Left → Right → Truth) (left : List Left)
+    (right : List Right) :
+    left.flatMap (fun row => (rowOutput false alone on row right).map fun _ => row) =
+      left.filter fun row => alone (matched on row right) := by
+  induction left with
+  | nil => rfl
+  | cons row rest ih =>
+    rw [List.flatMap_cons, ih, lone_rows]
+    cases h : alone (matched on row right)
+    · rw [List.filter_cons_of_neg (p := fun row => alone (matched on row right)) (a := row) (l := rest) (by simp [h])]
+      simp
+    · rw [List.filter_cons_of_pos (p := fun row => alone (matched on row right)) (a := row) (l := rest) (by simp [h])]
+      simp
+
+/-- The answers of each mode give its join: an inner join its matches, a left join `leftJoin`, a semi join `semiJoin` and an
+anti join `antiJoin`. -/
+theorem mode_rows {Left Right : Type} (on : Left → Right → Truth) (left : List Left) (right : List Right) :
+    (∀ row, rowOutput JoinKind.inner.showsRight JoinKind.inner.standsAlone on row right =
+      (right.filter fun item => accepts (on row item)).map some) ∧
+    left.flatMap (fun row => (rowOutput JoinKind.left.showsRight JoinKind.left.standsAlone on row right).map
+      fun matched => (row, matched)) = leftJoin on left right ∧
+    left.flatMap (fun row => (rowOutput JoinKind.semi.showsRight JoinKind.semi.standsAlone on row right).map fun _ => row) =
+      semiJoin on left right ∧
+    left.flatMap (fun row => (rowOutput JoinKind.anti.showsRight JoinKind.anti.standsAlone on row right).map fun _ => row) =
+      antiJoin on left right := by
+  refine ⟨?_, ?_, lone_rows_are_kept _ on left right, lone_rows_are_kept _ on left right⟩
+  · intro row
+    unfold rowOutput
+    cases right.filter (fun item => accepts (on row item)) with
+    | nil => rfl
+    | cons head rest => rfl
+  · have same : ∀ row, rowOutput JoinKind.left.showsRight JoinKind.left.standsAlone on row right = matchFor on row right := by
+      intro row
+      unfold rowOutput matchFor
+      cases right.filter (fun item => accepts (on row item)) with
+      | nil => rfl
+      | cons head rest => rfl
+    unfold leftJoin
+    simp only [same]
+
 /-- A selection on the left side moves below exactly the joins that never extend the left side. -/
 theorem pushes_into_left (preserved : Preserved) :
     pushesInto preserved true = true ↔ (preserved = .neither ∨ preserved = .left) := by
@@ -448,5 +541,6 @@ theorem left_join_carries {Left Right : Type} (on : Left → Right → Truth) (r
 #print axioms left_join_carries
 #print axioms semi_anti_partition
 #print axioms mem_semiJoin
+#print axioms mode_rows
 
 end RTDB.Query.OuterJoin

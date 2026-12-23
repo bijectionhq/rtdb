@@ -3,10 +3,12 @@
 //! order to the continuation and projects only the selected row ordinals.
 //! Larger inputs are windows of a resumable caller, and [`JoinReduction`]
 //! folds the groups of a join across them. Nothing here admits a row.
-pub use super::pair_page::{Mode, Pair, Resume, emissions};
+pub use super::join_mode::{Mode, left_alone, shows_right};
+pub(super) use super::join_mode::alone_on_page;
+pub use super::pair_page::{Pair, Resume, emissions};
 use super::{
     Group, LiveRows, MeasureFold, NULL, admit_group,
-    pair_page::{PairPage, StalePosition, names_right},
+    pair_page::{PairPage, StalePosition},
     tuple_expr::{GroupKey, ScalarError, ScalarExpr, compare_values},
     tuple_predicate::TuplePredicate,
 };
@@ -138,7 +140,7 @@ pub fn probes<K: Ord + Copy>(left: &[Option<K>]) -> Result<Vec<K>> {
 
 /// The right ordinal of a left slot's `nth` pair, if the mode emits it.
 fn partner(mode: Mode, run: &Run<'_>, nth: usize) -> Option<usize> {
-    if names_right(mode) { run.get(nth) } else { None }
+    if shows_right(mode) { run.get(nth) } else { None }
 }
 
 /// Every pair of the join in left-major, right-ascending order, whatever the
@@ -330,7 +332,7 @@ impl JoinReduction {
     ) -> Result<Self> {
         for expr in by.iter().chain(measures.iter().filter_map(ComputedMeasure::expr)) {
             expr.check().map_err(ScalarError::into_anomaly)?;
-            if matches!(mode, Mode::Semi | Mode::Anti)
+            if !shows_right(mode)
                 && expr.columns().into_iter().any(|column| column.side == Side::Right)
             {
                 return Err(Anomaly::from_code(INVALID_PREDICATE, "Semi and anti joins group and measure left fields only"));
@@ -385,7 +387,7 @@ impl JoinReduction {
     /// unmatched one. A pair it drops admits no group and charges no state, and still counts as folded work.
     pub fn matching(mut self, predicate: TuplePredicate<Column>) -> Result<Self> {
         predicate.check()?;
-        if matches!(self.mode, Mode::Semi | Mode::Anti) && predicate.columns().iter().any(|column| column.side == Side::Right) {
+        if !shows_right(self.mode) && predicate.columns().iter().any(|column| column.side == Side::Right) {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Semi and anti joins test left fields only"));
         }
         self.matching = (!predicate.is_trivial()).then_some(predicate);
@@ -484,7 +486,7 @@ impl JoinReduction {
                             }
                         }
                     }
-                    if !matched_any && matches!(self.mode, Mode::Left | Mode::Anti) {
+                    if !matched_any && left_alone(self.mode, false) {
                         enumerated += 1;
                         if !fold_pair(
                             &self.by, &self.measures, self.matching.as_ref(), &self.empty,
@@ -523,17 +525,12 @@ impl JoinReduction {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "A join with an on-predicate requires run_matched"));
         }
         if left.len() > SIDE_LIMIT || partners.len() > SIDE_LIMIT
-            || (matches!(self.mode, Mode::Semi | Mode::Anti) && (before > 0 || partners.len() > 1))
+            || (!shows_right(self.mode) && (before > 0 || partners.len() > 1))
         {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join run"));
         }
-        let unmatched = ended && before == 0 && partners.is_empty();
-        let alone = match self.mode {
-            Mode::Inner => false,
-            Mode::Left | Mode::Anti => unmatched,
-            Mode::Semi => before == 0 && !partners.is_empty(),
-        };
-        let matched = if matches!(self.mode, Mode::Inner | Mode::Left) { partners } else { &[] };
+        let alone = alone_on_page(self.mode, before, partners.len(), ended);
+        let matched = if shows_right(self.mode) { partners } else { &[] };
         let mut folded = 0;
         for row in left {
             for partner in alone.then_some(None).into_iter().chain(matched.iter().map(Some)) {
@@ -561,7 +558,7 @@ impl JoinReduction {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join run"));
         }
         let mut folded = 0usize;
-        let existence = matches!(self.mode, Mode::Semi | Mode::Anti);
+        let existence = !shows_right(self.mode);
         for (&row, matched) in left.iter().zip(matched) {
             if !(existence && *matched) {
                 for partner in partners {
@@ -595,7 +592,7 @@ impl JoinReduction {
                     }
                 }
             }
-            if ended && !*matched && matches!(self.mode, Mode::Left | Mode::Anti) {
+            if ended && !*matched && left_alone(self.mode, false) {
                 folded += 1;
                 if !fold_pair(
                     &self.by, &self.measures, self.matching.as_ref(), &self.empty,
@@ -902,7 +899,7 @@ impl MaterializedRight {
                 Some(key) => self.range_for(key),
                 None => 0..0,
             };
-            let right = |nth: usize| (names_right(mode) && nth < range.len()).then(|| range.start + nth);
+            let right = |nth: usize| (shows_right(mode) && nth < range.len()).then(|| range.start + nth);
             if !page.take(ordinal, emissions(mode, range.len()), right).map_err(stale_equality)? { break; }
         }
         Ok(Page::of(page, JoinStrategy::Seek, 0, 0))
@@ -947,10 +944,10 @@ impl MaterializedRight {
                 };
                 if matched {
                     matched_slots.push(slot);
-                    if !names_right(mode) { break; }
+                    if !shows_right(mode) { break; }
                 }
             }
-            let right = |nth: usize| if names_right(mode) { matched_slots.get(nth).copied() } else { None };
+            let right = |nth: usize| if shows_right(mode) { matched_slots.get(nth).copied() } else { None };
             if !page.take(ordinal, emissions(mode, matched_slots.len()), right).map_err(stale)? { break; }
         }
         Ok(Page::of(page, if self.unkeyed { JoinStrategy::Nested } else { JoinStrategy::Seek }, 0, 0))
@@ -965,7 +962,7 @@ impl MaterializedRight {
         if left_rows.len() > SIDE_LIMIT || (!self.unkeyed && left_keys.len() != left_rows.len()) {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join window"));
         }
-        let existence = matches!(reduction.mode, Mode::Semi | Mode::Anti);
+        let existence = !shows_right(reduction.mode);
         let has_on = reduction.on_predicate.is_some();
         let mut total = 0usize;
         for (idx, &row) in left_rows.iter().enumerate() {

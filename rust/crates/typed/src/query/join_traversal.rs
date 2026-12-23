@@ -15,8 +15,8 @@
 use super::{
     equijoin::{
         self, Column, Fold, JoinKey, JoinReduction, JoinedRow, KeyEquality, MAX_JOIN_KEYS,
-        MaterializedRight, Mode, Receipt, Resume, SIDE_LIMIT, Side, emissions, entry,
-        eval_on_pair,
+        MaterializedRight, Mode, Receipt, Resume, SIDE_LIMIT, Side, alone_on_page, emissions, entry,
+        eval_on_pair, left_alone, shows_right,
     },
     join_chain::{MAX_RELATIONSHIPS, TupleColumn, Tuples, column},
     tuple_expr::{ScalarError, ScalarExpr},
@@ -106,7 +106,7 @@ impl JoinConsumer for WindowConsumer<'_> {
         if self.dim_exprs.len() != self.window.spec().output_names.len() {
             return Err(invalid("Window consumer dimension expressions must match output names"));
         }
-        let forbid_right = matches!(last_mode, None | Some(Mode::Semi | Mode::Anti));
+        let forbid_right = !last_mode.is_some_and(shows_right);
         for expr in self.dim_exprs {
             expr.check().map_err(ScalarError::into_anomaly)?;
             if forbid_right && expr.columns().into_iter().any(|col| col.side == Side::Right) {
@@ -594,7 +594,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                 },
             };
 
-            if matches!(spec.mode, Mode::Inner | Mode::Left) {
+            if shows_right(spec.mode) {
                 emitted_mask |= 1u8 << step_rel;
             }
 
@@ -936,7 +936,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                             }
                             if !st.matched_any
                                 && st.emitted == 0
-                                && matches!(step.mode, Mode::Left | Mode::Anti)
+                                && left_alone(step.mode, false)
                             {
                                 st.pairs.push((st.ordinal, None));
                                 st.progress.run_pairs += 1;
@@ -1027,7 +1027,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                         None => {
                             if !st.matched_any
                                 && st.emitted == 0
-                                && matches!(step.mode, Mode::Left | Mode::Anti)
+                                && left_alone(step.mode, false)
                             {
                                 st.pairs.push((st.ordinal, None));
                                 st.progress.run_pairs += 1;
@@ -1055,7 +1055,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                     let LevelState::TerminalTable(st) = &mut level.state else {
                         return Err(invalid("Run reply mismatched terminal table level"));
                     };
-                    let existence = matches!(step.mode, Mode::Semi | Mode::Anti);
+                    let existence = !shows_right(step.mode);
                     let has_on = step.on_predicate.is_some();
                     let RunReply { rows: partners, next, hold } = reply;
                     let found_len = partners.len();
@@ -1250,7 +1250,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                 let StepPartner::Table(table) = step.partner else {
                     return Err(invalid("IntermediateTable paired with non-table partner"));
                 };
-                let existence = matches!(step.mode, Mode::Semi | Mode::Anti);
+                let existence = !shows_right(step.mode);
                 let has_on = step.on_predicate.is_some();
 
                 loop {
@@ -1499,7 +1499,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                                             break;
                                         }
                                         if !matched_here
-                                            && matches!(step.mode, Mode::Left | Mode::Anti)
+                                            && left_alone(step.mode, false)
                                         {
                                             enumerated += 1;
                                             pairs.push((ord, None));
@@ -1607,7 +1607,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                     levels.pop();
                     return Ok(None);
                 }
-                let existence = matches!(step.mode, Mode::Semi | Mode::Anti);
+                let existence = !shows_right(step.mode);
                 let mut pairs_this_step = 0usize;
 
                 while *next_ordinal < slots && pairs_this_step < SIDE_LIMIT {
@@ -1696,7 +1696,7 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
                 let StepPartner::Table(table) = step.partner else {
                     return Err(invalid("TerminalTable paired with non-table partner"));
                 };
-                let existence = matches!(step.mode, Mode::Semi | Mode::Anti);
+                let existence = !shows_right(step.mode);
                 let has_on = step.on_predicate.is_some();
 
                 loop {
@@ -1917,7 +1917,7 @@ fn fold_terminal_window<K: Ord>(
                         }
                     }
                 }
-                if !matched_any && matches!(mode, Mode::Left | Mode::Anti) {
+                if !matched_any && left_alone(mode, false) {
                     enumerated += 1;
                     if matches!(
                         emit_terminal_pair(
@@ -1984,13 +1984,8 @@ fn fold_terminal_run(
     if left.len() > SIDE_LIMIT || partners.len() > SIDE_LIMIT {
         return Err(invalid("Invalid terminal equality join run"));
     }
-    let unmatched = ended && before == 0 && partners.is_empty();
-    let alone = match mode {
-        Mode::Inner => false,
-        Mode::Left | Mode::Anti => unmatched,
-        Mode::Semi => before == 0 && !partners.is_empty(),
-    };
-    let matched = if matches!(mode, Mode::Inner | Mode::Left) { partners } else { &[] };
+    let alone = alone_on_page(mode, before, partners.len(), ended);
+    let matched = if shows_right(mode) { partners } else { &[] };
     let mut folded = 0usize;
     for &row in left {
         for partner in alone.then_some(None).into_iter().chain(matched.iter().map(Some)) {
@@ -2022,7 +2017,7 @@ fn fold_terminal_run_matched(
         return Err(invalid("Invalid terminal filtered equality join run"));
     }
     let mut folded = 0usize;
-    let existence = matches!(mode, Mode::Semi | Mode::Anti);
+    let existence = !shows_right(mode);
     for (&row, matched) in left.iter().zip(matched) {
         if !(existence && *matched) {
             for partner in partners {
@@ -2062,7 +2057,7 @@ fn fold_terminal_run_matched(
                 }
             }
         }
-        if ended && !*matched && matches!(mode, Mode::Left | Mode::Anti) {
+        if ended && !*matched && left_alone(mode, false) {
             folded += 1;
             if matches!(
                 emit_terminal_pair(final_stage, row, None, consumer, budget)?,

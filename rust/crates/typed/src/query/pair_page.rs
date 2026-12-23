@@ -9,14 +9,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
-#[derive(Clone, Copy)]
-pub enum Mode {
-    Inner,
-    Left,
-    Semi,
-    Anti,
-}
+use super::join_mode::{Mode, left_alone, shows_right};
+#[cfg(verus_keep_ghost)]
+use super::join_mode::{right_shown, stands_alone};
 
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
 #[derive(Clone, Copy)]
@@ -51,12 +46,7 @@ pub(super) struct PairPage {
 verus! {
 
 pub open spec fn emitted(mode: Mode, matches: int) -> int {
-    match mode {
-        Mode::Inner => matches,
-        Mode::Left => if matches == 0 { 1 } else { matches },
-        Mode::Semi => if matches > 0 { 1 } else { 0 },
-        Mode::Anti => if matches == 0 { 1 } else { 0 },
-    }
+    if matches > 0 && right_shown(mode) { matches } else if stands_alone(mode, matches > 0) { 1 } else { 0 }
 }
 
 /// The first pair that a page from `from` on takes of the left slot.
@@ -83,21 +73,8 @@ impl PairPage {
 /// need only whether the run is empty.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == emitted(mode, matches as int)))]
 pub fn emissions(mode: Mode, matches: usize) -> usize {
-    match mode {
-        Mode::Inner => matches,
-        Mode::Left => if matches == 0 { 1 } else { matches },
-        Mode::Semi => if matches > 0 { 1 } else { 0 },
-        Mode::Anti => if matches == 0 { 1 } else { 0 },
-    }
-}
-
-/// Whether a pair of the mode names its right slot. Semi and anti need no more than one match to decide.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (mode is Inner || mode is Left)))]
-pub(super) fn names_right(mode: Mode) -> bool {
-    match mode {
-        Mode::Inner | Mode::Left => true,
-        Mode::Semi | Mode::Anti => false,
-    }
+    let matched = matches > 0;
+    if matched && shows_right(mode) { matches } else if left_alone(mode, matched) { 1 } else { 0 }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

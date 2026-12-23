@@ -966,9 +966,8 @@ impl JoinAccessInputs {
         staged: bool,
         residual: bool,
     ) -> Self {
-        use crate::query::equijoin::Mode;
         Self {
-            rows: matches!(mode, Mode::Inner | Mode::Left),
+            rows: crate::query::equijoin::shows_right(mode),
             per_row: right.disclosure.per_row_admitted,
             unique_point,
             staged,

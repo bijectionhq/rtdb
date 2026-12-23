@@ -4,7 +4,7 @@ use super::{MAX_SEEK_EMPTY_WINDOWS, PrefixChain, ResumeStrategy, RunSplitAnchor,
 use crate::{
     planning::{JOIN_SCRATCH_BYTES, ProbeAccess, ProbeInputs, probe_access},
     query::{
-        equijoin::{Mode, Pair, Receipt, Resume, SIDE_LIMIT, emissions, page, probes},
+        equijoin::{Mode, Pair, Receipt, Resume, SIDE_LIMIT, emissions, page, probes, shows_right},
         join_traversal::{IntermediateFrontier, validate_batch_keys},
     },
 };
@@ -96,7 +96,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
         let resuming = at.run.is_some() || at.split.emitted != 0;
         if left.len() > SIDE_LIMIT || !(1..=SIDE_LIMIT).contains(&limit)
             || (resuming && left.get(at.ordinal).and_then(Option::as_ref).is_none())
-            || (at.split.emitted != 0 && matches!(mode, Mode::Semi | Mode::Anti))
+            || (at.split.emitted != 0 && !shows_right(mode))
         {
             return Err(invalid("Invalid equality traversal"));
         }
@@ -131,7 +131,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
             self.pending = Pending::Done;
             return Ok(Request::Done);
         };
-        let existence = matches!(self.mode, Mode::Semi | Mode::Anti);
+        let existence = !shows_right(self.mode);
         let Some(key) = key.as_ref() else {
             self.pending = Pending::Offer {
                 pairs: vec![Pair { left: start, right: None }; emissions(self.mode, 0)],
@@ -238,7 +238,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
         let n = if count == 0 && self.at.split.emitted > 0 { 0 } else { emissions(self.mode, count) };
         let pairs = (0..n).map(|i| Pair {
             left: self.at.ordinal,
-            right: (count > 0 && matches!(self.mode, Mode::Left | Mode::Inner)).then_some(i),
+            right: (count > 0 && shows_right(self.mode)).then_some(i),
         }).collect();
         self.pending = Pending::Offer { pairs, source: Source::Run { rows, next } };
         Ok(())
@@ -268,7 +268,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
         let end = match (&source, stop) {
             (_, Some(pair)) => pair.left,
             (Source::Batch { resume, .. }, None) => resume.left,
-            (Source::Run { next: Some(_), .. }, None) if matches!(self.mode, Mode::Inner | Mode::Left) => start,
+            (Source::Run { next: Some(_), .. }, None) if shows_right(self.mode) => start,
             (Source::Run { .. } | Source::Null, None) => start + 1,
         };
         let mut seen = (self.at.split.emitted > 0).then_some(start);

@@ -4107,6 +4107,8 @@ verification/verus/write_discipline/laws.rs	write_discipline	verus	keep	r-w1-cor
 verification/verus/write_discipline/proof.rs	-	verus	keep	r-w1-core	WRITE-DISCIPLINE-1: a register loses only what the discipline of its family gives up	design	active
 verification/verus/write_discipline/proof.rs	write_discipline	verus	keep	r-w1-core	WRITE-DISCIPLINE-1: a register loses only what the discipline of its family gives up	design	active
 rust/crates/typed/src/query/pair_page.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
+rust/crates/typed/src/query/join_mode.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
+rust/crates/typed/src/query/join_traversal.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
 rust/crates/typed/src/query/equijoin.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
 rust/crates/typed/src/query.rs	pair_page	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
 verification/verus/pair_page/area.json	-	verus	keep	r-w1-core	READ-PAGE-15: pages of an equality join that follow each other's positions give every pair of the join once and in order	design	active
@@ -4137,6 +4139,7 @@ verification/verus/told_erases/laws.rs	told_erases	verus	keep	r-w7-erase	TOLD-ER
 verification/verus/told_erases/proof.rs	-	verus	keep	r-w7-erase	TOLD-ERASES-1/2/3: a held read learns every recorded erase above its position, or is refused	design	active
 verification/verus/told_erases/proof.rs	told_erases	verus	keep	r-w7-erase	TOLD-ERASES-1/2/3: a held read learns every recorded erase above its position, or is refused	design	active
 rust/crates/typed/src/maintained/joined_page.rs	joined_page	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
+rust/crates/typed/src/query/join_mode.rs	joined_page	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
 rust/crates/typed/src/maintained/fused_top_k.rs	joined_page	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
 rust/crates/typed/src/maintained.rs	joined_page	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active
 verification/verus/joined_page/area.json	-	verus	keep	r-w1-core	READ-PAGE-14: a page of a maintained ranked join is the first pairs of the join, and its count of omitted left rows and its word on more pairs are exact	design	active

@@ -23,14 +23,14 @@ use crate::{
     query::{
         MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, Nearness, Projection, Query, Rank, RankedCursor,
         RankedPage, Shape, SpatialArea, SpatialRowScorer, Staged, VectorServed,
-        equijoin::SIDE_LIMIT,
+        equijoin::{Mode, SIDE_LIMIT, shows_right},
     },
     read::{AdapterOrigin, AdapterRow, Described},
     request_limit::ranked_window,
 };
 
 pub use super::fused_top_k::{
-    DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS, JoinedMode,
+    DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS,
 };
 pub use super::ranked_answer::{RankedEntry, RankedSnapshot};
 use super::{
@@ -354,7 +354,7 @@ pub struct JoinedPartnerSpec {
     /// when `None`, binds a canonical digest of the partner `TableDef`.
     pub right_index: Option<String>,
     /// Join mode (`Inner`, `Left`, `Semi`, `Anti`).
-    pub mode: JoinedMode,
+    pub mode: Mode,
     /// The partner columns an `Inner` or `Left` pair keeps and returns (`All` keeps the
     /// whole row). A narrower projection still fetches the filter, key and order columns
     /// that admission and repair read, and keeps only these. `Semi` and `Anti` keep a marker.
@@ -384,7 +384,7 @@ impl JoinedPartnerSpec {
             left_key_columns,
             right_key_column,
             right_index,
-            mode: JoinedMode::Inner,
+            mode: Mode::Inner,
             project: Projection::All,
             right_order: Vec::new(),
             pair_limit: 0,
@@ -428,10 +428,7 @@ impl JoinedPartnerSpec {
     /// the filter, key and order columns its admission and repair read.
     fn columns(&self) -> RankedColumns {
         let marker = Projection::Columns(BTreeSet::new());
-        let output = match self.mode {
-            JoinedMode::Inner | JoinedMode::Left => &self.project,
-            JoinedMode::Semi | JoinedMode::Anti => &marker,
-        };
+        let output = if shows_right(self.mode) { &self.project } else { &marker };
         let mut columns = RankedColumns::new(output);
         columns.include_filter(&self.predicate);
         if let Projection::Columns(fetch) = &mut columns.fetch {
@@ -3042,11 +3039,10 @@ fn ingest_partner_rows_inner(
                 retained,
             ));
         };
-        let stored = match partner.mode {
-            JoinedMode::Inner | JoinedMode::Left => {
-                PartnerStored::Row(Arc::new(RankedEntry { row: partner.kept(row), origin }))
-            }
-            JoinedMode::Semi | JoinedMode::Anti => PartnerStored::Marker,
+        let stored = if shows_right(partner.mode) {
+            PartnerStored::Row(Arc::new(RankedEntry { row: partner.kept(row), origin }))
+        } else {
+            PartnerStored::Marker
         };
         partners_by_key
             .entry(join_key.clone())
@@ -4105,10 +4101,10 @@ fn partner_seed_entry_bytes(partner: &JoinedPartnerSpec, row: &Row) -> Result<Pa
     }
     let join = partner.right_key_column.borrowed_bytes(row)?;
     let index = sum_bytes(&[ks, ks, join, join, row.id.len() as u64, row.place.len() as u64, 256])?;
-    let payload = match partner.mode {
-        JoinedMode::Inner | JoinedMode::Left =>
-            sum_bytes(&[partner.project.held_bytes(row) as u64, std::mem::size_of::<AdapterOrigin>() as u64, 16])?,
-        JoinedMode::Semi | JoinedMode::Anti => 0,
+    let payload = if shows_right(partner.mode) {
+        sum_bytes(&[partner.project.held_bytes(row) as u64, std::mem::size_of::<AdapterOrigin>() as u64, 16])?
+    } else {
+        0
     };
     Ok(PartnerDemand { index, bucket: sum_bytes(&[join, 64])?, previous: ks, payload })
 }
@@ -4581,12 +4577,13 @@ fn extract_partner_row_batch(
                     let row_key = (after.row.id.clone(), after.row.place.clone());
                     let after_payload = eval_partner_key(partner, &after.row)?.map(|join_key| {
                         let keyset = Keyset::of_page(&partner.right_order, &after.row, true, false);
-                        let stored = match partner.mode {
-                            JoinedMode::Inner | JoinedMode::Left => PartnerStored::Row(Arc::new(RankedEntry {
+                        let stored = if shows_right(partner.mode) {
+                            PartnerStored::Row(Arc::new(RankedEntry {
                                 row: partner.project.copy(&after.row),
                                 origin: after.origin.clone(),
-                            })),
-                            JoinedMode::Semi | JoinedMode::Anti => PartnerStored::Marker,
+                            }))
+                        } else {
+                            PartnerStored::Marker
                         };
                         (join_key, keyset, stored)
                     });
@@ -4830,7 +4827,7 @@ mod tests {
                 left_key_columns: [(table("docs"), JoinKeyColumn::Field("owner".into()))].into(),
                 right_key_column: JoinKeyColumn::Field("key".into()),
                 right_index: Some("by_key".into()),
-                mode: JoinedMode::Semi,
+                mode: Mode::Semi,
                 project: Projection::All,
                 right_order: vec![OrderKey { column: Column::Field("seq".into()), descending: false }],
                 pair_limit: 2,
@@ -4839,7 +4836,7 @@ mod tests {
             },
         };
         let fields = |names: &[&str]| Projection::Columns(names.iter().map(|n| n.to_string()).collect());
-        for mode in [JoinedMode::Semi, JoinedMode::Anti, JoinedMode::Inner, JoinedMode::Left] {
+        for mode in [Mode::Semi, Mode::Anti, Mode::Inner, Mode::Left] {
             let RankedStateSpec::Joined { partner, .. } = &mut spec else { unreachable!() };
             partner.mode = mode;
             let sources = spec.requirements().unwrap();
@@ -4854,7 +4851,7 @@ mod tests {
             assert_eq!(left.output, fields(&["title"]));
             let right = source.partner.as_ref().unwrap();
             match mode {
-                JoinedMode::Semi | JoinedMode::Anti => {
+                Mode::Semi | Mode::Anti => {
                     assert_eq!(right.fetch, fields(&["closed", "key", "seq", "owner"]));
                     assert_eq!(right.retained, fields(&[]));
                     assert_eq!(right.output, fields(&[]));
@@ -4862,7 +4859,7 @@ mod tests {
                         "title", "archived", "vec", "owner", "closed", "key", "seq",
                     ]));
                 }
-                JoinedMode::Inner | JoinedMode::Left => {
+                Mode::Inner | Mode::Left => {
                     assert_eq!(right.fetch, Projection::All);
                     assert_eq!(right.retained, Projection::All);
                     assert_eq!(right.output, Projection::All);
@@ -4872,7 +4869,7 @@ mod tests {
         }
         // A narrowed pair partner keeps and returns its projection, yet still
         // fetches the filter, key and order columns admission and repair read.
-        for mode in [JoinedMode::Inner, JoinedMode::Left] {
+        for mode in [Mode::Inner, Mode::Left] {
             let RankedStateSpec::Joined { partner, .. } = &mut spec else { unreachable!() };
             partner.mode = mode;
             partner.project = fields(&["name"]);
@@ -6149,7 +6146,7 @@ mod tests {
                 name: "merchant".into(), nulls: "null_fields".into(),
             })].into(),
             right_key_column: JoinKeyColumn::Utf8Id,
-            right_index: None, mode: JoinedMode::Inner, project: Projection::All,
+            right_index: None, mode: Mode::Inner, project: Projection::All,
             right_order: vec![OrderKey { column: Column::Id, descending: false }],
             pair_limit: 4, max_partner_fanout_per_key: 1, max_total_partner_rows: 2,
         }
@@ -6348,7 +6345,7 @@ mod tests {
         partner.left_key_columns = [(table("products"), JoinKeyColumn::Utf8Id)].into();
         partner.right_key_column = JoinKeyColumn::Field("reference".into());
         partner.right_order = vec![OrderKey { column: Column::Field("reference".into()), descending: false }];
-        partner.mode = JoinedMode::Semi;
+        partner.mode = Mode::Semi;
         let spec = RankedStateSpec::Joined {
             left: Box::new(RankedStateSpec::Vector {
                 leg: product_vector("products"), limit: 1, lookahead: 1,
@@ -6502,7 +6499,7 @@ mod tests {
             left_key_columns: [(table("chunks"), JoinKeyColumn::Field("head_id".into()))].into(),
             right_key_column: JoinKeyColumn::Field("head_key".into()),
             right_index: Some("by_head_seq".into()),
-            mode: JoinedMode::Inner,
+            mode: Mode::Inner,
             project: Projection::All,
             right_order: right_order.clone(),
             pair_limit: 4,
@@ -6796,7 +6793,7 @@ mod tests {
         let RankedStateSpec::Joined { partner, .. } = &spec else { unreachable!() };
         let full = partner_seed_entry_bytes(partner, &seller).unwrap();
         let mut semi = partner.clone();
-        semi.mode = JoinedMode::Semi;
+        semi.mode = Mode::Semi;
         let marker = partner_seed_entry_bytes(&semi, &seller).unwrap();
         assert_eq!(marker.payload, 0);
         assert!(full.payload > long.len() as u64);
@@ -7002,7 +6999,7 @@ mod tests {
             left_key_columns: [(table("chunks"), JoinKeyColumn::Field("head_id".into()))].into(),
             right_key_column: JoinKeyColumn::Place,
             right_index: None,
-            mode: JoinedMode::Inner,
+            mode: Mode::Inner,
             project: Projection::All,
             right_order: vec![OrderKey { column: Column::Id, descending: false }],
             pair_limit: 4,
@@ -7058,7 +7055,7 @@ mod tests {
             left_key_columns: [(table("chunks"), JoinKeyColumn::Field("head_id".into()))].into(),
             right_key_column: JoinKeyColumn::Field("head_key".to_owned()),
             right_index: None,
-            mode: JoinedMode::Inner,
+            mode: Mode::Inner,
             project: Projection::All,
             right_order: vec![OrderKey { column: Column::Field("seq".into()), descending: false }],
             pair_limit: 4,

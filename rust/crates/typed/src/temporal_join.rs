@@ -5,26 +5,13 @@
 //! writes before constructing the timeline. Never reconstruct it from a
 //! filtered version history. Offsets are local to those inputs, not cursors.
 
-use crate::{model::ValidTime, read::Admission};
+use crate::{model::ValidTime, query::equijoin::{Mode, left_alone, shows_right}, read::Admission};
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 use std::ops::Range;
 
 /// Ordered, disjoint effective slices. Payloads stay with their owner.
 pub struct Timeline {
     spans: Vec<ValidTime>,
-}
-
-/// Which half-open sub-intervals a two-timeline intersection emits.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IntervalJoinMode {
-    /// Non-empty intersections of left and right slices.
-    Inner,
-    /// Matched intersections plus uncovered left gap sub-intervals (`right: None`).
-    Left,
-    /// Covered sub-intervals of left slices (coalescing adjacent right matches, `right: None`).
-    Semi,
-    /// Uncovered gap sub-intervals of left slices (`right: None`).
-    Anti,
 }
 
 /// One half-open interval emitted by [`Timeline::intersect`].
@@ -185,14 +172,14 @@ impl Timeline {
     pub fn intersect<B: Admission>(
         &self,
         right: &Timeline,
-        mode: IntervalJoinMode,
+        mode: Mode,
         budget: &mut B,
     ) -> Result<Vec<AlignedSlice>> {
         let mut out: Vec<AlignedSlice> = Vec::new();
         let mut charged = 0u64;
         let unit = size_of::<AlignedSlice>() as u64;
         let mut emit = |slice: AlignedSlice, budget: &mut B| -> Result<()> {
-            if mode == IntervalJoinMode::Semi
+            if left_alone(mode, true)
                 && let Some(last) = out.last_mut()
                 && last.left == slice.left
                 && last.right.is_none()
@@ -223,7 +210,7 @@ impl Timeline {
                     break;
                 }
                 if right_span.from > cursor {
-                    if matches!(mode, IntervalJoinMode::Left | IntervalJoinMode::Anti) {
+                    if left_alone(mode, false) {
                         emit(
                             AlignedSlice {
                                 valid: ValidTime { from: cursor, to: Some(right_span.from) },
@@ -241,8 +228,8 @@ impl Timeline {
                     (None, Some(b)) => Some(b),
                     (None, None) => None,
                 };
-                if matches!(mode, IntervalJoinMode::Inner | IntervalJoinMode::Left | IntervalJoinMode::Semi) {
-                    let right_idx = (mode != IntervalJoinMode::Semi).then_some(j);
+                if shows_right(mode) || left_alone(mode, true) {
+                    let right_idx = shows_right(mode).then_some(j);
                     emit(
                         AlignedSlice {
                             valid: ValidTime { from: cursor, to: end },
@@ -269,7 +256,7 @@ impl Timeline {
             }
             if !covered_to_open_end
                 && left_span.to.is_none_or(|end| cursor < end)
-                && matches!(mode, IntervalJoinMode::Left | IntervalJoinMode::Anti)
+                && left_alone(mode, false)
             {
                 emit(
                     AlignedSlice {
@@ -357,7 +344,7 @@ mod tests {
         let a = Timeline::new(vec![span(0, 10), span(10, 30)]).unwrap();
         let b = Timeline::new(vec![span(0, 20), span(20, 30)]).unwrap();
         let mut ws = Workspace::default();
-        let inner = a.intersect(&b, IntervalJoinMode::Inner, &mut ws).unwrap();
+        let inner = a.intersect(&b, Mode::Inner, &mut ws).unwrap();
         assert_eq!(inner, vec![
             AlignedSlice { valid: span(0, 10), left: 0, right: Some(0) },
             AlignedSlice { valid: span(10, 20), left: 1, right: Some(0) },
@@ -369,7 +356,7 @@ mod tests {
         let left = Timeline::new(vec![span(0, 30)]).unwrap();
         let right = Timeline::new(vec![span(5, 10), span(10, 15), span(20, 25)]).unwrap();
         let mut ws_left = Workspace::default();
-        assert_eq!(left.intersect(&right, IntervalJoinMode::Left, &mut ws_left).unwrap(), vec![
+        assert_eq!(left.intersect(&right, Mode::Left, &mut ws_left).unwrap(), vec![
             AlignedSlice { valid: span(0, 5), left: 0, right: None },
             AlignedSlice { valid: span(5, 10), left: 0, right: Some(0) },
             AlignedSlice { valid: span(10, 15), left: 0, right: Some(1) },
@@ -378,12 +365,12 @@ mod tests {
             AlignedSlice { valid: span(25, 30), left: 0, right: None },
         ]);
         let mut ws_semi = Workspace::default();
-        assert_eq!(left.intersect(&right, IntervalJoinMode::Semi, &mut ws_semi).unwrap(), vec![
+        assert_eq!(left.intersect(&right, Mode::Semi, &mut ws_semi).unwrap(), vec![
             AlignedSlice { valid: span(5, 15), left: 0, right: None },
             AlignedSlice { valid: span(20, 25), left: 0, right: None },
         ]);
         let mut ws_anti = Workspace::default();
-        assert_eq!(left.intersect(&right, IntervalJoinMode::Anti, &mut ws_anti).unwrap(), vec![
+        assert_eq!(left.intersect(&right, Mode::Anti, &mut ws_anti).unwrap(), vec![
             AlignedSlice { valid: span(0, 5), left: 0, right: None },
             AlignedSlice { valid: span(15, 20), left: 0, right: None },
             AlignedSlice { valid: span(25, 30), left: 0, right: None },
@@ -395,7 +382,7 @@ mod tests {
         let left = Timeline::new(vec![open_span(0)]).unwrap();
         let right = Timeline::new(vec![span(10, 20), open_span(30)]).unwrap();
         let mut ws = Workspace::default();
-        assert_eq!(left.intersect(&right, IntervalJoinMode::Left, &mut ws).unwrap(), vec![
+        assert_eq!(left.intersect(&right, Mode::Left, &mut ws).unwrap(), vec![
             AlignedSlice { valid: span(0, 10), left: 0, right: None },
             AlignedSlice { valid: span(10, 20), left: 0, right: Some(0) },
             AlignedSlice { valid: span(20, 30), left: 0, right: None },
@@ -406,7 +393,7 @@ mod tests {
 
         // One byte short refuses ResourceExhausted and releases all prior slice charges.
         let mut tight = Workspace::new(exact - 1);
-        let err = left.intersect(&right, IntervalJoinMode::Left, &mut tight).unwrap_err();
+        let err = left.intersect(&right, Mode::Left, &mut tight).unwrap_err();
         assert!(err.is(&Kind::Busy(BusyKind::ResourceExhausted)));
         assert_eq!(tight.charged(), 0);
     }

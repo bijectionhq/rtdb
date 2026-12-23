@@ -27,10 +27,12 @@ use std::{
 use crate::{
     filter::Keyset,
     model::{F64, TableName, Value},
-    query::{ComponentRanks, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, fused_order, fusion_score, valid_weights},
+    query::{
+        ComponentRanks, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, equijoin::Mode, fused_order, fusion_score, valid_weights,
+    },
 };
 
-pub use super::joined_page::{JoinedMode, PartnerStored};
+pub use super::joined_page::PartnerStored;
 use super::{
     byte_sums::{sum_bytes, times},
     joined_page::{JoinedPage, Partners, page},
@@ -812,7 +814,7 @@ pub(crate) fn keyset_held_bytes(keyset: &Keyset) -> Result<u64, RefillReason> {
 pub struct MaintainedRankedJoinState<R> {
     right_table: TableName,
     right_version: RankedIndexVersion,
-    mode: JoinedMode,
+    mode: Mode,
     pair_limit: usize,
     max_partner_fanout_per_key: usize,
     max_total_partner_rows: usize,
@@ -830,7 +832,7 @@ impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
     pub fn new_guard_only(
         right_table: TableName,
         right_version: RankedIndexVersion,
-        mode: JoinedMode,
+        mode: Mode,
         pair_limit: usize,
         max_partner_fanout_per_key: usize,
         max_total_partner_rows: usize,
@@ -858,7 +860,7 @@ impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
     pub fn new_repaired(
         right_table: TableName,
         right_version: RankedIndexVersion,
-        mode: JoinedMode,
+        mode: Mode,
         pair_limit: usize,
         max_partner_fanout_per_key: usize,
         max_total_partner_rows: usize,
@@ -908,7 +910,7 @@ impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
 
     pub fn right_version(&self) -> &RankedIndexVersion { &self.right_version }
 
-    pub fn mode(&self) -> JoinedMode { self.mode }
+    pub fn mode(&self) -> Mode { self.mode }
 
     pub fn is_left_complete(&self) -> bool { self.left_complete }
 
@@ -1181,7 +1183,7 @@ impl<T: Clone + PartialEq> MaintainedRankedJoinState<Arc<T>> {
 /// Deterministic joined output calculation by [`page`], matching `rtdb_typed::query::equijoin::page`
 /// and Bijection `ranked_join.rs` (`Inner`, `Left`, `Semi`, `Anti`, `omitted`, `has_more`).
 pub fn compute_joined_pairs<R: Clone>(
-    mode: JoinedMode,
+    mode: Mode,
     pair_limit: usize,
     left_visible_keys: &[Option<Value>],
     partners_by_key: &BTreeMap<Value, BTreeMap<Keyset, PartnerStored<R>>>,
@@ -1652,7 +1654,7 @@ mod tests {
         for (limit, keys) in [(64usize, 1usize), (512, 9)] {
             let visible: Vec<_> = (0..keys).map(|k| Some(Value::Utf8(k.to_string()))).collect();
             let mut state = MaintainedRankedJoinState::new_repaired(
-                docs_table(), version(1, 1), JoinedMode::Inner, 1,
+                docs_table(), version(1, 1), Mode::Inner, 1,
                 DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS,
                 &visible, visible.iter().flatten().cloned().collect(),
                 BTreeMap::new(), BTreeMap::new(),
@@ -1731,7 +1733,7 @@ mod tests {
         let mut inner = MaintainedRankedJoinState::new_repaired(
             partner_table.clone(),
             version(1, 7),
-            JoinedMode::Inner,
+            Mode::Inner,
             2,
             2,
             8,
@@ -1822,7 +1824,7 @@ mod tests {
         let mut semi = MaintainedRankedJoinState::new_repaired(
             partner_table.clone(),
             version(1, 7),
-            JoinedMode::Semi,
+            Mode::Semi,
             4,
             8,
             32,
@@ -1835,7 +1837,7 @@ mod tests {
         let mut anti = MaintainedRankedJoinState::new_repaired(
             partner_table,
             version(1, 7),
-            JoinedMode::Anti,
+            Mode::Anti,
             4,
             8,
             32,

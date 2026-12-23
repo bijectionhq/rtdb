@@ -8,19 +8,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// Equality-join mode supported by bounded maintained ranked joins.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Hash))]
-#[derive(Clone, Copy)]
-pub enum JoinedMode {
-    /// A pair for each partner.
-    Inner,
-    /// A pair for each partner, and the left row alone where it has none.
-    Left,
-    /// The left row alone where it has a partner.
-    Semi,
-    /// The left row alone where it has no partner.
-    Anti,
-}
+use crate::query::join_mode::{Mode, left_alone, shows_right};
+#[cfg(verus_keep_ghost)]
+use crate::query::join_mode::{right_shown, stands_alone};
 
 /// Stored representation of one admitted partner row inside a maintained ranked join.
 /// `Inner` and `Left` retain the partner row payload; `Semi` and `Anti` retain only a
@@ -58,20 +48,16 @@ pub open spec fn row_of<R>(stored: PartnerStored<R>) -> Option<R> {
     match stored { PartnerStored::Row(row) => Some(row), PartnerStored::Marker => None }
 }
 
-/// The pairs that one left row gives. This is the meaning of the four modes.
-pub open spec fn given<R>(mode: JoinedMode, left: int, partners: Seq<PartnerStored<R>>) -> Seq<(int, Option<R>)> {
+/// The pairs that one left row gives.
+pub open spec fn given<R>(mode: Mode, left: int, partners: Seq<PartnerStored<R>>) -> Seq<(int, Option<R>)> {
     let alone = seq![(left, None::<R>)];
     let each = Seq::new(partners.len(), |i: int| (left, row_of(partners[i])));
-    match mode {
-        JoinedMode::Inner => each,
-        JoinedMode::Left => if partners.len() == 0 { alone } else { each },
-        JoinedMode::Semi => if partners.len() == 0 { Seq::empty() } else { alone },
-        JoinedMode::Anti => if partners.len() == 0 { alone } else { Seq::empty() },
-    }
+    let matched = partners.len() > 0;
+    if matched && right_shown(mode) { each } else if stands_alone(mode, matched) { alone } else { Seq::empty() }
 }
 
 /// The whole join.
-pub open spec fn joined<R>(mode: JoinedMode, lefts: Seq<Seq<PartnerStored<R>>>) -> Seq<(int, Option<R>)>
+pub open spec fn joined<R>(mode: Mode, lefts: Seq<Seq<PartnerStored<R>>>) -> Seq<(int, Option<R>)>
     decreases lefts.len(),
 {
     if lefts.len() == 0 {
@@ -82,7 +68,7 @@ pub open spec fn joined<R>(mode: JoinedMode, lefts: Seq<Seq<PartnerStored<R>>>) 
 }
 
 /// How many left rows give no pair.
-pub open spec fn unpaired<R>(mode: JoinedMode, lefts: Seq<Seq<PartnerStored<R>>>) -> nat
+pub open spec fn unpaired<R>(mode: Mode, lefts: Seq<Seq<PartnerStored<R>>>) -> nat
     decreases lefts.len(),
 {
     if lefts.len() == 0 {
@@ -97,14 +83,14 @@ pub open spec fn shown<R>(pairs: Seq<(usize, Option<&R>)>) -> Seq<(int, Option<R
 }
 
 /// `end` is the left row whose pairs do not all fit, or the number of left rows where every pair fits.
-pub open spec fn ends<R>(mode: JoinedMode, limit: int, lefts: Seq<Seq<PartnerStored<R>>>, end: int) -> bool {
+pub open spec fn ends<R>(mode: Mode, limit: int, lefts: Seq<Seq<PartnerStored<R>>>, end: int) -> bool {
     &&& 0 <= end <= lefts.len()
     &&& joined(mode, lefts.take(end)).len() <= limit
     &&& end < lefts.len() ==> joined(mode, lefts.take(end + 1)).len() > limit
 }
 
 /// The join of the first left rows is where the whole join starts.
-pub proof fn a_join_grows_at_its_end<R>(mode: JoinedMode, lefts: Seq<Seq<PartnerStored<R>>>, n: int)
+pub proof fn a_join_grows_at_its_end<R>(mode: Mode, lefts: Seq<Seq<PartnerStored<R>>>, n: int)
     requires 0 <= n <= lefts.len(),
     ensures
         joined(mode, lefts.take(n)).len() <= joined(mode, lefts).len(),
@@ -123,7 +109,7 @@ pub proof fn a_join_grows_at_its_end<R>(mode: JoinedMode, lefts: Seq<Seq<Partner
     }
 }
 
-proof fn one_more_left<R>(mode: JoinedMode, lefts: Seq<Seq<PartnerStored<R>>>, n: int)
+proof fn one_more_left<R>(mode: Mode, lefts: Seq<Seq<PartnerStored<R>>>, n: int)
     requires 0 <= n < lefts.len(),
     ensures
         joined(mode, lefts.take(n + 1)) == joined(mode, lefts.take(n)) + given(mode, n, lefts[n]),
@@ -135,7 +121,7 @@ proof fn one_more_left<R>(mode: JoinedMode, lefts: Seq<Seq<PartnerStored<R>>>, n
 }
 
 /// A page that is full at the left row `n`, whose pairs do not all fit, is the start of the whole join.
-proof fn a_full_page<R>(mode: JoinedMode, lefts: Seq<Seq<PartnerStored<R>>>, n: int, page: Seq<(int, Option<R>)>)
+proof fn a_full_page<R>(mode: Mode, lefts: Seq<Seq<PartnerStored<R>>>, n: int, page: Seq<(int, Option<R>)>)
     requires
         0 <= n < lefts.len(),
         joined(mode, lefts.take(n)).len() <= page.len() < joined(mode, lefts.take(n + 1)).len(),
@@ -175,29 +161,6 @@ pub(super) trait Partners<R>: Partnered<R> {
     fn first(&self, left: usize, most: usize) -> (Vec<&PartnerStored<R>>, bool);
 }
 
-/// Whether a left row gives itself alone, where its partners give no pair of their own.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match mode {
-    JoinedMode::Inner => false,
-    JoinedMode::Left => !matched,
-    JoinedMode::Semi => matched,
-    JoinedMode::Anti => !matched,
-}))]
-fn alone(mode: JoinedMode, matched: bool) -> bool {
-    match mode {
-        JoinedMode::Inner => false,
-        JoinedMode::Left | JoinedMode::Anti => !matched,
-        JoinedMode::Semi => matched,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (mode is Inner || mode is Left)))]
-fn shows_partners(mode: JoinedMode) -> bool {
-    match mode {
-        JoinedMode::Inner | JoinedMode::Left => true,
-        JoinedMode::Semi | JoinedMode::Anti => false,
-    }
-}
-
 /// The first `limit` pairs of the join. There is none where the limit is zero, or where a pair of the page needs a partner that
 /// is stored without its row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -212,7 +175,7 @@ fn shows_partners(mode: JoinedMode) -> bool {
                 && page.omitted == unpaired(mode, lefts.take(end))
         },
 ))]
-pub(super) fn page<R, P: Partners<R>>(mode: JoinedMode, limit: usize, partners: &P) -> Option<JoinedPage<'_, R>> {
+pub(super) fn page<R, P: Partners<R>>(mode: Mode, limit: usize, partners: &P) -> Option<JoinedPage<'_, R>> {
     if limit == 0 {
         return None;
     }
@@ -243,7 +206,7 @@ pub(super) fn page<R, P: Partners<R>>(mode: JoinedMode, limit: usize, partners: 
         }
         #[cfg(verus_keep_ghost)]
         proof! { one_more_left(mode, all, left as int); }
-        if matched && shows_partners(mode) {
+        if matched && shows_right(mode) {
             let (found, more) = partners.first(left, limit - pairs.len());
             let mut at: usize = 0;
             #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -280,7 +243,7 @@ pub(super) fn page<R, P: Partners<R>>(mode: JoinedMode, limit: usize, partners: 
             }
             #[cfg(verus_keep_ghost)]
             proof! { assert(gives.take(at as int) =~= gives); }
-        } else if alone(mode, matched) {
+        } else if left_alone(mode, matched) {
             if pairs.len() == limit {
                 #[cfg(verus_keep_ghost)]
                 proof! {

@@ -2,7 +2,7 @@
 
 use vstd::prelude::*;
 
-use crate::pair_page::{Mode, emitted, end_of};
+use crate::{join_mode::{Mode, alone_here, stands_alone}, pair_page::{emitted, end_of}};
 
 verus! {
 
@@ -83,6 +83,39 @@ pub proof fn the_modes_share_the_left_slots(matches: int)
         emitted(Mode::Semi, matches) + emitted(Mode::Anti, matches) == 1,
         emitted(Mode::Left, matches) == emitted(Mode::Inner, matches) + emitted(Mode::Anti, matches),
 {
+}
+
+/// How many pages of one run give its left row alone. `before` matches lie on the pages before these.
+pub open spec fn alone_pages(mode: Mode, before: nat, pages: Seq<nat>) -> nat
+    decreases pages.len(),
+{
+    if pages.len() == 0 {
+        0
+    } else {
+        alone_pages(mode, before + pages[0], pages.drop_first())
+            + if alone_here(mode, before as int, pages[0] as int, pages.len() == 1) { 1nat } else { 0 }
+    }
+}
+
+pub open spec fn matches_of(pages: Seq<nat>) -> nat
+    decreases pages.len(),
+{
+    if pages.len() == 0 { 0 } else { pages[0] + matches_of(pages.drop_first()) }
+}
+
+/// However a run is cut into pages, they give its left row alone once where the mode does, and never where it does not.
+pub proof fn a_run_stands_alone_once(mode: Mode, before: nat, pages: Seq<nat>)
+    requires pages.len() > 0,
+    ensures alone_pages(mode, before, pages) == if before == 0 && stands_alone(mode, matches_of(pages) > 0) { 1nat } else { 0 },
+    decreases pages.len(),
+{
+    let rest = pages.drop_first();
+    if rest.len() > 0 {
+        a_run_stands_alone_once(mode, before + pages[0], rest);
+    } else {
+        assert(alone_pages(mode, before + pages[0], rest) == 0);
+        assert(matches_of(rest) == 0);
+    }
 }
 
 }

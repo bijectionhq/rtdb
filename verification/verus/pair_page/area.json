@@ -1,39 +1,26 @@
 {
-  "summary": "Pages of an equality join that follow each other's positions give every pair of the join once and in order. A page ends at its limit with the position of the next pair, and a position that names no such pair is stale. How many pairs a left slot gives depends on the mode and on its matches only.",
+  "summary": "Pages of an equality join that follow each other's positions give every pair of the join once and in order. A page ends at its limit with the position of the next pair, and a position that names no such pair is stale. How many pairs a left slot gives depends on the mode and on its matches only. One table of the join modes says whether a match gives a pair and whether a left row stands alone, and a run cut into pages gives its left row alone at most once.",
   "caller_sources": [
     "rust/crates/typed/src/query/equijoin.rs",
-    "rust/crates/typed/src/query.rs"
+    "rust/crates/typed/src/query.rs",
+    "rust/crates/typed/src/query/join_traversal.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
     "proof::pair_page::emissions": "rust/crates/typed/src/query/pair_page.rs",
-    "proof::pair_page::names_right": "rust/crates/typed/src/query/pair_page.rs",
     "proof::pair_page::PairPage::starting": "rust/crates/typed/src/query/pair_page.rs",
     "proof::pair_page::PairPage::skipped": "rust/crates/typed/src/query/pair_page.rs",
     "proof::pair_page::PairPage::take": "rust/crates/typed/src/query/pair_page.rs",
     "proof::laws::a_page_loses_no_pair": "verification/verus/pair_page/laws.rs",
-    "proof::laws::the_modes_share_the_left_slots": "verification/verus/pair_page/laws.rs"
+    "proof::laws::the_modes_share_the_left_slots": "verification/verus/pair_page/laws.rs",
+    "proof::join_mode::shows_right": "rust/crates/typed/src/query/join_mode.rs",
+    "proof::join_mode::left_alone": "rust/crates/typed/src/query/join_mode.rs",
+    "proof::join_mode::alone_on_page": "rust/crates/typed/src/query/join_mode.rs",
+    "proof::laws::a_run_stands_alone_once": "verification/verus/pair_page/laws.rs"
   },
   "controls": {
-    "a_left_row_without_a_match_is_lost": {
-      "defect": "A left join gives nothing for a left slot without a match.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/query/pair_page.rs",
-          "find": "        Mode::Left => if matches == 0 { 1 } else { matches },\n        Mode::Semi => if matches > 0 { 1 } else { 0 },\n        Mode::Anti => if matches == 0 { 1 } else { 0 },\n    }\n}\n\n/// Whether",
-          "replace": "        Mode::Left => matches,\n        Mode::Semi => if matches > 0 { 1 } else { 0 },\n        Mode::Anti => if matches == 0 { 1 } else { 0 },\n    }\n}\n\n/// Whether"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/query/pair_page.rs",
-          "function": "emissions",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_page_starts_a_slot_again": {
       "defect": "A page gives the pairs of its first left slot again.",
       "mutate": [
@@ -98,6 +85,108 @@
         {
           "file": "rust/crates/typed/src/query/pair_page.rs",
           "function": "starting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_left_row_without_a_match_is_lost": {
+      "defect": "A left join gives nothing for a left slot without a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "find": "        Mode::Left | Mode::Anti => !matched,\n        Mode::Semi => matched,",
+          "replace": "        Mode::Anti => !matched,\n        Mode::Left | Mode::Semi => matched,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "function": "left_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_anti_join_keeps_matched_rows": {
+      "defect": "An anti join gives the left rows that have a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "find": "        Mode::Left | Mode::Anti => !matched,\n        Mode::Semi => matched,",
+          "replace": "        Mode::Left => !matched,\n        Mode::Semi | Mode::Anti => matched,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "function": "left_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_semi_join_shows_matches": {
+      "defect": "A semi join gives a pair for each match.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "find": "        Mode::Inner | Mode::Left => true,\n        Mode::Semi | Mode::Anti => false,",
+          "replace": "        Mode::Inner | Mode::Left | Mode::Semi => true,\n        Mode::Anti => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "function": "shows_right",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_semi_join_counts_every_match": {
+      "defect": "Count a pair for each match whatever the mode.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "find": "if matched && shows_right(mode) { matches }",
+          "replace": "if matched { matches }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/pair_page.rs",
+          "function": "emissions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_left_row_stands_alone_before_its_run_ends": {
+      "defect": "Decide that a left row has no match before the run ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "find": "        ended && left_alone(mode, false)",
+          "replace": "        left_alone(mode, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "function": "alone_on_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_semi_row_is_given_on_every_page": {
+      "defect": "Give a semi row again on a later page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "find": "    if before > 0 {\n        false",
+          "replace": "    if before > 0 {\n        left_alone(mode, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/join_mode.rs",
+          "function": "alone_on_page",
           "category": "postcondition not satisfied"
         }
       ]

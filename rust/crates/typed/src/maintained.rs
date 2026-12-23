@@ -30,7 +30,7 @@ use rtdb_value::exact_sum::{ExactSum, LinearSum, Total, decimal_mean};
 pub use counts::Refusal;
 pub use fused_top_k::{
     ComputedJoinOutput, DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS,
-    FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep, JoinedMode,
+    FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep,
     JoinedPartnerChange, JoinedPartnerRowChange, MaintainedExactFusedTopK,
     MaintainedRankedJoinGuard, MaintainedRankedJoinState, PartnerGuardStep, PartnerRepairStep,
     PartnerStored, compute_joined_pairs,
