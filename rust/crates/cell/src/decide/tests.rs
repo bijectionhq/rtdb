@@ -456,7 +456,7 @@ fn only_keepers_that_gave_nothing_let_the_replaced_segment_be_judged() {
         rtdb_log::errors::REFUSED_BUSY, rtdb_log::errors::HEAD_MOVED, rtdb_writer::errors::LOSS_BOUNDARY_PENDING,
         rtdb_writer::errors::LOSS_BOUNDARY_AMBIGUOUS, rtdb_writer::errors::ROOT_OVERTAKEN,
     ] {
-        assert!(!failed(code), "{}", code.name);
+        assert!(!failed(code.clone()), "{}", code.name);
     }
     for refusal in [
         Refusal::StorageDenied { operation: logkeeper_contract::ObjectOperation::Get, object: "keys/a".into() }, Refusal::NotInScope, Refusal::KeyUnavailable,
