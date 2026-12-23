@@ -1,5 +1,5 @@
 {
-  "summary": "The writer's turns: it listens only by the gates of a plan made after its last turn, what waits from an earlier turn is dispatched before any source is heard, and a blocking cut or a cut under pressure admits no submission. A writer that takes no submission hears the end of its cut. The order of the sources is checked over the exported states in `verification/tla/Turns`.",
+  "summary": "The writer's turns: it listens only by the gates of a plan made after its last turn, what waits from an earlier turn is dispatched before any source is heard, and a blocking cut or a cut under pressure admits no submission. A writer that takes no submission hears the end of its cut. A waiting control goes before a submission. The order of the other sources is checked over the exported states in `verification/tla/Turns`.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/effects/src/actor.rs"
@@ -17,7 +17,8 @@
     "proof::turns::Turns::posture": "rust/crates/writer/src/pipeline/writer/turns.rs",
     "proof::turns::Turns::rank": "rust/crates/writer/src/pipeline/writer/turns.rs",
     "proof::laws::a_writer_that_takes_nothing_hears_its_cut": "verification/verus/writer_turns/laws.rs",
-    "proof::turns::CutBar::of": "rust/crates/writer/src/pipeline/writer/turns.rs"
+    "proof::turns::CutBar::of": "rust/crates/writer/src/pipeline/writer/turns.rs",
+    "proof::laws::a_waiting_control_goes_before_a_submission": "verification/verus/writer_turns/laws.rs"
   },
   "controls": {
     "pressure_admits_writes": {
@@ -101,6 +102,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
           "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_control_waits_behind_the_queue": {
+      "defect": "A ready submission is heard before a waiting shutdown or handover.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "find": "WriterSource::Controls => (true, 5),",
+          "replace": "WriterSource::Controls => (true, 7),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/turns.rs",
+          "function": "rank",
           "category": "postcondition not satisfied"
         }
       ]

@@ -4,6 +4,9 @@
 //! listens it plans: it reads what is due and when, and whether the flush cut and the unpublished bytes leave room for a
 //! submission ([`Gates`]). What an earlier turn left queued goes before every source.
 //!
+//! A waiting control goes before a ready submission. A submission can end without a look at the controls, so behind an endless
+//! queue of them a shutdown or a handover would never be heard (`verification/tla/Handover`).
+//!
 //! A cut that blocks intake is itself a source, so the writer that hears no submission always hears the cut's end.
 //!
 //! `verification/verus/writer_turns` proves the step, and `verification/tla/Turns` checks its liveness.
@@ -76,8 +79,8 @@ pub(super) enum WriterSource {
     Relief,
     /// A due page of seeding, at most one in a while.
     SeedTurn,
-    Input,
     Controls,
+    Input,
     /// The end of a step of the cut in flight.
     Cut,
     Ship,
@@ -213,6 +216,8 @@ impl ExclusiveCore for Turns {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Some == (*self matches Turns::Listening(gates) && gates.hears(source)),
         out matches Some(place) ==> place <= 14,
+        source is Controls ==> (out matches Some(place) ==> place == 5),
+        source is Input ==> (out matches Some(place) ==> place == 6),
     ))]
     fn rank(&self, source: WriterSource) -> Option<u8> {
         let Self::Listening(gates) = self else { return None };
@@ -226,8 +231,8 @@ impl ExclusiveCore for Turns {
             WriterSource::Relief => (idle, 3),
             // One page per turn ahead of fresh writes, so a busy writer still finishes a bound's seeding.
             WriterSource::SeedTurn => (gates.seed_due && !gates.pressure, 4),
-            WriterSource::Input => (gates.admit(), 5),
-            WriterSource::Controls => (true, 6),
+            WriterSource::Controls => (true, 5),
+            WriterSource::Input => (gates.admit(), 6),
             WriterSource::Cut => (!idle, 7),
             WriterSource::Ship => (true, 8),
             WriterSource::Shipped => (true, 9),

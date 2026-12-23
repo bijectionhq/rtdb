@@ -170,7 +170,7 @@ enum Submission {
     },
 }
 
-/// Has its own channel, so it does not wait behind the queue. Between bursts a ready submission is heard first
+/// Has its own channel, so it does not wait behind the queue. Between submissions it is heard before a ready one
 /// (`Turns::rank`). A burst takes no further submission once a control waits, and hears the control while it waits for the log.
 enum Control {
     Shutdown(leave::Leaving, Reply<()>),

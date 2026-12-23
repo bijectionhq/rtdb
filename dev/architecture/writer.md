@@ -141,7 +141,8 @@ Catalog contents, sketch pages and time floors stay with the chosen histories.
 The writer actor owns the submission queue and the single logged cut.
 `writer/turns.rs` decides what it does next, and `Writer::run` runs that decision on `drive_exclusive`: plan, hear one source, do one turn, plan again.
 The plan reads whether the cut and the unpublished bytes leave room for a submission, and the order of the sources is `Turns::rank`.
-A control has its own channel: a ready submission is heard before it, and the burst of that submission takes no more once the control waits.
+A control has its own channel and is heard before a ready submission, so an endless queue cannot keep a shutdown or a handover from the writer.
+A burst that runs takes no more submissions once a control waits, and its intake is finite in any case.
 A caller reserves a queue slot before it prepares speculative reads.
 The initial prefetch and its refresh share a child budget limited to half the parent so speculation alone cannot exhaust publication memory.
 The catalog checks actual reservations, including growth during decision and transfer to staged state.
