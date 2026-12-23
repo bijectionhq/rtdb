@@ -28,8 +28,9 @@ pub const EXPIRY_SWEEP: Code = Code::new("rtdb.writer/expiry-sweep", Kind::Fault
 /// the same request is decided once the erase is published. The writer goes on trying by itself. A seat without a writer refuses
 /// its head by the same code.
 pub const ERASE_UNFINISHED: Code = Code::new("rtdb/erase-unfinished", Kind::Busy(BusyKind::ErasurePending));
-/// A read of a fork family member that has not yet resolved an erase by unit its family's root issued, and has no
-/// writer to resolve it: retried once its writer resolves.
+/// A fork family member has not yet resolved an erase by unit that its family's root issued. A write or a flush that met a failed
+/// attempt is refused with the code of the cause, and nothing of it applied. A read without a writer to resolve the erase is
+/// retried once its writer resolves.
 pub const FAMILY_ERASE_UNRESOLVED: Code = Code::new("rtdb.multi/family-erase-unresolved", Kind::Busy(BusyKind::Busy));
 pub const FENCED: Code = Code::new(rtdb_value::error::ADAPTER_FENCED, Kind::Conflict(ConflictKind::Fenced));
 /// A recovery export names a cut below the database's first root of its own: retried after its first flush.

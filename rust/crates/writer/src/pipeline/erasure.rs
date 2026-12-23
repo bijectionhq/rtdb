@@ -241,7 +241,20 @@ impl ErasureWork<'_> {
         }) {
             return Ok(());
         }
-        Box::pin(self.hold_family_closure_slow()).await
+        let resolved = Box::pin(self.hold_family_closure_slow()).await;
+        resolved.map_err(|error| self.stopped_by_family_erase(error))
+    }
+
+    /// What a caller is told when an attempt to resolve a family erase failed with `cause`. It names the cause by its code
+    /// alone, because its text can tell of rows that the caller may not see. The incident has the whole of it.
+    /// A writer that lost its log says that, and a write in flight is no failure, so both stay as they are.
+    fn stopped_by_family_erase(&self, cause: Anomaly) -> Anomaly {
+        let unresolved = self.database.erasure_reader.reading().is_some_and(|read| read.erasures().has_unresolved());
+        if !unresolved || cause.code == crate::errors::FLUSH_UNSETTLED || self.database.authority().is_err() { return cause; }
+        let refused = Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED, format!(
+            "Nothing was decided. An erase of the fork family has to take effect in this database before anything else, and the last \
+            attempt failed with {}. The writer tries again by itself. Repeat the request", cause.code));
+        if cause.prior_use_unknown() { refused.with_prior_use_unknown() } else { refused }
     }
 
     /// Publishes the erase of the own log that the masks of the next decision lack, or refuses the decision. It asks the state on

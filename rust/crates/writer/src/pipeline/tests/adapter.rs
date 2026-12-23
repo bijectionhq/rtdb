@@ -8106,7 +8106,9 @@ async fn a_fork_that_cannot_name_the_first_row_of_an_erase_tells_the_operator_un
     let told = || cell.incidents.count(crate::incidents::ERASE_PARTS_STALLED_TOTAL);
     for attempt in 1..=2 {
         cell.faults.fail_next_write("/erase-ledger/");
-        assert!(fork.erasure_work().hold_family_closure().await.is_err(), "{attempt}");
+        let refused = fork.erasure_work().hold_family_closure().await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::FAMILY_ERASE_UNRESOLVED, "{attempt}: a caller learns what stops its write");
+        assert!(refused.message.as_deref().is_some_and(|told| told.contains("failed with")), "{attempt}: {refused}");
         assert!(fork.erasure_reader.reading().unwrap().erasures().has_unresolved());
         assert_eq!(told(), attempt);
         assert!(due.has(CHILD, &DueKey::HeldCopies), "{attempt}: the next attempt is owed");

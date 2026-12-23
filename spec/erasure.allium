@@ -591,6 +591,7 @@ rule MemberResolvesFamilyEraseInOrder {
     -- A maintenance pass over an awake member records the inherited mask before it flushes, so a member that never parks reflects each erase of its ancestors within one pass of its next write.
     -- For a quiet member the visit of the erase asks for that pass, or wakes a parked one, within 13 hours, and a failed visit comes again until the member's newest root shows the erase.
     -- A burst that meets the erase while its earlier writes are in flight refuses the new group Busy, and the resolution takes its position once those writes landed.
+    -- A write or flush that meets a failed attempt is refused as family-erase-unresolved with the code of the cause and nothing more, because the text of the cause can tell of rows. The incident has the whole cause.
     -- Until then the writer takes no further group, so the resolution waits for at most the writes that were in flight when it was met. The drained writer resolves it without waiting for another write or a flush.
     when: FamilyEraseResolved(member)
     requires: member.unresolved_family_erase
