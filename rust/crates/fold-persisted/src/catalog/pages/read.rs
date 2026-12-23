@@ -237,7 +237,7 @@ impl PageCache {
     /// A cache whose transient reads are funded from `reads`, the writer's budget, so that a cache sized at nothing
     /// still folds an event that reads one.
     pub fn funding_reads_from(share: Arc<MemoryBudget>, reads: Arc<MemoryBudget>) -> Arc<Self> {
-        Self::fetching_sketches(share, reads, std::num::NonZeroUsize::new(DEFAULT_SKETCH_FETCHES).expect("the default is not zero"))
+        Self::fetching_sketches(share, reads, std::num::NonZeroUsize::MIN.saturating_add(DEFAULT_SKETCH_FETCHES - 1))
     }
 
     /// A cache whose installs fetch up to `sketch_fetches` sketch pages at once.

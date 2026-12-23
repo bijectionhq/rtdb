@@ -22,8 +22,7 @@ pub struct TrustRevocations(Arc<[TerminalPrincipalRevocation]>);
 
 impl TrustRevocations {
     pub fn new(rows: Vec<TerminalPrincipalRevocation>) -> Result<Option<Self>> {
-        if rows.windows(2).any(|pair| pair[0].cell() != pair[1].cell()
-            || pair[0].principal() >= pair[1].principal()) {
+        if !rows.is_sorted_by(|left, right| left.cell() == right.cell() && left.principal() < right.principal()) {
             return Err(invalid());
         }
         Ok((!rows.is_empty()).then_some(Self(rows.into())))

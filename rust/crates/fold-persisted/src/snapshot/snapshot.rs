@@ -711,8 +711,7 @@ impl Snapshot {
         let mut next = self.clone();
         if staged.is_empty() { return Ok(next); }
         next.mutate_visible(|visible| {
-            if staged.len() == 1 {
-                let write = &staged[0];
+            if let [write] = staged {
                 if write.predecessor() != visible.basis {
                     return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "Staged overlay does not follow the snapshot basis"));
                 }

@@ -39,6 +39,7 @@ pub(super) struct TableBody {
 
 impl TableBody {
     /// Share the previous index and visit only changed live entries, including backfills.
+    #[allow(clippy::expect_used, reason = "The index counts every object name of each live descriptor, and only a descriptor of the previous body is removed.")]
     pub(super) fn indexed(
         cat: TableCat, leaves: OrdMap<Vec<u8>, PageRef>, masks: OrdMap<Vec<u8>, PageRef>, previous: Option<&Self>,
     ) -> Self {
@@ -92,10 +93,10 @@ impl PartialEq for TableSlot {
     }
 }
 
-enum ResidentTable {
+enum ResidentTable<'a> {
     Absent,
     Hit(Arc<TableBody>),
-    Miss,
+    Miss(&'a TableSlot),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -185,7 +186,7 @@ impl TopTables {
         self.clear_prepared();
         let resident: Vec<_> = self.slots.iter().filter(|(_, slot)| slot.body.is_some()).map(|(table, _)| table.clone()).collect();
         for table in resident {
-            self.slots.get_mut(&table).expect("a resident table belongs to this image").body = None;
+            if let Some(slot) = self.slots.get_mut(&table) { slot.body = None; }
         }
     }
 
@@ -218,7 +219,8 @@ impl TopTables {
             .map(|(table, _)| table.clone())
             .collect();
         for table in tables {
-            let slot = self.slots.get_mut(&table).expect("table exists in slots");
+            let slot = self.slots.get_mut(&table)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::DELTA, "A changed table has no slot"))?;
             let body = slot.body.as_ref().ok_or_else(|| {
                 Anomaly::from_code(crate::errors::DELTA, "A changed table's leaves are not resident")
             })?;
@@ -253,7 +255,7 @@ impl TopTables {
         Ok(())
     }
 
-    fn lookup_resident(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> ResidentTable {
+    fn lookup_resident(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> ResidentTable<'_> {
         let Some(slot) = self.slots.get(table) else { return ResidentTable::Absent; };
         if let Some(body) = slot.body.as_ref().or_else(|| self.prepared.get(table)) { return ResidentTable::Hit(Arc::clone(body)); }
         match cache.table(&store.cache_key(slot.page)).filter(|body| {
@@ -261,7 +263,7 @@ impl TopTables {
                 && body.masks.iter().map(|(prefix, page)| (prefix, page.edge())).eq(slot.masks.iter().map(|(prefix, page)| (prefix, *page)))
         }) {
             Some(body) => ResidentTable::Hit(body),
-            None => ResidentTable::Miss,
+            None => ResidentTable::Miss(slot),
         }
     }
 
@@ -269,7 +271,7 @@ impl TopTables {
         match self.lookup_resident(table, store, cache) {
             ResidentTable::Absent => Ok(None),
             ResidentTable::Hit(body) => Ok(Some(body)),
-            ResidentTable::Miss => Err(CatalogRefusal(BoundedCatalogDecision::NotResident(table.clone()))),
+            ResidentTable::Miss(_) => Err(CatalogRefusal(BoundedCatalogDecision::NotResident(table.clone()))),
         }
     }
 
@@ -300,7 +302,7 @@ impl TopTables {
     ) -> PageAllocation<()> {
         let previous = match self.lookup_resident(table, store, cache) {
             ResidentTable::Hit(body) => Some(body),
-            ResidentTable::Absent | ResidentTable::Miss => None,
+            ResidentTable::Absent | ResidentTable::Miss(_) => None,
         };
         let mut leaves = OrdMap::new();
         let mut masks = OrdMap::new();
@@ -462,7 +464,7 @@ impl BoundedCatalog {
         if let Some(slot) = self.tables.get(table) && slot.body.is_none() {
             let body = match self.tables.lookup_resident(table, &self.store, &self.cache) {
                 ResidentTable::Hit(body) => body,
-                ResidentTable::Absent | ResidentTable::Miss => {
+                ResidentTable::Absent | ResidentTable::Miss(_) => {
                     let held = pages.body.as_ref()?;
                     if held.key != self.store.cache_key(slot.page)
                         || held.masked != slot.scalars.masked || held.masks != slot.masks
@@ -496,7 +498,7 @@ impl BoundedCatalog {
         match self.tables.lookup_resident(table, &self.store, &self.cache) {
             ResidentTable::Absent => Ok(None),
             ResidentTable::Hit(body) => Ok(Some(body)),
-            ResidentTable::Miss => self.store.load_table(table, &self.tables.slots[table], &self.cache).await.map(Some),
+            ResidentTable::Miss(slot) => self.store.load_table(table, slot, &self.cache).await.map(Some),
         }
     }
 
@@ -547,12 +549,8 @@ impl BoundedCatalog {
     /// Loads the table's leaf pages into the cache if absent; the TrieCatalog view for scans and point reads.
     pub async fn tries(&self, table: &TableRef) -> Result<Arc<TableTries>> {
         let Some(slot) = self.tables.get(table) else { return Ok(Arc::new(TableTries::of(table, None, None, self.root.database_id))); };
-        let body = match self.tables.lookup_resident(table, &self.store, &self.cache) {
-            ResidentTable::Hit(body) => body,
-            ResidentTable::Miss => self.store.load_table(table, slot, &self.cache).await?,
-            ResidentTable::Absent => unreachable!("table slot was just found"),
-        };
-        Ok(Arc::new(TableTries::of(table, Some(body.as_ref()), slot.scalars.last_erase, self.root.database_id).follow(self.successors.as_ref()).await?))
+        let body = self.load_resident(table).await?;
+        Ok(Arc::new(TableTries::of(table, body.as_deref(), slot.scalars.last_erase, self.root.database_id).follow(self.successors.as_ref()).await?))
     }
 
     /// Whether `decide` and `step` can fold an event of `table` without loading its leaves first.

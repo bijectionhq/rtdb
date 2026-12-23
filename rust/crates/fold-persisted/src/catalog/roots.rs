@@ -102,6 +102,7 @@ fn install_refused(detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::INSTALL_REFUSED, format!("The published root cannot be installed: {detail}"))
 }
 
+#[allow(clippy::expect_used, reason = "The families are a fixed list with distinct names, so none is refused as a duplicate.")]
 pub fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     let mut inventory = rtdb_history::admission::SchemaInventory::default();
     inventory.add_lazy::<crate::history::ReservationSnapshot>().expect("unique schema family");

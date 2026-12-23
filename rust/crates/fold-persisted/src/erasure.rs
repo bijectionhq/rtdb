@@ -89,8 +89,9 @@ pub fn mask_page_for_compaction(
     Ok(true)
 }
 
+#[allow(clippy::unreachable, reason = "`event_mask` opens units only for a put, with its one attachment column, or a delete. A guess here would show or lose a row.")]
 pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event: &StoredEvent) -> EventMask {
-    event_mask::<std::convert::Infallible>(masks, table, event.header(), |columns| {
+    let Ok(mask) = event_mask::<std::convert::Infallible>(masks, table, event.header(), |columns| {
         let cells = match &event.operation {
             StoredOperation::Put(cells) => cells,
             StoredOperation::Delete(units) => {
@@ -101,7 +102,8 @@ pub(crate) fn stored_event_mask(masks: &LineageErasures, table: &TableRef, event
         let [column] = columns else { unreachable!("a unit mask selects one attachment column") };
         Ok(rtdb_catalog::attachment_digests(columns, cells.get(*column))
             .map_or(true, |units| closes_any(masks, table, event.header(), &units)))
-    }).unwrap()
+    });
+    mask
 }
 
 /// The masking slot for callers that only need to know whether a version has a visible value.
@@ -122,7 +124,8 @@ pub fn hides_stored_event(masks: &LineageErasures, table: &TableRef, event: &Sto
 pub(crate) fn hides_put_header(masks: &LineageErasures, table: &TableRef, header: EventHeader) -> bool {
     debug_assert_eq!(header.op, EventOp::Put);
     debug_assert!(unit_mask_columns(masks, table).is_empty());
-    !matches!(event_mask::<std::convert::Infallible>(masks, table, header, |_| Ok(false)).unwrap(), EventMask::Retain)
+    let Ok(mask) = event_mask::<std::convert::Infallible>(masks, table, header, |_| Ok(false));
+    !matches!(mask, EventMask::Retain)
 }
 
 /// A decoded event under the lineage mask.

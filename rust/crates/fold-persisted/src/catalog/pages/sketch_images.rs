@@ -12,7 +12,7 @@ use rtdb_blob::key::ObjectKey;
 use {rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp}, rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}};
 use serde::{Deserialize, Serialize};
 
-use super::{BoundedCatalog, PageRef, PageStore, RootImage, corrupt, decode, encode, page_key};
+use super::{BoundedCatalog, PageRef, PageStore, RootImage, corrupt, decode, encode, encoded, page_key};
 use rtdb_catalog::TableCatalog;
 use crate::catalog::decision::PageAllocation;
 
@@ -103,7 +103,7 @@ impl SketchImages {
             } else if meta.hlls.is_empty() {
                 self.remove(&oid);
             } else {
-                let bytes = encode(&SketchPage { hlls: meta.hlls.clone() }).expect("catalog pages are plain data and always encode");
+                let bytes = encoded(encode(&SketchPage { hlls: meta.hlls.clone() }));
                 let name = root.next_name()?;
                 self.insert(oid, SketchImage::Unsealed { name, bytes: Some(bytes) });
             }

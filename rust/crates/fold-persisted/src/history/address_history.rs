@@ -106,10 +106,12 @@ impl RowAddressHistory {
         let last = (through.version(), through.receipt().unwrap_or([u8::MAX; 32]));
         self.keyed.get(table).and_then(|keys| keys.get(key)).and_then(|places| places.get(&place))
             .map(|postings| postings.read_windows(windows, last)).into_iter().flatten()
-            .map(move |(version, receipt)| {
-                let addresses = &self.commits[&version];
-                (version, addresses.keyed_row(receipt).expect("a keyed posting keeps its signed address"))
-            })
+            .map(move |(version, receipt)| (version, self.posted(version, receipt)))
+    }
+
+    #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "`record` posts a row only together with its commit, and `remove` takes both.")]
+    fn posted(&self, version: Version, receipt: [u8; 32]) -> &KeyedRowAddress {
+        self.commits[&version].keyed_row(receipt).expect("a keyed posting keeps its signed address")
     }
 
     pub(crate) fn contains_firing_cursor(
@@ -137,13 +139,13 @@ impl RowAddressHistory {
         loop {
             let (version, receipt) = postings.newest_in_windows(windows.iter().copied(), last)?;
             if !retired(version, receipt) {
-                let address = self.commits[&version].keyed_row(receipt).expect("a keyed posting keeps its signed address");
-                return Some((version, address));
+                return Some((version, self.posted(version, receipt)));
             }
             last = before((version, receipt))?;
         }
     }
 
+    #[allow(clippy::expect_used, reason = "`record` posts every coordinate of a commit's rows, and an entry goes only with its last posting. A posting left behind would wake a lane for a commit that is gone.")]
     fn remove(&mut self, version: Version) {
         let Some(addresses) = self.commits.remove(&version) else { return; };
         for (table, row) in addresses.keyed_rows() {

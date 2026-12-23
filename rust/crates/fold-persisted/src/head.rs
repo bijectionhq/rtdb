@@ -285,6 +285,7 @@ impl HeadState {
 
     /// The head of a database no flush has published yet: a catalog named under `database id` and an empty live index.
     /// Its registry holds the batch-time table alone, which a flush publishes though no transaction writes it.
+    #[allow(clippy::expect_used, reason = "The one entry is the batch-time table, whose name is a supported constant.")]
     pub fn empty(
         database_id: SpaceId, meta: DbHead, store: &Arc<UnitStore>, cache: Arc<PageCache>, config: TrieConfig, lineage_keys: LineageKeys,
     ) -> Self {
@@ -997,6 +998,7 @@ fn absorbed(database: DatabaseId, live: &LiveIndex, catalog: &BoundedCatalog, hi
 /// `ColdArchiveIndex` admits only validated archives, including every restored or imported checkpoint, which its decode
 /// refuses as a typed anomaly (see its invariant), so a snapshot never silently loses one and every reader sees the cold
 /// runs its head names. A failure here is a breach of that invariant, not a reachable input error.
+#[allow(clippy::expect_used, reason = "The index admits only validated archives, and a snapshot without one would hide the cold rows.")]
 fn attach_cold_archives(snapshot: Snapshot, meta: &DbHead) -> Snapshot {
     let archives = meta.cold_index().tables();
     if archives.is_empty() && snapshot.trie_catalog().cold_archives().next().is_none() {

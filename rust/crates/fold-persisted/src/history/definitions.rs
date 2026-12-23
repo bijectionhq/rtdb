@@ -60,8 +60,8 @@ impl Definitions {
     /// drop is known.
     pub fn dead_below(&self, table: &TableRef, horizon: Timestamp) -> Option<Version> {
         let history = self.tables.get(table)?;
-        let in_force = history.iter().rposition(|defined| Defined::superseded_by(defined, horizon))?;
-        let definition = &history[in_force].definition;
+        let (in_force, defined) = history.iter().enumerate().rfind(|(_, defined)| Defined::superseded_by(defined, horizon))?;
+        let definition = &defined.definition;
         if definition.dropped && in_force + 1 == history.len() { return Some(Version(u64::MAX)); }
         (definition.generation > 0).then_some(Version(definition.generation))
     }
@@ -142,11 +142,13 @@ impl Definitions {
 /// Evicts the oldest definitions of `history` that no read at or after `floor` resolves to: those whose successor was
 /// set strictly before it. The definition in force at the first retained version of a tie stays.
 fn evict_superseded(history: &mut Vec<Defined>, floor: Timestamp) {
-    let evicted = history.windows(2).take_while(|pair| Defined::superseded_by(&pair[1], floor)).count();
+    let evicted = history.iter().skip(1).take_while(|successor| Defined::superseded_by(successor, floor)).count();
     if evicted == 0 { return; }
-    for offset in 0..evicted {
-        let (older, newer) = history.split_at_mut(offset + 1);
-        older[offset].carry_into(&mut newer[0]);
+    let mut rest = history.as_mut_slice();
+    for _ in 0..evicted {
+        let Some((older, newer)) = rest.split_first_mut() else { break };
+        if let Some(successor) = newer.first_mut() { older.carry_into(successor); }
+        rest = newer;
     }
     history.drain(..evicted);
 }

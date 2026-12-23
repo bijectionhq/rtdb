@@ -232,7 +232,7 @@ impl Schema for Lineage {
         }
         let restore_cap_count = usize::try_from(required(snapshot.restore_cap_count, "the restore cap count")?)
             .map_err(|_| invalid("The restore cap count exceeds the address space"))?;
-        if restore_cap_count > caps.len() || caps[..restore_cap_count].iter().any(|cap| cap.valid_time.is_some()) {
+        if restore_cap_count > caps.len() || caps.iter().take(restore_cap_count).any(|cap| cap.valid_time.is_some()) {
             return Err(invalid("The restore cap partition is invalid"));
         }
         let mut fork_pins = ForkPins::default();
@@ -567,7 +567,7 @@ impl Schema for Definitions {
         for entry in snapshot.tables {
             let table = TableRef::new(required(entry.table_schema, "a table's schema")?, required(entry.table_name, "a table's name")?);
             let history = entry.history.into_iter().map(|defined| decode_defined(&table, defined)).collect::<Result<Vec<_>>>()?;
-            if history.is_empty() || !history.windows(2).all(|pair| pair[0].basis.order(pair[1].basis).is_some_and(|order| order.is_le())) {
+            if history.is_empty() || !history.is_sorted_by(|left, right| left.basis.order(right.basis).is_some_and(|order| order.is_le())) {
                 return Err(invalid("A table's definitions must be nonempty and ordered by basis"));
             }
             if tables.insert(table, Arc::new(history)).is_some() {

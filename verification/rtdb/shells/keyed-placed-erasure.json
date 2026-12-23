@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/sections/addresses.rs"
       ],
       "require": {
-        "ordinary Changes seeks only the bounded writer phase of a routed commit": "(?s)fn positioned_writer_rows_from.*?let lower = receipts\\.partition_point\\(\\|receipt\\| receipt\\[0\\] == 0\\);\\s*let upper = lower \\+ receipts\\[lower\\.\\.\\]\\.partition_point\\(rtdb_format::event::is_writer_change_key\\);.*?receipts\\[lower\\.\\.upper\\]\\.partition_point.*?routed\\.rows\\[start\\.\\.upper\\]"
+        "ordinary Changes seeks only the bounded writer phase of a routed commit": "(?s)fn positioned_writer_rows_from.*?let lower = receipts\\.partition_point\\(\\|receipt\\| receipt\\[0\\] == 0\\);\\s*let \\(_, after_ledger\\) = receipts\\.split_at\\(lower\\);\\s*let \\(writers, _\\) = after_ledger\\.split_at\\(after_ledger\\.partition_point\\(rtdb_format::event::is_writer_change_key\\)\\);.*?writers\\.partition_point.*?routed\\.rows\\.iter\\(\\)\\.skip\\(lower \\+ start\\)\\.zip\\(writers\\.iter\\(\\)\\.copied\\(\\)\\.skip\\(start\\)\\)"
       }
     }
   ]

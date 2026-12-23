@@ -364,6 +364,7 @@ fn check_single_log_floor(meta: &DbHead, cut: Cut) -> Result<()> {
 /// A read of `snapshot` alone, under an empty catalog over an in-memory store and empty fold metadata: no floor,
 /// definition, cap or revocation of a real database applies beyond what the snapshot carries.
 /// It scans a snapshot built by hand through the one read entry; a served database is never read this way.
+#[allow(clippy::expect_used, reason = "Only a snapshot built by hand is read this way. It took each archive validated, and the read is at its own floor and cut.")]
 pub fn over_bare_snapshot(snapshot: Snapshot) -> Read {
     let store: Arc<UnitStore> = Arc::new(rtdb_unit_store::memory::units());
     let catalog = crate::catalog::BoundedCatalog::empty(

@@ -41,7 +41,9 @@ pub async fn put_root_leased(
     store: &UnitStore, db: Uuid, epoch: u64, root: &RootRef, checkpoint: Checkpoint, expires: u64,
 ) -> Result<Stored<RootPublish>> {
     let image = ColdImage::of(&ColdRoot::Root(root.clone()), RootBasis::Checkpoint(Box::new(checkpoint)))?;
-    let RootBasis::Checkpoint(checkpoint) = &image.basis else { unreachable!("built on a checkpoint") };
+    let RootBasis::Checkpoint(checkpoint) = &image.basis else {
+        return Err(malformed("a root's image is not built on its checkpoint"));
+    };
     if checkpoint.root != root_digest(&image.root) || checkpoint.last_masking != root.last_masking {
         return Err(malformed("a root's checkpoint names other root bytes"));
     }

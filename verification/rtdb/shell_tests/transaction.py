@@ -5246,8 +5246,8 @@ class TransactionShellTests(ShellCase):
     def test_keyed_placed_erasure_mutants(self):
         shell = "keyed-placed-erasure"
         self.check_rejected_replacements(shell, "ordinary Changes seeks only the bounded writer phase of a routed commit",
-            "let upper = lower + receipts[lower..].partition_point(rtdb_format::event::is_writer_change_key);",
-            ("let upper = receipts.len();",))
+            "let (writers, _) = after_ledger.split_at(after_ledger.partition_point(rtdb_format::event::is_writer_change_key));",
+            ("let writers = after_ledger;",))
 
     def test_generation_floor_mutants(self):
         shell = "generation-floor"

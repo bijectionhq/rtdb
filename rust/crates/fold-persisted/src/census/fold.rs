@@ -92,7 +92,7 @@ impl CensusFold {
         let mut totals = Aggregate::empty(self.aggregate.register().clone());
         let mut due = OrdSet::new();
         for (&id, row) in &rows {
-            if row.counter_slots.windows(2).any(|pair| pair[0] >= pair[1]) {
+            if !row.counter_slots.is_sorted_by(|left, right| left < right) {
                 return Err(register_mismatch());
             }
             totals.replace_in(row.bucket, &row.counter_slots, None, row.timeline.contribution(), Timestamp(0))?;

@@ -422,6 +422,7 @@ impl UnitScopes {
 
     /// What a `Place` that moves `moved_cells` (each `[start, end)`, `end` up to `2^64`) or `Home` (`moves_home`) carries from
     /// this giver (K13): the anchors whose cells it moves, the markers of every place a moved range meets, and every closure.
+    #[allow(clippy::indexing_slicing, reason = "`BindingPremises` inserts and removes a point together with its unit.")]
     pub fn moved(&self, moved_cells: &[(u64, u128)], moves_home: bool, closures: &BTreeMap<[u8; 32], u64>) -> CarriedScopes {
         let holds = |cell: Cell| match cell {
             Cell::Home => moves_home,

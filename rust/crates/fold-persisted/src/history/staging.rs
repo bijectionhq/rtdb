@@ -93,8 +93,8 @@ impl StagedUnchangedPrefix {
 
     fn from_wire(wire: part_proto::publication_part_ref::UnchangedPrefix) -> Result<Self> {
         if wire.guards.is_empty() && wire.absent_guards.is_empty()
-            || wire.guards.windows(2).any(|pair| pair[0] >= pair[1])
-            || wire.absent_guards.windows(2).any(|pair| pair[0] >= pair[1])
+            || !wire.guards.is_sorted_by(|left, right| left < right)
+            || !wire.absent_guards.is_sorted_by(|left, right| left < right)
             || wire.absent_guards.iter().any(|guard| wire.guards.binary_search(guard).is_ok())
         {
             return Err(invalid());

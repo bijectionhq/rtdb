@@ -19,7 +19,7 @@ use super::{
     PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
     masks::MaskPage,
     TopMeta, TopPage, TopSalt, decode_table,
-    census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encode_top, root_name, sha256,
+    census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encoded, encode_top, root_name, sha256,
     TopTail, tables::{TableBody, TopTables},
 };
 use super::retained::SplitSide;
@@ -112,7 +112,7 @@ impl RootImage {
     }
 
     pub(super) fn name_page<T: Serialize>(&mut self, page: &T) -> PageAllocation<PageRef> {
-        self.name_bytes(&encode(page).expect("catalog pages are plain data and always encode"))
+        self.name_bytes(&encoded(encode(page)))
     }
 
     pub(super) fn ensure_schema(&mut self, schema: &TableCatalog) -> PageAllocation<()> {
@@ -136,7 +136,7 @@ impl RootImage {
             placements: schema.placements_by_oid(),
         };
         let bytes = if page.tables.is_empty() && page.registers.is_empty() && page.definitions.is_empty() && page.index_declarations.is_empty() && page.placements.is_empty() { Bytes::new() }
-            else { encode_schema(&page).expect("catalog pages are plain data and always encode") };
+            else { encoded(encode_schema(&page)) };
         if bytes == self.schema_page.bytes { return Ok(()); }
         self.schema_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes))).transpose()?;
         self.schema_page.bytes = bytes;
@@ -154,7 +154,7 @@ impl RootImage {
             }).collect(),
         };
         let bytes = if page.tables.is_empty() { Bytes::new() }
-            else { encode(&page).expect("catalog pages are plain data and always encode") };
+            else { encoded(encode(&page)) };
         if bytes == self.stats_page.bytes { return Ok(()); }
         self.stats_page.page = (!bytes.is_empty()).then(|| self.rename(sha256(&bytes))).transpose()?;
         self.stats_page.bytes = bytes;
@@ -385,7 +385,8 @@ impl BoundedCatalog {
         let mut schema = Arc::clone(&image.schema);
         for (oid, hlls) in hlls_by_oid {
             if !hlls.is_empty() {
-                Arc::make_mut(&mut schema).set_hlls(&image.sketches[&oid].0, hlls);
+                let (table, _) = image.sketches.get(&oid).ok_or_else(|| corrupt("A loaded sketch page is absent from its catalog"))?;
+                Arc::make_mut(&mut schema).set_hlls(table, hlls);
             }
         }
         Ok(Self { store, root: image.root.clone(), schema, sketches, tables: image.tables.clone(), cache,
@@ -484,7 +485,7 @@ impl BoundedCatalog {
         let own = ObjectSpace::from(root.database_id);
         for table in self.tables() {
             let Some(body) = self.load_resident(table).await? else { continue };
-            let slot = next.tables.get_mut(table).expect("a loaded table belongs to this catalog");
+            let slot = next.tables.get_mut(table).ok_or_else(|| corrupt("A loaded table is absent from its catalog"))?;
             if slot.page.name.space == own && body.leaves.values().chain(body.masks.values()).all(|page| page.name.space == own) {
                 continue;
             }

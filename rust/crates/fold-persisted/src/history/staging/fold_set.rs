@@ -18,7 +18,7 @@ impl StagedFoldSet {
     /// The database mark already covers earlier closures, so only folded copies above it need separate evidence.
     pub fn capture(closures: impl IntoIterator<Item = u64>, database_mark: Option<u64>, mut lineage: LedgerMark) -> Result<Self> {
         lineage.0.sort_unstable_by_key(|(issuer, _)| *issuer);
-        if lineage.0.windows(2).any(|pair| pair[0].0 == pair[1].0) { return Err(invalid()); }
+        if !lineage.0.is_sorted_by(|left, right| left.0 != right.0) { return Err(invalid()); }
         let copies = closures.into_iter().filter(|&at| database_mark.is_none_or(|mark| at > mark)).collect();
         Ok(Self { database_mark, copies, lineage })
     }
@@ -43,7 +43,7 @@ impl StagedFoldSet {
     }
 
     pub(super) fn from_wire(wire: DecisionFoldSet) -> Result<Self> {
-        if wire.copies.windows(2).any(|pair| pair[0] >= pair[1])
+        if !wire.copies.is_sorted_by(|left, right| left < right)
             || wire.copies.first().is_some_and(|first| wire.database_mark.is_some_and(|mark| *first <= mark))
         {
             return Err(invalid());
@@ -52,7 +52,7 @@ impl StagedFoldSet {
             let database = prefix.database.and_then(|database| database.try_into().ok()).ok_or_else(invalid)?;
             Ok((database, prefix.through))
         }).collect::<Result<_>>()?;
-        if lineage.windows(2).any(|pair| pair[0].0 >= pair[1].0) { return Err(invalid()); }
+        if !lineage.is_sorted_by(|left, right| left.0 < right.0) { return Err(invalid()); }
         Ok(Self { database_mark: wire.database_mark, copies: wire.copies.into_iter().collect(), lineage: LedgerMark(lineage) })
     }
 }

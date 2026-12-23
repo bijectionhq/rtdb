@@ -77,10 +77,12 @@ impl GroupedExpiryCarries {
             runs.entry((key.0.clone(), key.1.clone(), key.4)).or_default().push(key.clone());
         }
         for (_, mut keys) in runs {
-            if keys.len() < 2 { continue; }
-            let Ok(summary) = keys.iter().skip(1).try_fold(self.0[&keys[0]].clone(), |total, key| total.add_expiry(&self.0[key]))
-            else { continue; };
-            let newest = keys.pop().expect("multiple group admissions");
+            // A run that is not folded keeps its separate admissions, which read the same.
+            let Some(held) = keys.iter().map(|key| self.0.get(key)).collect::<Option<Vec<_>>>() else { continue; };
+            let [first, rest @ ..] = held.as_slice() else { continue; };
+            if rest.is_empty() { continue; }
+            let Ok(summary) = rest.iter().try_fold(WideSummary::clone(first), |total, summary| total.add_expiry(summary)) else { continue; };
+            let Some(newest) = keys.pop() else { continue; };
             for key in keys { self.0.remove(&key); }
             self.0.insert(newest, summary);
         }

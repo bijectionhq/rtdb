@@ -97,7 +97,7 @@ impl Lineage {
     }
 
     pub(crate) fn clear_caps(&mut self, at: u64) {
-        self.restore_cap_count = self.caps[..self.restore_cap_count].iter().filter(|cap| cap.at > at).count();
+        self.restore_cap_count = self.caps.iter().take(self.restore_cap_count).filter(|cap| cap.at > at).count();
         self.caps.retain(|cap| cap.at > at);
     }
 
@@ -106,7 +106,7 @@ impl Lineage {
         self.restore_cap_count += 1;
     }
 
-    pub(super) fn birth_caps(&self) -> &[ForkCap] { &self.caps[self.restore_cap_count..] }
+    pub(super) fn birth_caps(&self) -> &[ForkCap] { self.caps.split_at(self.restore_cap_count).1 }
 
     pub(crate) fn materialize(&mut self, at: u64) {
         self.clear_caps(at);

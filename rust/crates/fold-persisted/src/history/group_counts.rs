@@ -49,14 +49,16 @@ impl CountedGroup {
     }
 
     /// The count row's `_id`: every part length-prefixed, so distinct groups never share one.
-    pub fn id(&self) -> EntityId {
+    pub fn id(&self) -> EntityId { EntityId::Binary(self.id_bytes()) }
+
+    fn id_bytes(&self) -> Vec<u8> {
         let mut id = Vec::new();
         for part in [self.table.schema.as_bytes(), self.table.table.as_bytes(), self.constraint.as_bytes(), &self.group[..]] {
             id.extend_from_slice(&(part.len() as u64).to_be_bytes());
             id.extend_from_slice(part);
         }
         id.extend_from_slice(&self.epoch.to_be_bytes());
-        EntityId::Binary(id)
+        id
     }
 
     /// The table whose rows the count row keyed `id` counts.
@@ -89,7 +91,7 @@ impl GroupCount {
 
     /// The count of `steps`, refusing steps out of ascending time order or a zero step.
     pub fn from_steps(steps: Vec<(Timestamp, i64)>) -> Result<Self> {
-        if !steps.windows(2).all(|pair| pair[0].0 < pair[1].0) || steps.iter().any(|(_, step)| *step == 0) {
+        if !steps.is_sorted_by(|left, right| left.0 < right.0) || steps.iter().any(|(_, step)| *step == 0) {
             return Err(Anomaly::from_code(crate::errors::GROUP_COUNT_ROW, "A group count's steps are out of order or zero"));
         }
         Ok(Self(steps))
@@ -117,13 +119,12 @@ impl GroupCount {
 
     /// The count row of `group`.
     pub fn cells(&self, group: &CountedGroup) -> StructFields<Value> {
-        let EntityId::Binary(id) = group.id() else { unreachable!("a count row is keyed by bytes") };
         let mut steps = Vec::with_capacity(self.0.len() * 16);
         for (time, step) in &self.0 {
             steps.extend_from_slice(&time.0.to_be_bytes());
             steps.extend_from_slice(&step.to_be_bytes());
         }
-        StructFields::from([("_id".into(), Value::Binary(id)), (STEPS_COLUMN.into(), Value::Binary(steps))])
+        StructFields::from([("_id".into(), Value::Binary(group.id_bytes())), (STEPS_COLUMN.into(), Value::Binary(steps))])
     }
 
     /// The count a row holds; no cells, as for a deleted row, count nothing.
@@ -131,11 +132,11 @@ impl GroupCount {
         let Some(cells) = cells else { return Ok(Self::default()); };
         let invalid = || Anomaly::from_code(crate::errors::GROUP_COUNT_ROW, "A group count row is malformed");
         let Some(Value::Binary(steps)) = cells.get(STEPS_COLUMN) else { return Err(invalid()); };
-        if steps.len() % 16 != 0 { return Err(invalid()); }
-        let steps = steps.chunks_exact(16).map(|pair| {
-            let (time, step) = pair.split_at(8);
-            (Timestamp(i64::from_be_bytes(time.try_into().expect("eight bytes"))), i64::from_be_bytes(step.try_into().expect("eight bytes")))
-        }).collect::<Vec<_>>();
+        let (words, bytes) = steps.as_chunks::<8>();
+        let (pairs, odd) = words.as_chunks::<2>();
+        if !bytes.is_empty() || !odd.is_empty() { return Err(invalid()); }
+        let steps = pairs.iter()
+            .map(|&[time, step]| (Timestamp(i64::from_be_bytes(time)), i64::from_be_bytes(step))).collect::<Vec<_>>();
         Self::from_steps(steps).map_err(|_| invalid())
     }
 }

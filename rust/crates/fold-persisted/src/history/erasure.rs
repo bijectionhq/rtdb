@@ -414,7 +414,7 @@ fn compact_folded_place(
         keys.push(key.clone());
     }
     if keys.len() < 2 { return; }
-    let newest = keys.pop().expect("there are multiple carry entries");
+    let Some(newest) = keys.pop() else { return; };
     for key in keys { kept.remove(&key); }
     kept.insert(newest, total);
 }

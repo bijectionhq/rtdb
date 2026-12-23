@@ -24,6 +24,7 @@ use crate::{
 pub struct FenceFloors(pub FenceRegister);
 
 impl FenceFloors {
+    #[allow(clippy::expect_used, reason = "The register keeps each entry, seal and confirmation in the group of its own ledger, and every group is listed first.")]
     fn wire(&self) -> proto::FenceFloors {
         let mut ledgers: BTreeMap<_, _> = self
             .0

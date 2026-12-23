@@ -335,7 +335,7 @@ impl From<ObjectRef> for PageRef {
 impl PageRef {
     /// Each directory is written after its same-space children.
     fn require_directory<K: Ord>(self, rows: &[(K, Self)]) -> Result<()> {
-        if !rows.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+        if !rows.is_sorted_by(|(left, _), (right, _)| left < right) {
             return Err(corrupt("A catalog directory is not in canonical key order"));
         }
         if rows.iter().any(|(_, child)| !crate::catalog::readback::nested(
@@ -429,6 +429,7 @@ pub struct TableTries {
 }
 
 impl TableTries {
+    #[allow(clippy::indexing_slicing, reason = "A leaf holds a lifetime for each live file: a stored page without one is refused, and a publication admits both together.")]
     fn of(table: &TableRef, body: Option<&TableBody>, last_erase: Option<Version>, own: SpaceId) -> Self {
         let files = body.into_iter().flat_map(|body| body.cat.leaves.by_prefix().values()).flat_map(|leaf| {
             leaf.live.iter().map(move |(name, file)| {
@@ -801,7 +802,7 @@ impl BoundedCatalog {
         };
         let mut candidate = self.clone();
         if let Some(body) = self.load_resident(table).await? {
-            candidate.tables.get_mut(table).expect("loaded table").body = Some(body);
+            candidate.tables.get_mut(table).ok_or_else(|| corrupt("A loaded table is absent from its catalog"))?.body = Some(body);
         }
         match candidate.resident_step(at, event)? {
             Ok(next) => match event {
@@ -895,7 +896,7 @@ impl BoundedCatalog {
                 Ok(cat) => cat,
                 Err(refusal) => return Ok(Err(refusal.into())),
             };
-            let slot = next.tables.get_mut(table).expect("loaded table");
+            let slot = next.tables.get_mut(table).ok_or_else(|| corrupt("A loaded table is absent from its catalog"))?;
             let Scalars { flushed, last_erase, floor, retired, .. } = slot.scalars;
             slot.body = Some(body);
             next.tables.put_table(table, TableCat { flushed, last_erase, floor, retired, ..cat }, &mut next.root, &next.store, &next.cache)?;
@@ -911,7 +912,8 @@ impl BoundedCatalog {
         if let Some(cold) = record.cold_replacement()
             && (&cold.table != table || database_id(uuid::Uuid::from_bytes(cold.database)) != self.database_id())
         {
-            return Err(Decision::InvalidHeldEvidence(record.publication().inputs[0]).into());
+            let named = record.publication().inputs.first().ok_or(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid)))?;
+            return Err(Decision::InvalidHeldEvidence(*named).into());
         }
         if let Some(cold) = record.cold_successor()
             && (&cold.table != table || database_id(uuid::Uuid::from_bytes(cold.database)) != self.database_id())

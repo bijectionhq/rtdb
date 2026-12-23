@@ -124,7 +124,7 @@ impl TextSamplePublished {
         let corrections: Vec<HistoryCorrection> = if frame.corrections.is_empty() { Vec::new() } else {
             let corrections: Vec<HistoryCorrection> = decode(&frame.corrections).deserialize(&frame.corrections).map_err(|_| invalid())?;
             // Ordered and distinct, so a record has one encoding and a replay settles the same pairs in the same order.
-            if !corrections.windows(2).all(|pair| (pair[0].decision, pair[0].owner) < (pair[1].decision, pair[1].owner)) {
+            if !corrections.is_sorted_by(|left, right| (left.decision, left.owner) < (right.decision, right.owner)) {
                 return Err(invalid());
             }
             corrections

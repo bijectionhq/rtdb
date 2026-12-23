@@ -40,6 +40,7 @@ pub struct InStore {
     names: Vec<Name>,
 }
 
+#[allow(clippy::indexing_slicing, reason = "The four words tile the 32 bytes of a space.")]
 fn key_of(name: ObjectName) -> Name {
     let space = name.space.bytes();
     let word = |at: usize| u64::from_be_bytes(std::array::from_fn(|byte| space[at + byte]));

@@ -159,7 +159,7 @@ impl super::DbHead {
         };
         page(head, floor, after, keys, |key, after, through| {
             self.index.global_generations.0.get(key).into_iter().flat_map(move |history| {
-                history.entries()[history.reaching(after)..].iter().map(|(version, ())| *version)
+                history.entries().iter().skip(history.reaching(after)).map(|(version, ())| *version)
                     .take_while(move |version| *version <= through)
             })
         })

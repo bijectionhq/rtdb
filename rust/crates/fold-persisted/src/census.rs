@@ -85,18 +85,16 @@ pub struct GroupTotals {
 impl GroupTotals {
     fn transition(&mut self, next: Totals, at: Timestamp) {
         let before = self.totals.values();
-        let after = next.values();
-        for (index, moment) in self.moments.iter_mut().enumerate() {
-            *moment = moment.change(i128::from(before[index]), i128::from(after[index]), at);
+        for ((moment, before), after) in self.moments.iter_mut().zip(before).zip(next.values()) {
+            *moment = moment.change(i128::from(before), i128::from(after), at);
         }
         self.totals = next;
     }
 
     fn merge(self, shard: Self) -> Result<Self> {
-        Ok(Self {
-            totals: self.totals.checked(shard.totals, u64::checked_add)?,
-            moments: std::array::from_fn(|index| self.moments[index].add(shard.moments[index].value())),
-        })
+        let mut moments = self.moments;
+        for (moment, shard) in moments.iter_mut().zip(shard.moments) { *moment = moment.add(shard.value()); }
+        Ok(Self { totals: self.totals.checked(shard.totals, u64::checked_add)?, moments })
     }
 }
 
@@ -166,6 +164,7 @@ impl Aggregate {
 
     pub fn ungrouped(&self) -> Totals { self.ungrouped_moments().totals }
 
+    #[allow(clippy::indexing_slicing, reason = "An aggregate holds one total past its groups; `AggregateWire` with another count is refused.")]
     pub fn ungrouped_moments(&self) -> GroupTotals { self.totals[self.register.groups().len()] }
 
     pub fn counters(&self) -> impl ExactSizeIterator<Item = (&str, CounterTotal)> {
@@ -196,7 +195,7 @@ impl Aggregate {
         }).collect::<Result<Vec<_>>>()?;
         group.transition(next, at);
         for (slot, next) in counters {
-            self.counters[slot].transition(next, at);
+            self.counters.get_mut(slot).ok_or_else(register_mismatch)?.transition(next, at);
         }
         Ok(())
     }
@@ -213,7 +212,7 @@ impl Aggregate {
         }).collect::<Result<Vec<_>>>()?;
         group.totals = next;
         for (slot, next) in counters {
-            self.counters[slot].value = next;
+            self.counters.get_mut(slot).ok_or_else(register_mismatch)?.value = next;
         }
         Ok(())
     }

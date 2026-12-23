@@ -202,9 +202,11 @@ impl TablePage {
     }
 }
 
-pub(super) fn encode_table(page: &TablePage) -> Bytes {
-    Bytes::from(bincode::serialize(page).expect("catalog pages are plain data and always encode"))
-}
+pub(super) fn encode_table(page: &TablePage) -> Bytes { encoded(encode(page)) }
+
+/// The bytes of a page this fold built. Its callers name a page by the digest of these bytes, so none can go on without them.
+#[allow(clippy::expect_used, reason = "A catalog page is plain data written to memory, which bincode always encodes.")]
+pub(super) fn encoded(page: Result<Bytes>) -> Bytes { page.expect("catalog pages are plain data and always encode") }
 
 pub(super) fn decode_table(parent: PageRef, bytes: &[u8]) -> Result<TablePage> {
     let mut rest = bytes;
@@ -375,7 +377,7 @@ pub(super) fn decode_top(bytes: &[u8]) -> Result<TopPage> {
         }
         if !rest.is_empty() {
             page.pruning_frontiers = bincode::deserialize_from(&mut rest).map_err(|error| corrupt(error.to_string()))?;
-            if !page.pruning_frontiers.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            if !page.pruning_frontiers.is_sorted_by(|left, right| left.0 < right.0) {
                 return Err(corrupt("A top page's pruning frontiers are malformed"));
             }
             if !rest.is_empty() {

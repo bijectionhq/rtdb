@@ -176,11 +176,12 @@ fn epochs_of_wire(epochs: wire::Epochs) -> Result<StructuralEpochs> {
         return Err(invalid("Structural epochs hold at most 64 domains"));
     }
     let mut domains = BTreeMap::new();
+    let malformed = || invalid("A domain's epochs are one whole epoch or exactly 64 buckets");
     for domain in epochs.domains {
         let epoch = match (domain.partitioned, domain.epoch, domain.buckets.len()) {
             (false, epoch, 0) => DomainEpoch::Whole(epoch),
-            (true, 0, DOMAIN_BUCKETS) => DomainEpoch::Partitioned(Box::new(domain.buckets.try_into().expect("64 buckets"))),
-            _ => return Err(invalid("A domain's epochs are one whole epoch or exactly 64 buckets")),
+            (true, 0, DOMAIN_BUCKETS) => DomainEpoch::Partitioned(Box::new(domain.buckets.try_into().map_err(|_| malformed())?)),
+            _ => return Err(malformed()),
         };
         if domains.insert(DomainName::new(domain.name)?, epoch).is_some() {
             return Err(invalid("Structural epochs hold each domain once"));

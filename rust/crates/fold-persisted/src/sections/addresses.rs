@@ -125,7 +125,7 @@ impl RowAddresses {
         let Events::Routed(routed) = &self.events else { return None; };
         let receipts = &routed.writer_receipts;
         let start = first.map_or(0, |first| receipts.partition_point(|receipt| *receipt < first));
-        Some(routed.rows[start..].iter().zip(receipts[start..].iter().copied()))
+        Some(routed.rows.iter().skip(start).zip(receipts.iter().copied().skip(start)))
     }
 
     /// Physical writer positions. The ordinary feed projects ledger entries and repairs from its erase history.
@@ -133,9 +133,10 @@ impl RowAddresses {
         let Events::Routed(routed) = &self.events else { return None; };
         let receipts = &routed.writer_receipts;
         let lower = receipts.partition_point(|receipt| receipt[0] == 0);
-        let upper = lower + receipts[lower..].partition_point(rtdb_format::event::is_writer_change_key);
-        let start = first.map_or(lower, |key| lower + receipts[lower..upper].partition_point(|receipt| *receipt < key));
-        Some(routed.rows[start..upper].iter().zip(receipts[start..upper].iter().copied()))
+        let (_, after_ledger) = receipts.split_at(lower);
+        let (writers, _) = after_ledger.split_at(after_ledger.partition_point(rtdb_format::event::is_writer_change_key));
+        let start = first.map_or(0, |key| writers.partition_point(|receipt| *receipt < key));
+        Some(routed.rows.iter().skip(lower + start).zip(writers.iter().copied().skip(start)))
     }
 
     pub fn local_slots(&self) -> Option<&[RowSlot]> {
@@ -149,9 +150,9 @@ impl RowAddresses {
     pub fn local_writer_slots(&self) -> Option<&[RowSlot]> {
         let slots = self.local_slots()?;
         let after_ledger = slots.partition_point(|slot| slot.writer_receipt[0] == 0);
-        let writers = &slots[after_ledger..];
+        let (_, writers) = slots.split_at(after_ledger);
         let end = writers.partition_point(|slot| rtdb_format::event::is_writer_change_key(&slot.writer_receipt));
-        Some(&writers[..end])
+        Some(writers.split_at(end).0)
     }
 
     pub fn with_keyed_rows(mut self, rows: Vec<KeyedRowAddress>) -> Result<Self> {
@@ -172,11 +173,11 @@ impl RowAddresses {
         match &self.events {
             Events::Routed(routed) => {
                 let index = routed.writer_receipts.binary_search(&receipt).ok()?;
-                Some(&routed.rows[index].table)
+                routed.rows.get(index).map(|row| &row.table)
             }
             Events::Local(slots) => {
                 let index = slots.binary_search_by_key(&receipt, |slot| slot.writer_receipt).ok()?;
-                Some(&slots[index].table)
+                slots.get(index).map(|slot| &slot.table)
             }
         }
     }
@@ -189,6 +190,7 @@ impl RowAddresses {
     }
 
     /// The signed point routes that belong to this exact record.
+    #[allow(clippy::expect_used, reason = "`with_keyed_rows` refuses a route without an address or slot, and `retaining` keeps a route only with its address.")]
     pub fn keyed_rows(&self) -> impl Iterator<Item = (&TableRef, &KeyedRowAddress)> {
         self.keyed_rows.values().map(|row| {
             (self.table_for_receipt(row.writer_receipt).expect("a keyed route has a signed address or slot"), row)
@@ -209,10 +211,10 @@ impl RowAddresses {
         let Events::Routed(routed) = &self.events else { return None; };
         let mut rows = Vec::new();
         let mut writer_receipts = Vec::new();
-        for (index, row) in routed.rows.iter().enumerate() {
+        for (row, receipt) in routed.rows.iter().zip(&routed.writer_receipts) {
             if keep(row) {
                 rows.push(row.clone());
-                writer_receipts.push(routed.writer_receipts[index]);
+                writer_receipts.push(*receipt);
             }
         }
         let keyed_rows = writer_receipts.iter().filter_map(|receipt| {

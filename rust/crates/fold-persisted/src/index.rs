@@ -475,7 +475,9 @@ async fn read_section_cached(
 ) -> Result<Option<OpenedRun>> {
     let Some(expected) = object.expected.as_ref() else { return Ok(None); };
     let identity = section_cache_fingerprint(key, &expected.sha256, cap, owned);
-    let fp = u64::from_le_bytes(identity[..8].try_into().expect("digest prefix"));
+    let mut fp = [0; 8];
+    fp.copy_from_slice(&identity[..8]);
+    let fp = u64::from_le_bytes(fp);
 
     if let Some((cached, resident)) = storage.get_decoded_held::<ResidentSection>(
         &object.key,
@@ -623,19 +625,16 @@ fn cap_run(section: Section, key: &SectionKey, cap: Option<ForkCap>) -> Result<S
     let Some(cut) = cap.filter(|_| occupancy::is_occupancy(key)) else {
         return Ok(capped(section, cap));
     };
-    let mut entries = section.into_entries();
-    let mut kept = 0;
-    for index in 0..entries.len() {
-        let entry = &entries[index];
+    let mut kept = Vec::new();
+    for entry in section.into_entries() {
         if !cut.includes(Timestamp(entry.time), Some(entry.at)) { continue; }
-        if let Some(limit) = cut.valid_time && occupancy::valid_from(entry)? > limit.0 { continue; }
-        entries.swap(index, kept);
-        kept += 1;
+        if let Some(limit) = cut.valid_time && occupancy::valid_from(&entry)? > limit.0 { continue; }
+        kept.push(entry);
     }
-    entries.truncate(kept);
-    Ok(Section::new(entries))
+    Ok(Section::new(kept))
 }
 
+#[allow(clippy::expect_used, reason = "`temporal_bounds` reads the same slice from the key. An entry left unclipped would show a slice past the cap.")]
 fn capped(section: Section, cap: Option<ForkCap>) -> Section {
     use rtdb_index::section::ValidSlice;
 

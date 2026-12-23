@@ -329,6 +329,7 @@ impl DbHead {
     }
 
     /// The retained projections of one logical place, including the projections no longer maintained.
+    #[allow(clippy::expect_used, reason = "The directory of a place names only installed checkpoints. A read without one would rank against other statistics.")]
     pub fn text_checkpoints_at<'a>(&'a self, table: &TableRef, place: &'a [u8]) -> impl Iterator<Item = (&'a SectionKey, &'a PlaceEpochs)> + 'a {
         self.index.text_epochs.by_place.get(&(table.clone(), place.to_vec())).into_iter().flatten().map(move |key| {
             (key, self.text_epochs(key, place).expect("a locality indexes an installed checkpoint"))

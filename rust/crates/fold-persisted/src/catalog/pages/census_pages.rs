@@ -165,7 +165,7 @@ impl Node {
             return Err(corrupt("A census branch has no children"));
         };
         match (rows.binary_search_by_key(&id, |(id, _)| *id), after) {
-            (Ok(index), Some(row)) => rows[index].1 = row.clone(),
+            (Ok(index), Some(row)) => if let Some((_, held)) = rows.get_mut(index) { held.clone_from(row); },
             (Ok(index), None) => { rows.remove(index); }
             (Err(index), Some(row)) => rows.insert(index, (id, row.clone())),
             (Err(_), None) => return Err(corrupt("A census continuation lost a row")),
@@ -275,7 +275,7 @@ fn cut(rows: Vec<(RowId, Row)>, depth: usize) -> BTreeMap<u8, Vec<(RowId, Row)>>
 
 /// Moves the rows of the stored leaf at `path` into `rows`.
 fn take_leaf(leaf: Vec<(RowId, Row)>, path: &[u8], rows: &mut OrdMap<RowId, Row>) -> Result<()> {
-    if !census_shape::is_leaf(leaf.len()) || !leaf.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+    if !census_shape::is_leaf(leaf.len()) || !leaf.is_sorted_by(|(left, _), (right, _)| left < right) {
         return Err(corrupt("A census leaf has invalid row bounds or order"));
     }
     for (id, row) in leaf {
@@ -366,7 +366,7 @@ fn read_snapshot_rows<'a>(
         match decode(&bytes)? {
             SnapshotPage::Leaf(leaf) => take_leaf(leaf, path, rows)?,
             SnapshotPage::Branch(branch) => {
-                if !census_shape::is_branch(branch.len(), path.len()) || !branch.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+                if !census_shape::is_branch(branch.len(), path.len()) || !branch.is_sorted_by(|(left, _), (right, _)| left < right) {
                     return Err(corrupt("A census branch has invalid depth or order"));
                 }
                 for (key, child) in branch {

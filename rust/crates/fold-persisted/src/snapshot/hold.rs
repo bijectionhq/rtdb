@@ -44,6 +44,7 @@ impl ReadHolds {
 }
 
 impl SnapshotMemos {
+    #[allow(clippy::expect_used, reason = "Each memo is stored under the type id of its own value.")]
     pub fn memo<T: Any + Send + Sync>(&self, create: impl FnOnce() -> T) -> Arc<T> {
         let mut memos = self.0.lock();
         Arc::clone(memos.entry(TypeId::of::<T>()).or_insert_with(|| Arc::new(create())))

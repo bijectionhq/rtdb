@@ -1581,7 +1581,7 @@ class HistoryShellTests(ShellCase):
              "receipts.len() != rows.len() || !receipts.is_sorted_by(|left, right| left < right)",
              ("!receipts.is_sorted_by(|left, right| left < right)", "receipts.len() != rows.len()")),
             ("filtering preserves the original receipt rather than renumbering the addresses",
-             "writer_receipts.push(routed.writer_receipts[index]);",
+             "writer_receipts.push(*receipt);",
              ("writer_receipts.push(routed.writer_receipts[writer_receipts.len()]);",)),
             ("the fold refuses an address section that names another commit than the one it rides in",
              "if record.version().0 != self.cut.basis.position() || record.database() != self.cut.basis.database_id() {",

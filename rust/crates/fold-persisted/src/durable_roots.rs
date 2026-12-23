@@ -1183,12 +1183,10 @@ fn take_owed(bytes: &mut &[u8]) -> Result<Vec<AppliedClosure>> {
         let issuer = take_uuid(bytes);
         let position = bytes.get_u64();
         let length = usize::try_from(bytes.get_u32()).map_err(|_| malformed("an owed family erase is too large"))?;
-        if bytes.remaining() < length {
-            return Err(malformed("a root's owed family erase is truncated"));
-        }
-        let erase = FamilyEraseEffect::decode(&bytes[..length])
+        let (erase, rest) = bytes.split_at_checked(length).ok_or_else(|| malformed("a root's owed family erase is truncated"))?;
+        *bytes = rest;
+        let erase = FamilyEraseEffect::decode(erase)
             .map_err(|_| malformed("a root's owed family erase is not canonical"))?;
-        bytes.advance(length);
         owed.push(AppliedClosure { issuer, position, erase });
     }
     check_owed(&owed)?;
@@ -1198,7 +1196,7 @@ fn take_owed(bytes: &mut &[u8]) -> Result<Vec<AppliedClosure>> {
 /// Owed family erases are strictly ordered by issuer and position, so one debt has one encoding.
 fn check_owed(owed: &[AppliedClosure]) -> Result<()> {
     if owed.iter().any(|erase| erase.issuer.is_nil())
-        || !owed.windows(2).all(|pair| (pair[0].issuer, pair[0].position) < (pair[1].issuer, pair[1].position))
+        || !owed.is_sorted_by(|left, right| (left.issuer, left.position) < (right.issuer, right.position))
     {
         return Err(malformed("a root's owed family erases are not strictly ordered"));
     }
@@ -1340,8 +1338,9 @@ fn lower_hex_digest(text: &str) -> Option<[u8; 32]> {
         return None;
     }
     let mut digest = [0; 32];
-    for (byte, pair) in digest.iter_mut().zip(text.as_bytes().chunks_exact(2)) {
-        *byte = nibble(pair[0])? << 4 | nibble(pair[1])?;
+    let (pairs, _) = text.as_bytes().as_chunks::<2>();
+    for (byte, &[high, low]) in digest.iter_mut().zip(pairs) {
+        *byte = nibble(high)? << 4 | nibble(low)?;
     }
     Some(digest)
 }
@@ -1529,6 +1528,7 @@ pub async fn object_at(store: &UnitStore, db: Uuid, through: Lsn, named: RootNam
     Err(rtdb_blob::error::Error::MissingObject(position_prefix(db, through)?.as_str().to_owned()).into())
 }
 
+#[allow(clippy::expect_used, reason = "Its callers take only keys listed under the root prefix of a database, which ends in a slash.")]
 fn publication_prefix(key: &ObjectKey) -> &str {
     key.as_str().rsplit_once('/').expect("a root key includes its database").0
 }
