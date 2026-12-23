@@ -216,69 +216,8 @@ impl<W: Write + Seek + Send> ParquetEventWriter<W> {
         Self::new_sink_with_options(Self::check_empty(file)?, schema, options, byte_limit, None, None)
     }
 
-    /// Reserves schema and footer metadata overhead for this writer's lifetime.
-    pub fn new_reserved(file: W, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::new_bounded_reserved_with_options(
-            file,
-            schema,
-            ParquetWriteOptions::default(),
-            u64::MAX,
-            memory,
-        )
-    }
-
-    /// Applies both the output byte limit and shared schema/footer memory budget.
-    pub fn new_bounded_reserved(
-        file: W,
-        schema: &Schema,
-        byte_limit: u64,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        Self::new_bounded_reserved_with_options(
-            file,
-            schema,
-            ParquetWriteOptions::default(),
-            byte_limit,
-            memory,
-        )
-    }
-
-    /// Applies `options`, `byte_limit`, and shared schema/footer memory budget.
-    pub fn new_bounded_reserved_with_options(
-        file: W,
-        schema: &Schema,
-        options: ParquetWriteOptions,
-        byte_limit: u64,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        Self::new_funded_sink(
-            Self::check_empty(file)?,
-            schema,
-            options,
-            byte_limit,
-            memory,
-            None,
-            None,
-        )
-    }
-
-    /// Writes Parquet while hashing every byte written to the underlying sink.
-    pub fn new_hashed_bounded_reserved(
-        file: W,
-        schema: &Schema,
-        byte_limit: u64,
-        memory: &Arc<MemoryBudget>,
-    ) -> Result<Self> {
-        Self::new_hashed_bounded_reserved_with_options(
-            file,
-            schema,
-            ParquetWriteOptions::default(),
-            byte_limit,
-            memory,
-        )
-    }
-
     /// Writes Parquet with `options` while hashing every byte written to the underlying sink.
+    #[cfg(test)]
     pub fn new_hashed_bounded_reserved_with_options(
         file: W,
         schema: &Schema,
@@ -386,16 +325,6 @@ impl<W: Write + Send> ParquetEventWriter<W> {
         self.writer.flushed_row_groups().len()
     }
 
-    /// Lowers or adjusts the output byte limit between writes; already-written bytes must still fit.
-    pub fn set_byte_limit(&mut self, byte_limit: u64) -> Result<()> {
-        let sink = self.writer.inner_mut();
-        if sink.position > byte_limit {
-            return Err(invalid("Parquet output already exceeds the requested byte limit"));
-        }
-        sink.limit = byte_limit;
-        Ok(())
-    }
-
     /// Writes `batch` in streaming mode, flushing a new Row Group whenever buffered rows reach
     /// `options.max_row_group_rows`.
     pub fn write(&mut self, batch: &RecordBatch) -> Result<()> {
@@ -483,6 +412,7 @@ impl<W: Write + Send> ParquetEventWriter<W> {
     }
 
     /// Flushes any remaining buffered rows, writes the Parquet footer, and returns `(byte_length, sha256)`.
+    #[cfg(test)]
     pub fn finish_hashed(self) -> Result<(u64, [u8; 32])> {
         let sink = self.finish_sink()?;
         let hash = sink

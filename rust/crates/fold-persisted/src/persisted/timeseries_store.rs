@@ -1531,6 +1531,7 @@ impl InstantSeriesCatalog {
     }
 
     /// Captures a consistent durable [`InstantSeriesManifest`] snapshot for checkpoint persistence.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn snapshot_manifest(&self) -> InstantSeriesManifest {
         self.manifest.read().clone()
     }
@@ -2188,7 +2189,7 @@ mod tests {
     #[tokio::test]
     async fn persisted_series_does_not_count_stored_retractions_again() {
         let mut block = TimeSeriesBlock::from_i64(vec![1, 2], vec![10, 20]).unwrap();
-        assert_eq!(block.retract_point(1), 1);
+        assert_eq!(block.retract_range(1, 1), 1);
         let (mut store, storage, memory) = persist(&[block]).await;
         let mut other = store.clone();
         assert_eq!(store.retract_range(&storage, &memory, 1, 2, Version(2)).await.unwrap().retracted_rows, 1);

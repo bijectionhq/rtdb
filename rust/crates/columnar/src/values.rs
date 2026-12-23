@@ -268,6 +268,7 @@ pub fn read_execution_entity_id_as<'a>(
     read_selected(logical, field, array, row, read_id::<true, false>)
 }
 
+#[cfg(test)]
 pub fn read_execution_owned_entity_id<'a>(field: &Field, array: &'a dyn Array, row: usize) -> Result<Option<EntityIdRef<'a>>> {
     read_selected(&from_field(field)?, field, array, row, read_id::<true, true>)
 }

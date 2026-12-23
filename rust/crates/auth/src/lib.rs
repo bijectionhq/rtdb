@@ -606,6 +606,7 @@ impl Authenticator {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     fn configured_user_names(&self) -> impl Iterator<Item = &str> {
         let (root, users) = match &self.authentication {
             Authentication::Disabled | Authentication::OpenIdConnect(_) => (None, None),
@@ -626,6 +627,7 @@ impl Authenticator {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn known_users(&self) -> Vec<String> {
         self.configured_user_names().map(str::to_owned).collect()
     }
@@ -634,6 +636,7 @@ impl Authenticator {
         user == ROOT_USERNAME && matches!(self.authentication, Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn trust_outcome(&self, user: Option<&str>, remote_address: Option<&str>) -> Result<MethodOutcome> {
         match self.method_for(user, remote_address) {
             Some(Method::Trust) => self.name_trusted(user),
@@ -652,6 +655,7 @@ impl Authenticator {
         Ok(MethodOutcome::Named(UserName::new(name)?))
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn resolve_password(
         &self,
         user: &str,
@@ -731,6 +735,7 @@ impl Authenticator {
         Principal::admit(Authority::Configured { account, policy, proof, refresh, cell: self.cell.clone() }, &self.memory)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn admit_capability_chain(
         &self,
         raw: &[u8],
@@ -1194,6 +1199,7 @@ impl Principal {
         Ok(FenceEnrollmentRead { capability: self.capability().cloned() })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn configured_account(&self) -> Option<&AccountIdentity> {
         match &self.authority {
             Authority::Configured { account, .. } => Some(account),

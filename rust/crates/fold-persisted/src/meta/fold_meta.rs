@@ -764,6 +764,7 @@ impl DbHead {
         Some(cap)
     }
 
+    #[cfg(test)]
     pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.index.lineage.kept_name(child) }
 
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.index.lineage.restore_coverage(floor) }
@@ -872,6 +873,7 @@ impl DbHead {
         crate::history::explain_missing_key(erased)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.index.lineage.fork_pins.fork_pin(child) }
 
     pub fn fork_pins(&self) -> impl Iterator<Item = ([u8; 16], PinnedRoot)> + '_ { self.index.lineage.fork_pins.fork_pins() }

@@ -445,6 +445,7 @@ fn decode_with<T>(
 }
 
 /// Read a table's row images without a definition, typing each column from its Arrow type.
+#[cfg(test)]
 pub fn decode_untyped(bytes: &[u8]) -> Result<Vec<Row>, Status> {
     decode(&untyped_layout(bytes)?, bytes)
 }

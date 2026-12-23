@@ -3,7 +3,9 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bytes::Bytes;
 use imbl::{OrdMap, ordmap::DiffItem};
-use {rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace}, rtdb_value::coord::SpaceId};
+use {rtdb_value::object::{ObjectName, ObjectSpace}, rtdb_value::coord::SpaceId};
+#[cfg(any(test, feature = "test-support"))]
+use rtdb_value::object::ObjectRef;
 use rtdb_layout::FIXED;
 use rtdb_value::hash::Digest;
 use rtdb_keys::lineage::ObjectNameKey;
@@ -15,7 +17,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::census::{CensusFold, CensusSummary, Row, RowId};
-use super::{PageRef, PageStore, census_shape, corrupt, decode, delta_page, encode, root::RootImage, sha256, walk};
+use super::{PageRef, PageStore, census_shape, corrupt, decode, encode, root::RootImage, sha256};
+#[cfg(any(test, feature = "test-support"))]
+use super::{delta_page, walk};
 
 const SNAPSHOT_FORMAT: u32 = 3;
 
@@ -109,6 +113,7 @@ impl CensusPages {
         Node::changes(self.tree.as_deref(), next.tree.as_deref(), removed, added);
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn life_edges(
         page: PageRef, pages: &BTreeMap<ObjectName, &Bytes>, edges: &mut BTreeMap<ObjectName, Vec<ObjectRef>>,
     ) -> Result<()> {

@@ -2076,6 +2076,7 @@ pub fn finish_expression_page(
     Ok(ColumnBatch { columns, len, reservation, appended })
 }
 
+#[cfg(test)]
 pub fn repeat_cell(value: &Value, count: usize) -> Result<Column> {
     let ty = value.logical_type();
     let (array, field) = (

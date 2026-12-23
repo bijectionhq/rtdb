@@ -4,7 +4,7 @@ use arrow_array::{OffsetSizeTrait, RecordBatch};
 use arrow_buffer::{BooleanBuffer, BooleanBufferBuilder, Buffer};
 use arrow_data::ArrayData;
 use arrow_ipc::writer::{EncodedData, IpcWriteOptions, write_message};
-use arrow_schema::{DataType, Schema, UnionMode};
+use arrow_schema::{DataType, Schema};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::Result;
 
@@ -22,77 +22,6 @@ pub struct RecordSpans {
 }
 
 impl RecordSpans {
-    /// Plans the native V5 body of an ordered leaf under the caller's encoding grant.
-    pub fn ordered_leaf(batch: &RecordBatch, charge: Arc<MemoryReservation>) -> Result<Option<Self>> {
-        let mut plan = Self {
-            alignment: 16,
-            rows: batch.num_rows(),
-            nodes: Vec::new(),
-            buffers: Vec::new(),
-            charge,
-        };
-        for column in batch.columns() {
-            if !plan.ordered_column(&column.to_data())? {
-                return Ok(None);
-            }
-        }
-        Ok(Some(plan))
-    }
-
-    fn ordered_column(&mut self, data: &ArrayData) -> Result<bool> {
-        let rows = data.len();
-        let nulls = match data.data_type() {
-            DataType::Null => rows,
-            _ => data.null_count(),
-        };
-        self.nodes.push(arrow_ipc::FieldNode::new(
-            i64::try_from(rows).map_err(invalid)?, i64::try_from(nulls).map_err(invalid)?,
-        ));
-        match data.data_type() {
-            DataType::Null => return Ok(true),
-            DataType::Union(_, UnionMode::Dense) if data.offset() == 0 => {
-                self.buffers.extend(data.buffers().iter().map(|buffer| vec![buffer.clone()]));
-                for child in data.child_data() {
-                    if !self.ordered_column(child)? { return Ok(false); }
-                }
-                return Ok(true);
-            }
-            _ => {}
-        }
-        self.buffers.push(match data.nulls().filter(|_| nulls != 0) {
-            Some(nulls) => vec![nulls.inner().sliced()],
-            None => Vec::new(),
-        });
-        let value = match data.data_type() {
-            DataType::Boolean => buffer_of(data, 0)?.bit_slice(data.offset(), rows),
-            DataType::Utf8 | DataType::Binary => {
-                let (_, first, last) = row_offsets::<i32>(data)?;
-                if first != 0 {
-                    return self.offset_column::<i32>(std::slice::from_ref(data), rows, false);
-                }
-                let width = size_of::<i32>();
-                self.buffers.push(vec![buffer_of(data, 0)?.slice_with_length(
-                    allocation_mul(data.offset(), width)?, allocation_mul(allocation_add(rows, 1)?, width)?,
-                )]);
-                buffer_of(data, 1)?.slice_with_length(0, last)
-            }
-            ty => {
-                let width = match ty {
-                    DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(invalid)?,
-                    _ => match ty.primitive_width() {
-                        Some(width) => width,
-                        None => return Ok(false),
-                    },
-                };
-                buffer_of(data, 0)?.slice_with_length(
-                    allocation_mul(data.offset(), width)?, allocation_mul(rows, width)?,
-                )
-            }
-        };
-        self.buffers.push(vec![value]);
-        Ok(true)
-    }
-
     /// Plans a single record when its spans match Arrow's uncompressed V5 encoding byte for byte.
     /// Uses the same 8- or 64-byte alignment as [`Self::concat`].
     /// The caller retains the input and its allocation charges through emission.
@@ -457,26 +386,6 @@ mod tests {
         assert!(spans.buffers.iter().flatten().any(|buffer| buffer.as_ptr() == selected_values.as_ptr() && buffer.len() == 4));
 
         let options = IpcWriteOptions::try_new(64, false, MetadataVersion::V5).unwrap();
-        let (_, ordinary) = IpcDataGenerator::default().encode(
-            &page, &mut DictionaryTracker::new(false), &options, &mut CompressionContext::default(),
-        ).unwrap();
-        let (metadata, _) = spans.metadata().unwrap();
-        let mut body = Vec::new();
-        spans.write_body(&mut body).unwrap();
-        assert_eq!(metadata, ordinary.ipc_message);
-        assert_eq!(body, ordinary.arrow_data);
-    }
-
-    #[test]
-    fn ordered_leaf_rebases_offsets_under_its_callers_shared_grant() {
-        let array = Arc::new(StringArray::from(vec!["before", "inside", "after"])) as ArrayRef;
-        let page = RecordBatch::try_from_iter([("value", array)]).unwrap().slice(1, 1);
-        let memory = MemoryBudget::new(64 << 10);
-        let grant = memory.reserve(memory.limit_bytes()).unwrap();
-        let spans = RecordSpans::ordered_leaf(&page, Arc::clone(&grant)).unwrap().unwrap();
-        assert_eq!(memory.used_bytes(), grant.bytes());
-
-        let options = IpcWriteOptions::try_new(16, false, MetadataVersion::V5).unwrap();
         let (_, ordinary) = IpcDataGenerator::default().encode(
             &page, &mut DictionaryTracker::new(false), &options, &mut CompressionContext::default(),
         ).unwrap();

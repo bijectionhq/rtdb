@@ -1,5 +1,6 @@
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
+#[cfg(any(test, feature = "test-support"))]
 use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -312,12 +313,14 @@ impl CapturedHead {
     }
 
     /// The empty head of `database`, born with no table, over a fresh in-memory store.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn empty_in_memory(database: [u8; 16]) -> Self {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         Self(empty_fold(database, &store))
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 fn empty_fold(database: [u8; 16], store: &Arc<UnitStore>) -> HeadState {
     let mut raw = [0u8; 32];
     raw[..16].copy_from_slice(&database);
@@ -357,6 +360,7 @@ impl DatabaseRead {
     }
 
     /// The database capture an execution engine reads.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn into_capture(self, storage: &DatabaseFiles) -> Result<DatabaseCapture> {
         DatabaseCapture::from_read(self.0, Arc::clone(storage.engine_files()))
     }

@@ -1,6 +1,6 @@
 //! Arrow IPC file, stream, and schema message writers.
 
-use std::io::{BufWriter, Cursor, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -9,7 +9,7 @@ use arrow_ipc::writer::{
     CompressionContext, DictionaryTracker, EncodedData, IpcDataGenerator, IpcWriteOptions,
     StreamWriter, write_message,
 };
-use arrow_schema::{ArrowError, DataType, Schema, SchemaRef};
+use arrow_schema::{ArrowError, Schema, SchemaRef};
 use bytes::Bytes;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::ipc::schema_translation_bound;
@@ -23,8 +23,8 @@ use super::{
         retained_stream_schema_bound,
     },
     canonical, decoded_schema::normalize_stream_slices, funded::sole_grant, invalid,
-    read::{ArrowFile, PageProjection, slice_message_prefix},
-    within, zeros,
+    read::slice_message_prefix,
+    zeros,
 };
 
 pub fn write_file(schema: &Schema, pages: &[RecordBatch]) -> Result<Vec<u8>> {
@@ -77,112 +77,6 @@ pub struct ArrowFileEncoder<W: Write> {
     schema: Arc<MemoryReservation>,
     blocks: Arc<MemoryReservation>,
     per_page: usize,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SplitBuffer {
-    pub source_offset: u64,
-    pub scan_offset: u64,
-    pub length: u64,
-}
-
-pub struct SplitEventFile {
-    pub columns: Vec<String>,
-    pub scan: Bytes,
-    pub remainder: Bytes,
-    pub buffers: Vec<SplitBuffer>,
-    _memory: Arc<MemoryReservation>,
-}
-
-/// Returns a narrow Arrow view and the bytes needed to reconstruct the source exactly.
-/// Returns `None` if the file cannot share buffers with a substantially smaller view.
-pub fn split_event_file(source: Bytes, required_columns: &[&str], memory: &Arc<MemoryBudget>) -> Result<Option<SplitEventFile>> {
-    if source.len() < 128 * 1024 { return Ok(None); }
-    let limit = source.len() / 2;
-    let file = ArrowFile::from_reader(Cursor::new(source.clone()), None)?;
-    let schema = file.schema();
-    let Ok(operation) = schema.field_with_name("op") else { return Ok(None); };
-    let DataType::Union(legs, arrow_schema::UnionMode::Dense) = operation.data_type() else { return Ok(None); };
-    let Some(fields) = legs.iter().find_map(|(_, field)| match field.data_type() {
-        DataType::Struct(fields) if field.name() == "put" => Some(fields),
-        _ => None,
-    }) else { return Ok(None); };
-    let mut columns = fields.iter()
-        .filter(|field| required_columns.contains(&field.name().as_str()) || is_narrow_field(field.data_type()))
-        .map(|field| field.name().clone()).collect::<Vec<_>>();
-    if columns.len() == fields.len() { return Ok(None); }
-    columns.sort_unstable();
-    let mut output = ArrowFileBuffer::new(memory)?;
-    let mut buffers: Vec<SplitBuffer> = Vec::new();
-    let mut retained = memory.reserve(0)?;
-    let mut source_end = 0u64;
-    let plan_page = |page| -> Result<_> {
-        let metadata = file.pages.page_metadata_range(page)?;
-        let selection = PageProjection::PutColumns(&columns);
-        let metadata = source.get(metadata.start as usize..metadata.end as usize).ok_or_else(|| invalid("Record metadata exceeds its file"))?;
-        Ok(file.pages.plan_projected_page(page, metadata, selection, memory)?.map(|plan| (plan, metadata.len())))
-    };
-    if file.page_count() == 0 { return Ok(None); }
-    let Some(first) = plan_page(0)? else { return Ok(None); };
-    let mut writer = ArrowFileEncoder::new(&mut output, first.0.schema(), memory)?;
-    let plans = std::iter::once(Ok(Some(first))).chain((1..file.page_count()).map(plan_page));
-    for plan in plans {
-        let Some((plan, metadata_length)) = plan? else {
-            return Ok(None);
-        };
-        let _scratch = memory.reserve(plan.body_length().saturating_add(metadata_length).saturating_add(4096))?;
-        let mut frame = Vec::new();
-        let metadata_length = plan.write_frame(&source, &mut frame)?;
-        let scan_body = writer.file.writer.position() + metadata_length as u64;
-        if scan_body.saturating_add(plan.body_length() as u64) > limit as u64 { return Ok(None); }
-        let bound = allocation_mul(allocation_add(buffers.len(), plan.placements().len())?, size_of::<SplitBuffer>() * 4)?;
-        let bound = bound.max(retained.bytes());
-        sole_grant(&mut retained)?.grow_to(bound)?;
-        for (range, offset) in plan.placements() {
-            if range.start < source_end { return Ok(None); }
-            let scan_offset = scan_body + *offset as u64;
-            let length = range.end - range.start;
-            if let Some(previous) = buffers.last()
-                && scan_offset.saturating_sub(previous.scan_offset + previous.length) > range.start - source_end
-            {
-                return Ok(None);
-            }
-            if let Some(previous) = buffers.last_mut()
-                && source_end == range.start && previous.scan_offset + previous.length == scan_offset
-            {
-                previous.length += length;
-            } else {
-                buffers.push(SplitBuffer { source_offset: range.start, scan_offset, length });
-            }
-            source_end = range.end;
-        }
-        writer.reserve_block()?;
-        writer.file.writer.write_prepared(plan.schema(), &frame, i32::try_from(metadata_length).map_err(invalid)?,
-            i64::try_from(plan.body_length()).map_err(invalid)?)?;
-    }
-    writer.finish()?;
-    let (scan, ()) = output.finish(Ok(()))?;
-    if scan.len() > limit || buffers.is_empty() { return Ok(None); }
-    let mut remainder = ArrowFileBuffer::new(memory)?;
-    let mut end = 0;
-    for buffer in &buffers {
-        let start = buffer.source_offset as usize;
-        remainder.extend(within(&source, end..start)?)?;
-        end = start + buffer.length as usize;
-    }
-    remainder.extend(within(&source, end..source.len())?)?;
-    let (remainder, ()) = remainder.finish(Ok(()))?;
-    Ok(Some(SplitEventFile { columns, scan, remainder, buffers, _memory: retained }))
-}
-
-fn is_narrow_field(data_type: &DataType) -> bool {
-    match data_type {
-        DataType::Null | DataType::Boolean => true,
-        DataType::FixedSizeBinary(width) => *width <= 32,
-        DataType::Union(fields, _) => fields.iter().all(|(_, field)| is_narrow_field(field.data_type())),
-        DataType::RunEndEncoded(_, field) => is_narrow_field(field.data_type()),
-        other => other.primitive_width().is_some_and(|width| width <= 16),
-    }
 }
 
 /// An IPC sink whose encoded bytes keep their memory admission when shared with storage.

@@ -6,7 +6,9 @@
 //! - `AsOf` resolves through the retained batch and restore indexes;
 //! - `Exact` refuses undone versions, and `AsOf` refuses times strictly between the cap and marker commit instants.
 
-use rtdb_value::{coord::{Cut as Basis, Version}, timestamp::Timestamp};
+use rtdb_value::{coord::Cut as Basis, timestamp::Timestamp};
+#[cfg(test)]
+use rtdb_value::coord::Version;
 
 /// The point a statement's [`ReadSelector`] asks the cell to resolve against its held head.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -79,6 +81,7 @@ impl ReadSelector {
     }
 
     /// The highest log version required to be covered by a sharded head.
+    #[cfg(test)]
     pub fn required_version(self) -> Option<Version> {
         self.required_basis().map(|basis| Version(basis.position()))
     }

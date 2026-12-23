@@ -72,9 +72,6 @@ impl ArtefactId {
     pub fn new(ordinal: u32, encoding: impl Into<String>) -> Self { Self { ordinal, encoding: encoding.into() } }
 
     pub fn built_in(encoding: impl Into<String>) -> Self { Self::new(BUILT_IN_ARTEFACT_ORDINAL, encoding) }
-
-    /// The same definition's file in a sibling layout of its kind.
-    pub fn suffixed(&self, suffix: &str) -> Self { Self::new(self.ordinal, format!("{}{suffix}", self.encoding)) }
 }
 
 impl fmt::Display for ArtefactId {
@@ -394,13 +391,6 @@ impl FromStr for TrieKey {
         let through = parse_lex_hex(through.strip_prefix('b').ok_or_else(|| invalid_storage_key(key))?)?;
         Ok(Self { epoch, ..Self::new(level, recency, part, Version(through))? })
     }
-}
-
-pub fn oversized_key(payload_id: &str) -> Result<String> {
-    if payload_id.is_empty() || payload_id.contains(['/', '\\', '\0']) || matches!(payload_id, "." | "..") {
-        return Err(invalid_storage_key(payload_id));
-    }
-    Ok(format!("oversized/{payload_id}.binpb"))
 }
 
 #[cfg(test)]

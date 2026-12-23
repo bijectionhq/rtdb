@@ -86,6 +86,7 @@ impl EventFile {
     }
 
     /// Selects event headers, `_id` (if present), and the named direct children of `put`.
+    #[cfg(test)]
     pub fn project_event_payload(&mut self, columns: &[String]) {
         match self {
             Self::Arrow(file) => file.project_event_payload(columns),
@@ -102,6 +103,7 @@ impl EventFile {
     }
 
     /// Encoded byte length of `page`.
+    #[cfg(test)]
     pub fn encoded_page_size(&self, page: usize) -> Result<usize> {
         match self {
             Self::Arrow(file) => file.encoded_page_size(page),

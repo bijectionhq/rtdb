@@ -17,7 +17,7 @@ use rtdb_format::{
     page_directory::PageDirectory,
     run_index::{Membership, PointDirectory, PointNode},
     zone_map::{
-        ClosedUnitsFilter, CompiledZoneMapQuery, PageZoneMap, ValidTimeRange, ZoneMapDecision,
+        CompiledZoneMapQuery, PageZoneMap, ZoneMapDecision,
         ZoneMapFilter, ZoneMapQuery,
     },
 };
@@ -372,28 +372,6 @@ impl ZoneMapPruningStats {
     }
 }
 
-/// Evaluates whether a page with an optional [`PageDirectory`] may match the given IFC clearance,
-/// valid-time window, and closed erasure units in O(1) time.
-///
-/// Conservatively returns `true` when `directory` is `None` or lacks `RTDBDIR3` zone maps.
-pub fn may_match_zone_map(
-    directory: Option<&PageDirectory>,
-    page: usize,
-    clearance_mask: Option<u64>,
-    valid_range: Option<ValidTimeRange>,
-    closed_units: &ClosedUnitsFilter<'_>,
-) -> bool {
-    let Some(directory) = directory else {
-        return true;
-    };
-    let filter = ZoneMapFilter {
-        clearance_mask,
-        valid_range,
-        closed_units: *closed_units,
-    };
-    directory.may_match_zone_map(page, &filter)
-}
-
 impl PageReader {
     pub fn storage(&self) -> &BufferPool { &self.storage }
     pub fn key(&self) -> &ObjectKey { &self.key }
@@ -414,10 +392,6 @@ impl PageReader {
     pub fn compile_zone_map_query(&self, query: &ZoneMapQuery) -> Option<CompiledZoneMapQuery> {
         self.directory().and_then(|dir| dir.compile_zone_map_query(query))
     }
-    pub fn evaluate_zone_map_query(&self, page: usize, query: &ZoneMapQuery) -> ZoneMapDecision {
-        self.directory()
-            .map_or(ZoneMapDecision::MayMatch, |dir| dir.evaluate_zone_map_query(page, query))
-    }
     pub fn evaluate_compiled_zone_map_query(
         &self,
         page: usize,
@@ -426,21 +400,6 @@ impl PageReader {
         self.directory().map_or(ZoneMapDecision::MayMatch, |dir| {
             dir.evaluate_compiled_zone_map_query(page, compiled)
         })
-    }
-    pub fn may_match_zone_map(
-        &self,
-        page: usize,
-        clearance_mask: Option<u64>,
-        valid_range: Option<ValidTimeRange>,
-        closed_units: &ClosedUnitsFilter<'_>,
-    ) -> bool {
-        may_match_zone_map(
-            self.directory().map(Arc::as_ref),
-            page,
-            clearance_mask,
-            valid_range,
-            closed_units,
-        )
     }
     pub fn clear_layout(&mut self) {
         self.opened = None;
@@ -1766,6 +1725,7 @@ pub async fn trie_events_in(
 
 /// Zone-map-pruned variant of [`trie_events_in`]: skips unreadable/out-of-range/erased pages in O(1)
 /// before fetching or decompressing their Arrow IPC frames, recording exact skip/decode counts in `stats`.
+#[cfg(test)]
 pub async fn trie_events_in_with_zone_map(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
     slug: &TableSlug, trie: &CatalogTrie, selected: super::read_set::EventSelection<'_>, put_columns: Option<&[String]>,
@@ -1779,6 +1739,7 @@ pub async fn trie_events_in_with_zone_map(
 }
 
 /// Zone-map-pruned variant of [`trie_events_in`] with explicit [`PrefetchConfig`].
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub async fn trie_events_in_with_zone_map_prefetch(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
@@ -2170,11 +2131,6 @@ impl KeyedTrie {
         self.file.compile_zone_map_query(query)
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn evaluate_zone_map_query(&self, page: usize, query: &ZoneMapQuery) -> ZoneMapDecision {
-        self.file.evaluate_zone_map_query(page, query)
-    }
-
     pub(crate) fn evaluate_compiled_zone_map_query(
         &self,
         page: usize,
@@ -2396,6 +2352,7 @@ pub struct CachedLayout {
 }
 
 impl CachedLayout {
+    #[cfg(any(test, feature = "test-support"))]
     pub fn cached_builder_bound(&self) -> Option<Option<usize>> { self.builder_bound.get().copied() }
 
     fn verify_page(&self, page: usize, bytes: &CacheLease) -> Result<()> {

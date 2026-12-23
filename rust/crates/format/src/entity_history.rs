@@ -1,13 +1,13 @@
 use std::{collections::BTreeSet, io::{self, Write}, ops::Range, sync::{Arc, LazyLock}};
 
 use arrow_array::{Array, FixedSizeBinaryArray, RecordBatch, cast::AsArray, types::{Int64Type, UInt8Type, UInt32Type}};
-use arrow_buffer::{Buffer, bit_chunk_iterator::UnalignedBitChunk};
+use arrow_buffer::Buffer;
 use arrow_ipc::reader::FileDecoder;
 use arrow_schema::{DataType, Field, Schema, SchemaRef};
-use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity};
+use rtdb_budget::credit::Credit;
 use rtdb_columnar::builders::{
     FundedBinaryBuilder, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedInt64Builder,
-    FundedNullBufferBuilder, FundedUInt8Builder, FundedUInt32Builder,
+    FundedUInt8Builder, FundedUInt32Builder,
 };
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{algebra::cut, error::{Anomaly, Result}, time::{EventHeader, EventOp, EventOrigin, EventPosition, Interval}, id::Iid, timestamp::Timestamp};
@@ -29,7 +29,6 @@ const ENTRY_BYTES: usize = 88;
 const ROWS_PER_RANGE: usize = 2048;
 const MAX_ROOT_BYTES: usize = 4 << 20;
 const MAX_RANGE_BYTES: usize = 16 << 20;
-const REVISION_WIDTH: i32 = 32;
 
 fn schema() -> &'static SchemaRef {
     static SCHEMA: LazyLock<SchemaRef> = LazyLock::new(|| Arc::new(Schema::new(vec![
@@ -118,40 +117,6 @@ impl HistoryRange {
         })
     }
 
-    pub fn read_forward(self, bytes: Buffer, columns: usize, column: usize, memory: &Arc<MemoryBudget>) -> Result<ForwardPage> {
-        let (footer, footer_length) = self.verified_footer(&bytes)?;
-        let column_count = columns.checked_add(2).ok_or_else(wrong_layout)?;
-        if column >= columns { return Err(unidentified_event()); }
-        let projection = [0, 1, 2 + column];
-        let stored = footer_schema(footer)?;
-        if stored.fields().map_or(0, |fields| fields.len()) != column_count {
-            return Err(wrong_layout());
-        }
-        let block = batch_block(footer)?;
-        let block_bytes = block_slice(&bytes, block)?;
-        let selected_bytes = if footer.dictionaries().is_none_or(|blocks| blocks.is_empty()) {
-            forward_projection_bytes(block, &block_bytes, column_count, self.rows as usize, &projection)?
-        } else {
-            None
-        };
-        let _layout = selected_bytes.map(|_| memory.reserve(footer_length.saturating_mul(16))).transpose()?;
-        let decode_bytes = selected_bytes.unwrap_or_else(|| bytes.len().saturating_mul(4));
-        let charge = memory.reserve(decode_bytes.saturating_add(4096))?;
-        let stored = Arc::new(arrow_ipc::convert::fb_to_schema(stored));
-        if !stored.metadata().is_empty()
-            || !stored.fields().iter().zip(forward_fields(columns)).all(|(field, expected)| field.as_ref() == &expected) {
-            return Err(wrong_layout());
-        }
-        let decoder = load_decoder(footer, stored, &bytes)?;
-        let batch = if selected_bytes.is_some() {
-            decode_batch(&decoder.with_projection(projection.to_vec()), block, &block_bytes)?
-        } else {
-            decode_batch(&decoder, block, &block_bytes)?.project(&projection).map_err(invalid)?
-        };
-        self.check_rows(&batch)?;
-        Ok(ForwardPage { batch, _charge: charge })
-    }
-
     fn read_batch(self, bytes: Buffer, schema: &SchemaRef) -> Result<RecordBatch> {
         let (footer, _) = self.verified_footer(&bytes)?;
         let stored = Arc::new(arrow_ipc::convert::fb_to_schema(footer_schema(footer)?));
@@ -223,81 +188,11 @@ fn block_slice(bytes: &Buffer, block: &arrow_ipc::Block) -> Result<Buffer> {
     Ok(bytes.slice_with_length(start, length))
 }
 
-fn forward_projection_bytes(block: &arrow_ipc::Block, bytes: &[u8], columns: usize, rows: usize,
-    projection: &[usize]) -> Result<Option<usize>> {
-    let metadata = usize::try_from(block.metaDataLength()).map_err(invalid)?;
-    let prefix = if bytes.starts_with(&[0xff; 4]) { 8 } else { 4 };
-    let header = bytes.get(prefix..metadata).ok_or_else(wrong_layout)?;
-    let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
-    let Some(batch) = message.header_as_record_batch().filter(|batch| batch.compression().is_none()) else {
-        return Ok(None);
-    };
-    if batch.length() != rows as i64 { return Err(invalid("History range does not account for every row")); }
-    let body = bytes.get(metadata..).ok_or_else(wrong_layout)?;
-    let buffer_count = columns.checked_mul(2).ok_or_else(wrong_layout)?;
-    let nodes = batch.nodes().filter(|nodes| nodes.len() == columns).ok_or_else(wrong_layout)?;
-    let buffers = batch.buffers().filter(|buffers| buffers.len() == buffer_count).ok_or_else(wrong_layout)?;
-    if message.bodyLength() != body.len() as i64 || batch.variadicBufferCounts().is_some_and(|counts| !counts.is_empty()) {
-        return Err(wrong_layout());
-    }
-
-    let mut selected = 0;
-    for (column, node) in nodes.iter().enumerate() {
-        let validity = forward_buffer(body, buffers.get(2 * column))?;
-        let values = forward_buffer(body, buffers.get(2 * column + 1))?;
-        let width = match column { 0 => 16, 1 => EventOrigin::WIDTH, _ => REVISION_WIDTH } as usize;
-        let nulls = usize::try_from(node.null_count()).map_err(invalid)?;
-        if node.length() != rows as i64 || values.len() < rows * width || nulls > rows
-            || (nulls != 0 && (validity.len() < rows.div_ceil(8)
-                || UnalignedBitChunk::new(validity, 0, rows).count_ones() != rows - nulls)) {
-            return Err(wrong_layout());
-        }
-        if projection.contains(&column) { selected += validity.len() + values.len(); }
-    }
-    Ok(Some(selected))
-}
-
-fn forward_buffer<'a>(body: &'a [u8], buffer: &arrow_ipc::Buffer) -> Result<&'a [u8]> {
-    let offset = usize::try_from(buffer.offset()).map_err(invalid)?;
-    let length = usize::try_from(buffer.length()).map_err(invalid)?;
-    field::span(offset, length, body.len()).ok().and_then(|span| body.get(span)).ok_or_else(wrong_layout)
-}
-
-fn forward_schema(columns: usize) -> SchemaRef {
-    Arc::new(Schema::new(forward_fields(columns).collect::<Vec<_>>()))
-}
-
-fn forward_fields(columns: usize) -> impl Iterator<Item = Field> {
-    [
-        Field::new("iid", DataType::FixedSizeBinary(16), false),
-        Field::new("origin", DataType::FixedSizeBinary(EventOrigin::WIDTH), true),
-    ].into_iter().chain((0..columns).map(|index| Field::new(format!("revision_{index}"), DataType::FixedSizeBinary(REVISION_WIDTH), true)))
-}
-
 fn binary(batch: &RecordBatch, column: usize) -> Result<&FixedSizeBinaryArray> {
     batch.column(column).as_any().downcast_ref::<FixedSizeBinaryArray>().ok_or_else(wrong_layout)
 }
 
-pub struct ForwardPage {
-    batch: RecordBatch,
-    _charge: Arc<MemoryReservation>,
-}
-
-impl ForwardPage {
-    pub fn revision(&self, row: usize, iid: Iid, origin: EventOrigin) -> Result<Option<[u8; 32]>> {
-        if row >= self.batch.num_rows() || binary(&self.batch, 0)?.value(row) != iid.0
-            || binary(&self.batch, 1)?.is_null(row)
-            || binary(&self.batch, 1)?.value(row) != origin.0 {
-            return Err(unidentified_event());
-        }
-        let values = binary(&self.batch, 2)?;
-        values.is_valid(row).then(|| values.value(row).try_into().map_err(|_| wrong_layout())).transpose()
-    }
-}
-
 fn wrong_layout() -> Anomaly { invalid("History range has the wrong Arrow layout") }
-
-fn unidentified_event() -> Anomaly { invalid("Forward witness does not identify the resolved event") }
 
 pub struct HistoryPage {
     batch: RecordBatch,
@@ -471,83 +366,6 @@ impl<W: Write> HistoryWriter<W> {
         Ok(())
     }
 
-    pub fn append_forward_revisions(&mut self, page: u32, events: &EventBatch, columns: usize,
-        mut revision: impl FnMut(usize, &crate::event::EventRef<'_>, usize) -> Result<Option<[u8; 32]>>) -> Result<()> {
-        let schema = forward_schema(columns);
-        for first in (0..events.len()).step_by(ROWS_PER_RANGE) {
-            let end = (first + ROWS_PER_RANGE).min(events.len());
-            let len = end - first;
-            let plain_iids = match events.iids() {
-                Ok(rtdb_columnar::IidView::Plain(values)) => Some(values),
-                _ => None,
-            };
-            let origins = events.origins().ok().flatten().filter(|origins| (first..end).all(|row| {
-                origins.is_valid(row) || origins.value(row).iter().all(|&byte| byte == 0)
-            }));
-            let credit = Credit::new(self.charge.budget());
-            let mut iids = plain_iids.is_none()
-                .then(|| FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, 16)).transpose()?;
-            let mut origin = origins.is_none()
-                .then(|| FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, EventOrigin::WIDTH)).transpose()?;
-            let mut revisions = try_funded_vec_with_capacity(columns, credit.allocator())?;
-            for _ in 0..columns {
-                revisions.push(FundedFixedSizeBinaryBuilder::with_capacity(&credit, len, REVISION_WIDTH)?);
-            }
-            let mut low = None;
-            let mut high = None;
-            for row in first..end {
-                let event = events.borrow_event(row)?;
-                let iid = event.header().iid;
-                if high.is_some_and(|previous| previous > iid) { return Err(invalid("Primary page must be sorted by IID")); }
-                low.get_or_insert(iid);
-                high = Some(iid);
-                if let Some(iids) = &mut iids { iids.append_value(&iid.0)?; }
-                if let Some(origin) = &mut origin {
-                    if let Some(value) = event.origin() { origin.append_value(&value.0)?; }
-                    else { origin.append_null()?; }
-                }
-                for (column, values) in revisions.iter_mut().enumerate() {
-                    if let Some(value) = revision(row, &event, column)? {
-                        values.append_value(&value)?;
-                    } else { values.append_null()?; }
-                }
-            }
-            let iids: arrow_array::ArrayRef = match (iids, plain_iids) {
-                (Some(iids), _) => Arc::clone(iids.finish()?.array()),
-                (None, Some(plain)) => Arc::new(plain.slice(first, len)),
-                (None, None) => return Err(invalid("Primary page has no IIDs")),
-            };
-            let origins: arrow_array::ArrayRef = match (origin, origins) {
-                (Some(origin), _) => Arc::clone(origin.finish()?.array()),
-                (None, None) => return Err(invalid("Primary page has no event origins")),
-                (None, Some(origins)) => {
-                    let slice = origins.slice(first, len);
-                    if slice.null_count() == 0 { Arc::new(slice) } else {
-                        let mut valid = FundedNullBufferBuilder::with_capacity(&credit, len)?;
-                        for row in 0..len { valid.append(slice.is_valid(row))?; }
-                        Arc::new(FixedSizeBinaryArray::try_new(
-                            EventOrigin::WIDTH, slice.values().clone(), valid.finish_null_buffer().0,
-                        ).map_err(invalid)?)
-                    }
-                }
-            };
-            let mut arrays = Vec::with_capacity(columns + 2);
-            arrays.extend([iids, origins]);
-            for values in revisions {
-                arrays.push(Arc::clone(values.finish()?.array()));
-            }
-            let batch = RecordBatch::try_new(Arc::clone(&schema), arrays).map_err(invalid)?;
-            let bound = batch.columns().iter().try_fold(rtdb_columnar::ipc::schema_translation_bound(&schema)?, |bytes, array| {
-                array.to_data().get_slice_memory_size().map_err(invalid)?.checked_mul(4)
-                    .and_then(|body| bytes.checked_add(body)).ok_or_else(|| invalid("History range size exceeds memory"))
-            })?;
-            let _encode = self.charge.budget().reserve(bound)?;
-            let (Some(low), Some(high)) = (low, high) else { return Err(invalid("History range has no rows")) };
-            self.write_range(page, first, low, high, &batch)?;
-        }
-        Ok(())
-    }
-
     fn write_range(&mut self, page: u32, first: usize, low: Iid, high: Iid, batch: &RecordBatch) -> Result<()> {
         if self.failed_range { return Err(invalid("History contains an incomplete range")); }
         self.failed_range = true;
@@ -650,26 +468,6 @@ fn history_range_reuses_authenticated_arrow_buffers() {
     assert_eq!(writer.into_inner().unwrap(), reference_bytes);
 }
 
-
-#[test]
-fn forward_ranges_preserve_bytes_for_plain_and_run_end_iids() {
-    let iid = Iid([3; 16]);
-    let mut events = vec![crate::event::StoredEvent {
-        admission: None,
-        position: None, origin: Some(EventOrigin([7; EventOrigin::WIDTH as usize])),
-        commit_position: 0, entity_key: None, recency: None, iid, system_from: Timestamp(4),
-        valid_time: Interval::ALL, operation: crate::event::StoredOperation::DELETE,
-    }; 2];
-    events[1].origin = None;
-    let memory = MemoryBudget::new(1 << 20);
-    let encode = |encoding| {
-        let events = EventBatch::new(crate::batch::build_event_batch(&events, None, encoding).unwrap()).unwrap();
-        let mut writer = HistoryWriter::new(Vec::new(), [42; 32], &memory).unwrap();
-        writer.append_forward_revisions(0, &events, 1, |row, _, _| Ok((row == 0).then_some([5; 32]))).unwrap();
-        writer.finish().unwrap().0
-    };
-    assert_eq!(encode(None), encode(Some(rtdb_value::logical::RunEndWidth::I16)));
-}
 
 #[test]
 fn a_partially_written_history_range_cannot_be_finalized() {

@@ -522,6 +522,7 @@ impl Residency {
         Ok(WakePermit { tenancy })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn held_databases(&self) -> Vec<Db> {
         self.holdings.lock().entries.iter()
             .filter_map(|(&db, entry)| (!matches!(entry.state, TenancyState::Released)).then_some(db))

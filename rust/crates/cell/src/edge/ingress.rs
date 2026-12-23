@@ -54,6 +54,7 @@ pub enum IngressTopology {
 impl IngressTopology {
     /// Stable worker index for an already numbered logical shard.
     /// TCP flow selection itself belongs to the kernel.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn worker_for_shard(self, shard: u64) -> usize {
         match self {
             Self::Shared => 0,

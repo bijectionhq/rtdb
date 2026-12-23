@@ -286,6 +286,7 @@ impl LiveTable {
     }
 
     /// Returns the stored headers for an IID in the live snapshot's history order.
+    #[cfg(test)]
     #[allow(clippy::expect_used, clippy::indexing_slicing, reason = "`iid_rows` returns a range other than `0..0` only inside the leaf it returns.")]
     pub fn iid_headers(&self, iid: Iid) -> Result<impl Iterator<Item = EventHeader>> {
         let (rows, range) = self.iid_rows(iid, None)?;

@@ -558,12 +558,6 @@ impl<'a> EventRef<'a> {
         Some((field, array, put.offset))
     }
 
-    /// Clears any physical recency annotation before rebuilding the event.
-    pub fn without_recency(mut self) -> Self {
-        self.recency = None;
-        self
-    }
-
     pub fn validate_document(&self, memory: &Arc<MemoryBudget>) -> Result<()> {
         let Some(put) = self.put else { return Ok(()); };
         for (index, field) in put.array.fields().iter().enumerate() {
@@ -576,6 +570,7 @@ impl<'a> EventRef<'a> {
     }
 
     /// Borrows ordinary UTF-8 cells from a validated put document.
+    #[cfg(test)]
     pub fn put_text(&self, name: &str) -> Result<PutText<'a>> {
 
         let Some(put) = self.put else { return Ok(PutText::Missing); };
@@ -595,6 +590,7 @@ impl<'a> EventRef<'a> {
 
     pub fn physical_entity_key(&self) -> Option<&'a [u8]> { self.entity_key }
 
+    #[cfg(test)]
     pub fn history_fingerprint_without_document(&self) -> Option<Result<[u8; 32]>> {
         self.put.is_none().then(|| history_fingerprint(self.header, self.origin, self.entity_key,
             None::<&StructFields<Value>>, self.admission, self.units))

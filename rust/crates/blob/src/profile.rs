@@ -67,23 +67,17 @@ pub trait RetentionHolds: Send + Sync {
 pub struct LocalFile {
     file: File,
     length: u64,
-    _lifetime: Option<Arc<dyn Send + Sync>>,
 }
 
 impl LocalFile {
     pub fn open(path: &Path) -> Result<Self> {
         let file = File::open(path).map_err(|error| Error::io(path, error))?;
         let length = file.metadata().map_err(|error| Error::io(path, error))?.len();
-        Ok(Self { file, length, _lifetime: None })
+        Ok(Self { file, length })
     }
 
     pub fn from_file(file: File, length: u64) -> Self {
-        Self { file, length, _lifetime: None }
-    }
-
-    pub fn with_lifetime(mut self, lifetime: Arc<dyn Send + Sync>) -> Self {
-        self._lifetime = Some(lifetime);
-        self
+        Self { file, length }
     }
 
     pub fn length(&self) -> u64 {
@@ -95,13 +89,12 @@ impl LocalFile {
     }
 
     pub fn into_reader(self) -> LocalFileReader {
-        LocalFileReader { file: self.file, _lifetime: self._lifetime }
+        LocalFileReader { file: self.file }
     }
 }
 
 pub struct LocalFileReader {
     file: File,
-    _lifetime: Option<Arc<dyn Send + Sync>>,
 }
 
 impl Read for LocalFileReader {

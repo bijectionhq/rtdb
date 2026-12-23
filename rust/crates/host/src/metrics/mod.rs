@@ -21,8 +21,10 @@ pub(crate) use trace::{
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpAnyValue, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
     OtlpExportTraceResponse, OtlpInstrumentationScope, OtlpKeyValue, OtlpResource, OtlpResourceSpans,
     OtlpScopeSpans, OtlpSpan, OtlpValue, TraceReceiver, TraceRecord, TraceRecorder,
-    TraceStats, decode_trace_request, decode_trace_response, encode_trace_response,
+    TraceStats, decode_trace_response,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) use trace::{decode_trace_request, encode_trace_response};
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;

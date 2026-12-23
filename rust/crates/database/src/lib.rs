@@ -334,6 +334,7 @@ impl DatabaseHandle {
         head
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn written_stream(&self) -> Option<u128> {
         matches!(self.writes.status().role, Role::Writer(_)).then(|| u128::from_be_bytes(self.database_id))
     }

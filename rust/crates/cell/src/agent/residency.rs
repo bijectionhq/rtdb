@@ -290,6 +290,7 @@ impl NodeServing {
     pub fn admission(&self) -> &Admission { &self.admission }
     pub(super) fn control(&self) -> &Arc<crate::peer::control_client::ControlLifecycleClient> { &self.control }
     pub fn cover_failures(&self) -> u64 { self.cover_failures.load(Ordering::Relaxed) }
+    #[cfg(any(test, feature = "test-support"))]
     pub fn held_databases(&self) -> Vec<DatabaseId> { self.residency.holdings.lock().after(None).map(|(id, _)| id).collect() }
 
     pub(super) fn use_holding_for(&self, db_id: DatabaseId, kind: WakeKind) -> Result<Option<InUse>> {

@@ -3,7 +3,7 @@
 //! Each data file carries, beside its Bloom filter over the digests of the units its rows are attached to
 //! ([`super::SegmentUnits`]), the exact, ordered set of their 64-bit fingerprints, stored as one sealed sidecar object that
 //! only a Bloom hit reads. A fingerprint is the first eight bytes, little endian, of a unit's domain-separated digest
-//! ([`UnitDigest`]), which is already a uniform hash, so a fingerprint collision only widens the set of files a removal pass
+//! ([`rtdb_value::unit_digest::UnitDigest`]), which is already a uniform hash, so a fingerprint collision only widens the set of files a removal pass
 //! rewrites: the set is an exact superset of the units the file holds, never a subset.
 //!
 //! A derived file (an index section, a witness file) is built over the base rows of its trie and carries the set of its
@@ -21,7 +21,9 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_layout::FIXED;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
-use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::PhysicalObjectName, unit_digest::UnitDigest, varint};
+use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::PhysicalObjectName, varint};
+#[cfg(any(test, feature = "test-support"))]
+use rtdb_value::unit_digest::UnitDigest;
 
 use super::{Admission, PublishedObject, proto::publication};
 
@@ -51,6 +53,7 @@ impl UnitSet {
     }
 
     /// The set of the units whose digests are `units`.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn of_units(units: impl IntoIterator<Item = UnitDigest>) -> Self { Self::of(units.into_iter().map(|unit| fingerprint(&unit.0))) }
 
     pub fn len(&self) -> usize { self.0.len() }

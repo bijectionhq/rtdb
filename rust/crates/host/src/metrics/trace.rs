@@ -118,6 +118,7 @@ pub struct OtlpExportTracePartialSuccess {
 }
 
 /// Decodes an OTLP/HTTP protobuf `ExportTraceServiceRequest`.
+#[cfg(any(test, feature = "test-support"))]
 pub fn decode_trace_request(bytes: &[u8]) -> Result<OtlpExportTraceRequest> {
     OtlpExportTraceRequest::decode(bytes).map_err(|error| Anomaly::from_code(crate::metrics::errors::DECODE, error.to_string()))
 }
@@ -128,6 +129,7 @@ pub(crate) fn decode_trace_response(bytes: &[u8]) -> Result<OtlpExportTraceRespo
 }
 
 /// Encodes an OTLP/HTTP protobuf `ExportTraceServiceResponse`.
+#[cfg(any(test, feature = "test-support"))]
 pub fn encode_trace_response(response: &OtlpExportTraceResponse) -> Vec<u8> {
     response.encode_to_vec()
 }

@@ -4,14 +4,16 @@ use std::sync::Arc;
 use parking_lot::RwLock;
 use rtdb_format::trie::TrieConfig;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}},
+    rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, position::{TransactionKey, TxId}},
     rtdb_keys::lineage::LineageKeys,
 };
 
 use crate::head::HeadState;
 use crate::snapshot::Snapshot;
 use crate::catalog::BoundedCatalog;
-use rtdb_catalog::{CatalogTrie, TrieCatalog};
+use rtdb_catalog::TrieCatalog;
+#[cfg(any(test, feature = "test-support"))]
+use {rtdb_catalog::CatalogTrie, rtdb_value::id::TableRef};
 use crate::live::{FrozenLive, LiveIndex, StagedWrite};
 use crate::history::DbHead;
 use rtdb_catalog::TableCatalog;
@@ -135,6 +137,7 @@ impl PartitionState {
         snapshot
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn resolving_snapshot(&self, predecessors: &[Arc<StagedWrite>]) -> Result<Snapshot> { self.snapshot().with_staged(predecessors) }
 
     /// Builds the next live index and table catalog from a captured value, so readers opening snapshots are not held behind the
@@ -174,6 +177,7 @@ impl PartitionState {
     }
 
     /// Replaces the live scan view of a table in a partition loaded with published descriptors.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn replace_live_tries(&self, table: TableRef, tries: impl IntoIterator<Item = CatalogTrie>) -> Result<()> {
         let mut value = self.value.write();
         let trie_catalog = value.trie_catalog.with_live_tries(table, tries)?;

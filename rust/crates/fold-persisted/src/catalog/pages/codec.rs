@@ -237,6 +237,7 @@ pub(super) struct LeafPage {
 }
 
 impl LeafPage {
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) fn life_edges(&self) -> Result<Vec<ObjectRef>> {
         let mut edges = BTreeMap::new();
         for body in &self.live {
@@ -287,6 +288,7 @@ impl LeafPage {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn delta_page<T: Serialize + for<'de> Deserialize<'de>>(
     pages: &BTreeMap<ObjectName, &Bytes>,
     page: PageRef,
@@ -295,6 +297,7 @@ pub(super) fn delta_page<T: Serialize + for<'de> Deserialize<'de>>(
 }
 
 /// The bytes of `page` where the delta holds it, checked against the digest its parent records.
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn delta_bytes<'a>(pages: &BTreeMap<ObjectName, &'a Bytes>, page: PageRef) -> Result<Option<&'a Bytes>> {
     let Some(bytes) = pages.get(&page.name).copied() else { return Ok(None) };
     if sha256(bytes) != page.digest {
@@ -304,6 +307,7 @@ pub(super) fn delta_bytes<'a>(pages: &BTreeMap<ObjectName, &'a Bytes>, page: Pag
 }
 
 /// [`delta_page`] for the top page, whose tail follows its positional fields.
+#[cfg(any(test, feature = "test-support"))]
 pub(super) fn delta_top(pages: &BTreeMap<ObjectName, &Bytes>, page: PageRef) -> Result<Option<TopPage>> {
     delta_bytes(pages, page)?.map(|bytes| decode_top_at(bytes, page)).transpose()
 }

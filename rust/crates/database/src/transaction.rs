@@ -143,6 +143,7 @@ impl OrderedTransaction {
 
     /// The request as built. Only [`Self::from_native`] takes a client anchor, which the database handle places with
     /// [`Self::anchored`] before it reaches the writer.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn into_kernel_request(self) -> GuardedWrite {
         self.request
     }
@@ -161,6 +162,7 @@ impl From<(Vec<CatalogEffect>, Vec<RowEffect>)> for ResolvedEffects {
 
 impl ResolvedEffects {
     /// These effects anchored at `anchor`, a place of the shard they resolved on (SHARD-v1 §3).
+    #[cfg(any(test, feature = "test-support"))]
     pub fn anchored_at(self, anchor: rtdb_value::id::Place) -> Self {
         Self(self.0, self.1, anchor)
     }

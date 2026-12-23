@@ -746,7 +746,7 @@ mod tests {
         let opened = empty.apply(empty.admissions(&inventory).unwrap().unwrap(), &inventory).unwrap();
         assert!(opened.schemas().any(|entry| entry == (TxBatch::NAME, TxBatch::ID)));
         assert!(!crate::catalog::placed(opened.schemas()));
-        let lazy = opened.lazy_admissions(&inventory).unwrap().unwrap();
+        let lazy = opened.lazy_admissions_for(&inventory, |_| true).unwrap().unwrap();
         assert!(!crate::catalog::placed(lazy.schemas()));
         assert!(!lazy.schemas().any(|(family, _)| family == TxBatch::NAME));
     }

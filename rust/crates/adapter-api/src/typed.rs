@@ -1140,6 +1140,7 @@ pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
 }
 
 /// Resolves continuations before routing so the catalog and a replica both serve the same exact cut.
+#[cfg(test)]
 pub fn pin_typed_read(request: &mut proto::ReadRequest) -> Result<(), Status> {
     if let Some(cut) = typed_read_cursor_cut(request)? {
         request.selector = ReadAt::Exact(cut.position()).to_wire();

@@ -422,6 +422,7 @@ pub fn dedicated_turn(ticket: Option<&proto::DedicatedTurnTicket>) -> Outcome<Tu
 /// The operations of a typed submission's two branches, lowered as [`lower_data_submit`] lowers them: its primary
 /// mutations, and its alternative's condition and mutations. The decoded submit carries both branches through writer
 /// selection and ordering. Its rows are charged against the envelope as they are decoded ([`append::decode_rows`]).
+#[cfg(test)]
 pub fn lower_submit_branches(
     request: &proto::SubmitRequest,
 ) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {

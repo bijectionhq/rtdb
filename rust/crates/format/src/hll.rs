@@ -92,6 +92,7 @@ pub fn from_event_batch(batch: &RecordBatch, rows: Range<usize>, seed: StatsSeed
     event_sketches([(batch, rows)], seed, |_| Ok(()))
 }
 
+#[cfg(test)]
 pub fn from_event_batches<'a>(
     batches: impl IntoIterator<Item = (&'a RecordBatch, Range<usize>)>,
     reservation: &mut MemoryReservation,

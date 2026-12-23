@@ -23,7 +23,6 @@ fn unsigned_physical_extrema_never_prune_signed_execution_predicates() {
                 assert!(summary.may_match(comparison, &probe));
             }
         }
-        assert!(!summary.may_be_null());
     }
 }
 
@@ -46,10 +45,8 @@ fn iid_buckets_reconstruct_unsigned_bytes_at_every_width() {
 }
 
 #[test]
-fn incrementing_last_path_has_no_successor() {
+fn a_path_holds_only_buckets_of_its_width() {
     let bucketer = Bucketer::DEFAULT;
-    assert!(bucketer.next_path(&Path::new(vec![3, 3], bucketer).unwrap()).unwrap().is_none());
-    assert_eq!(bucketer.next_path(&Path::new(vec![1, 3], bucketer).unwrap()).unwrap().unwrap().as_slice(), &[2, 0]);
     assert!(Path::new(vec![4], bucketer).is_err());
 }
 
@@ -503,5 +500,4 @@ fn unknown_or_incomparable_statistics_cannot_reject_a_page() {
     let stats = ColumnSummary { bounds: Some(ScalarBounds { minimum: Value::F64(f64::NAN), maximum: Value::F64(3.0) }), null_count: None, value_count: Some(5) };
     assert!(stats.may_match(Comparison::Greater, &Value::F64(10.0)));
     assert!(stats.may_match(Comparison::Equal, &Value::I64(1)));
-    assert!(stats.may_be_null());
 }

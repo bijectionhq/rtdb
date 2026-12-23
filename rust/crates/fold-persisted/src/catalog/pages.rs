@@ -77,8 +77,11 @@ mod tables;
 
 use read::{PageCache, PageStore};
 use root::RootImage;
+#[cfg(any(test, feature = "test-support"))]
 use walk::TopDependencies;
-use sketch_images::{SketchImages, SketchPage, TopSketch};
+use sketch_images::{SketchImages, TopSketch};
+#[cfg(any(test, feature = "test-support"))]
+use sketch_images::SketchPage;
 use masks::MaskPage;
 pub use tables::PublicationPages;
 use tables::{Scalars, TableBody, TableSlot, TopTable, TopTables};
@@ -193,6 +196,7 @@ impl CatalogDelta {
     }
 
     /// Direct edges of the pages written by this delta, authenticated by their recorded parent references.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn life_edges(&self) -> Result<BTreeMap<ObjectName, Vec<ObjectRef>>> {
         let Some(root) = self.root() else { return Ok(BTreeMap::new()) };
         let pages: BTreeMap<_, _> = self.pages.iter().map(|(name, bytes)| (*name, bytes)).collect();

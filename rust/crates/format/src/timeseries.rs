@@ -1097,6 +1097,7 @@ impl TimeSeriesBlock {
     }
 
     /// MVCC cut-aware point lookup at timestamp `t` (zero-allocation O(1) retraction check).
+    #[cfg(test)]
     pub fn point_at_cut(&self, t: i64, retractions: &VersionedRetractions, cut: Version) -> Option<TimeSeriesValueRef<'_>> {
         self.point_entry_at_cut(t, retractions, cut).flatten()
     }
@@ -1149,11 +1150,6 @@ impl TimeSeriesBlock {
             }
         }
         Ok((out_ts, out_val))
-    }
-
-    /// O(log N) binary search + Roaring range insert to retract all rows at timestamp `t`.
-    pub fn retract_point(&mut self, t: i64) -> usize {
-        self.retract_range(t, t)
     }
 
     /// O(log N) range search + container-level Roaring fill to retract all rows in inclusive `[t0, t1]`.
@@ -2103,10 +2099,10 @@ mod tests {
         let actual_range_removed = block.retract_range(r0, r1);
         assert_eq!(actual_range_removed, expected_range_removed);
 
-        assert_eq!(block.retract_point(timestamps[0]), 1);
+        assert_eq!(block.retract_range(timestamps[0], timestamps[0]), 1);
         reference.remove(&timestamps[0]);
-        assert_eq!(block.retract_point(timestamps[0]), 0);
-        assert_eq!(block.retract_point(999_999_999), 0);
+        assert_eq!(block.retract_range(timestamps[0], timestamps[0]), 0);
+        assert_eq!(block.retract_range(999_999_999, 999_999_999), 0);
 
         let decoded = TimeSeriesBlock::decode(&block.encode().unwrap()).unwrap();
         assert_eq!(decoded.live_count(), reference.len());

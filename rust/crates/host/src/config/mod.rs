@@ -269,6 +269,7 @@ impl NodeConfiguration {
         Self::from_value(value, &|_| None, false, wall)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn from_ingest_yaml(text: &str, wall: std::time::SystemTime) -> Result<Self> { Self::from_yaml_with_environment(text, &|name| std::env::var(name).ok(), true, wall) }
     pub fn from_yaml_with_environment(text: &str, environment: &impl Fn(&str) -> Option<String>, ingest: bool, wall: std::time::SystemTime) -> Result<Self> {
         let mut value = if text.trim().is_empty() { Yaml::Mapping(Default::default()) } else { parse_yaml(text)? };
@@ -606,6 +607,7 @@ pub fn parse_duration(value: &str) -> Result<Duration> {
 }
 
 /// Parses an ISO-8601 duration of days, hours, minutes and seconds that may be negative, as `java.time.Duration.parse`.
+#[cfg(any(test, feature = "test-support"))]
 pub fn parse_signed_duration(value: &str) -> Result<chrono::TimeDelta> {
     let nanos = duration_nanos(value)?;
     let seconds = i64::try_from(nanos.div_euclid(1_000_000_000)).map_err(|_| invalid("Duration exceeds range"))?;

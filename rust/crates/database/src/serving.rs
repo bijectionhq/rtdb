@@ -490,6 +490,7 @@ impl HostedDatabase {
         self
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_writer_gate(mut self, gate: Arc<WriterWorkGate>) -> Self {
         self.writer_gate = Some(gate);
         self
@@ -519,6 +520,7 @@ impl HostedDatabase {
     }
 
     /// The log stream number of this database when this node is its writer.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn written_stream(&self) -> Option<u128> {
         self.handle.written_stream().await
     }
@@ -775,6 +777,7 @@ impl HostedDatabase {
     }
 
     /// Zero-copy columnar variant of [`Self::adapter_read`] used by wire protocol serving.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn adapter_read_columnar<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<CommittedRead> {

@@ -58,12 +58,12 @@ pub enum SealedChangeResponse {
 pub use verb::Verb;
 pub(crate) use verb::ingress_step;
 pub use native::{
-    DataSubmitError, complete_submit, lower_data_submit, lower_submit_branches, receipt_submit,
+    DataSubmitError, complete_submit, lower_data_submit, receipt_submit,
 };
 pub use native::{DecodedSubmit, SubmitOrder, dedicated_turn, lower_publication_part};
 pub use ports::SubmitAnswer;
 #[cfg(test)]
-pub(crate) use native::submit;
+pub(crate) use native::{lower_submit_branches, submit};
 pub use retention::admit_read_floor;
 pub use status::{
     RefusalEffect, decode_status_refusal, effect_for, status_code, status_from_anomaly,

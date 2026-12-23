@@ -429,8 +429,6 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         Ok(())
     }
 
-    /// The snapshot the transaction started from, without its own writes, for a statement that reads no table.
-    pub fn base_snapshot(&self) -> S { self.base.clone() }
     pub fn has_pending_table(&self, table: &TableRef) -> bool { self.tables.contains_key(table) }
     /// Whether [`Self::snapshot`] contains `table`, answered without building the snapshot's transaction segments.
     pub fn contains_table(&self, table: &TableRef) -> bool { self.has_pending_table(table) || self.base.contains_table(table) }

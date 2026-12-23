@@ -1,16 +1,12 @@
-use std::sync::Arc;
-
 use arrow_array::{
-    Array, ArrayRef, FixedSizeBinaryArray, UnionArray,
-    builder::{BinaryBuilder, FixedSizeBinaryBuilder, Int64Builder, StringBuilder},
+    Array, FixedSizeBinaryArray,
     cast::AsArray,
     types::{Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type},
 };
-use arrow_buffer::ScalarBuffer;
 use arrow_schema::{DataType, Field, UnionMode};
 use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Handle, Iid, Keyword}, logical::{LogicalType, ScalarType}}, rtdb_value::id::HandleIids};
 
-use crate::{from_field, to_field};
+use crate::from_field;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EntityIdRef<'a> {
@@ -147,66 +143,72 @@ pub(crate) fn borrow_id_scalar<'a>(
     })
 }
 
-pub fn entity_id_type() -> LogicalType {
-    LogicalType::from_legs([ScalarType::Utf8, ScalarType::Keyword, ScalarType::I64, ScalarType::Uuid, ScalarType::Binary].map(LogicalType::Scalar))
-}
-
-/// Builds the dense Arrow union used for a batch of complete entity identifiers.
-pub fn entity_id_array<'a>(ids: impl IntoIterator<Item = EntityIdRef<'a>>) -> Result<ArrayRef> {
-    try_entity_id_array(ids.into_iter().map(Ok))
-}
-
-/// Builds the dense identity union from fallibly read cells in row order.
-pub fn try_entity_id_array<'a>(ids: impl IntoIterator<Item = Result<EntityIdRef<'a>>>) -> Result<ArrayRef> {
-    let field = to_field("_id", &entity_id_type())?;
-    let DataType::Union(fields, UnionMode::Dense) = field.data_type() else { return Err(invalid()); };
-    let types = fields.iter().map(|(tag, field)| Ok((tag, from_field(field)?))).collect::<Result<Vec<_>>>()?;
-    let tag = |scalar| {
-        let logical = LogicalType::Scalar(scalar);
-        types.iter().find(|(_, ty)| ty == &logical).map(|(tag, _)| *tag).ok_or_else(invalid)
-    };
-    let (strings, keywords, integers, uuids) = (tag(ScalarType::Utf8)?, tag(ScalarType::Keyword)?, tag(ScalarType::I64)?, tag(ScalarType::Uuid)?);
-    let binaries = tag(ScalarType::Binary)?;
-    let ids = ids.into_iter();
-    let capacity = ids.size_hint().0;
-    let mut text = StringBuilder::with_capacity(capacity, 0);
-    let mut keyword = StringBuilder::with_capacity(capacity, 0);
-    let mut integer = Int64Builder::with_capacity(capacity);
-    let mut uuid = FixedSizeBinaryBuilder::with_capacity(capacity, 16);
-    let mut binary = BinaryBuilder::with_capacity(capacity, 0);
-    let mut type_ids = Vec::with_capacity(capacity);
-    let mut offsets = Vec::with_capacity(capacity);
-    let mut counts = [0i32; 5];
-    for id in ids {
-        let (tag, count) = match id? {
-            EntityIdRef::String(value) => { text.append_value(value); (strings, &mut counts[0]) }
-            EntityIdRef::Keyword(value) => { keyword.append_value(value); (keywords, &mut counts[1]) }
-            EntityIdRef::Integer(value) => { integer.append_value(value); (integers, &mut counts[2]) }
-            EntityIdRef::Uuid(value) => { uuid.append_value(value).map_err(crate::arrow_error)?; (uuids, &mut counts[3]) }
-            EntityIdRef::Binary(value) => { binary.append_value(value); (binaries, &mut counts[4]) }
-        };
-        type_ids.push(tag);
-        offsets.push(*count);
-        *count = count.checked_add(1).ok_or_else(invalid)?;
-    }
-    let text = Arc::new(text.finish()) as ArrayRef;
-    let keyword = Arc::new(keyword.finish()) as ArrayRef;
-    let integer = Arc::new(integer.finish()) as ArrayRef;
-    let uuid = Arc::new(uuid.finish()) as ArrayRef;
-    let binary = Arc::new(binary.finish()) as ArrayRef;
-    let children = fields.iter().map(|(tag, _)| Arc::clone(
-        if tag == strings { &text } else if tag == keywords { &keyword } else if tag == integers { &integer } else if tag == uuids { &uuid } else { &binary }
-    )).collect();
-    Ok(Arc::new(UnionArray::try_new(fields.clone(), ScalarBuffer::from(type_ids), Some(ScalarBuffer::from(offsets)), children).map_err(crate::arrow_error)?))
-}
-
 pub(crate) fn invalid() -> Anomaly {
     Anomaly::invalid_entity_id("An ID must be a string, keyword, signed integer, or UUID")
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
+    use arrow_array::{ArrayRef, UnionArray, builder::{BinaryBuilder, FixedSizeBinaryBuilder, Int64Builder, StringBuilder}};
+    use arrow_buffer::ScalarBuffer;
+
     use super::*;
+    use crate::to_field;
+
+    fn entity_id_type() -> LogicalType {
+        LogicalType::from_legs([ScalarType::Utf8, ScalarType::Keyword, ScalarType::I64, ScalarType::Uuid, ScalarType::Binary].map(LogicalType::Scalar))
+    }
+
+    /// Builds the dense Arrow union used for a batch of complete entity identifiers.
+    fn entity_id_array<'a>(ids: impl IntoIterator<Item = EntityIdRef<'a>>) -> Result<ArrayRef> {
+        try_entity_id_array(ids.into_iter().map(Ok))
+    }
+
+    /// Builds the dense identity union from fallibly read cells in row order.
+    fn try_entity_id_array<'a>(ids: impl IntoIterator<Item = Result<EntityIdRef<'a>>>) -> Result<ArrayRef> {
+        let field = to_field("_id", &entity_id_type())?;
+        let DataType::Union(fields, UnionMode::Dense) = field.data_type() else { return Err(invalid()); };
+        let types = fields.iter().map(|(tag, field)| Ok((tag, from_field(field)?))).collect::<Result<Vec<_>>>()?;
+        let tag = |scalar| {
+            let logical = LogicalType::Scalar(scalar);
+            types.iter().find(|(_, ty)| ty == &logical).map(|(tag, _)| *tag).ok_or_else(invalid)
+        };
+        let (strings, keywords, integers, uuids) = (tag(ScalarType::Utf8)?, tag(ScalarType::Keyword)?, tag(ScalarType::I64)?, tag(ScalarType::Uuid)?);
+        let binaries = tag(ScalarType::Binary)?;
+        let ids = ids.into_iter();
+        let capacity = ids.size_hint().0;
+        let mut text = StringBuilder::with_capacity(capacity, 0);
+        let mut keyword = StringBuilder::with_capacity(capacity, 0);
+        let mut integer = Int64Builder::with_capacity(capacity);
+        let mut uuid = FixedSizeBinaryBuilder::with_capacity(capacity, 16);
+        let mut binary = BinaryBuilder::with_capacity(capacity, 0);
+        let mut type_ids = Vec::with_capacity(capacity);
+        let mut offsets = Vec::with_capacity(capacity);
+        let mut counts = [0i32; 5];
+        for id in ids {
+            let (tag, count) = match id? {
+                EntityIdRef::String(value) => { text.append_value(value); (strings, &mut counts[0]) }
+                EntityIdRef::Keyword(value) => { keyword.append_value(value); (keywords, &mut counts[1]) }
+                EntityIdRef::Integer(value) => { integer.append_value(value); (integers, &mut counts[2]) }
+                EntityIdRef::Uuid(value) => { uuid.append_value(value).map_err(crate::arrow_error)?; (uuids, &mut counts[3]) }
+                EntityIdRef::Binary(value) => { binary.append_value(value); (binaries, &mut counts[4]) }
+            };
+            type_ids.push(tag);
+            offsets.push(*count);
+            *count = count.checked_add(1).ok_or_else(invalid)?;
+        }
+        let text = Arc::new(text.finish()) as ArrayRef;
+        let keyword = Arc::new(keyword.finish()) as ArrayRef;
+        let integer = Arc::new(integer.finish()) as ArrayRef;
+        let uuid = Arc::new(uuid.finish()) as ArrayRef;
+        let binary = Arc::new(binary.finish()) as ArrayRef;
+        let children = fields.iter().map(|(tag, _)| Arc::clone(
+            if tag == strings { &text } else if tag == keywords { &keyword } else if tag == integers { &integer } else if tag == uuids { &uuid } else { &binary }
+        )).collect();
+        Ok(Arc::new(UnionArray::try_new(fields.clone(), ScalarBuffer::from(type_ids), Some(ScalarBuffer::from(offsets)), children).map_err(crate::arrow_error)?))
+    }
 
     #[test]
     fn a_dense_arrow_id_union_retains_every_id_kind_in_request_order() {

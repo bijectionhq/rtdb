@@ -32,7 +32,7 @@ mod values_funded;
 pub use cell::{ArrowCell, lendable_list_child};
 pub use conform::{DeclaredBatch, DeclaredSchema, arrow_relayout_bound, conform_batch, event_relayout_bound, relayout_arrow_column, relayout_event_column};
 pub use decimal::{map_schema_fields, validate_projected_decimals};
-pub use entity_id::{EntityIdRef, entity_id_array, entity_id_type, read_entity_id, read_owned_entity_id, try_entity_id_array};
+pub use entity_id::{EntityIdRef, read_entity_id, read_owned_entity_id};
 pub use execution::{admit_execution_value, execution_field_type, execution_type, read_execution_value, read_execution_value_as};
 pub use read_allocation::{estimate_copy_cell_bytes, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, estimate_null_copy_cell_bytes,
     estimate_read_cell_bytes, estimate_read_schema_bytes, estimate_read_value_bytes};
@@ -67,7 +67,9 @@ pub use funded::{
 pub use memory::{ChargedColumn, Selection};
 pub use schema::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY, ExtensionType, from_field, leg_name, to_field};
 pub use text::{TextCell, binary_cell, selected_cell, text_cell};
-pub use values::{ColumnReader, build_array, build_array_refs, build_list_array, build_struct_array, copy_array, copy_array_refs, copy_evaluated_cells, pack_runs, read_execution_entity_id_as, read_execution_owned_entity_id, read_value, read_value_as, repack_numeric_list, repack_scalar_list, struct_field_cell};
+pub use values::{ColumnReader, build_array, build_array_refs, build_list_array, build_struct_array, copy_array, copy_array_refs, copy_evaluated_cells, pack_runs, read_execution_entity_id_as, read_value, read_value_as, repack_numeric_list, repack_scalar_list, struct_field_cell};
+#[cfg(test)]
+pub use values::read_execution_owned_entity_id;
 pub use values_funded::{
     build_funded_column, build_funded_column_refs, copy_evaluated_funded_column,
     copy_funded_column, copy_funded_column_refs, pack_funded_runs,

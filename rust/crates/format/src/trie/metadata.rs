@@ -8,9 +8,12 @@ use {
 use super::bloom::Bloom;
 
 use super::select_step::{Content, PageTests, select};
-use super::summary_step::{Bounds, BoundsSummary, join_position, join_summary};
+use super::summary_step::{Bounds, BoundsSummary, join_summary};
+#[cfg(test)]
+use super::summary_step::join_position;
 
 /// The inclusive span of two authenticated position ranges.
+#[cfg(test)]
 pub fn cover_position_ranges(left: (Version, Version), right: (Version, Version)) -> (Version, Version) {
     let bounds = |(first, last): (Version, Version)| Bounds { lower: first.0, upper: last.0 };
     let joined = join_position(bounds(left), bounds(right));
@@ -534,8 +537,6 @@ impl ColumnSummary {
             Comparison::GreaterEqual => maximum != Ordering::Less,
         }
     }
-
-    pub fn may_be_null(&self) -> bool { self.null_count != Some(0) }
 }
 
 fn scalar_compare(left: &Value, right: &Value) -> Option<Ordering> {

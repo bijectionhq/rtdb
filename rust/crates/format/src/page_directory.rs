@@ -401,6 +401,7 @@ impl PageDirectory {
     }
 
     /// Returns true iff `page` may match `filter` (conservatively `true` when zone maps are absent).
+    #[cfg(test)]
     pub fn may_match_zone_map(&self, page: usize, filter: &ZoneMapFilter<'_>) -> bool {
         self.evaluate_zone_map(page, filter).may_match()
     }

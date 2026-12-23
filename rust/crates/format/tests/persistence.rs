@@ -29,7 +29,6 @@ fn a_tables_objects_live_under_its_oid() {
     assert_eq!(key.through(), Version(16));
     assert_eq!(key.to_string(), "l02-r20260501-p03-b110");
     assert_eq!(slug.data_key(&key), "tables/16384/data/l02-r20260501-p03-b110.arrow");
-    assert_eq!(oversized_key("a-b").unwrap(), "oversized/a-b.binpb");
     assert!(TableSlug::recorded("../other").is_err());
 }
 

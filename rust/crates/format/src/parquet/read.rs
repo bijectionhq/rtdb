@@ -431,6 +431,7 @@ impl ParquetEventFile {
 
     /// Selects event system columns, `_id` (if present), and the named direct children of `put`
     /// for subsequent [`Self::read_page`] calls, matching [`crate::ipc::ArrowFile::project_event_payload`].
+    #[cfg(test)]
     pub fn project_event_payload(&mut self, columns: &[String]) {
         if let Ok(schema) = self.layout.plan.projected_logical_schema(columns, true) {
             self.projection = Projection {
@@ -464,6 +465,7 @@ impl ParquetEventFile {
     }
 
     /// Encoded (compressed) byte length of Row Group `page` (including any trailing page padding).
+    #[cfg(test)]
     pub fn encoded_page_size(&self, page: usize) -> Result<usize> {
         self.layout
             .encoded_page_sizes

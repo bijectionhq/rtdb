@@ -150,6 +150,7 @@ impl AdapterRows {
 
     /// Answers `queries` at the head or at `at` using the direct zero-copy Arrow columnar pipeline
     /// for eligible primary row queries (no `EventBatch -> Row -> RecordBatch` double-marshaling).
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn read_typed_columnar(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
         record_answers: bool, work: impl Into<read::ReadReport>,
@@ -185,6 +186,7 @@ impl AdapterRows {
         canonical_columnar_row_bytes(batch, row)
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn read_typed_with_zone_map_stats(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
         work: impl Into<read::ReadReport>,
@@ -192,6 +194,7 @@ impl AdapterRows {
         read_typed_with_zone_map_stats(head, storage, queries, at, scope, work).await
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn read_typed_columnar_with_zone_map_stats(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
         record_answers: bool, work: impl Into<read::ReadReport>,
@@ -200,6 +203,7 @@ impl AdapterRows {
     }
 
     /// Answers `queries` with explicit [`TypedReadOptions`] and returns exact [`IndexCoverageStats`].
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn read_typed_with_index_stats(
         head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
         options: TypedReadOptions, work: impl Into<read::ReadReport>,
@@ -220,6 +224,7 @@ pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &
 }
 
 /// Answers `queries` at the head or `at` and returns exact O(1) `RTDBDIR3` zone-map pruning counters.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn read_typed_with_zone_map_stats(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
     work: impl Into<read::ReadReport>,
@@ -238,6 +243,7 @@ pub async fn read_typed_with_zone_map_stats(
 }
 
 /// Answers `queries` for wire projection using the zero-copy columnar Arrow pipeline for eligible primary/scan queries.
+#[cfg(any(test, feature = "test-support"))]
 pub async fn read_typed_columnar(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
     record_answers: bool, work: impl Into<read::ReadReport>,
@@ -252,6 +258,7 @@ pub async fn read_typed_columnar(
 }
 
 /// Columnar variant of [`read_typed_with_zone_map_stats`].
+#[cfg(any(test, feature = "test-support"))]
 pub async fn read_typed_columnar_with_zone_map_stats(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
     record_answers: bool, work: impl Into<read::ReadReport>,
@@ -270,6 +277,7 @@ pub async fn read_typed_columnar_with_zone_map_stats(
 }
 
 /// Answers `queries` with explicit [`TypedReadOptions`] and returns exact [`IndexCoverageStats`].
+#[cfg(any(test, feature = "test-support"))]
 pub async fn read_typed_with_index_stats(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope,
     options: TypedReadOptions, work: impl Into<read::ReadReport>,

@@ -168,6 +168,7 @@ impl MerkleTree {
         Self { root: (!leaves.is_empty()).then(|| Node::build(leaves)), size: leaves.len() as u64 }
     }
 
+    #[cfg(test)]
     pub fn tree_root(&self) -> TreeRoot {
         TreeRoot { root: self.root.as_ref().map_or_else(empty_root, |root| root.hash), size: self.size }
     }

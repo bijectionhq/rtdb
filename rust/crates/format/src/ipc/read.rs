@@ -22,7 +22,7 @@ use super::{
         validate_lz4_batch, validate_lz4_lengths, visit_stream_frames,
     },
     block_root, decoded_schema, event_projection, funded::sole_grant, invalid, nulls,
-    projection::{self, ProjectedPage},
+    projection,
     read_error, within,
 };
 use crate::arrow_tail::{TAIL_BYTES, TailFault, footer_place};
@@ -254,6 +254,7 @@ impl ArrowFile {
     }
 
     /// Selects event headers, the document ID, and the named direct children of the put struct.
+    #[cfg(test)]
     pub fn project_event_payload(&mut self, columns: &[String]) {
         self.pages.project_event_payload(columns);
     }
@@ -278,6 +279,7 @@ impl ArrowFile {
     }
 
     /// Encoded metadata and body bytes; compressed pages can require a larger decoded allocation.
+    #[cfg(test)]
     pub fn encoded_page_size(&self, page: usize) -> Result<usize> {
         self.encoded_page_sizes.get(page).copied().ok_or_else(|| invalid("Arrow page exceeds its file"))
     }
@@ -525,30 +527,9 @@ impl PageDecoder {
         }).then_some(PageProjection::PutColumns(columns))
     }
 
-    /// The caller must supply the exact metadata for this page and authenticate it before planning.
-    pub fn plan_projected_page(
-        &self, page: usize, metadata: &[u8], selection: PageProjection<'_>, memory: &Arc<MemoryBudget>,
-    ) -> Result<Option<ProjectedPage>> {
-        if self.dictionary_count() != 0 || self.projection.is_some() {
-            return Ok(None);
-        }
-        let body_start = self.page_metadata_range(page)?.end;
-        let end = self.page_range(page)?.end;
-        let header_length = self.block(page)?.metaDataLength();
-        if metadata.len() != usize::try_from(header_length).map_err(invalid)? {
-            return Err(invalid("Arrow block differs from its footer length"));
-        }
-        let message = block_root(metadata)?;
-        check_block_message(&message, usize::try_from(end - body_start).map_err(invalid)?, false)?;
-        if message.version() != arrow_ipc::MetadataVersion::V5 || !self.native(message.version()) {
-            return Ok(None);
-        }
-        let batch = message.header_as_record_batch().ok_or_else(|| invalid("Arrow file ended before its declared page"))?;
-        projection::plan_ranges(batch, &self.decoded_schema, message.version(), body_start..end, selection, memory)
-    }
-
     /// Configures `decode_file_page` to select event headers, the document ID, and the named put fields.
     /// The surviving columns keep the order of any file column projection.
+    #[cfg(test)]
     pub fn project_event_payload(&mut self, columns: &[String]) {
         if self.dictionary_count() == 0 {
             self.event_projection = if let Some(projection) = &self.projection

@@ -1,8 +1,9 @@
 pub use crate::metrics::trace::{
     OTLP_PROTOBUF_CONTENT_TYPE, OtlpExportTracePartialSuccess, OtlpExportTraceRequest,
-    OtlpExportTraceResponse, OtlpValue, TraceRecorder, decode_trace_request,
-    encode_trace_response,
+    OtlpExportTraceResponse, OtlpValue, TraceRecorder,
 };
+#[cfg(any(test, feature = "test-support"))]
+pub use crate::metrics::trace::{decode_trace_request, encode_trace_response};
 use std::sync::Arc;
 use std::time::Duration;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};

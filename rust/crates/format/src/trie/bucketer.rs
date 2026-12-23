@@ -54,19 +54,6 @@ impl Bucketer {
         Ok(Iid(iid))
     }
 
-    pub fn next_path(self, path: &Path) -> Result<Option<Path>> {
-        self.validate(path)?;
-        let mut next = path.0.clone();
-        for value in next.iter_mut().rev() {
-            if (*value as usize) + 1 < self.width() {
-                *value += 1;
-                return Ok(Some(Path(next)));
-            }
-            *value = 0;
-        }
-        Ok(None)
-    }
-
     pub fn contains(self, path: &Path, iid: Iid) -> Result<bool> { Ok(self.compare_path(iid, path)? == Ordering::Equal) }
 
     pub fn validate(self, path: &Path) -> Result<()> {

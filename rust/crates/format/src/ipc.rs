@@ -20,7 +20,6 @@ mod record_spans;
 pub mod write;
 
 pub use admission::*;
-pub use projection::ProjectedPage;
 pub use read::*;
 pub use record_spans::RecordSpans;
 pub use write::*;

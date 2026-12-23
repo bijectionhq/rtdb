@@ -334,6 +334,7 @@ impl Lineage {
     pub fn newest_incarnation(&self) -> u64 { self.last_restore_marker().unwrap_or(0) }
 
     /// The name the fork that keeps a kept restore's undone head is bound to.
+    #[cfg(test)]
     pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.kept_names.get(child).map(String::as_str) }
 
     /// Refuses `rtdb/feed-restored` for a change feed resuming after `after` when a restore undid that batch, kept or evicted

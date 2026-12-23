@@ -478,6 +478,7 @@ impl ControlPlane {
 
     /// Constructs a [`ControlPlane`] using a caller-supplied [`ActDispatcher`] (e.g., to exercise
     /// `reclaim_cell_step` directly across real `LifecycleActs` / `Seats::fork_time` in tests).
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub fn with_dispatcher(
         registers: rtdb_blob::RegisterSpace,

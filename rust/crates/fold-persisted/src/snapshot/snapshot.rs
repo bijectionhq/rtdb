@@ -290,6 +290,7 @@ impl Snapshot {
         self
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_certified_read(mut self, read: Arc<rtdb_observe::CertifiedRead>) -> Self {
         self.holds.certify(read);
         self
@@ -321,6 +322,7 @@ impl Snapshot {
     pub fn has_overlays(&self) -> bool { !self.visible.layered.is_empty() }
 
     /// Maximum number of staged/private layers stacked on any single table in this snapshot.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn max_layers(&self) -> usize {
         self.visible.layered.values().map(Vec::len).max().unwrap_or(0)
     }
@@ -521,6 +523,7 @@ impl Snapshot {
 
     /// Counts all events admitted for this relation, including live and staged
     /// events. A flush transfers those events into the catalog's cumulative count.
+    #[cfg(test)]
     pub fn relation_event_frontier(&self, table: &TableRef) -> Result<i64> {
         let durable = self.visible.table_catalog.metadata(table).map_or(0, |metadata| metadata.row_count);
         if durable < 0 { return Err(Anomaly::from_code(crate::errors::RELATION_FRONTIER, "Invalid durable relation event frontier")); }

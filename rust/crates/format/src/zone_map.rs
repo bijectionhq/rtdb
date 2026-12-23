@@ -697,6 +697,7 @@ impl PageZoneMap {
 ///
 /// Legacy pages (`zone_map == None`, e.g. from `RTDBDIR1` or `RTDBDIR2`) always return `true`
 /// so reads conservatively scan the page with zero false negatives.
+#[cfg(test)]
 pub fn may_match_zone_map(
     zone_map: Option<&PageZoneMap>,
     zone_map_salt: Option<&[u8; 32]>,

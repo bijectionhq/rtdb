@@ -46,6 +46,7 @@ impl WriterWorkGate {
         self.closed.store(true, Ordering::Release);
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn wait_drained(&self) {
         drop(self.admitted.write().await);
     }

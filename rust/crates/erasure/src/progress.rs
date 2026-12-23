@@ -515,6 +515,7 @@ fn canonical_bytes(value: &EraseProgress) -> Result<(Vec<u8>, [u8; 32])> {
 }
 
 /// The digest name an audited object is recorded under, so no progress value carries a raw key.
+#[cfg(test)]
 pub fn audited_name(object: &ObjectKey) -> String {
     hex_bytes(&Sha256::digest(object.as_str().as_bytes()))
 }

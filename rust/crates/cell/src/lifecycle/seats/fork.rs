@@ -671,6 +671,7 @@ impl Seats {
 
     /// The exact seal of the batch holding `db`'s record `at`: from the keepers first, then from the parked
     /// seal kept for `db`'s committed checkpoint, then from archived fork seals.
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn cut_seal_for(&self, db: Db, at: Lsn) -> Result<Option<WriterSeal>> {
         let Some(observed) = self.observe(db).await? else { return Ok(None); };
         self.cut_seal_at_observation(db, &self.log(db), &observed, at).await

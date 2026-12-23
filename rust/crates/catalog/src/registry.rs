@@ -290,6 +290,7 @@ impl TableCatalog {
     pub fn definition_ordinal(&self, key: &DefinitionKey) -> Option<u32> { self.definitions.get(key).map(|held| held.ordinal) }
 
     /// The definition an ordinal was given to, for display.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn definition_of(&self, ordinal: u32) -> Option<&DefinitionKey> { self.by_ordinal.get(&ordinal) }
 
     fn hold_definition(&mut self, key: DefinitionKey, held: HeldDefinition) -> Result<()> {
@@ -308,6 +309,7 @@ impl TableCatalog {
     /// applying the write in commit order folds the same registry.
     /// A put of a version it holds no ordinal for gives one from the oid allocator.
     /// An onward event on a row ends, at its system time, every version that row put before, other than the one it puts.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn with_definition_events<'a>(&self, events: impl IntoIterator<Item = &'a DefinitionEvent>) -> Result<Self> {
         let mut next = self.clone();
         for event in events {

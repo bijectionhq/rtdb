@@ -482,6 +482,7 @@ impl TrieCatalog {
     pub fn fork_capped(&self) -> bool { self.tables.values().any(|tries| tries.capped > 0) }
 
     /// The files in this view read under a fork's cap, per table.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn restoring_indexes(&self) -> RestoringIndexes {
         RestoringIndexes(self.tables.iter().filter(|(_, tries)| tries.capped > 0).map(|(table, tries)| (table.clone(), tries.capped)).collect())
     }

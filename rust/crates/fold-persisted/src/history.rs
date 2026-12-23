@@ -123,7 +123,7 @@ use rtdb_value::schema::{Framed, Schema};
 use rtdb_history::{
     Entry, Register, RegisterSet, Section,
     admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory},
-    lineage::{ForkMaterialized, ForkPinned, ForkReleased, Restored, fork_pins::{ForkPins, PinnedRoot}},
+    lineage::{ForkMaterialized, ForkPinned, ForkReleased, Restored, fork_pins::ForkPins},
 };
 use crate::{
     census::{CensusFold, CensusHostRegister, LiveRows},
@@ -430,6 +430,7 @@ impl IndexHead {
     /// The structural epochs in force at `version`, which the caller's head has applied: those at the head for the
     /// head's own version or a later control record's, and those its bounded history kept for an earlier one, refused
     /// `CutRetired` once the history no longer reaches back to it.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn structural_epochs_at(&self, version: Version) -> Result<StructuralEpochs> {
         Ok(self.structural_epochs.require_at(version)?.into_owned())
     }
@@ -642,6 +643,7 @@ impl IndexHead {
 
     pub fn inherited_cap(&self, capped_at: rtdb_value::coord::Version) -> Option<rtdb_catalog::ForkCap> { self.lineage.inherited_cap(capped_at) }
 
+    #[cfg(test)]
     pub fn kept_name(&self, child: &[u8; 16]) -> Option<&str> { self.lineage.kept_name(child) }
 
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage { self.lineage.restore_coverage(floor) }
@@ -652,6 +654,7 @@ impl IndexHead {
 
     pub fn feed_restore(&self, after: u64) -> Option<rtdb_history::lineage::RestoreMark> { self.lineage.feed_restore(after) }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn fork_pin(&self, child: &[u8; 16]) -> Option<PinnedRoot> { self.lineage.fork_pins.fork_pin(child) }
 
     pub fn readable_window(&self) -> std::time::Duration { self.retention.readable_window() }
