@@ -267,23 +267,6 @@ fn coverage_read(position: u64, coverage: crate::index::SectionCoverage) -> Read
 }
 
 #[test]
-fn refreshed_clearance_replaces_the_snapshot_verdict() -> Result<()> {
-    let table = TableRef::new("app", "parts");
-    let range = CountRange::TotalClearance {
-        identity: [7; 32], generation: 3, scope: b"one".to_vec(), token: [8; 32], at: Timestamp(10),
-    };
-    let mut before = read_at(5);
-    let mut after = read_at(6);
-    before.clearance.insert((table.clone(), range.clone()), GroupSupport { presence: 2, support: 2 });
-    after.clearance.insert((table.clone(), range.clone()), GroupSupport { presence: 3, support: 2 });
-    let touched = before.touched(5, &[&footprint(6, &table, &[(1, None)])]);
-    assert!(touched.contains(&ReadKey::Count { table: table.clone(), range: range.clone() }));
-    let rebased = before.rebase(after.cut(), after)?;
-    assert!(!rebased.clearance(&table, &range)?.clears());
-    Ok(())
-}
-
-#[test]
 fn a_coverage_read_answers_only_the_generation_it_read() {
     let table = TableRef::new("app", "parts");
     let covered = crate::index::SectionCoverage { held: 2, missing: 0, owners: 1, stalled: None };

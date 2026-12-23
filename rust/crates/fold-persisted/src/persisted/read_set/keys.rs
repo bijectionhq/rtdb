@@ -47,10 +47,6 @@ pub enum CountRange {
     LargestGroup { column: String, prefix_bytes: Option<u32>, equals: BTreeMap<String, Vec<u8>>, valid_at: Option<Timestamp> },
     /// Live holders of one complete logical key prefix in a signed ordered section.
     OrderedPrefix { identity: [u8; 32], generation: u64, prefix: Vec<u8>, at: Timestamp, sliced: bool },
-    /// Presence and the admitted token's support in one exact Total group.
-    TotalClearance { identity: [u8; 32], generation: u64, scope: Vec<u8>, token: [u8; 32], at: Timestamp },
-    /// Local materialization of a covered, newly activated Total projection.
-    TotalClearanceSeed { identity: [u8; 32], generation: u64 },
     /// Places whose first retained put in this table generation follows the census cut.
     NewlyOccupiedPlaces { generation: u64, since: u64 },
     /// A bounded existence check over the range passed by one held census page.
@@ -61,8 +57,8 @@ impl CountRange {
     pub(super) fn valid_at(&self) -> Option<Timestamp> {
         match self {
             Self::Keys { valid_at, .. } | Self::Present { valid_at, .. } | Self::LargestGroup { valid_at, .. } => *valid_at,
-            Self::OrderedPrefix { at, .. } | Self::TotalClearance { at, .. } => Some(*at),
-            Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } | Self::TotalClearanceSeed { .. } => None,
+            Self::OrderedPrefix { at, .. } => Some(*at),
+            Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => None,
         }
     }
 
@@ -78,8 +74,7 @@ impl CountRange {
             Self::LargestGroup { equals, .. } => equals.iter().all(|(column, expected)| {
                 binary_cell(cells.get(column)) == Some(expected.as_slice())
             }),
-            Self::OrderedPrefix { .. } | Self::TotalClearance { .. } | Self::TotalClearanceSeed { .. }
-            | Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => {
+            Self::OrderedPrefix { .. } | Self::NewlyOccupiedPlaces { .. } | Self::CensusPage { .. } => {
                 unreachable!("this count uses signed sections")
             }
         }

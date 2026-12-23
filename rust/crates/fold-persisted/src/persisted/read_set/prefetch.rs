@@ -32,17 +32,7 @@ pub async fn prefetch_from(
     if at != head.cut() {
         head.check_not_undone(at.basis.position())?;
     }
-    let owner_cut = head.cut();
-    let summary_at_cut = at.basis.position() >= owner_cut.basis.position() && at.system_time >= owner_cut.system_time;
-    let materialized = |table: &TableRef, identity, generation| {
-        summary_at_cut
-            && head.snapshot().holds_total_clearance(&SectionKey { table: table.clone(), identity, generation })
-    };
-    let named: BTreeSet<TableRef> = keys.iter().filter_map(|key| match key {
-        ReadKey::Count { range: CountRange::TotalClearance { .. }, .. } => None,
-        ReadKey::Coverage { table, identity, generation } if materialized(table, *identity, *generation) => None,
-        _ => Some(key.table()),
-    }).collect();
+    let named: BTreeSet<TableRef> = keys.iter().map(ReadKey::table).collect();
     let missing = head.unresident(&named);
     let resident;
     let head = if missing.is_empty() { head } else {
@@ -102,20 +92,6 @@ pub async fn prefetch_from(
                     set.seeks.insert((table.clone(), lo.to_vec(), hi.to_vec()), entries);
                 }
             }
-            ReadKey::Count { table, range: range @ CountRange::TotalClearance { identity, generation, scope, token, at } } => {
-                let index = reader.snapshot.total_clearance()?;
-                let section = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
-                let entry = if summary_at_cut && reader.at_head { index.section(&section) } else { None }
-                    .ok_or_else(|| crate::index::section_missing(table))?;
-                let support = entry.support(scope, rtdb_value::labels::ReaderScopeToken(*token), *at);
-                charge.hold(std::mem::size_of::<GroupSupport>().saturating_add(scope.len()))?;
-                set.clearance.insert((table.clone(), range.clone()), support);
-            }
-            ReadKey::Count { table, range: range @ CountRange::TotalClearanceSeed { identity, generation } } => {
-                let key = SectionKey { table: table.clone(), identity: *identity, generation: *generation };
-                let section = crate::index::materialize_total_clearance(&reader.snapshot, storage, &key, at.basis.position(), &reader.memory).await?;
-                set.clearance_seeds.insert((table.clone(), range.clone()), section);
-            }
             ReadKey::Count { table, range } => {
                 // A count gives no history that a caller could judge, so it is of the table that the cut defines alone.
                 let shown = Reader::new(head, storage, at, Arc::clone(&reader.memory))?
@@ -141,14 +117,10 @@ pub async fn prefetch_from(
                 let bytes = (std::mem::size_of::<((TableRef, [u8; 32], u64), crate::index::SectionCoverage)>() * 2)
                     .saturating_add(table.schema.len()).saturating_add(table.table.len());
                 charge.hold(bytes)?;
-                let coverage = if summary_at_cut && reader.at_head && reader.snapshot.holds_total_clearance(&section) {
-                    crate::index::SectionCoverage { held: 1, missing: 0, owners: 1, stalled: None }
-                } else {
-                    if !head.unresident([table]).is_empty() {
-                        return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
-                    }
-                    crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())
-                };
+                if !head.unresident([table]).is_empty() {
+                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage requires the resident table catalog at the decision basis"));
+                }
+                let coverage = crate::index::section_coverage(&reader.snapshot, &section, at.basis.position());
                 set.coverages.insert((table.clone(), *identity, *generation), coverage);
             }
         }

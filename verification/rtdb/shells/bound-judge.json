@@ -103,14 +103,6 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/index.rs"
-      ],
-      "require": {
-        "recovery materializes only the live signed slices of the admitted cut (R85)": "entry\\.at <= cut && snapshot\\.admits_index_version\\(entry\\.at, Timestamp\\(entry\\.time\\)\\)\\s*&& !hidden\\(erased, &key\\.table, &entry\\.version\\)\\s*&& !rtdb_index::total::clearance_unit_closed\\(&entry, \\|unit\\| erased\\.closes\\(unit\\)\\)\\?[\\s\\S]*?for entry in read\\.entries\\(&\\(Vec::new\\(\\), Vec::new\\(\\)\\), rtdb_index::section::ScanDirection::Forward\\) \\{\\s*materialized\\.apply\\(entry\\)\\?;"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/typed/src/bound.rs",
         "rust/crates/typed/src/submit.rs",
         "rust/crates/tx/src/transact/adapter_resolve.rs"
@@ -134,23 +126,6 @@
       ],
       "require": {
         "a cleared group has positive presence and full token support (R64)": "self\\.presence > 0 && self\\.support == self\\.presence"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/persisted/read_set.rs",
-        "rust/crates/fold-persisted/src/persisted/read_set/*.rs"
-      ],
-      "forbid": {
-        "hosted clearance never walks signed postings (R85)": "CountRange::TotalClearance \\{ identity, generation, scope, token, at \\} \\} => \\{(?s:(?!\\n            \\}).)*\\.(?:entries|entries_in|in_range|summary_slices)\\("
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/fold-persisted/src/history/clearance.rs"
-      ],
-      "require": {
-        "the owner image is masked before judgement (R85)": "for unit in erasures\\.closed_units\\(\\) \\{ next\\.close_unit\\(&unit\\)\\?; \\}[\\s\\S]*?masks\\.erases\\(iid, Timestamp\\(version\\.system_from\\), version\\.version, version\\.ordinal\\)[\\s\\S]*?\\(held\\.system_from, held\\.version, held\\.ordinal\\) == \\(version\\.time\\.0, version\\.version, version\\.ordinal\\)"
       }
     },
     {

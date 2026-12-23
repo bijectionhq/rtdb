@@ -317,11 +317,6 @@ impl ReadSet {
         self.receipts.keys().all(|(a, ns, k)| *a == anchor && *ns == namespace && k.as_slice() == key)
     }
 
-    /// The counts and clearances of this set, each with its table.
-    fn folds(&self) -> impl Iterator<Item = &(TableRef, CountRange)> {
-        self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys())
-    }
-
     /// Judges the keys that [`Self::touched`] names from a single generation's monotonically recorded
     /// [`FootprintIndex`], and reads `written` only for ranges and seeks whose table was written after `snapshot`.
     /// Returns `None` if any non-receipt read (or any other receipt) may have changed, and else whether the set holds
@@ -381,7 +376,7 @@ impl ReadSet {
                 touched.insert(ReadKey::Seek { table: table.clone(), lo: lo.clone(), hi: hi.clone() });
             }
         }
-        for (table, range) in self.folds() {
+        for (table, range) in self.counts.keys() {
             if range.valid_at().is_none() || written.iter().any(|write| write.meets_table(table)) {
                 touched.insert(ReadKey::Count { table: table.clone(), range: range.clone() });
             }

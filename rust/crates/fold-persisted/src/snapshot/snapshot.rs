@@ -73,7 +73,6 @@ struct VisibleState {
     /// The masks this read was admitted under, which hold the erase of every patch it reads. `None` for a head that no masks
     /// were admitted to, as a replay folds it.
     admitted: Option<Arc<LineageErasures>>,
-    total_clearance: Result<rtdb_index::total::clearance::ClearanceIndex>,
     label_columns: Arc<BTreeMap<TableRef, String>>,
     drops: Option<Arc<TableDrops>>,
     remask: Option<RemaskHandle>,
@@ -109,7 +108,6 @@ impl Clone for VisibleState {
             lineage_keys: self.lineage_keys.clone(),
             erased: Arc::clone(&self.erased),
             admitted: self.admitted.clone(),
-            total_clearance: self.total_clearance.clone(),
             label_columns: Arc::clone(&self.label_columns),
             drops: self.drops.clone(),
             remask: self.remask.clone(),
@@ -163,7 +161,7 @@ impl Snapshot {
             visible: Arc::new(VisibleState {
                 trie_catalog, table_catalog, durable: live, layered: BTreeMap::new(), staged_times: imbl::OrdMap::new(),
                 basis, caps, transaction_time: None, read_floor: Timestamp::MIN, lineage_keys, erased: LineageErasures::none(), admitted: None,
-                total_clearance: Ok(Default::default()), label_columns: Arc::default(), drops: None, remask: None, memos: SnapshotMemos::default(),
+                label_columns: Arc::default(), drops: None, remask: None, memos: SnapshotMemos::default(),
             }),
             cold_successors: Arc::new(rtdb_catalog::NoSuccessors),
             mask_history: None, holds: ReadHolds::default(),
@@ -205,14 +203,6 @@ impl Snapshot {
     /// reads as absent, unflushed rows included.
     pub fn lineage_erasures(&self) -> &Arc<LineageErasures> { &self.visible.erased }
 
-    pub fn total_clearance(&self) -> Result<&rtdb_index::total::clearance::ClearanceIndex> {
-        self.visible.total_clearance.as_ref().map_err(Clone::clone)
-    }
-
-    pub(crate) fn holds_total_clearance(&self, key: &SectionKey) -> bool {
-        self.total_clearance().is_ok_and(|index| index.section(key).is_some())
-    }
-
     /// The same snapshot reading under `erased` on its receiving history.
     pub fn with_lineage_erasures(mut self, erased: Arc<LineageErasures>) -> Self {
         let admitted = Some(Arc::clone(&erased));
@@ -248,10 +238,7 @@ impl Snapshot {
             Some(history) => project_masks(history, erased),
             None => erased,
         };
-        let total_clearance = self.mask_history.as_ref().map_or_else(
-            || Ok(Default::default()), |meta| meta.mask_total_clearance(&erased),
-        );
-        self.visible = Arc::new(VisibleState { erased, admitted, total_clearance, ..(*self.visible).clone() });
+        self.visible = Arc::new(VisibleState { erased, admitted, ..(*self.visible).clone() });
         self
     }
 
@@ -259,8 +246,7 @@ impl Snapshot {
         if self.mask_history.as_ref().is_some_and(|previous| Arc::ptr_eq(previous, history)) { return self; }
         let same_history = self.mask_history.as_ref().is_some_and(|previous| previous.same_erase_history(history));
         let erased = if same_history { Arc::clone(&self.visible.erased) } else { project_masks(history, Arc::clone(&self.visible.erased)) };
-        let total_clearance = history.mask_total_clearance(&erased);
-        self.visible = Arc::new(VisibleState { erased, total_clearance, ..(*self.visible).clone() });
+        self.visible = Arc::new(VisibleState { erased, ..(*self.visible).clone() });
         self.mask_history = Some(Arc::clone(history));
         self
     }

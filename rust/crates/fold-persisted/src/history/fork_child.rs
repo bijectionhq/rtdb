@@ -101,7 +101,6 @@ impl DbHead {
             admitted: _, // kept
             erasure: _, // kept: which erases the rows already reflect, and the counts of what they removed
             grouped_expiry_carries: _, // kept: summaries of rows that are gone
-            total_clearance: _, // kept: derived from the sections above
             text_epochs: _, // kept: the corpus is the same
             row_addresses, // kept: versions go on in the source's line, and each record names the database that signed it
             staging, // dropped: it names pages no image ships
@@ -245,7 +244,6 @@ impl DbHead {
             staging: _, // (2): pending publications belong to the parent
             erasure, // (2): the parent's erases before the fork are absent except for payload-free kept counts
             grouped_expiry_carries, // (2): the parent's payload-free summaries through the fork cut
-            total_clearance: _, // (2): the child's admitted sections supply its own group summaries
             catalog: _, // (2): the child's catalog folds its own records
             owner_counters: _, // The parent owns its counters and their delivery.
             global_generations, // (1): the definitions of named globals at the selected cut

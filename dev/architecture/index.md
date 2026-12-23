@@ -51,7 +51,7 @@ An inherited section applies its fork cap, while a filtered fork materializes oc
 Old files enter coverage through index maintenance.
 One section reader serves hot and cold runs (`spec/index.allium` S1-S6).
 `index::section_files` enumerates a key's hot files and then the cold runs of every archive manifest that reaches the key's generation, each a `CatalogTrie` of its published descriptor read through the database's successors under its own cap (`persisted::cold_run_trie`), and `index::file_section` selects the sections of either.
-Every section read (`repaired_sections_at`, `visit_occupancy_runs`, `materialize_total_clearance`, and the unit mask of `section_mask`) goes through it.
+Every section read (`repaired_sections_at`, `visit_occupancy_runs`, and the unit mask of `section_mask`) goes through it.
 A manifest summary records the keys all its runs advertise or predate (`ColdManifestSummary::sections`), so `cold_unsectioned` and `cold_sectioned` count coverage from summaries alone, and a read loads only the manifests it opens.
 A run offloaded before its table gained the index owes the key's section where it lies: `DomainJobs::section_requests` plans a `JobKind::ColdSections` for each such manifest (at most four per table and key per pass), and `build_cold_sections` derives the sections of its owing runs with the same `section_outcome` a hot backfill uses, stores the successor manifest, and publishes `Publication.cold_successor` with `ColdSuccession::Sections`.
 The head replaces the predecessor's summary by the successor's; no run returns to the hot catalog, so an index over long offloaded history costs its sections, not the history's return to the checkpoint.
@@ -274,16 +274,7 @@ Bounds must preserve equal-score contenders until the complete tie key decides t
   Historical windows, inspected reads, overlays, missing checkpoints and an exhausted epoch budget use exact corpus statistics from the captured signed sections.
 - Applying a write adds its entries to the active live segment's `HeadSection`; freezing a segment freezes its head sections with its rows, and erase masking applies to both.
 - A declared total (wave 46 I6, round-27 E7) is an ordered projection keyed by place and group values, with one count and the declared Int64 or Decimal sums.
-  A bounded total with column-based clearance maintains an owner-local group summary keyed by its escrow scope tuple.
-  Every visible slice asserts group presence and at most one unit of support for each well-formed token in its declared column.
-  A replacement retracts the previous slices and asserts the surviving slices, and expiry and unit masks apply at the deciding cut.
-  One group entry supplies presence and support for the asserted token, with each owner's coverage at the same predecessor.
-  The shared owner and embedded folds maintain both counts in a copy-on-write group entry as each commit applies its projection edits.
-  Signed runs supply the initial owner image on activation, root open, and capped recovery.
-  An owner whose image belongs to a prior placement must install the precise contributions of its new cells before serving clearance.
-  The group entry stores counts by expiry instant, with bounded-depth lookup over the timestamp domain.
-  Unit erasure removes contributions through their attachment index before judgement, including after fork and restore.
-  The embedded judge borrows the retained clearance image for the current family erase epoch and projects the closed units before judging when the epoch differs.
+  No definition declares the group clearance projection, whose identity tag 11 stays reserved.
   A Decimal input has precision from 1 to 38 digits and scale from zero through precision.
   A non-null value contributes its signed coefficient at the declared scale, and null contributes zero.
   Definition admission refuses unsupported measure types, including Float64.

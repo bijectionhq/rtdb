@@ -787,7 +787,7 @@ rule FamilyReadAdmitsCommittedErase {
 -- A dependency is one of these entries (fold-core erasure::dependency):
 -- a unit, for every row its transaction writes and every row version its decision read or counted;
 -- a subject, the digest of a table and row IID, for every row its decision read, counted or looked for, so an erase that names the row without a unit of it reaches the receipt;
--- an aggregate, the digest of a table, where the decision read a fold over that table whose contributing rows no bounded read lists: a bound's ledger rows, a constraint group's shared count, a total clearance, or a count of occupied places;
+-- an aggregate, the digest of a table, where the decision read a fold over that table whose contributing rows no bounded read lists: a bound's ledger rows, a constraint group's shared count, or a count of occupied places;
 -- the unresolved entry, beside every aggregate, since an inherited erase does not name a table of the member until the member resolves it;
 -- the lineage-wide entry, for a fold whose carrier does not name its table, which is a bound's lent block;
 -- the withheld entry, for an answer no retry may read.

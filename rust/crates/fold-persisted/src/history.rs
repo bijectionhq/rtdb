@@ -4,11 +4,9 @@
 //! host registers (census and shard placement).
 
 mod address_history;
-mod clearance;
 mod cold_archive;
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_format::event::{DecisionBinding, EventAdmission};
-use clearance::TotalClearance;
 use named_cut::Place;
 mod addresses;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -158,8 +156,6 @@ pub struct IndexHead {
     pub(crate) admitted: AdmittedSchemas,
     pub(crate) erasure: Erasure,
     pub(crate) grouped_expiry_carries: GroupedExpiryCarries,
-    /// A derived owner index rebuilt from the authoritative Total sections when a root opens.
-    pub(crate) total_clearance: TotalClearance,
     pub(crate) text_epochs: TextEpochs,
     pub(crate) row_addresses: RowAddressHistory,
     pub(crate) staging: StagingRoot,
@@ -386,7 +382,6 @@ impl IndexHead {
             admitted: AdmittedSchemas::default(),
             erasure: Erasure::default(),
             grouped_expiry_carries: GroupedExpiryCarries::default(),
-            total_clearance: Default::default(),
             text_epochs: TextEpochs::default(),
             row_addresses: RowAddressHistory::default(),
             staging: StagingRoot::EMPTY,
@@ -966,7 +961,6 @@ impl IndexHead {
             admitted,
             erasure,
             grouped_expiry_carries,
-            total_clearance: Default::default(),
             text_epochs,
             row_addresses,
             staging,

@@ -22,7 +22,6 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_format::derived::IndexDeclaration;
 use rtdb_index::{projection::VersionId, section::{EraseMask, IndexRead, Section, SectionKey, Sign, SignedEntry}};
-use rtdb_index::total::clearance::ClearanceSection;
 use rtdb_value::index_key::KeyRange;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
@@ -40,56 +39,6 @@ use futures::{StreamExt, TryStreamExt};
 use tokio_util::sync::CancellationToken;
 
 pub use rtdb_index::section::HeadSection;
-
-/// Materialize a Total clearance section when opening a root or activating a covered index.
-/// The signed sections are recovery inputs at this boundary. Ordinary decisions use the owner summary.
-pub async fn materialize_total_clearance(
-    snapshot: &Snapshot, storage: &BufferPool, key: &SectionKey, cut: u64, budget: &Arc<MemoryBudget>,
-) -> Result<ClearanceSection> {
-    let files = section_files(snapshot, storage, key, budget, || section_missing(&key.table)).await?;
-    let erased = snapshot.lineage_erasures();
-    let mut sections = Vec::new();
-    let mut admit = |section: Section| -> Result<()> {
-        let mut entries = Vec::new();
-        for entry in section.into_entries() {
-            if entry.at <= cut && snapshot.admits_index_version(entry.at, Timestamp(entry.time))
-                && !hidden(erased, &key.table, &entry.version)
-                && !rtdb_index::total::clearance_unit_closed(&entry, |unit| erased.closes(unit))?
-            {
-                entries.push(entry);
-            }
-        }
-        sections.push(Section::new(entries));
-        Ok(())
-    };
-    for source in snapshot.live().sections_at(key, cut) {
-        match source {
-            LiveSectionRead::Held(head) => admit(head.section())?,
-            LiveSectionRead::Missing(_) => return Err(section_missing(&key.table)),
-        }
-    }
-    for overlay in snapshot.index_overlays(key) {
-        admit(Section::new(overlay.ok_or_else(|| section_missing(&key.table))?.to_vec()))?;
-    }
-    for trie in files.iter() {
-        match file_section(trie, key) {
-            FileSection::Predates => {}
-            FileSection::Missing => return Err(section_missing(&key.table)),
-            FileSection::Advertised(runs) => for run in runs {
-                let run = read_section_cached(storage, run, key, trie.fork_cap, trie.owned.as_deref(), budget, None).await?
-                    .ok_or_else(|| section_missing(&key.table))?;
-                admit(run.section)?;
-            },
-        }
-    }
-    let mask = EraseMask::default();
-    let read = IndexRead::new(&sections, cut, &mask);
-    let mut materialized = ClearanceSection::default();
-    for entry in read.entries(&(Vec::new(), Vec::new()), rtdb_index::section::ScanDirection::Forward) {
-        materialized.apply(entry)?;
-    }
-    Ok(materialized)
-}
 
 /// A resolved cut may be older than the held log, including a control-only position.
 /// Neither the returned postings nor an owner's lease establish the historical domain.

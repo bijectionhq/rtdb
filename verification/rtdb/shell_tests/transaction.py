@@ -2035,8 +2035,8 @@ class TransactionShellTests(ShellCase):
         for original, replacements in (
             ("resident = head.make_resident(&needed).await?;",
              ("resident = head.clone();",)),
-            ('if !head.unresident([table]).is_empty() {\n                        return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',
-             ('if false {\n                        return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',)),
+            ('if !head.unresident([table]).is_empty() {\n                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',
+             ('if false {\n                    return Err(Anomaly::from_code(crate::errors::READ_SET_CUT, "Coverage',)),
             ("crate::index::section_coverage(&reader.snapshot, &section, at.basis.position())",
              ("crate::index::section_coverage(&reader.snapshot, &section, head.cut().basis.position())",)),
         ):

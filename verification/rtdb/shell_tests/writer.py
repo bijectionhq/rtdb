@@ -1842,7 +1842,7 @@ class WriterShellTests(ShellCase):
             ("a range or seek is touched by a put in its bounds or a write of an entity it holds",
              "\n                || held.iter().any(|(_, events)| events.iter().any(|event| touch.rows.contains_key(&event.iid)))", ""),
             ("a prefetched key is touched where a later write meets it, and a read at the cut's time by any write",
-             "self.counts.keys().chain(self.clearance.keys()).chain(self.clearance_seeds.keys())", "self.counts.keys()"),
+             "for (table, range) in self.counts.keys() {\n            if range.valid_at().is_none() || written", "for (table, range) in self.counts.keys() {\n            if written"),
             ("the conflict index records a write under its table, each of its rows and each receipt",
              "held.marks.record(reach, pos);", "if reach.whole { held.marks.record(reach, pos); }"),
             ("the conflict index records a write under its table, each of its rows and each receipt",

@@ -191,7 +191,6 @@ impl IndexHead {
             admitted: _, // keep: schema admission is monotone
             erasure: _, // keep: an erase between the cap and the marker stays applied
             grouped_expiry_carries: _, // keep: payload-free summaries of applied erases
-            total_clearance, // clear: rebuilt from the surviving Total sections
             text_epochs, // rewind
             row_addresses, // rewind: positions in the undone interval answer no feed; the line stays signed from where it was
             staging, // clear the pending publication; keep the release ledger
@@ -219,7 +218,6 @@ impl IndexHead {
         owner_counters.rewind(rtdb_value::coord::Version(position));
         custody_edep.rewind(rtdb_value::coord::Version(position));
         text_epochs.rewind(rtdb_value::coord::Version(position))?;
-        *total_clearance = Default::default();
         row_addresses.rewind(rtdb_value::coord::Version(position));
         *staging = staging.without_pending();
         fence_floors.0.reset_confirmations();

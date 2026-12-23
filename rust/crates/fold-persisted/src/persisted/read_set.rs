@@ -25,7 +25,6 @@ use rtdb_fold_core::erasure::dependency::Dependencies;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_index::section::SectionKey;
-use rtdb_index::total::clearance::{ClearanceSection, GroupSupport};
 use rtdb_typed::submit::reaction::DeclaredReactionKeys;
 use tokio_util::sync::CancellationToken;
 
@@ -63,8 +62,6 @@ pub struct ReadSet {
     counts: BTreeMap<(TableRef, CountRange), u64>,
     /// The rows each count counted ([`Self::dependencies`]).
     counted: BTreeMap<(TableRef, CountRange), Counted>,
-    clearance: BTreeMap<(TableRef, CountRange), GroupSupport>,
-    clearance_seeds: BTreeMap<(TableRef, CountRange), ClearanceSection>,
     receipts: BTreeMap<slot::Slot<rtdb_value::id::Place>, ReceiptRead>,
     batch_times: BTreeMap<u64, Option<Timestamp>>,
     coverages: BTreeMap<(TableRef, [u8; 32], u64), crate::index::SectionCoverage>,
@@ -81,8 +78,7 @@ impl From<Cut> for ReadSet {
 impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), counted: BTreeMap::new(), receipts: BTreeMap::new(),
-            batch_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), account: Account::EMPTY,
-            clearance: BTreeMap::new(), clearance_seeds: BTreeMap::new() }
+            batch_times: BTreeMap::new(), coverages: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, reaction_layouts: BTreeMap::new(), account: Account::EMPTY }
     }
 
     pub fn empty(cut: Cut) -> Self { Self::new(cut) }
@@ -101,7 +97,7 @@ impl ReadSet {
     /// - every unit attached to a row version it read or counted, and the row itself, so that an erase naming the row
     ///   without a unit is covered too. A row it looked for and did not find counts: the decision may write it;
     /// - the aggregate of a table, where it read a fold whose contributing rows it cannot list: a bound's ledger rows, a
-    ///   constraint group's shared count, a total clearance or a count of occupied places.
+    ///   constraint group's shared count or a count of occupied places.
     ///
     /// It over-approximates: every read version counts, not only the one a predicate selected. Receipts are not rows of the
     /// read, and no erase names a table definition.
@@ -136,7 +132,6 @@ impl ReadSet {
         for (table, range) in self.counts.keys() {
             if matches!(range, CountRange::CensusPage { .. } | CountRange::NewlyOccupiedPlaces { .. }) { read.aggregate(table); }
         }
-        for (table, _) in self.clearance.keys().chain(self.clearance_seeds.keys()) { read.aggregate(table); }
         read.entries()
     }
 
@@ -145,14 +140,7 @@ impl ReadSet {
             ReadKey::Point { table, iid } => self.points.contains_key(&(table.clone(), *iid)),
             ReadKey::Range { table, lo, hi } => self.ranges.contains_key(&(table.clone(), lo.clone(), hi.clone())),
             ReadKey::Seek { table, lo, hi } => self.seeks.contains_key(&(table.clone(), lo.clone(), hi.clone())),
-            ReadKey::Count { table, range } => {
-                let key = (table.clone(), range.clone());
-                match range {
-                    CountRange::TotalClearance { .. } => self.clearance.contains_key(&key),
-                    CountRange::TotalClearanceSeed { .. } => self.clearance_seeds.contains_key(&key),
-                    _ => self.counts.contains_key(&key),
-                }
-            }
+            ReadKey::Count { table, range } => self.counts.contains_key(&(table.clone(), range.clone())),
             ReadKey::Receipt { anchor, namespace, key } => slot::probe(&self.receipts, *anchor, *namespace, key).is_ok(),
             ReadKey::BatchTime { pos } => self.batch_times.contains_key(pos),
             ReadKey::Coverage { table, identity, generation } => self.coverages.contains_key(&(table.clone(), *identity, *generation)),
@@ -169,8 +157,6 @@ impl ReadSet {
         self.seeks.extend(other.seeks);
         self.counts.extend(other.counts);
         self.counted.extend(other.counted);
-        self.clearance.extend(other.clearance);
-        self.clearance_seeds.extend(other.clearance_seeds);
         self.receipts.extend(other.receipts);
         self.batch_times.extend(other.batch_times);
         self.coverages.extend(other.coverages);
@@ -187,15 +173,6 @@ impl ReadSet {
     pub fn count(&self, key: &ReadKey) -> Option<u64> {
         let ReadKey::Count { table, range } = key else { return None; };
         self.counts.get(&(table.clone(), range.clone())).copied()
-    }
-
-    pub fn clearance(&self, table: &TableRef, range: &CountRange) -> Result<GroupSupport> {
-        self.clearance.get(&(table.clone(), range.clone())).copied().ok_or_else(miss)
-    }
-
-    pub fn clearance_seed(&self, key: &SectionKey) -> Result<ClearanceSection> {
-        let range = CountRange::TotalClearanceSeed { identity: key.identity, generation: key.generation };
-        self.clearance_seeds.get(&(key.table.clone(), range)).cloned().ok_or_else(miss)
     }
 
     /// Only a fetched slot can report absence. An unfetched slot

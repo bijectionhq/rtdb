@@ -6811,3 +6811,6 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | `row-settle`: Home deadline settlement uses the transaction from its own frame. | Retired. `DeadlineEdits::of_frame` had no caller but a test. The writer reads the staged transaction of the append. |
 | `shard-sweep`: a receiver's adoption of moved expiries only adds. | Retired. No owner hands its expiries to another one. |
 | `scan` / a captured database is masked by the erasures its admission admits | The law `a read keeps the masks that its head was admitted under` of `captured-erasure`, over the same function. |
+| `bound-judge`: recovery materializes only the live signed slices of the admitted cut. | Retired. `materialize_total_clearance` is deleted: no head keeps a clearance image. |
+| `bound-judge`: hosted clearance never walks signed postings. | Retired. No read key asks for a clearance. |
+| `bound-judge`: the owner image is masked before judgement. | Retired with the image. Who may learn of a full bound is decided from the request (`spec/trust.allium` `DecisionClearance`). |
