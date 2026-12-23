@@ -932,7 +932,7 @@ mod tests {
         assert_eq!(fold_pin("first", new, &pins, ONE_EACH, Some(Timestamp(20))).unwrap(), new);
         assert_eq!(fold_pin("second", new, &pins, ONE_EACH, Some(Timestamp(20))).unwrap(), new);
         let late = fold_pin("second", held, &pins, ONE_EACH, Some(Timestamp(20))).unwrap_err();
-        assert_eq!((late.code, earliest_until(&late)), (PIN_EXPIRY, Some(Timestamp(21))));
+        assert_eq!((late.code.clone(), earliest_until(&late)), (PIN_EXPIRY, Some(Timestamp(21))));
         assert!(fold_pin("second", HistoryPinState { expires: Timestamp(21), ..held }, &pins, ONE_EACH, Some(Timestamp(20))).is_ok());
 
         let started = Timestamp(19);

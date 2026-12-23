@@ -1615,10 +1615,11 @@ mod tests {
     #[test]
     fn more_retraction_deltas_than_a_reader_takes_are_not_written() {
         let one = RoaringBitmap::from_iter([1]);
-        let deltas = (0..=MAX_DELTAS).map(|at| (Version(at), one.clone())).collect();
+        let mut deltas = Deltas::new();
+        for at in 0..=MAX_DELTAS { assert!(deltas.push(Version(at), one.clone())); }
         let mut held = VersionedRetractions { base: RoaringBitmap::new(), deltas };
         assert!(held.encode().is_err());
-        held.deltas.pop();
+        held.deltas.rewind(Version(MAX_DELTAS - 1));
         assert!(held.encode().is_ok());
     }
 
