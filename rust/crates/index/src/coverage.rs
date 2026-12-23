@@ -12,17 +12,17 @@
 //!   pruning first, collects minimal surviving `(id, place)` handles, and lets the caller fetch only the
 //!   required projected base-table columns for surviving rows.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use rtdb_value::{
     error::{Anomaly, Result},
-    index_key::{KeyRange, OrderedField},
+    index_key::KeyRange,
 };
 
 use crate::{
     derive::carries_valid_slices,
     encoding::{ColumnFidelity, DecodedOrderedEntry, decode_ordered_entry, ordered_entry_layout},
-    projection::{Kind, Ordered, Projection, VersionId},
+    projection::{Kind, Ordered, Projection},
     section::{ContributorDigest, IndexRead, ScanDirection, SignedEntry, ValidSlice},
 };
 
@@ -371,35 +371,6 @@ pub fn plan_index_coverage(
     }
 }
 
-/// One reconstructed value produced by [`IndexCoveragePlan::IndexOnlyProject`].
-#[derive(Clone, Debug, PartialEq)]
-pub enum CoveredValue {
-    Id(Vec<u8>),
-    Place(Vec<u8>),
-    ValidFrom(i64),
-    ValidTo(Option<i64>),
-    Expires(Option<i64>),
-    Field(OrderedField),
-}
-
-/// One row reconstructed entirely from an ordered index entry with zero base-table fetches.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ProjectedIndexRow {
-    pub version: VersionId,
-    pub values: Vec<CoveredValue>,
-}
-
-/// Minimal surviving handle collected by [`IndexCoveragePlan::LateMaterialize`] after index-side filtering.
-#[derive(Clone, Debug, PartialEq)]
-pub struct LateMaterializeHandle {
-    pub id: Vec<u8>,
-    pub place: Vec<u8>,
-    pub version: VersionId,
-    pub valid: Option<ValidSlice>,
-    pub expires: Option<i64>,
-    pub covered_fields: BTreeMap<String, OrderedField>,
-}
-
 /// Counters emitted by passive [`IndexCoverageExecutor`] operations for observability and testing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct IndexExecutionStats {
@@ -432,35 +403,6 @@ impl<'a> IndexCoverageExecutor<'a> {
                 crate::errors::CORRUPT_SECTION,
                 "Ordered index entry could not be decoded for covering scan",
             )
-        })
-    }
-
-    fn extract_covered(&self, decoded: &DecodedOrderedEntry, col: &CoveredColumn) -> Result<CoveredValue> {
-        Ok(match col {
-            CoveredColumn::Id => CoveredValue::Id(decoded.id.clone()),
-            CoveredColumn::Place => CoveredValue::Place(decoded.place.clone()),
-            CoveredColumn::ValidFrom => CoveredValue::ValidFrom(
-                decoded.valid.map_or(i64::MIN, |slice| slice.from),
-            ),
-            CoveredColumn::ValidTo => CoveredValue::ValidTo(
-                decoded.valid.and_then(|slice| (slice.to < i64::MAX).then_some(slice.to)),
-            ),
-            CoveredColumn::Expires => CoveredValue::Expires(decoded.expires),
-            CoveredColumn::Partition { ordinal, .. } => CoveredValue::Field(
-                decoded.partitions.get(*ordinal).cloned().ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Missing partition column in index entry")
-                })?,
-            ),
-            CoveredColumn::Key { ordinal, .. } => CoveredValue::Field(
-                decoded.key_values.get(*ordinal).cloned().ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Missing key column in index entry")
-                })?,
-            ),
-            CoveredColumn::Filter { ordinal, .. } => CoveredValue::Field(
-                decoded.filter_values.get(*ordinal).cloned().ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::CORRUPT_SECTION, "Missing filter column in index entry")
-                })?,
-            ),
         })
     }
 
@@ -518,158 +460,13 @@ impl<'a> IndexCoverageExecutor<'a> {
         }
         Ok((total, contributors, stats))
     }
-
-    /// Executes [`IndexCoveragePlan::IndexOnlyExists`] over `ranges`, short-circuiting at the very first
-    /// live, non-erased, non-expired matching index entry (zero base-table page reads).
-    pub fn execute_exists(
-        &self,
-        read: &IndexRead<'_>,
-        ranges: &[KeyRange],
-        direction: ScanDirection,
-        temporal: Option<(ValidSlice, i64)>,
-        mut index_predicate: impl FnMut(&DecodedOrderedEntry) -> bool,
-    ) -> Result<(bool, IndexExecutionStats)> {
-        let (considered, pruned) = read.zone_map_counts();
-        let mut stats = IndexExecutionStats {
-            sections_considered: considered,
-            sections_pruned_zone_map: pruned,
-            entries_examined: 0,
-            base_table_page_reads: 0,
-        };
-        for range in ranges {
-            let iter: Box<dyn Iterator<Item = &SignedEntry> + '_> = match temporal {
-                Some((window, now)) => Box::new(read.entries_valid_slices(range, direction, window, now)),
-                None => Box::new(read.entries(range, direction)),
-            };
-            for entry in iter {
-                stats.entries_examined += 1;
-                let decoded = self.decode(entry)?;
-                if index_predicate(&decoded) {
-                    return Ok((true, stats));
-                }
-            }
-        }
-        Ok((false, stats))
-    }
-
-    /// Executes [`IndexCoveragePlan::IndexOnlyProject`] over `ranges`, reconstructing `covered_columns`
-    /// directly from decoded index entries up to `limit` (zero base-table page reads).
-    pub fn execute_project(
-        &self,
-        read: &IndexRead<'_>,
-        ranges: &[KeyRange],
-        direction: ScanDirection,
-        temporal: Option<(ValidSlice, i64)>,
-        covered_columns: &[CoveredColumn],
-        limit: Option<usize>,
-        mut index_predicate: impl FnMut(&DecodedOrderedEntry) -> bool,
-    ) -> Result<(Vec<ProjectedIndexRow>, IndexExecutionStats)> {
-        let (considered, pruned) = read.zone_map_counts();
-        let mut stats = IndexExecutionStats {
-            sections_considered: considered,
-            sections_pruned_zone_map: pruned,
-            entries_examined: 0,
-            base_table_page_reads: 0,
-        };
-        if limit == Some(0) {
-            return Ok((Vec::new(), stats));
-        }
-        let mut rows = Vec::new();
-        'ranges: for range in ranges {
-            let iter: Box<dyn Iterator<Item = &SignedEntry> + '_> = match temporal {
-                Some((window, now)) => Box::new(read.entries_valid_slices(range, direction, window, now)),
-                None => Box::new(read.entries(range, direction)),
-            };
-            for entry in iter {
-                stats.entries_examined += 1;
-                let decoded = self.decode(entry)?;
-                if !index_predicate(&decoded) {
-                    continue;
-                }
-                let mut values = Vec::with_capacity(covered_columns.len());
-                for col in covered_columns {
-                    values.push(self.extract_covered(&decoded, col)?);
-                }
-                rows.push(ProjectedIndexRow { version: decoded.version, values });
-                if limit.is_some_and(|max| rows.len() >= max) {
-                    break 'ranges;
-                }
-            }
-        }
-        Ok((rows, stats))
-    }
-
-    /// First phase of [`IndexCoveragePlan::LateMaterialize`]: evaluates index predicates and zone-map pruning,
-    /// returning minimal surviving `(id, place)` handles plus already-decoded lossless index columns.
-    pub fn collect_late_materialize_handles(
-        &self,
-        read: &IndexRead<'_>,
-        ranges: &[KeyRange],
-        direction: ScanDirection,
-        temporal: Option<(ValidSlice, i64)>,
-        limit: Option<usize>,
-        mut index_predicate: impl FnMut(&DecodedOrderedEntry) -> bool,
-    ) -> Result<(Vec<LateMaterializeHandle>, IndexExecutionStats)> {
-        let (considered, pruned) = read.zone_map_counts();
-        let mut stats = IndexExecutionStats {
-            sections_considered: considered,
-            sections_pruned_zone_map: pruned,
-            entries_examined: 0,
-            base_table_page_reads: 0,
-        };
-        if limit == Some(0) {
-            return Ok((Vec::new(), stats));
-        }
-        let mut handles = Vec::new();
-        'ranges: for range in ranges {
-            let iter: Box<dyn Iterator<Item = &SignedEntry> + '_> = match temporal {
-                Some((window, now)) => Box::new(read.entries_valid_slices(range, direction, window, now)),
-                None => Box::new(read.entries(range, direction)),
-            };
-            for entry in iter {
-                stats.entries_examined += 1;
-                let decoded = self.decode(entry)?;
-                if !index_predicate(&decoded) {
-                    continue;
-                }
-                let mut covered_fields = BTreeMap::new();
-                for (desc, val) in self.descriptor.partitions.iter().zip(decoded.partitions) {
-                    if desc.fidelity.is_lossless() {
-                        covered_fields.insert(desc.name.clone(), val);
-                    }
-                }
-                for (desc, val) in self.descriptor.key_columns.iter().zip(decoded.key_values) {
-                    if desc.fidelity.is_lossless() {
-                        covered_fields.insert(desc.name.clone(), val);
-                    }
-                }
-                for (desc, val) in self.descriptor.filter_columns.iter().zip(decoded.filter_values) {
-                    if desc.fidelity.is_lossless() {
-                        covered_fields.insert(desc.name.clone(), val);
-                    }
-                }
-                handles.push(LateMaterializeHandle {
-                    id: decoded.id,
-                    place: decoded.place,
-                    version: decoded.version,
-                    valid: decoded.valid,
-                    expires: decoded.expires,
-                    covered_fields,
-                });
-                if limit.is_some_and(|max| handles.len() >= max) {
-                    break 'ranges;
-                }
-            }
-        }
-        Ok((handles, stats))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use rtdb_value::{
         id::TableRef,
-        index_key::{FieldValue, ordered_place, prefix_range},
+        index_key::{FieldValue, OrderedField, ordered_place, prefix_range},
     };
 
     use crate::{
@@ -984,85 +781,5 @@ mod tests {
             .unwrap();
         assert_eq!(count_filtered, 2);
         assert_eq!(stats_f.base_table_page_reads, 0);
-
-        // 3. IndexOnlyExists short-circuits at first live match!
-        let (exists, stats_exists) = executor
-            .execute_exists(&read, &us_range, ScanDirection::Forward, Some((window, now)), is_open_ge_30)
-            .unwrap();
-        assert!(exists);
-        assert_eq!(stats_exists.base_table_page_reads, 0);
-        // Should stop at r3 (after examining r6 "closed" and r3 "open", without scanning r1_new!)
-        assert_eq!(stats_exists.entries_examined, 2);
-
-        let (exists_none, _) = executor
-            .execute_exists(&read, &us_range, ScanDirection::Forward, Some((window, now)), |d| {
-                matches!(d.key_values.get(1), Some(OrderedField::Int64(n)) if *n > 1000)
-            })
-            .unwrap();
-        assert!(!exists_none);
-
-        // 4. IndexOnlyProject reconstructs exact columns in index order with 0 base-table reads
-        let covered = vec![
-            CoveredColumn::Id,
-            CoveredColumn::Place,
-            CoveredColumn::ValidFrom,
-            CoveredColumn::ValidTo,
-            CoveredColumn::Key { name: "status".into(), ordinal: 0 },
-            CoveredColumn::Key { name: "amount".into(), ordinal: 1 },
-        ];
-        let (projected, stats_proj) = executor
-            .execute_project(
-                &read,
-                &us_range,
-                ScanDirection::Forward,
-                Some((window, now)),
-                &covered,
-                None,
-                is_open_ge_30,
-            )
-            .unwrap();
-        assert_eq!(stats_proj.base_table_page_reads, 0);
-        assert_eq!(projected.len(), 2);
-        assert_eq!(
-            projected[0].values,
-            vec![
-                CoveredValue::Id(b"r3".to_vec()),
-                CoveredValue::Place(b"us".to_vec()),
-                CoveredValue::ValidFrom(100),
-                CoveredValue::ValidTo(Some(1000)),
-                CoveredValue::Field(OrderedField::Utf8("open".into())),
-                CoveredValue::Field(OrderedField::Int64(30)),
-            ]
-        );
-        assert_eq!(
-            projected[1].values,
-            vec![
-                CoveredValue::Id(b"r1".to_vec()),
-                CoveredValue::Place(b"us".to_vec()),
-                CoveredValue::ValidFrom(100),
-                CoveredValue::ValidTo(Some(1000)),
-                CoveredValue::Field(OrderedField::Utf8("open".into())),
-                CoveredValue::Field(OrderedField::Int64(99)),
-            ]
-        );
-
-        // 5. LateMaterialize collects minimal surviving (id, place) handles after index filter
-        let (handles, stats_lm) = executor
-            .collect_late_materialize_handles(
-                &read,
-                &us_range,
-                ScanDirection::Forward,
-                Some((window, now)),
-                None,
-                is_open_ge_30,
-            )
-            .unwrap();
-        assert_eq!(stats_lm.base_table_page_reads, 0);
-        assert_eq!(handles.len(), 2);
-        assert_eq!(handles[0].id, b"r3");
-        assert_eq!(handles[0].place, b"us");
-        assert_eq!(handles[0].covered_fields.get("amount"), Some(&OrderedField::Int64(30)));
-        assert_eq!(handles[1].id, b"r1");
-        assert_eq!(handles[1].covered_fields.get("amount"), Some(&OrderedField::Int64(99)));
     }
 }
