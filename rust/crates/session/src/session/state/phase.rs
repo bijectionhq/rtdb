@@ -36,6 +36,17 @@ pub struct WriteTxn {
 /// A transaction a statement failed in: it refuses work until it is rolled back, and holds no reads or writes.
 pub struct FailedTxn {
     pub(super) scope: Scope,
+    pub(super) by: FailedBy,
+}
+
+/// What a transaction failed by, and so whether its client knows.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum FailedBy {
+    /// A statement, whose client was told.
+    Statement,
+    /// The snapshot it kept between statements, which an erase overtook. The client is told at its next request.
+    Snapshot,
 }
 
 /// A session's transaction, swapped whole (Pass N §3.1): exactly one phase, `Failed` a phase of its own, and no closed
@@ -67,6 +78,12 @@ impl TxnState {
             Self::Writing(txn) => Some(&txn.scope),
             Self::Failed(txn) => Some(&txn.scope),
         }
+    }
+
+    /// Whether the transaction has failed and its client was told.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self matches TxnState::Failed(txn) && txn.by is Statement)))]
+    pub(super) fn failure_is_told(&self) -> bool {
+        matches!(self, Self::Failed(FailedTxn { by: FailedBy::Statement, .. }))
     }
 
     /// How far the transaction has fixed the basis of its statements.

@@ -26,7 +26,7 @@ mod phase;
 
 use applied::head_covers;
 use phase::ReadPin;
-pub use phase::{FailedTxn, ReadTxn, TxnState, WriteTxn};
+pub use phase::{FailedBy, FailedTxn, ReadTxn, TxnState, WriteTxn};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryBasis<C> {
@@ -159,7 +159,7 @@ impl TxnState {
     fn scope_mut(&mut self) -> Option<&mut Scope> {
         match self {
             Self::Idle => None,
-            Self::Reading(ReadTxn { scope, .. }) | Self::Writing(WriteTxn { scope, .. }) | Self::Failed(FailedTxn { scope }) => Some(scope),
+            Self::Reading(ReadTxn { scope, .. }) | Self::Writing(WriteTxn { scope, .. }) | Self::Failed(FailedTxn { scope, .. }) => Some(scope),
         }
     }
     fn await_floor(&self) -> Option<&HeldReadFloor> {
@@ -174,9 +174,9 @@ impl TxnState {
         if let Some(scope) = self.scope_mut() { scope.timezone = None; }
     }
     /// Fails an open transaction, releasing its reads and writes.
-    fn fail(&mut self) {
+    fn fail(&mut self, by: FailedBy) {
         if let Some(scope) = self.scope().cloned() {
-            *self = Self::Failed(FailedTxn { scope });
+            *self = Self::Failed(FailedTxn { scope, by });
         }
     }
 }
@@ -324,8 +324,12 @@ impl SessionState {
     /// Refuses what a failed transaction does not accept.
     pub(crate) fn require_accepted(&self, asks: Asks) -> Result<()> {
         if accept(self.txn.stands(), asks) { return Ok(()); }
+        if !self.txn.failure_is_told() { return Err(crate::restart::superseded()); }
         Err(Anomaly::from_code(crate::errors::TX_FAILED, "current transaction is aborted, commands ignored until ROLLBACK is received"))
     }
+    /// Whether the open transaction has failed and its client was told. The end of a transaction whose failure no answer told
+    /// yet is not to be answered as a mere rollback.
+    pub fn failure_is_told(&self) -> bool { self.txn.failure_is_told() }
     pub fn database(&self) -> &str { self.settings().database() }
     pub fn set_database(&mut self, database: impl Into<String>) -> Result<()> {
         let next = self.settings().clone().with_database(database);
@@ -596,10 +600,16 @@ impl SessionState {
         let next = self.settings().clone().with_timezone(&timezone.into())?;
         self.replace_zoned(next)
     }
-    /// Fails the open transaction, releasing its reads and buffered writes; it refuses work until it is rolled back. An
+    /// Fails the open transaction after an error that its client is told, releasing its reads and buffered writes; it refuses work until it is rolled back. An
     /// implicit one that has not opened has nothing to refuse, and ends here with its settings put back.
     pub fn fail_transaction(&mut self) {
-        if self.txn.is_open() { self.txn.fail(); } else { self.abandon(); }
+        if self.txn.is_open() { self.txn.fail(FailedBy::Statement); } else { self.abandon(); }
+    }
+    /// Fails the open transaction by `error` of a statement, which the client is told as this returns it.
+    fn failed_by(&mut self, error: Anomaly) -> Anomaly {
+        let told = self.of_transaction(error);
+        self.txn.fail(FailedBy::Statement);
+        told
     }
     fn held_read(&self) -> Option<&Arc<HeldTransactionRead<Database>>> {
         match &self.txn {
@@ -614,6 +624,10 @@ impl SessionState {
     }
     /// What judges that read while a statement runs and this state is lent to it.
     pub fn held_watch(&self) -> HeldWatch { self.watch.clone() }
+    /// What another attempt of a statement would read from.
+    pub fn snapshot(&self) -> crate::restart::Snapshot { self.watch.snapshot() }
+    /// `error` of a statement as its client is told it ([`HeldWatch::of_transaction`]). It is asked before the transaction fails.
+    pub fn of_transaction(&self, error: Anomaly) -> Anomaly { self.watch.of_transaction(error) }
     fn watch_transaction(&self) { if let Some(held) = self.held_read() { self.watch.keeps(held); } }
     /// Judges the read the open transaction keeps against the erases that followed it, and fails the transaction, with
     /// its snapshot and its writes, once an erase it misses has run out or no judgement answers.
@@ -622,7 +636,7 @@ impl SessionState {
             Some(held) => held.judge(&self.cancellation).await.is_err(),
             None => false,
         };
-        if refused { self.txn.fail(); }
+        if refused { self.txn.fail(FailedBy::Snapshot); }
     }
     pub fn rollback_tx(&mut self) -> Result<()> { self.ensure_open()?; self.abandon(); Ok(()) }
     pub fn rollback(&mut self) -> Result<()> {
@@ -838,15 +852,13 @@ impl SessionState {
             Stage::ReadOnly => return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction")),
         }
         if let Err(error) = self.service.admit_staged_erasure(self.database(), &operation, &self.work).await {
-            self.txn.fail();
-            return Err(error);
+            return Err(self.failed_by(error));
         }
         let memory = Arc::clone(self.service.memory());
         if returning {
             let reopens = confirm(self.txn.stands()) == Confirm::Reopen;
             if let Err(error) = self.confirm_writing().await {
-                if reopens { self.txn.fail(); }
-                return Err(error);
+                return Err(if reopens { self.failed_by(error) } else { error });
             }
         } else {
             self.open_writing(WriteReadMode::Optimistic).await?;
@@ -883,8 +895,7 @@ impl SessionState {
             };
             tx.buffer.append(operation, &memory).map(|()| rows)
         });
-        if result.is_err() { self.txn.fail(); }
-        result
+        result.map_err(|error| self.failed_by(error))
     }
     /// Opens a read-write transaction's snapshot at its first statement, where the service resolves statements as they
     /// run.
@@ -1023,8 +1034,9 @@ impl SessionState {
         self.end_unit();
         let WriteTxn { key, buffer, options, open, scope } = match std::mem::take(&mut self.txn) {
             TxnState::Idle | TxnState::Reading(_) => return Ok(CommitResult::NoTransaction),
-            TxnState::Failed(FailedTxn { scope }) => {
+            TxnState::Failed(FailedTxn { scope, by }) => {
                 self.settings = scope.before;
+                if by == FailedBy::Snapshot { return Err(crate::restart::superseded()); }
                 return Err(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back"));
             }
             TxnState::Writing(tx) => tx,

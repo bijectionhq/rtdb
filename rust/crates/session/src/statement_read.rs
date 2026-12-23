@@ -314,6 +314,7 @@ impl Session {
             }
             Ok((returned, read))
         }.await;
+        let result = result.map_err(|error| self.state.of_transaction(error));
         if result.is_err() {
             if autocommit {
                 self.state.abandon();

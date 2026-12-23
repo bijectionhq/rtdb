@@ -65,4 +65,11 @@ pub fn a_statement_has_its_whole_time(limit: Option<Duration>, start: Tick, now:
     assert(lapsed ==> still);
 }
 
+// LAW: a failure that its client was told is a failure.
+pub fn a_told_failure_is_a_failure(txn: &TxnState) {
+    let told = txn.failure_is_told();
+    let status = txn.status();
+    assert(told ==> status is Failed);
+}
+
 }

@@ -15,7 +15,7 @@ use rtdb_keys::claims::ClaimEvidence;
 use rtdb_session::{
     Admitted, AdmittedQuery, HeldJudgement, ResultCursor,
     node_runtime::Database,
-    restart::{LostFile, ReadRestarts, after_delivery},
+    restart::{LostFile, ReadRestarts, Snapshot, after_delivery},
 };
 use rtdb_value::{
     coord::{Cut as Basis, PageToken},
@@ -244,7 +244,7 @@ impl NativeService {
             }.await;
             match attempt {
                 Err(status) => match rtdb_wire::grpc::decode_status_anomaly(&status) {
-                    Some(decoded) => match restarts.retry(decoded) {
+                    Some(decoded) => match restarts.retry(decoded, Snapshot::Renewed) {
                         Ok(()) => continue,
                         Err(final_err) => return Err(rtdb_wire::grpc::anomaly(final_err)),
                     },

@@ -902,7 +902,7 @@ invariant MasksHoldEveryPatchRead {
     -- That is one check for the rows, the index sections and the counts of hot files and cold runs. A reader that uses only names or sizes of files is outside it.
     -- A caller that shows masked rows again, to apply the masks itself, is judged by the masks it was admitted under.
     -- A head that no masks were admitted to, as a replay folds it, is outside it.
-    -- A read that fails the check refuses `rtdb/erased-since-basis`. While nothing of its answer was delivered, the server runs it once more under a fresh admission. After that, or in a later part of an answer, the client opens the read again.
+    -- A read that fails the check refuses `rtdb/erased-since-basis`. While nothing of its answer was delivered, the server runs it once more under a fresh admission. A read of an open transaction that keeps its snapshot has no fresh admission: it is refused SerializationFailure at once, and the client begins a new transaction (transaction.allium). After that, or in a later part of an answer, the client opens the read again.
     -- A read in a transaction keeps the basis of the transaction, so a second attempt can refuse as well.
     -- A writer follows the successors and reads the ledgers anew, and decides once more.
     -- A pass folds a chain of 32 patches or more of one file to a link that names only the last of them. An erase whose patch lies behind that link is not judged.

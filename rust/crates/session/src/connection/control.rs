@@ -414,6 +414,11 @@ impl Session {
     }
 
     async fn commit_control(&mut self, mode: Option<ControlCommitMode>, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
+        // As in PostgreSQL, a COMMIT after a failure that the client was told is a rollback, and its tag says so.
+        if self.state.failure_is_told() {
+            self.state.rollback_tx()?;
+            return Ok(command("ROLLBACK", allocation));
+        }
         let mode = mode.map(|mode| match mode { ControlCommitMode::Sync => CommitMode::Sync, ControlCommitMode::Async => CommitMode::Async });
         let result = self.state.commit_tx(mode).await?.applied()?;
         Ok(ControlResult::Command { tag: "COMMIT".into(), transaction: Some(result), parameter_status: None, allocation })

@@ -484,6 +484,7 @@ entity SegmentRetirement {
 -- A reader whose claim has ended may race a retirement; object keys name their content, so its next read finds the object missing and refuses, never another object's bytes.
 -- A collector re-reads the protections just before deleting and restarts on the newest root when a read root has gone.
 -- A read that finds a file gone starts again on the newest root at most three times, and one that finds a file whose key an erase destroyed, or a damaged one, once, as long as none of its answer was delivered.
+-- A read of an open transaction that keeps its snapshot does not start again and asks for a new transaction (transaction.allium).
 -- After part of the answer was delivered, a read that loses a file fails. It tells the caller to start again where the file is gone or where the newest root no longer reads it.
 -- Where the newest root still reads the file, or cannot be asked, the read tells the loss itself, because a new read would meet it as well.
 -- Progress (C10-3): a leased claim whose holder died ends only when a keeper witness passes its deadline, so ReclamationProgress needs keeper witnesses to keep advancing (WitnessedInstant.EventuallyAdvances, rtdb.allium Premise ledger X-20).

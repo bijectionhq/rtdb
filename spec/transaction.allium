@@ -1245,7 +1245,10 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- Making a keyed transaction read-only is refused the same way, and never drops the key.
 -- A failed transaction holds no reads or writes: failing releases them, and it refuses work until it is rolled back.
 -- Until then it accepts its end and, on Flight SQL and the C ABI, a SHOW that needs no read transaction.
--- A COMMIT of a failed transaction is refused rtdb.session/tx-failed, and it ends the transaction as a ROLLBACK does.
+-- A COMMIT of a failed transaction writes nothing and ends the transaction as a ROLLBACK does.
+-- Where the client was told of the failure, a COMMIT in SQL answers with the tag ROLLBACK, as PostgreSQL does. The commit of Flight SQL, of the C ABI and of a Rust program is refused rtdb.session/tx-failed.
+-- A transaction can also fail while its client asks for nothing, because an erase overtook its snapshot. The next request is then refused SerializationFailure (40001) on every front end, its COMMIT and the Sync of an implicit transaction too, so no client takes the loss of its writes for a commit.
+-- On pgwire that is told once, and what follows is refused rtdb.session/tx-failed until the ROLLBACK. The other front ends repeat it until the transaction ends.
 -- SHOW latest_submitted_tx names the decision of the last transaction that the session sent, also where the client did not ask to wait for it.
 -- A session's settings are one typed value, replaced whole by every SET, RESET and DISCARD ALL: its database, time zone, search path, default access mode, statement timeout, pinned clock and application name, with every other name a client sets an opaque user setting.
 -- An open transaction keeps the settings that it began with. Its ROLLBACK, a COMMIT after it failed, a commit that its writer refuses, and a commit that is stopped or whose outcome is unknown all put them back, every setting alike; only a commit that is known to have applied keeps those that the transaction made.
@@ -1273,7 +1276,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A session opens with the node's configured statement timeout; a zero timeout disables it, and RESET returns a setting to the value the session opened with.
 -- The statement timeout is the statement deadline of a commit: its resubmission budget is the earlier of the commit start plus the timeout and the key's horizon, and a keyless commit's minted key lives no longer than that timeout.
 -- The read that an open transaction keeps, and the read of each pgwire portal, is judged against later erases every 10 s, also while a statement of the session runs. So a statement of any length leaves the transaction and the other portals usable.
--- When one of those reads must go while a statement runs, the statement is stopped as its time limit would stop it, the transaction fails or the portal is dropped, and the rows are released. A write that is with its writer is not stopped.
+-- When one of those reads must go while a statement runs, the statement is stopped as its time limit would stop it, the transaction fails or the portal is dropped, and the rows are released. In a transaction that keeps its snapshot the statement answers SerializationFailure (40001), because only a new transaction can read on. A write that is with its writer is not stopped.
 -- A pgwire client that takes nothing of what the server offers it for 30 s loses its connection, and one that does so when such a read must go loses it at once, because half a message cannot be taken back. Over HTTP/2 an answer that nobody pulls for 30 s is dropped, also when no frame of it was ever pulled, and its connection ends 10 s later.
 -- An answer that was cut off is never told as a whole one. Over pgwire it has no CommandComplete, and a COPY has no CopyDone. Over HTTP/2 its stream is reset and never ends in order: gRPC ends an answer with its status, and a client can read a stream that ends without one as whole. Flight SQL has no other mark, and a native Query also ends with its trailer.
 -- It holds whatever stopped the answer, because each answer of a listener, of the cell ingress and of the operator and maintenance connections passes one check of its end. The clients of this repository, those between nodes and in the cell ingress among them, read an answer that ends without its status as lost (rtdb.adapter/answer-cut) and never as whole.
@@ -1295,6 +1298,7 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A snapshot that the client asked for below the floor, where the head covers that floor, is refused rtdb/snapshot-before-floor with both positions, and it is not retryable.
 -- A floor above the head stays a retryable BasisAhead for a statement that takes its own snapshot.
 -- A statement of a transaction that already has its snapshot, read-only or read-write, is refused SerializationFailure (40001) when the floor is above that snapshot: a repeat of the statement reads the same snapshot, and a new transaction takes a later one.
+-- So is a statement whose rows the snapshot of its transaction misses an erase of, or whose files are gone. The server does not run it again, because each attempt reads the same snapshot.
 -- The await token set inside the transaction stays set after a rollback, so the new transaction waits for it. An await floor that a read-only transaction names for itself still overrides it.
 -- The batch's conflict claim uses the same durable position and retains the accumulated footprint including empty answers.
 -- Restoring an image replaces the session's settings, held on the session's own database, replaces its SQL PREPARE definitions, and raises its read floor to at least the image's.

@@ -1988,7 +1988,9 @@ fn an_erase_that_runs_out_during_a_long_flight_statement_cancels_it_and_fails_it
         let (answer, ()) = tokio::join!(read, erase);
         assert!(answer.is_err(), "the statement is cancelled");
         assert!(monotonic.now().saturating_duration_since(started) < rtdb_session::HeldJudgement::UNJUDGED);
-        assert!(client.end(transaction, true).await.is_err(), "its transaction has failed");
+        let refused = client.end(transaction, true).await.err().expect("its transaction has failed");
+        let refused = rtdb_wire::grpc::decode_status_anomaly(&refused).unwrap();
+        assert!(refused.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::SerializationFailure)), "{refused:?}");
         drop((client, eraser));
         running.stop().await;
     });

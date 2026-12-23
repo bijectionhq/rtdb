@@ -22,7 +22,7 @@
         "rust/crates/pgwire/src/protocol.rs"
       ],
       "require": {
-        "serving refuses further writes in a failed COPY transaction": "Err\\(Failure::Refused\\(error\\)\\) => \\{\\s*if self\\.extended \\{ self\\.skip_until_sync = true; \\}\\s*self\\.session\\.state_mut\\(\\)\\.fail_transaction\\(\\);\\s*if copying \\{"
+        "serving refuses further writes in a failed COPY transaction": "Err\\(Failure::Refused\\(error\\)\\) => \\{\\s*if self\\.extended \\{ self\\.skip_until_sync = true; \\}\\s*let error = self\\.session\\.state\\(\\)\\.of_transaction\\(error\\);\\s*self\\.session\\.state_mut\\(\\)\\.fail_transaction\\(\\);\\s*if copying \\{"
       }
     }
   ]

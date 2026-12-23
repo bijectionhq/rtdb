@@ -462,7 +462,18 @@ Over the PostgreSQL protocol and Flight SQL, an open transaction could fail with
 A portal that another statement had kept waiting for that long was gone too.
 The server checks the snapshot of a transaction every 10 seconds so that an erased row leaves memory in time, and it did not do so while a statement ran.
 It does now, and a transaction ends early only if an erase that its snapshot misses runs out, or if no check answers for 30 seconds.
-A statement that runs at that moment is cancelled (`57014`).
+A statement that runs at that moment is ended with `40001` (see below).
+
+=== A transaction whose snapshot an erase overtook asks for a new transaction
+
+An open transaction keeps one snapshot, and an erase or a newer root can overtake it.
+Its statement was then run a second time on the same snapshot, which could not help, and answered `rtdb/erased-since-basis` with the advice to open the read again.
+It is now refused at once with `rtdb.session/serialization-failure` (`40001` over the PostgreSQL protocol): roll back and begin a new transaction.
+A transaction that was idle when this happened answered `rtdb.session/tx-failed` to its next request. It now answers the serialization failure, on every interface and also to a commit.
+A pipeline without `BEGIN` that was idle before its Sync lost its writes at that Sync without an error. The Sync now tells it.
+
+Over Flight SQL and the native interface, a query outside a transaction that an erase overtook before its first row was refused.
+The server now runs it once more, as it already did over the PostgreSQL protocol.
 
 === A native put that names only `_valid_to` is refused
 
@@ -563,7 +574,9 @@ A token set with `SET AWAIT_TOKEN` stays, so that the transaction can be started
 
 === `COMMIT` of a failed transaction ends it
 
-`COMMIT` in a failed transaction is still an error with the code `rtdb.session/tx-failed`, and nothing is written.
+`COMMIT` in a failed transaction writes nothing.
+Over the PostgreSQL protocol it now answers with the tag `ROLLBACK` and no error, as PostgreSQL does. It used to be an error, so a client that relied on that must look at the tag.
+A commit over Flight SQL, the C ABI or the Rust interface is still an error with the code `rtdb.session/tx-failed`.
 It now also ends the transaction, so the connection can be used again without a `ROLLBACK`.
 It used to stay in the failed transaction.
 

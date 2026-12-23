@@ -43,6 +43,9 @@ impl ConnectionResource {
         Ok(session)
     }
 
+    /// Tells whether the open transaction of the session keeps a read, also while a call uses the session.
+    pub fn watch(&self) -> &HeldWatch { &self.watch }
+
     /// Judges the read an open transaction keeps. A call that uses the transaction is stopped once the read must go, and
     /// the next round lets it go.
     pub async fn judge_held_read(&self) {

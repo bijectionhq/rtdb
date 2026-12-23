@@ -153,6 +153,17 @@ mod tests {
             clock.sleep(HeldJudgement::EVERY * 2).await;
             assert_eq!(cursor.lock().as_ref().err().unwrap().code, refusal.code, "it keeps its first reason");
 
+            {
+                let mut session = transaction.lock().await;
+                let session = session.as_mut().unwrap();
+                for _ in 0..2 {
+                    assert_eq!(session.state_mut().read_basis().await.unwrap_err().code, rtdb_session::errors::SERIALIZATION_FAILURE);
+                }
+                assert_eq!(session.state_mut().commit_tx(None).await.unwrap_err().code, rtdb_session::errors::SERIALIZATION_FAILURE);
+                session.state_mut().begin().unwrap();
+                drop(session.query_sql("SELECT v FROM docs", Vec::new()).await.unwrap());
+                assert_eq!(session.state().status(), TransactionStatus::Reading, "a new transaction reads on");
+            }
             judges.abort();
             drop((transaction, cursor, reader, eraser, server, attachment));
             node.shutdown();

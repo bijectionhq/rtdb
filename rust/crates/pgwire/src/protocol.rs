@@ -490,6 +490,7 @@ impl ProtocolSession {
             Err(Failure::Delivery(failure)) => Err(failure.into()),
             Err(Failure::Refused(error)) => {
                 if self.extended { self.skip_until_sync = true; }
+                let error = self.session.state().of_transaction(error);
                 self.session.state_mut().fail_transaction();
                 if copying {
                     self.copy = CopyMode::Discarding;
@@ -656,7 +657,7 @@ impl ProtocolSession {
                 }
                 writer.empty(b'3').await?;
             }
-            b'S' => { input.end()?; if self.implicit { let result = if self.session.state().status() == TransactionStatus::Failed { self.rollback() } else { self.session.state_mut().renew_work(); Box::pin(self.commit()).await }; if let Err(error) = result { writer.error(&error, self.fallback(), false).await?; } } self.session.state_mut().end_unit(); self.skip_until_sync = false; self.extended = false; self.report_ready(writer).await?; }
+            b'S' => { input.end()?; if self.implicit { let result = if self.session.state().failure_is_told() { self.rollback() } else { self.session.state_mut().renew_work(); Box::pin(self.commit()).await }; if let Err(error) = result { writer.error(&error, self.fallback(), false).await?; } } self.session.state_mut().end_unit(); self.skip_until_sync = false; self.extended = false; self.report_ready(writer).await?; }
             b'H' => { input.end()?; writer.flush().await?; }
             b'c' => {
                 input.end()?;
@@ -695,7 +696,7 @@ impl ProtocolSession {
     ) -> Result<Arc<Prepared>> {
         loop {
             match Box::pin(self.prepare_client_once(original, oids.clone(), settings)).await {
-                Err(error) => restarts.retry(error)?,
+                Err(error) => restarts.retry(error, self.session.state().snapshot())?,
                 prepared => return prepared,
             }
         }
@@ -766,7 +767,7 @@ impl ProtocolSession {
         match Box::pin(self.prepare_batch_command_once(command, settings, executing)).await {
             Err(error) => {
                 let mut restarts = ReadRestarts::default();
-                restarts.retry(error)?;
+                restarts.retry(error, self.session.state().snapshot())?;
                 Ok((Box::pin(self.prepare_client_after(restarts, source, Vec::new(), settings)).await?, None))
             }
             prepared => prepared,
@@ -992,7 +993,7 @@ impl ProtocolSession {
             }.await;
             match attempt {
                 Err(_) if token.is_cancelled() => return Err(cancelled()),
-                Err(error) => restarts.retry(error)?,
+                Err(error) => restarts.retry(error, self.session.state().snapshot())?,
                 primed => return primed,
             }
         }
@@ -1308,7 +1309,7 @@ impl ProtocolSession {
             match attempt {
                 Err(error) => {
                     let mut restarts = ReadRestarts::default();
-                    restarts.retry(error)?;
+                    restarts.retry(error, self.session.state().snapshot())?;
                     (Box::pin(self.prepare_client_after(restarts, source, Vec::new(), None)).await?, None)
                 }
                 prepared => prepared?,
@@ -1345,6 +1346,7 @@ impl ProtocolSession {
             Ok(()) => Ok(()),
             Err(Failure::Delivery(failure)) => Err(failure.into()),
             Err(Failure::Refused(error)) => {
+                let error = self.session.state().of_transaction(error);
                 if self.implicit {
                     self.session.state_mut().abandon();
                     self.end_transaction();
@@ -1358,7 +1360,7 @@ impl ProtocolSession {
 
     async fn settle_simple_transaction(&mut self) -> Result<()> {
         if self.implicit {
-            if self.session.state().status() == TransactionStatus::Failed {
+            if self.session.state().failure_is_told() {
                 self.rollback()?;
             } else {
                 self.session.state_mut().renew_work();

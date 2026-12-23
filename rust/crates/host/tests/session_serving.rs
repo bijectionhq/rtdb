@@ -1669,7 +1669,7 @@ async fn a_scan_whose_file_is_deleted_mid_read_restarts_on_the_newer_root_and_re
             None => writer.query().admit(latest(), Timestamp(10), &cancellation).await.unwrap(),
         };
         match scanned_titles(view, &cell).await {
-            Err(error) => restarts.retry(error).unwrap(),
+            Err(error) => restarts.retry(error, rtdb_session::restart::Snapshot::Renewed).unwrap(),
             Ok(read) => break read,
         }
     };
@@ -1699,7 +1699,7 @@ async fn a_read_that_an_erase_overtakes_before_its_first_page_restarts_once_and_
         match scanned_titles(view, &cell).await {
             Err(error) => {
                 assert_eq!(error.kind, Kind::Fault(rtdb_value::error::FaultKind::KeyLost));
-                restarts.retry(error).unwrap();
+                restarts.retry(error, rtdb_session::restart::Snapshot::Renewed).unwrap();
             }
             Ok(read) => break read,
         }

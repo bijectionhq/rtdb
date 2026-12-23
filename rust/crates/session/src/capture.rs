@@ -17,7 +17,7 @@ use parking_lot::Mutex;
 use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
-use crate::{StatementRead, node_runtime::Database};
+use crate::{StatementRead, node_runtime::Database, restart::Snapshot};
 
 /// A session's read of one database held across its statements: the cell's admitted read, from which each statement
 /// opens the stored tables it scans (Pass J §3.1).
@@ -109,24 +109,40 @@ struct Watched {
     held: Weak<HeldTransactionRead<Database>>,
     /// `None` once a write is with its writer, which nothing stops.
     work: Option<CancellationToken>,
+    /// The work under way was ended because the read must go.
+    stopped: bool,
 }
 
 impl HeldWatch {
     pub(crate) fn new(monotonic: Arc<dyn Monotonic>, cancellation: CancellationToken) -> Self {
-        Self { watched: Arc::new(Mutex::new(Watched { held: Weak::new(), work: None })), monotonic, cancellation }
+        Self { watched: Arc::new(Mutex::new(Watched { held: Weak::new(), work: None, stopped: false })), monotonic, cancellation }
     }
 
     pub(crate) fn keeps(&self, held: &Arc<HeldTransactionRead<Database>>) { self.watched.lock().held = Arc::downgrade(held); }
 
-    pub(crate) fn runs(&self, work: CancellationToken) { self.watched.lock().work = Some(work); }
+    pub(crate) fn runs(&self, work: CancellationToken) {
+        let mut watched = self.watched.lock();
+        watched.work = Some(work);
+        watched.stopped = false;
+    }
 
     /// The writer judges what it commits.
-    pub(crate) fn submits(&self) { *self.watched.lock() = Watched { held: Weak::new(), work: None }; }
+    pub(crate) fn submits(&self) { *self.watched.lock() = Watched { held: Weak::new(), work: None, stopped: false }; }
 
     fn held(&self) -> Option<Arc<HeldTransactionRead<Database>>> { self.watched.lock().held.upgrade() }
 
     /// Whether the open transaction keeps a read.
     pub fn holds(&self) -> bool { self.held().is_some() }
+
+    /// What another attempt of a statement would read from.
+    pub fn snapshot(&self) -> Snapshot { if self.holds() { Snapshot::Kept } else { Snapshot::Renewed } }
+
+    /// The error that a statement of the session failed with, as its client is told it. One that failed because the snapshot
+    /// of its open transaction is not to be read any more asks for a new transaction.
+    pub fn of_transaction(&self, error: Anomaly) -> Anomaly {
+        if !self.holds() || !(self.watched.lock().stopped || crate::restart::overtaken(&error)) { return error; }
+        crate::restart::superseded().with_context("cause", error.diagnostic_code().into())
+    }
 
     /// Judges the transaction's read if that is due. An error says that the transaction must let it go now.
     pub async fn judge(&self) -> Result<()> {
@@ -158,7 +174,11 @@ impl HeldWatch {
 
     /// Ends the statement under way, as its time limit does, so that the session can let a refused read go.
     pub fn stop(&self) {
-        if let Some(work) = &self.watched.lock().work { work.cancel(); }
+        let mut watched = self.watched.lock();
+        if let Some(work) = &watched.work {
+            work.cancel();
+            watched.stopped = true;
+        }
     }
 }
 

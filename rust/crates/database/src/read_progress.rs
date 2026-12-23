@@ -354,7 +354,8 @@ pub enum FeedAdvance {
 pub use rtdb_fold_core::errors::ERASED_SINCE_BASIS;
 
 /// Whether `error` says that an erase outran the masks of a read. A new read at a fresh basis takes the masks again.
-pub fn erased_since_basis(error: &Anomaly) -> bool { error.code.is(&ERASED_SINCE_BASIS) }
+/// An error that came over gRPC has the code of its kind and keeps the name of this one beside it, so the name decides.
+pub fn erased_since_basis(error: &Anomaly) -> bool { error.busy_code() == Some(ERASED_SINCE_BASIS.name) }
 
 /// The answer of `read`, which admits, captures and reads on its own. It runs once more where an erase outran the masks of its
 /// first run, because nothing of that run left the server. What the first run counted into `report` is dropped.

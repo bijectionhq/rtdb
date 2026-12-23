@@ -1618,8 +1618,8 @@ async fn arrow_copy_bad_second_utf8_keeps_autocommit_prefix_and_fails_explicit_t
     assert_eq!(reply[1].1, b"E");
     assert_eq!(tags(&client.query("INSERT INTO explicit_docs (_id) VALUES (4)").await), b"EZ");
     let commit = client.query("COMMIT").await;
-    assert_eq!(tags(&commit), b"EZ");
-    assert_eq!(error_fields(&commit[0].1).2["code"], "rtdb.session/tx-failed");
+    assert_eq!(tags(&commit), b"CZ");
+    assert_eq!(commit[0].1, b"ROLLBACK\0");
     assert_eq!(commit[1].1, b"I");
     assert_eq!(running.copy_applied_version().await, applied);
     assert_eq!(rows(&client.query("SELECT _id FROM explicit_docs ORDER BY _id").await), [vec![Some(b"0".to_vec())]]);
@@ -4359,7 +4359,7 @@ fn a_statement_longer_than_a_held_read_goes_unjudged_passes_and_its_transaction_
 }
 
 #[test]
-fn an_erase_that_runs_out_during_a_long_statement_cancels_it_and_fails_its_transaction() {
+fn an_erase_that_runs_out_during_a_long_statement_ends_it_and_asks_for_a_new_transaction() {
     on_virtual_time(|effects| async move {
         let (running, reads) = long_reads(&effects).await;
         let mut client = in_memory_client(&running).await;
@@ -4375,13 +4375,56 @@ fn an_erase_that_runs_out_during_a_long_statement_cancels_it_and_fails_its_trans
         running.advance_keeper_clock(fixtures::lineage::erase_serve_cutoff(erased_by).0);
         tokio::time::sleep(rtdb_session::HeldJudgement::EVERY + Duration::from_secs(5)).await;
         let answer = client.through(b'Z').await;
-        let (_, refusal) = answer.iter().find(|frame| frame.0 == b'E').expect("the statement is cancelled");
-        assert_eq!(error_fields(refusal).0, "57014");
+        let (_, refusal) = answer.iter().find(|frame| frame.0 == b'E').expect("the statement is ended");
+        assert_eq!(error_fields(refusal).0, "40001");
         assert!(rows(&answer).is_empty());
         assert_eq!(answer.last().unwrap().1, b"E", "its transaction has failed");
         let ended = client.query("ROLLBACK").await;
         assert_eq!((tags(&ended), ended.last().unwrap().1.as_slice()), (b"CZ".to_vec(), b"I".as_slice()));
         drop((client, eraser));
+        running.stop().await;
+    });
+}
+
+#[test]
+fn a_repeatable_read_that_an_erase_overtook_is_told_once_to_begin_a_new_transaction() {
+    on_virtual_time(|effects| async move {
+        const COUNT: &str = "SELECT count(*) FROM notes";
+        let (running, _) = long_reads(&effects).await;
+        let mut asks = in_memory_client(&running).await;
+        let mut waits = in_memory_client(&running).await;
+        let mut commits = in_memory_client(&running).await;
+        let mut eraser = in_memory_client(&running).await;
+        for client in [&mut asks, &mut waits, &mut commits] {
+            assert_eq!(tags(&client.query("BEGIN ISOLATION LEVEL REPEATABLE READ").await), b"CZ");
+            assert_eq!(rows(&client.query(COUNT).await), [[Some(b"2".to_vec())]]);
+        }
+        assert_eq!(tags(&commits.query("INSERT INTO notes (_id, title) VALUES (3, 'refused')").await), b"CZ");
+        assert_eq!(tags(&eraser.query("ERASE FROM notes WHERE _id = 1").await), b"CZ");
+        let erased_by = Timestamp(effects.wall().now().as_micros());
+        running.advance_keeper_clock(fixtures::lineage::erase_serve_cutoff(erased_by).0);
+
+        let refused = |answer: Vec<(u8, Vec<u8>)>, phase: &[u8]| {
+            assert_eq!((tags(&answer), answer.last().unwrap().1.as_slice()), (b"EZ".to_vec(), phase));
+            let (state, message, detail) = error_fields(&answer[0].1);
+            assert_eq!((state.as_str(), &detail["code"]), ("40001", &serde_json::json!("rtdb.session/serialization-failure")));
+            assert!(message.contains("begin a new one"), "{message}");
+        };
+        refused(asks.query(COUNT).await, b"E");
+        let aborted = asks.query(COUNT).await;
+        assert_eq!(error_fields(&aborted[0].1).2["code"], "rtdb.session/tx-failed", "the client was told already");
+        let ended = asks.query("COMMIT").await;
+        assert_eq!((tags(&ended), ended[0].1.as_slice()), (b"CZ".to_vec(), b"ROLLBACK\0".as_slice()));
+        assert_eq!(tags(&asks.query("BEGIN ISOLATION LEVEL REPEATABLE READ").await), b"CZ");
+        assert_eq!(rows(&asks.query(COUNT).await), [[Some(b"1".to_vec())]], "a new transaction reads on");
+        assert_eq!(asks.query("COMMIT").await[0].1, b"COMMIT\0");
+
+        tokio::time::sleep(rtdb_session::HeldJudgement::EVERY + Duration::from_secs(5)).await;
+        refused(waits.query(COUNT).await, b"E");
+        assert_eq!(waits.query("ROLLBACK").await.last().unwrap().1, b"I");
+        refused(commits.query("COMMIT").await, b"I");
+        assert_eq!(rows(&commits.query(COUNT).await), [[Some(b"1".to_vec())]], "nothing of it was written");
+        drop((asks, waits, commits, eraser));
         running.stop().await;
     });
 }
