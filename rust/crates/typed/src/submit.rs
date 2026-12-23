@@ -17,6 +17,7 @@ pub mod reaction;
 mod recorded;
 mod reply_cut;
 mod stored;
+mod window;
 
 use disclosure::{RestsOn, tells_of_rows};
 use label_ceiling::Unlabelled;
@@ -25,6 +26,8 @@ pub use columnar::ColumnarSubmitBatch;
 pub use erase_only::erases_only;
 pub use instant::Instant;
 pub use recorded::{ArmEffects, Blinding, Commitments, Part, PartBlinding};
+pub use window::HistoryWindow;
+pub use crate::judge::judge_step::WindowSide;
 
 use std::borrow::Cow;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -960,79 +963,6 @@ pub const SUBMIT_ENVELOPE: SubmitEnvelope = SubmitEnvelope {
     max_bytes: rtdb_index::read_token::READ_ENVELOPE_BYTES as u32,
     max_bytes_per_operation: 2 * 1024 * 1024,
 };
-
-/// Which side of a [`HistoryWindow`] an assigned history time fell outside.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum WindowSide {
-    Early,
-    Late,
-}
-
-impl From<crate::judge::judge_step::WindowViolation> for WindowSide {
-    fn from(side: crate::judge::judge_step::WindowViolation) -> Self {
-        match side {
-            crate::judge::judge_step::WindowViolation::Early => Self::Early,
-            crate::judge::judge_step::WindowViolation::Late => Self::Late,
-        }
-    }
-}
-
-/// One non-empty witnessed history-time window `[not_before, before)`.
-///
-/// `Between` is constructible only with `not_before < before`, so an empty,
-/// inverted or absent-bounds window cannot be built.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-pub enum HistoryWindow {
-    NotBefore(Timestamp),
-    Before(Timestamp),
-    Between { not_before: Timestamp, before: Timestamp },
-}
-
-impl HistoryWindow {
-    pub(crate) fn bounds(self) -> crate::judge::judge_step::WindowBounds {
-        match self {
-            Self::NotBefore(not_before) => {
-                crate::judge::judge_step::WindowBounds::NotBefore(not_before.0)
-            }
-            Self::Before(before) => crate::judge::judge_step::WindowBounds::Before(before.0),
-            Self::Between { not_before, before } => {
-                crate::judge::judge_step::WindowBounds::Between {
-                    not_before: not_before.0,
-                    before: before.0,
-                }
-            }
-        }
-    }
-
-    pub fn between(not_before: Timestamp, before: Timestamp) -> Option<Self> {
-        crate::judge::judge_step::valid_between(not_before.0, before.0)
-            .then_some(Self::Between { not_before, before })
-    }
-
-    pub fn from_bounds(not_before: Option<Timestamp>, before: Option<Timestamp>) -> Result<Option<Self>, &'static str> {
-        match (not_before, before) {
-            (None, None) => Ok(None),
-            (Some(not_before), None) => Ok(Some(Self::NotBefore(not_before))),
-            (None, Some(before)) => Ok(Some(Self::Before(before))),
-            (Some(not_before), Some(before)) => Self::between(not_before, before)
-                .map(Some)
-                .ok_or("HistoryWindow requires not_before < before"),
-        }
-    }
-
-    /// The window's exclusive upper bound, when it has one.
-    pub fn before(self) -> Option<Timestamp> {
-        match self {
-            Self::NotBefore(_) => None,
-            Self::Before(before) | Self::Between { before, .. } => Some(before),
-        }
-    }
-
-    pub fn judge(self, assigned: Timestamp) -> Result<(), WindowSide> {
-        crate::judge::judge_step::judge_window(self.bounds(), assigned.0)
-            .map_err(WindowSide::from)
-    }
-}
 
 /// Physical storage addresses in either mutation arm and the primary condition's adds.
 pub fn row_addresses<'a>(

@@ -13,11 +13,11 @@ def boundsOf : AdapterWindow.Window → WindowBounds
   | .before bound => .Before bound
   | .between lower upper => .Between lower upper
 
-def sideOf : AdapterWindow.Side → WindowViolation
+def sideOf : AdapterWindow.Side → WindowSide
   | .early => .Early
   | .late => .Late
 
-def verdictOf : Option AdapterWindow.Side → Except WindowViolation Unit
+def verdictOf : Option AdapterWindow.Side → Except WindowSide Unit
   | none => .ok ()
   | some side => .error (sideOf side)
 

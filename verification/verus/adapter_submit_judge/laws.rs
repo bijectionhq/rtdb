@@ -1,14 +1,15 @@
 // Pass A `adapter_submit_judge`: laws of the passive submission judge's pure steps
 // (`rust/crates/typed/src/judge/judge_step.rs`). `SubmitJudge::{judge, judge_at}`, `selected`,
-// `added_expiry`, `guard_conflict`, `HistoryWindow::{between, judge}` and `table_changes` call these steps, as
+// `added_expiry`, `guard_conflict`, `HistoryWindow::{bounds, between, judge}` and `table_changes` call these steps, as
 // `shells/{row-expiry,adapter-judge-step,adapter-window}.json` bind. `SubmitJudge::judge` takes its
 // time from the caller's assignment (`SubmitJudge::judge_at`'s closure; the writer's witnessed grant over
 // `rtdb_tx::system_time::assign`, and for an erase `rtdb_tx::time_window::erase_stamp`), whose laws are the `system_time` area's.
 use crate::production::{
-    GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, RetryRoute, retry_route, WindowBounds, WindowDecision, WindowViolation,
+    GuardCheck, GuardRefusal, ReceiptState, ReceiptStep, RetryRoute, retry_route, WindowBounds, WindowDecision, WindowSide,
     agrees, check_unchanged_basis, counter_expiry, image_in_window, decide_receipt, first_immediate, fold_guards, immediate, judge_within, next_position,
     retired_basis, valid_between,
 };
+use crate::{timestamp::Timestamp, window::{HistoryWindow, lower, micros}};
 use crate::instants::{held_versions_meet, moved, overlaps, shown, through};
 use std::collections::BTreeMap;
 use vstd::{prelude::*, std_specs::{btree::btree_map_wf, cmp::PartialEqSpec}};
@@ -188,8 +189,8 @@ pub fn a_time_below_not_before_is_early(not_before: i64, before: i64, assigned: 
 {
     let between = judge_within(Some(WindowBounds::Between { not_before, before }), assigned);
     let floor = judge_within(Some(WindowBounds::NotBefore(not_before)), assigned);
-    assert(between == WindowDecision::Outside(WindowViolation::Early));
-    assert(floor == WindowDecision::Outside(WindowViolation::Early));
+    assert(between == WindowDecision::Outside(WindowSide::Early));
+    assert(floor == WindowDecision::Outside(WindowSide::Early));
 }
 
 pub fn a_time_at_or_past_before_is_late(not_before: i64, before: i64, assigned: i64)
@@ -197,8 +198,8 @@ pub fn a_time_at_or_past_before_is_late(not_before: i64, before: i64, assigned: 
 {
     let between = judge_within(Some(WindowBounds::Between { not_before, before }), assigned);
     let ceiling = judge_within(Some(WindowBounds::Before(before)), assigned);
-    assert(between == WindowDecision::Outside(WindowViolation::Late));
-    assert(ceiling == WindowDecision::Outside(WindowViolation::Late));
+    assert(between == WindowDecision::Outside(WindowSide::Late));
+    assert(ceiling == WindowDecision::Outside(WindowSide::Late));
 }
 
 pub fn a_time_inside_the_window_is_admitted(not_before: i64, before: i64, assigned: i64)
@@ -221,6 +222,32 @@ pub fn an_inverted_window_would_admit_no_time(not_before: i64, before: i64, assi
 {
     let decision = judge_within(Some(WindowBounds::Between { not_before, before }), assigned);
     assert(decision is Outside);
+}
+
+// A window that a submission can carry admits its lower bound, so no window refuses every time.
+pub fn a_built_window_admits_a_time(not_before: Timestamp, before: Timestamp) {
+    if let Some(window) = HistoryWindow::between(not_before, before) {
+        let at_start = window.judge(not_before);
+        assert(at_start is Ok);
+        let at_end = window.judge(before);
+        assert(at_end matches Err(WindowSide::Late));
+    }
+}
+
+// The judge reads a submission's window through `bounds`, and a caller through `judge`. They agree.
+pub fn the_judge_and_the_window_agree(window: HistoryWindow, assigned: Timestamp) {
+    let told = window.judge(assigned);
+    let decided = judge_within(Some(window.bounds()), assigned.0);
+    assert((decided == WindowDecision::Admitted) <==> (told is Ok));
+}
+
+// A window read from its two bounds states them again.
+pub fn bounds_come_back(not_before: Option<Timestamp>, before: Option<Timestamp>) {
+    if let Ok(Some(window)) = HistoryWindow::from_bounds(not_before, before) {
+        let end = window.before();
+        assert(micros(end) == micros(before));
+        assert(lower(window) == micros(not_before));
+    }
 }
 
 // The single receipt rule over `(principal, retry_key)`.

@@ -2554,7 +2554,7 @@ impl SubmitJudge {
                 principal,
                 retry_key: submit.retry_key.clone(),
                 fingerprint,
-                outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side.into())),
+                outcome: BatchOutcome::Refused(Refusal::OutsideWindow(side)),
                 reclaimed_bounds: Vec::new(),
             }));
         }

@@ -18,6 +18,10 @@ pub mod comparison;
 pub mod big_endian;
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 pub mod coord;
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+#[path = "../../../rust/crates/typed/src/submit/window.rs"]
+mod window;
 #[path = "../../../rust/crates/typed/src/submit/erasure.rs"]
 mod erasure;
 #[path = "../../../rust/crates/typed/src/submit/fit.rs"]

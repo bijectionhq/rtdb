@@ -50,11 +50,11 @@ pub open spec fn past_window(window: WindowBounds, assigned: i64) -> bool {
 
 /// `[not_before, before)`: below the lower bound is `Early`, otherwise at or past the upper bound is `Late`.
 // lean-link: adapter_window = RTDB.Writer.AdapterWindow.judge
-pub open spec fn window_verdict(window: WindowBounds, assigned: i64) -> Result<(), WindowViolation> {
+pub open spec fn window_verdict(window: WindowBounds, assigned: i64) -> Result<(), WindowSide> {
     if below_window(window, assigned) {
-        Err(WindowViolation::Early)
+        Err(WindowSide::Early)
     } else if past_window(window, assigned) {
-        Err(WindowViolation::Late)
+        Err(WindowSide::Late)
     } else {
         Ok(())
     }
@@ -139,9 +139,9 @@ pub open spec fn saturated(value: int) -> int {
 
 /// Which side of a history window an assigned history time fell outside.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
 // lean-link: adapter_window
-pub enum WindowViolation {
+pub enum WindowSide {
     Early,
     Late,
 }
@@ -168,27 +168,27 @@ pub fn valid_between(not_before: i64, before: i64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == window_verdict(window, assigned),
 ))]
-pub fn judge_window(window: WindowBounds, assigned: i64) -> Result<(), WindowViolation> {
+pub fn judge_window(window: WindowBounds, assigned: i64) -> Result<(), WindowSide> {
     match window {
         WindowBounds::NotBefore(not_before) => {
             if assigned < not_before {
-                Err(WindowViolation::Early)
+                Err(WindowSide::Early)
             } else {
                 Ok(())
             }
         }
         WindowBounds::Before(before) => {
             if assigned >= before {
-                Err(WindowViolation::Late)
+                Err(WindowSide::Late)
             } else {
                 Ok(())
             }
         }
         WindowBounds::Between { not_before, before } => {
             if assigned < not_before {
-                Err(WindowViolation::Early)
+                Err(WindowSide::Early)
             } else if assigned >= before {
-                Err(WindowViolation::Late)
+                Err(WindowSide::Late)
             } else {
                 Ok(())
             }
@@ -202,7 +202,7 @@ pub fn judge_window(window: WindowBounds, assigned: i64) -> Result<(), WindowVio
 // lean-link: adapter_window
 pub enum WindowDecision {
     Admitted,
-    Outside(WindowViolation),
+    Outside(WindowSide),
 }
 
 /// Evaluates `within` against `assigned` before guard evaluation and branch selection.
@@ -577,13 +577,13 @@ mod tests {
         assert_eq!(judge_within(None, 0), WindowDecision::Admitted);
         assert_eq!(
             judge_window(WindowBounds::NotBefore(100), 99),
-            Err(WindowViolation::Early)
+            Err(WindowSide::Early)
         );
         assert_eq!(judge_window(WindowBounds::NotBefore(100), 100), Ok(()));
         assert_eq!(judge_window(WindowBounds::Before(100), 99), Ok(()));
         assert_eq!(
             judge_window(WindowBounds::Before(100), 100),
-            Err(WindowViolation::Late)
+            Err(WindowSide::Late)
         );
         let between = WindowBounds::Between {
             not_before: 100,
@@ -591,13 +591,13 @@ mod tests {
         };
         assert_eq!(
             judge_within(Some(between), 99),
-            WindowDecision::Outside(WindowViolation::Early)
+            WindowDecision::Outside(WindowSide::Early)
         );
         assert_eq!(judge_within(Some(between), 100), WindowDecision::Admitted);
         assert_eq!(judge_within(Some(between), 199), WindowDecision::Admitted);
         assert_eq!(
             judge_within(Some(between), 200),
-            WindowDecision::Outside(WindowViolation::Late)
+            WindowDecision::Outside(WindowSide::Late)
         );
     }
 

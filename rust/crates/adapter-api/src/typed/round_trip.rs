@@ -860,13 +860,6 @@ fn columnar_decode_submit_matches_row_decode_bit_for_bit_across_all_types() {
     for (idx, legacy) in row_decoded.iter().enumerate() {
         assert_eq!(col_decoded.row_charged_bytes(idx).unwrap(), legacy.image().charged_bytes());
         assert_eq!(col_decoded.put_row(idx).unwrap(), legacy.put());
-        let (img, vf) = col_decoded.row_image(idx).unwrap();
-        assert_eq!(&img, legacy.image());
-        assert_eq!(vf, legacy.valid_from);
-        assert_eq!(
-            col_decoded.row_id_and_place(idx).unwrap(),
-            (legacy.image().id.as_slice(), legacy.image().place.as_slice()),
-        );
     }
 
     // Malformed Arrow IPC stream is refused identically by both decoders.

@@ -4437,15 +4437,15 @@ class TransactionShellTests(ShellCase):
         appended = "a submission's window is judged on its assigned time, and a time outside it is an appended refusal"
         recorded = "an appended submission is recorded at its judged time and a refusal writes only its ordered escrow maintenance"
         for law, original, replacement in (
-            (judged, "            if assigned < not_before {\n                Err(WindowViolation::Early)\n            } else {\n                Ok(())\n            }",
-             "            if false {\n                Err(WindowViolation::Early)\n            } else {\n                Ok(())\n            }"),
-            (judged, "            if assigned >= before {\n                Err(WindowViolation::Late)\n            } else {\n                Ok(())\n            }",
-             "            if assigned > before {\n                Err(WindowViolation::Late)\n            } else {\n                Ok(())\n            }"),
+            (judged, "            if assigned < not_before {\n                Err(WindowSide::Early)\n            } else {\n                Ok(())\n            }",
+             "            if false {\n                Err(WindowSide::Early)\n            } else {\n                Ok(())\n            }"),
+            (judged, "            if assigned >= before {\n                Err(WindowSide::Late)\n            } else {\n                Ok(())\n            }",
+             "            if assigned > before {\n                Err(WindowSide::Late)\n            } else {\n                Ok(())\n            }"),
             (judged, "} else if assigned >= before {", "} else if false {"),
             (appended, "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            time.0,\n        ) {",
              "        if let judge_step::WindowDecision::Outside(side) = judge_step::judge_within(\n            submit\n                .within\n                .map(crate::submit::HistoryWindow::bounds),\n            observed.0,\n        ) {"),
             (appended, "            time.0,\n        ) {\n            return Ok(Resolution::Append(PreparedBatch {",
-             "            time.0,\n        ) {\n            return Err(Refusal::OutsideWindow(side.into()));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
+             "            time.0,\n        ) {\n            return Err(Refusal::OutsideWindow(side));\n            #[allow(unreachable_code)]\n            return Ok(Resolution::Append(PreparedBatch {"),
             ("a selected arm attributes its materialization refusal",
              "_ if submit.alternative.is_some() => cause.at(branch.into()),", "_ if submit.alternative.is_some() => cause,"),
             ("a selected arm attributes its materialization refusal",
@@ -4502,12 +4502,12 @@ class TransactionShellTests(ShellCase):
         for law, original, replacement in (
             (
                 "HistoryWindow::between delegates bound ordering to judge_step::valid_between",
-                "crate::judge::judge_step::valid_between(not_before.0, before.0)",
+                "valid_between(not_before.0, before.0)",
                 "true",
             ),
             (
                 "HistoryWindow::judge delegates window checking to judge_step::judge_window",
-                "crate::judge::judge_step::judge_window(self.bounds(), assigned.0)",
+                "judge_window(self.bounds(), assigned.0)",
                 "Ok(())",
             ),
             (
