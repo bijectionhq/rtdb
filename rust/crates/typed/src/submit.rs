@@ -1319,6 +1319,12 @@ impl Submit {
         self.all_ops().any(|op| matches!(op, Mutation::Fence(_)))
     }
 
+    /// Whether the caller may make the fence writes of the submission. A fence holds back the writes of others under every
+    /// label, so it takes Write over every label.
+    pub fn admits_fence_writes(&self, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
+        !self.has_fence_writes() || visibility.writes_every_label()
+    }
+
     pub fn adds_owner_counters(&self) -> bool {
         self.all_ops().any(|op| matches!(op, Mutation::AddOwnerCounter(_)))
     }

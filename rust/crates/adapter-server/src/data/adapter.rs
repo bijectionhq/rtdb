@@ -1599,6 +1599,16 @@ impl WriteCall {
         if self.changes { Ok(()) } else { Err(Reason::Internal(proto::Empty {})) }
     }
 
+    /// Refuses a swap of a fence lineage whose next ledger is this database, unless the caller writes every label of it.
+    /// A swap seals the ledger before it, which holds back the writes of others.
+    pub(super) fn permit_lineage_swap(&self) -> Outcome<()> {
+        if self.principal.decision_visibility(self.database.name()).writes_every_label() {
+            Ok(())
+        } else {
+            Err(Reason::Forbidden(proto::Empty {}))
+        }
+    }
+
     /// A raise of the database's history floor (spec/history.allium `RaiseFloor`).
     pub(crate) async fn raise_floor(&self, requested: Version) -> Outcome<proto::RaisedFloor> {
         self.permit_change()?;

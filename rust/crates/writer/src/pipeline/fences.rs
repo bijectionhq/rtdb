@@ -250,6 +250,10 @@ impl super::WriterCore {
         if operations.is_empty() || request.validates_only() {
             return Ok(request);
         }
+        // The decision refuses a caller without the right, or answers its retry. Neither enrolls, reads or marks a register.
+        if !request.admits_fence_writes() {
+            return Ok(request);
+        }
         // The lineage is the bound stable actor's lineage of the submitted name, never a namespace or actor the caller sent.
         let namespace = request.fence_namespace().ok_or_else(unbound_lineage)?;
         let registers = self.options.fence_registers.as_ref().ok_or_else(registers_unavailable)?;

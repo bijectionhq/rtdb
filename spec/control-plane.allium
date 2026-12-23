@@ -215,7 +215,7 @@
 -- It deletes each namespace entry before deleting its disposal entry so a failed disposal can retry.
 -- A namespace rebuild can remove a namespace entry while retaining its disposal entry until terminal disposal.
 -- The cell lineage register changes by tagged CAS on a dominant lineage or an authorized operator switch.
--- An ordinary lineage swap is bound to the authenticated actor's named lineage and the proposed ledger's in-cell write authority.
+-- An ordinary lineage swap is bound to the authenticated actor's named lineage and the proposed ledger's in-cell write authority, and needs Write over every label of that ledger, because it seals the ledger before it.
 -- An operator names the fence actor digest and the lineage name and forces a non-dominant swap only on the operator listener for that cell.
 -- A client swap carrying either retired field force or namespace is invalid and has no effect.
 -- A swap, forced or not, reads and changes only the lineage it names, and the lineages of the same actor under other names are unchanged.

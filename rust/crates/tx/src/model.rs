@@ -672,6 +672,11 @@ impl GuardedWrite {
         }
     }
 
+    /// Whether the caller may make the fence writes of the request ([`rtdb_typed::submit::Submit::admits_fence_writes`]).
+    pub fn admits_fence_writes(&self) -> bool {
+        self.adapter.as_ref().is_none_or(|adapter| adapter.submit.admits_fence_writes(&adapter.visibility))
+    }
+
     /// The reader scope the request's decision reads under, `None` for a request with no adapter submission.
     pub fn read_scope(&self) -> Option<&rtdb_value::labels::ReaderScope> {
         self.adapter.as_ref().map(|adapter| adapter.visibility.read_scope())

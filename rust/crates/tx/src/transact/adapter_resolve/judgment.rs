@@ -66,6 +66,10 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             Refusal::Unauthorized,
         ))));
     }
+    // The refusal comes before any fence is read, so it tells nothing of one.
+    if !submit.admits_fence_writes(&adapter.visibility) {
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(Refusal::Unauthorized))));
+    }
     request.require_reaction_admission()?;
     if let Some(firing) = firing {
         return sources_retired(view, vacant, request, adapter, position, time, census_moment, now, input.canonical_request, firing);

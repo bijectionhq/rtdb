@@ -47,7 +47,8 @@
         "rust/crates/adapter-server/src/data/service/fences.rs"
       ],
       "require": {
-        "a fence swap runs only under a verb that the table calls a change": "call\\.permit_change\\(\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?heads\\.swap_fence_lineage\\("
+        "a fence swap runs only under a verb that the table calls a change": "call\\.permit_change\\(\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?heads\\.swap_fence_lineage\\(",
+        "a fence swap needs Write over every label of the next ledger": "call\\.permit_lineage_swap\\(\\)\\.map_err\\(refused\\)\\?;[\\s\\S]*?heads\\.swap_fence_lineage\\("
       }
     },
     {

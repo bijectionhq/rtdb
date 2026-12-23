@@ -5075,6 +5075,17 @@ class ControlPlaneShellTests(ShellCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
+    def test_fence_writes_need_write_over_every_label(self):
+        for law, original in (
+            ("a fence write needs Write over every label before any fence is read", "!submit.admits_fence_writes(&adapter.visibility)"),
+            ("a caller without the right to fence reaches no register", "!request.admits_fence_writes()"),
+        ):
+            self.check_rejected_replacements("tenure-fences", law, original, ("false",))
+        self.check_rejected_replacements(
+            "adapter-controls", "a fence swap needs Write over every label of the next ledger",
+            "call.permit_lineage_swap().map_err(refused)?;", ("",),
+        )
+
     def test_retained_submit_precedes_fresh_fence_admission(self):
         self.check_rejected_replacements(
             "tenure-fences", "every retained keyed Submit reaches exact receipt comparison before fresh fence admission (F1)",

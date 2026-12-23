@@ -124,6 +124,10 @@
 -- An unconfirmed optimistic session write re-resolves at a linearizable read before exposing rows, returning a resolution error, or settling an empty-effect transaction without a log append.
 -- A fence issuer is ordered by store epoch and then by lineage generation.
 -- A submit names a fence lineage exactly when either branch carries a fence write, and every fence write in it acts in the authenticated actor's lineage of that name.
+-- A fence holds back the writes of others under every label, so every fence write needs Write over every label of its database.
+-- A caller without it is refused Unauthorized before any fence, enrollment or register is read, so the refusal tells nothing of a fence.
+-- Only the decision asks this, so a retained receipt answers its retry and a recorded fence write replays.
+-- A claim of a write under a fence needs no more than the write itself.
 -- A retry or replay of a fence submit derives the same lineage namespace from the receipt's principal and the submitted lineage name.
 -- An issuer from an earlier edition of the same lineage is retryable so the caller can adopt the current edition.
 -- An ordered ledger stamp can only name its own database as the ledger.
@@ -2124,7 +2128,8 @@ rule RefuseIncompatibleDefinition {
 -- The sweep page names the actor of each counter to an unrestricted reader alone, and a settlement repeats that name.
 -- One actor holds at most 1024 pending counters in a database, and an add that would open another is refused Busy.
 -- A replay does not ask that bound again.
--- A stored counter without an actor belongs to a superseded schema identity and is refused BehindSchema.
+-- A stored counter without an actor belongs to a superseded schema identity.
+-- The batch identity covers that of the counters, so a build refuses the whole database that admitted the other identity as BehindSchema, whether or not it holds a counter.
 -- A distributed decision assigns its counter effects only to the coordinator and adds no participant.
 -- Staging, unselected arms, unrecorded refusals and retained retries contribute no add.
 -- Every replay of the record claims its counter section with the batch, and refuses that section without one.

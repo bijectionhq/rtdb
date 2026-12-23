@@ -465,6 +465,53 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
 }
 
 #[tokio::test]
+async fn a_fence_write_needs_write_over_every_label() {
+    use std::{num::NonZeroU64, sync::Mutex};
+    use rtdb_typed::fence::{FenceIssuer, FenceKey, FenceLineage, FenceSpan, FenceValue, FenceWrite, LineageStamp};
+    use rtdb_value::{coord::DatabaseId, labels::{ReaderScope, WriteLabels}};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let lineage = FenceLineage::first(DatabaseId::from_uuid(OTHER));
+    let issuer = FenceIssuer { store_epoch: 0, generation: NonZeroU64::MIN, lineage };
+    let stamp = LineageStamp::new(issuer, Default::default(), lineage).unwrap();
+    let port = Arc::new(FencePort { current: stamp.clone(), calls: Mutex::new(Vec::new()), unavailable: Default::default() });
+    writer.options.fence_registers = Some(port.clone());
+    let raise = |slot, issued_under| FenceWrite::Raise { key: FenceKey { lineage, slot }, value: FenceValue::at(41).unwrap(), issued_under };
+    let seal = || FenceWrite::Seal { span: FenceSpan::lineage(lineage), issued_under: issuer };
+    let fences = |writer: &WriterCore, retry, write| submission(&cell, writer, retry, vec![], vec![adapter::Mutation::Fence(write)]);
+    // Neither of the two reads a protected row: only the write labels differ.
+    let every = || ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::All);
+    let team = || DecisionVisibility::unrestricted().with_write_labels(WriteLabels::Only([b"team".to_vec()].into()));
+
+    let first = fences(&writer, 1, raise(1, Some(issuer)));
+    let applied = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), first.clone(), every()).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
+    let (head, calls) = (writer.state().head, port.calls.lock().unwrap().clone());
+
+    let held_back = [
+        raise(1, Some(issuer)), raise(1, None), raise(2, Some(issuer)), raise(2, None), seal(),
+        FenceWrite::Confirm { lineage, issued_under: issuer }, FenceWrite::Stamp { stamp, ledger: false },
+    ];
+    for (retry, write) in (2..).zip(held_back) {
+        let request = fences(&writer, retry, write);
+        let refused = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), request, team()).await.unwrap();
+        assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Unauthorized)), "a raised fence and an unknown one answer alike");
+    }
+    let replayed = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), first, team()).await.unwrap();
+    assert!(replayed.replayed, "a retained receipt answers its retry under a narrower grant");
+    assert_eq!(replayed.adapter, applied.adapter);
+    assert_eq!(writer.state().head, head);
+    assert_eq!(*port.calls.lock().unwrap(), calls, "a refusal enrolls nothing and reads no register");
+
+    let sealed = fences(&writer, 20, seal());
+    let sealed = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), sealed, every()).await.unwrap();
+    assert!(matches!(sealed.adapter, Some(Evidence::Applied { .. })));
+}
+
+#[tokio::test]
 async fn a_recorded_fence_publish_keeps_its_original_refusal_after_abandon() {
     use std::{num::NonZeroU64, sync::Mutex};
     use crate::publication::PublicationAdmission;
