@@ -53,6 +53,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [Version fence](version-fence.md) lists each stored format and each connection with the tag or version that is checked before anything behind it is decoded.
 [Who may write a new schema during an upgrade](schema-admission-proposal.md) is a proposal, and nothing in it is built.
 [What happens to a record that a suspension should not hold](suspension-evidence-proposal.md) is a proposal, and nothing in it is built.
+[How to change the spatial cell recipe without refusing cold reads](spatial-recipe-proposal.md) is a proposal, and nothing in it is built.
 
 ## 1. Foundation
 
