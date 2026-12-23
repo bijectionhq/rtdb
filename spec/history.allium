@@ -1401,6 +1401,10 @@ rule RaiseFloor {
     -- Equality is admitted on both lines.
     -- Floor advancement keeps the newest reaction checkpoint at or below the trim bar and every later checkpoint. The bar is the lower of the in-force floor and the newest root that the root register publishes, since the successor of a declared loss starts at that root and the floor can stand above it. While the newest root is not registered nothing is trimmed (RTDB.Reclaim.CheckpointTrim.every_reader_finds_its_checkpoint).
     -- A continuing fork and an exported image read the checkpoint after their cut was admitted, and the parent may have trimmed since. Below the floor of the head that they then read, the read is refused as a retired cut and never answers that there is no reaction.
+    -- While the database is awake, the owner of its writer deletes the pages of the deadline index that no head names, in rounds of bounded size.
+    -- A round deletes only what it listed before the head moved and what neither the moved head nor any checkpoint of it names. It deletes nothing while an append is undecided or a checkpoint cannot be read.
+    -- A page stays at least five minutes after a round found that nothing names it. A reader of an older head that finds its page gone gets a retryable refusal and never an empty answer.
+    -- A prepared trim of the checkpoints lands only on the head version it was staged over.
     -- Superseded checkpoints are dropped from the open deadline root, so a pool transfer follows only the retained checkpoints.
     -- Lineage-mask evidence follows arming identity because an old arming may still be selected at or above the floor.
     -- The asked time of a fork remains its effective cap and does not qualify the selected cut for retention.

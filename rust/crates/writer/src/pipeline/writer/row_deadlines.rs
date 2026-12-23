@@ -264,7 +264,38 @@ pub(super) struct OwnerReactions {
     can_arm: bool,
 }
 
+/// One step of the sweep that takes the superseded pages of the deadline index ([`rtdb_row_deadlines::PageSweep`]). It holds
+/// nothing of the writer, so it runs beside the commits.
+pub(in crate::pipeline) struct DeadlinePageBeat {
+    log: DatabaseLog,
+    objects: DeadlineStore,
+    memory: Arc<MemoryBudget>,
+    clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
+    sweep: Arc<rtdb_row_deadlines::PageSweep>,
+}
+
+impl DeadlinePageBeat {
+    /// A page left stored costs only its bytes, so an error is told and the next flush goes on.
+    pub(in crate::pipeline) async fn run(self) {
+        if let Err(error) = self.step().await {
+            tracing::warn!(database = %self.log.database(), code = %error.code.name, "Could not sweep the deadline index");
+        }
+    }
+
+    pub(in crate::pipeline) async fn step(&self) -> Result<()> {
+        let index = RowDeadlineIndex::new(&self.objects, &self.memory, self.log.db.cell.as_str(), Db(self.log.database()));
+        self.sweep.beat(&index, &self.log, self.clock.as_ref()).await
+    }
+}
+
 impl WriterCore {
+    pub(in crate::pipeline) fn deadline_page_beat(&self) -> Option<DeadlinePageBeat> {
+        Some(DeadlinePageBeat {
+            log: self.db_log.seat()?.log.clone(), objects: self.options().row_deadline_store.clone()?,
+            memory: Arc::clone(&self.options().memory), clock: self.monotonic(), sweep: Arc::clone(&self.deadline_pages),
+        })
+    }
+
     /// The version of the newest root the register publishes, or `None` while the newest root is not registered and
     /// in a pool that keeps no deadlines.
     ///

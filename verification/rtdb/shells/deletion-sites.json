@@ -69,6 +69,7 @@
         "rust/crates/unit-store/src/publication.rs",
         "rust/crates/unit-store/src/unit_store.rs",
         "rust/crates/row-deadlines/src/ended_copies.rs",
+        "rust/crates/row-deadlines/src/page_sweep.rs",
         "rust/crates/cell-due/src/due_queue.rs",
         "rust/crates/cell-due/src/fired_dues.rs",
         "rust/crates/cell-records/src/cyclic_inventory.rs",
@@ -138,10 +139,29 @@
         "rust/crates/*/src/**/test_support.rs",
         "rust/crates/cell-due/src/due_runner/row_deadlines.rs",
         "rust/crates/writer/src/pipeline/flush.rs",
+        "rust/crates/writer/src/pipeline/writer.rs",
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "forbid": {
-        "the deadline index is trimmed and swept by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*(?:trim_reaction_cuts_below|scrub_reaction_cuts|delete_unreached|delete_all)\\("
+        "the deadline index is trimmed and swept by the listed modules": "\\A(?:(?!^\\s*#\\[cfg\\(test\\)\\]\\n\\s*(?:pub(?:\\(\\w+\\))? )?mod \\w+ \\{)[\\s\\S])*?\\.\\s*(?:trim_reaction_cuts_below|scrub_reaction_cuts|delete_unreached|delete_all|deadline_page_beat)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/row-deadlines/src/page_sweep.rs"
+      ],
+      "require": {
+        "the listing comes before the head whose version the round remembers": "scan_page\\(&prefix, next\\.as_ref\\(\\), LIST_PAGE\\)\\.await\\?;[\\s\\S]*?let seen = log\\.observe_head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?\\.head\\.version;",
+        "a round deletes only below a head that moved after its listing, by what that head names": "if !fences_publication\\(listed\\.seen\\.0, head\\.version\\.0\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*\\}\\s*let Some\\(named\\) = self\\.named\\(index, log, &head, false\\)\\.await\\? else \\{ return Ok\\(\\(\\)\\) \\};[\\s\\S]*?filter\\(\\|\\(object, _\\)\\| !self\\.names\\(&named, \\*object\\)\\)",
+        "every checkpoint of the head and of the slots an ended head keeps is named": "let mut checkpoints = index\\.reaction_cut_roots\\(live\\)\\.await\\?;\\s*checkpoints\\.extend\\(index\\.reaction_cut_roots\\(RowDeadlineRoots \\{ slots: retained, fired: None \\}\\)\\.await\\?\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/restorable_floor.rs"
+      ],
+      "require": {
+        "a prepared trim lands only on the head it was staged over": "if annex\\.has_pending_row_deadline_append\\(\\) \\|\\| head\\.version != trim\\.over \\{"
       }
     },
     {

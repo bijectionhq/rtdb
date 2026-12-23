@@ -6,12 +6,15 @@ import Std
 An erased row's key stays in the pages of the deadline index that the head no longer names. Deleting such a page is safe
 only if no publication can name it afterwards. `clear_ended_copies` lists the stored objects, reads the head, and moves it
 by one compare and swap. It then deletes what it listed and the moved head does not reach.
+`PageSweep` does the same in rounds: it remembers the version of the head after its listing, and deletes only below a head
+of a later version, whoever moved it.
 
 Three facts of the code are premises here, and each has a control below that loses a live page without it.
 1. No page name is used twice. `RowDeadlineIndex` takes a random allocation for each handle and counts from there, and a
    root names its page. A name taken from the bytes would be reused.
 2. The listing comes before the head is read, so a listed page was staged over that head or an older one.
-3. The version of the one head is the only condition of a publication, in every pool. A pool move raises it.
+3. The version of the one head is the only condition of a publication, in every pool. A pool move raises it. A trim of the
+   checkpoints that a flush prepared (`DeadlineTrim::over`) carries it too.
 
 An ended database has no later review. So its last listing waits until no request of its last writer can still land.
 -/

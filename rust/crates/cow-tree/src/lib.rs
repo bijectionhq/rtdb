@@ -6,7 +6,7 @@ pub mod errors;
 mod split_step;
 
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     future::Future,
     ops::Range,
     pin::Pin,
@@ -770,6 +770,24 @@ pub async fn reachable_many(store: &dyn PageReader, roots: impl IntoIterator<Ite
         entry.insert(reference);
     }
     Ok(visited.into_values().collect())
+}
+
+/// The names of the pages below `roots` that are not in `closed`. Every page below a page of `closed` must be in it too, so
+/// the walk stops there. A leaf names no page, so it is named and not read.
+///
+/// An answer is whole or an error: a caller adds it to `closed` only when the walk came to its end.
+pub async fn unclosed_pages(
+    store: &dyn PageReader, roots: impl IntoIterator<Item = RootRef>, closed: &BTreeSet<PhysicalObjectName>,
+) -> Result<BTreeSet<PhysicalObjectName>> {
+    let mut found = BTreeSet::new();
+    let mut pending: Vec<_> = roots.into_iter().map(|root| (root, None)).collect();
+    while let Some((reference, edge)) = pending.pop() {
+        if closed.contains(&reference.address) || !found.insert(reference.address) || reference.height == 0 { continue; }
+        if let (DecodedPage::Branch(children), _) = load(store, &reference, edge.as_ref(), None).await? {
+            pending.extend(children.into_edges(None).into_iter().map(|edge| (edge.root.clone(), Some(edge))));
+        }
+    }
+    Ok(found)
 }
 
 /// Depth-first reachability over one authenticated tree. Pending edges are bounded by the encoded height and fanout.

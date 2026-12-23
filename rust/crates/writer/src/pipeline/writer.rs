@@ -2697,7 +2697,9 @@ impl CutTask {
                     database.settled_flush(epoch)?.begin_cut(epoch, super::flush::Trigger::Policy).await?
                         .map(|upload| AbortOnDropHandle::new(tokio::spawn(upload.upload())))
                 } else { None };
+                let sweep = database.deadline_page_beat();
                 tokio::spawn(async move {
+                    if let Some(sweep) = sweep { sweep.run().await; }
                     Ok(CutReady::Segments(Box::new(scan.prepare().await?), successor))
                 })
             }

@@ -84,6 +84,13 @@ class HistoryShellTests(ShellCase):
              "index.trim_reaction_cuts_below(roots, kept.oldest)", "index.trim_reaction_cuts_below(roots, kept.erased)"),
             ("a late copy of a birth root leaves with the birth root",
              "if object.key == *birth.key() || Passthrough::is_birth_copy(&object.key) {", "if object.key == *birth.key() {"),
+            ("the listing comes before the head whose version the round remembers",
+             "let seen = log.observe_head().await.map_err(rtdb_log::log_error)?.head.version;", "let seen = head.version;"),
+            ("a round deletes only below a head that moved after its listing, by what that head names",
+             "            if !fences_publication(listed.seen.0, head.version.0) { return Ok(()); }\n", ""),
+            ("every checkpoint of the head and of the slots an ended head keeps is named",
+             "checkpoints.extend(index.reaction_cut_roots(RowDeadlineRoots { slots: retained, fired: None }).await?);", ""),
+            ("a prepared trim lands only on the head it was staged over", " || head.version != trim.over", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         head = "    pub(super) async fn birth_deadline_roots(\n"

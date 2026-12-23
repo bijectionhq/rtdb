@@ -555,7 +555,7 @@ impl RetentionPlan {
             if !annex.has_pending_row_deadline_append() {
                 let from = annex.row_deadlines;
                 let to = index.trim_reaction_cuts_below(from, retained).await?;
-                if from != to { trim = Some(DeadlineTrim { from: from.slots, to: to.slots }); }
+                if from != to { trim = Some(DeadlineTrim { over: self.observed.version, to: to.slots }); }
             }
         }
         let last_masking = last_masking(&self.log).await?.min(basis.through);

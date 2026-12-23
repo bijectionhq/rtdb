@@ -352,6 +352,8 @@ pub struct WriterCore {
     damaged_root: Option<rtdb_reclaim_ledger::collection::RegisteredRoot>,
     row_expiry: expiry::OwnerExpiry,
     unfinished_erase: erasure::FinishPause,
+    /// Where the sweep of the deadline index stands.
+    deadline_pages: Arc<rtdb_row_deadlines::PageSweep>,
     bound_reclaim: bound_reclaim::BoundReclaim,
     bound_seed: bound_seed::BoundSeeding,
     recent_frames: recent_frames::RecentFrames,
@@ -452,6 +454,7 @@ impl WriterCore {
             damaged_root: None,
             row_expiry: expiry::OwnerExpiry::default(),
             unfinished_erase: erasure::FinishPause::default(),
+            deadline_pages: Arc::default(),
             bound_reclaim: bound_reclaim::BoundReclaim::default(),
             bound_seed: bound_seed::BoundSeeding::default(),
             recent_frames: recent_frames::RecentFrames::default(),

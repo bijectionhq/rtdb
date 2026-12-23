@@ -923,7 +923,7 @@ class LogShellTests(ShellCase):
         for law, original, replacement in (
             (atomic, "pending.at().0), at.0)", "pending.at().0), floor.position)"),
             (atomic, "annex.floor_lsn = Some(at);", "annex.floor_lsn = None;"),
-            (atomic, " || annex.row_deadlines.slots != trim.from", ""),
+            (atomic, " || head.version != trim.over", ""),
             (projected, ".chain(self.pin)", ""),
             (projected, ".chain(head.meta.oldest_pin())", ""),
             (policy, "!prepared.snapshot.still_applies(self.database)", "false"),

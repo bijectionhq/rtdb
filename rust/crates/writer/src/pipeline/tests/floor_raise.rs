@@ -150,7 +150,7 @@ async fn a_displaced_policy_floor_cannot_overwrite_a_newer_reaction_directory() 
     let prior = RestorableFloor::from_head(&stale.head).unwrap();
     let candidate = RestorableFloor { position: floor.0, time_micros: Some(receipts[2].system_time.0) };
     let at = writer.state().floor_lsn(floor).unwrap();
-    let trim = DeadlineTrim { from: roots.slots, to: index.trim_reaction_cuts_below(roots, floor).await.unwrap().slots };
+    let trim = DeadlineTrim { over: stale.head.version, to: index.trim_reaction_cuts_below(roots, floor).await.unwrap().slots };
     let latest = index.record_reaction_cut(roots, newer).await.unwrap();
     log.compare_row_deadline_roots(stale.head.clone(), latest).await.unwrap();
     assert!(matches!(log.compare_hot_retention(stale, candidate, at, Some(&trim)).await,
@@ -159,7 +159,13 @@ async fn a_displaced_policy_floor_cannot_overwrite_a_newer_reaction_directory() 
     assert_eq!(RestorableFloor::from_head(&current.head).unwrap(), prior);
     assert_eq!(log.read_annex(&current.head).await.unwrap().row_deadlines, latest);
     let trimmed = index.trim_reaction_cuts_below(latest, floor).await.unwrap();
-    let trim = DeadlineTrim { from: latest.slots, to: trimmed.slots };
+    let trim = DeadlineTrim { over: current.head.version, to: trimmed.slots };
+    // A head that moved with the same roots ends the trim too: a sweep moves it so, and deletes what the trim staged.
+    log.compare_row_deadline_roots(current.head, latest).await.unwrap();
+    assert!(matches!(log.compare_hot_retention(log.observe_head().await.unwrap(), candidate, at, Some(&trim)).await,
+        Err(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::HeadMoved { .. }))));
+    let current = log.observe_head().await.unwrap();
+    let trim = DeadlineTrim { over: current.head.version, to: trimmed.slots };
     let committed = log.compare_hot_retention(current, candidate, at, Some(&trim)).await.unwrap();
     assert_eq!(RestorableFloor::from_head(&committed).unwrap(), candidate);
     assert_eq!(RestorableFloor::recorded_lsn(&committed).unwrap(), Some(at));

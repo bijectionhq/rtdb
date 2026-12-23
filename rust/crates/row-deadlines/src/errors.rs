@@ -1,6 +1,9 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{Code, FaultKind, Kind, NotFoundKind};
+use rtdb_value::error::{Code, FaultKind, Kind, NotFoundKind, UnavailableKind};
 
 pub const ROW_DEADLINE_INDEX: Code = Code::new("rtdb.fold/row-deadline-index", Kind::Fault(FaultKind::Internal));
+/// A page or a root that a head names is not stored. The sweep takes the pages of a superseded head, so the reader takes the
+/// head again.
+pub const PAGE_MISSING: Code = Code::new("rtdb.fold/row-deadline-page-missing", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const CUT_RETIRED: Code = Code::new(rtdb_value::error::CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired));

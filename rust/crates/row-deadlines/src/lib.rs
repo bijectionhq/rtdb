@@ -13,6 +13,8 @@ mod reaction_cuts;
 mod reaction_debt;
 mod ended_copies;
 pub use ended_copies::{StandingWakes, StoredIndex};
+mod page_sweep;
+pub use page_sweep::PageSweep;
 mod store;
 pub use store::{DeadlineStore, EventTimer, NamedSlot, TimerId, TimerNames};
 pub use rtdb_keys::lineage::ErasedPlaces;
@@ -403,7 +405,7 @@ impl<'a> DeadlinePages<'a> {
     async fn get(&self, key: &str) -> Result<Bytes> {
         self.objects.get_tagged(key).await?
             .map(|(bytes, _)| bytes)
-            .ok_or_else(|| invalid("The deadline index page is missing"))
+            .ok_or_else(|| Anomaly::from_code(crate::errors::PAGE_MISSING, "A page of the deadline index is not stored. Read the head again"))
     }
 
     async fn create(&self, key: &str, bytes: Bytes) -> Result<()> {
