@@ -664,7 +664,7 @@ impl Anomaly {
     }
 
     /// The end of a call that `stop` ended while its write stood at `write`. `told` gives the front end's words.
-    pub fn ended(stop: Stop, write: WriteState, told: impl FnOnce(StopReason) -> Self) -> Self {
+    pub fn stopped(stop: Stop, write: WriteState, told: impl FnOnce(StopReason) -> Self) -> Self {
         let Ending { reason, effect } = ending::ended(stop, write);
         told(reason).with_effect(effect)
     }
@@ -778,7 +778,7 @@ mod tests {
     #[test]
     fn the_end_of_a_call_keeps_its_reason_and_never_lowers_an_effect() {
         const STOPPED: Code = Code::new("test/stopped", Kind::Interrupted(InterruptedKind::Cancelled));
-        let ended = |write| Anomaly::ended(Stop::Cancel, write, |reason| {
+        let ended = |write| Anomaly::stopped(Stop::Cancel, write, |reason| {
             assert_eq!(reason, StopReason::Cancelled);
             Anomaly::from_code(STOPPED, "stopped")
         });

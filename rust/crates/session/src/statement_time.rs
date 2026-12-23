@@ -55,7 +55,7 @@ impl StatementTime {
 }
 
 fn timed_out() -> Anomaly {
-    Anomaly::ended(Stop::StatementTime, WriteState::NotSent, |_| {
+    Anomaly::stopped(Stop::StatementTime, WriteState::NotSent, |_| {
         Anomaly::from_code(crate::errors::STATEMENT_TIMEOUT, "canceling statement due to statement timeout")
     })
 }

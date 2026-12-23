@@ -60,7 +60,7 @@ pub fn invalid(message: impl Into<String>) -> Status { Status::invalid_argument(
 
 /// What a call is told that `stop` ended while its write stood at `write`.
 pub fn stopped(stop: Stop, write: WriteState) -> Anomaly {
-    Anomaly::ended(stop, write, |reason| match reason {
+    Anomaly::stopped(stop, write, |reason| match reason {
         StopReason::StatementTimeout => Anomaly::from_code(crate::errors::STATEMENT_TIMEOUT, "The statement time of the node ran out"),
         StopReason::DeadlineExceeded => Anomaly::from_code(crate::errors::STATUS_DEADLINE_EXCEEDED, "The request deadline expired"),
         StopReason::Cancelled => Anomaly::from_code(crate::errors::STATUS_CANCELLED, "The call was cancelled"),
