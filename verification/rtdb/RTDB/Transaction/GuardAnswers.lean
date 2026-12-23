@@ -193,7 +193,7 @@ structure Evidence (reading : Reading R) (select : Select R) (read clock commit 
   everyImage : NoneAfter wholesale since → NoneAfter redacted since →
     OnlyImagesMoved before after (fun row => ∃ at_, images (at_, row) ∧ since < at_)
   everyExpiring : ∀ row, before row → after row → reading.holds select read row → ¬ reading.dead clock row →
-    reading.expires row ≠ none → expiring row
+    reading.dead commit row → expiring row
   everyStored : ∀ instant, select = .present instant → ∀ row, after row → ¬ reading.dead commit row →
     reading.holds select read row ∨ reading.holds select commit row → stored row
 
@@ -220,8 +220,7 @@ theorem Judged.asked {reading : Reading R} {select : Select R} {until_ : Option 
     have quiet := judged.image (position, row) ⟨image, later⟩
     exact ⟨fun now => quiet (wide row (Or.inl now)), fun then_ => quiet (wide row (Or.inr then_))⟩
   · intro _ row was stays selected live gone
-    have ⟨e, ends, _⟩ := gone
-    exact judged.expiry row (evidence.everyExpiring row was stays selected live (by simp [ends])) ⟨gone, wide row (Or.inl selected)⟩
+    exact judged.expiry row (evidence.everyExpiring row was stays selected live gone) ⟨gone, wide row (Or.inl selected)⟩
   · intro _ row stands live
     cases select with
     | fixed admits => exact Iff.rfl

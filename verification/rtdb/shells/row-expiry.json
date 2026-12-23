@@ -73,7 +73,8 @@
         "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
       ],
       "require": {
-        "an unchanged guard's changes carry the shown rows that were live at its basis and can expire": "if def\\.expires \\{\\s*changes\\.expiring = rows_that_can_expire\\(view, defined, predicate, after\\)\\?;\\s*\\}"
+        "an unchanged guard's changes carry the shown rows that ended between its basis and the commit": "if def\\.expires \\{\\s*changes\\.expiring = rows_that_expired\\(view, defined, predicate, after, commit\\)\\?;\\s*\\}",
+        "the rows that ended since a basis are sought from its clock up to the commit": "super::expiry::expiring_keys\\(view, &defined\\.def\\.table, predicate, clock, Some\\(commit\\)\\)\\?"
       }
     },
     {

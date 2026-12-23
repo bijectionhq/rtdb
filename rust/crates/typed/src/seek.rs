@@ -274,12 +274,13 @@ impl PlaceSeeks {
         }
     }
 
-    /// The `expires` entries at each explicit place and each family's, or the whole index where every place is sought:
-    /// every row there with a lifetime.
-    pub fn expiry_ranges(&self) -> Vec<KeyRange> {
+    /// The `expires` index ranges holding every entry at the sought places whose expiry lies in `[from, to)`: those of each
+    /// explicit place, each family's whole, and the whole index where every place is sought. A reader drops the entries of a
+    /// range whose expiry lies outside ([`split_expires_key`]).
+    pub fn expiry_ranges(&self, from: Option<i64>, to: Option<i64>) -> Vec<KeyRange> {
         match self {
             Self::Every => vec![whole_range()],
-            Self::Named { places, families } => places.iter().map(|place| expiring_at(place, None, None))
+            Self::Named { places, families } => places.iter().map(|place| expiring_at(place, from, to))
                 .chain(families.iter().map(|family| family_entries(family)))
                 .collect(),
         }

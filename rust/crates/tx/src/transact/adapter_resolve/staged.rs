@@ -30,7 +30,7 @@ impl TransactState {
                 let adapter::Guard::Unchanged { predicate, since } = guard else { continue; };
                 let Some(def) = definitions.get(&predicate.table).filter(|def| prefix_eligible(view, def)) else { continue; };
                 if *since > through || predicate.check(&def.def).is_err() { continue; }
-                if let Ok(changes) = place_changes(view, def, predicate, Version(*since))?
+                if let Ok(changes) = place_changes(view, def, predicate, Version(*since), view.cut.system_time)?
                     && changes.wholesale.is_none()
                     && changes.expiring.is_empty()
                     && changes.images.iter().all(|(at, row)| {

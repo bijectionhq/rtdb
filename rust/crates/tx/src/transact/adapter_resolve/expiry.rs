@@ -52,10 +52,30 @@ pub(super) fn expiry_group(defined: &Defined, projection: [u8; 32], at: Timestam
     rtdb_typed::index_projection::expiry_group(defined, projection, at.0, &image)
 }
 
-/// The storage keys of the rows the expiry index names at a predicate's places.
-pub(super) fn expiring_keys(view: &View<'_>, table: &TableName, predicate: &Predicate) -> Result<BTreeSet<Vec<u8>>> {
-    seeks(view, &Index::Expires.of(table), PlaceSeeks::of(predicate).expiry_ranges())?.into_iter().flatten()
-        .map(|(key, _)| super::rows::expiry_address(key)).collect()
+/// Where a seek for the rows that ended by `commit` stops: at the end of the slot after the one that holds `commit`.
+/// A decision is prepared at one time and made at a later one, and a seek that ended at the time itself would be read anew.
+/// `None` where time ends before it.
+pub(super) fn sought_until(commit: Timestamp) -> Option<i64> {
+    /// Some 17 seconds.
+    const SLOT_US: i64 = 1 << 24;
+    commit.0.div_euclid(SLOT_US).checked_add(2)?.checked_mul(SLOT_US)
+}
+
+/// The storage keys of the rows that the expiry index names at a predicate's places with an end after `after`, and not
+/// after `through` where there is one.
+pub(super) fn expiring_keys(
+    view: &View<'_>, table: &TableName, predicate: &Predicate, after: Timestamp, through: Option<Timestamp>,
+) -> Result<BTreeSet<Vec<u8>>> {
+    let mut keys = BTreeSet::new();
+    let Some(from) = after.0.checked_add(1) else { return Ok(keys) };
+    if through.is_some_and(|through| through <= after) { return Ok(keys); }
+    let ranges = PlaceSeeks::of(predicate).expiry_ranges(Some(from), through.and_then(sought_until));
+    for (entry, _) in seeks(view, &Index::Expires.of(table), ranges)?.into_iter().flatten() {
+        let (place, expires, _) = index::split_expires_key(entry).ok_or_else(invalid_record)?;
+        if expires < from || through.is_some_and(|through| expires > through.0) || !predicate.admits_place(&place) { continue; }
+        keys.insert(super::rows::expiry_address(entry)?);
+    }
+    Ok(keys)
 }
 
 /// Versions visible at a predicate's places that end after `live_at`: those of `basis`, or without one those of the head.
@@ -64,7 +84,7 @@ pub(super) fn expiring_rows(
 ) -> Result<Vec<(rtdb_index::projection::VersionId, typed::Row)>> {
     let def = &defined.def;
     let table = def.table.table_ref();
-    let keys = expiring_keys(view, &def.table, predicate)?;
+    let keys = expiring_keys(view, &def.table, predicate, live_at, None)?;
     let histories = if basis.is_some() { points(view, &table, keys)? } else { standing(view, &table, keys)? };
     let mut rows = Vec::new();
     for (id, events) in histories {

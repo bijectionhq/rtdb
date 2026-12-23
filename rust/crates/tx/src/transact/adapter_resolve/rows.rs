@@ -117,7 +117,7 @@ pub(super) fn sought_rows(view: &View<'_>, defined: &Defined, predicate: &Predic
             visible_points(view, defined, &table, keys)?
         }
         GuardSeek::Expires(from, to) => {
-            let ranges = GuardSeek::expiry_ranges(predicate, from, to);
+            let ranges = PlaceSeeks::of(predicate).expiry_ranges(from, Some(to));
             let keys = seeks(view, &Index::Expires.of(&def.table), ranges)?.into_iter().flatten()
                 .map(|(key, _)| expiry_address(key)).collect::<Result<_>>()?;
             visible_points(view, defined, &table, keys)?
@@ -212,20 +212,20 @@ pub(super) fn staged_absence_rows(
 }
 
 pub(super) fn staged_place_changes(
-    view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, prefix: Option<&(u64, [u8; 32])>,
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, prefix: Option<&(u64, [u8; 32])>, commit: Timestamp,
 ) -> Result<std::result::Result<TableChanges, ChangeError>> {
     if let Some(&(through, mask)) = prefix
         && since.0 <= through && through <= view.cut.basis.position()
         && prefix_eligible(view, defined)
         && mask == view.head.snapshot().lineage_erasures().read_fingerprint()
     {
-        match place_changes_after(view, defined, predicate, since, Version(through))? {
+        match place_changes_after(view, defined, predicate, since, Version(through), commit)? {
             Ok(changes) if changes.wholesale.is_none() => return Ok(Ok(changes)),
             Err(error) => return Ok(Err(error)),
             Ok(_) => {}
         }
     }
-    place_changes(view, defined, predicate, since)
+    place_changes(view, defined, predicate, since, commit)
 }
 
 pub(super) fn change_basis_time(view: &View<'_>, since: Version) -> Result<std::result::Result<Timestamp, ChangeError>> {
@@ -252,8 +252,11 @@ pub(super) fn change_basis_time(view: &View<'_>, since: Version) -> Result<std::
 /// payload, its address and valid slice still identify the affected selection.
 /// A restore that undid batches after `since`, a generation begun after it and a definition recorded after it change
 /// the table as a whole.
-pub(super) fn place_changes(view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version) -> Result<std::result::Result<TableChanges, ChangeError>> {
-    place_changes_after(view, defined, predicate, since, since)
+/// `commit` is the time of the batch that asks: a row that ends after it is not named as one that time alone ended.
+pub(super) fn place_changes(
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, commit: Timestamp,
+) -> Result<std::result::Result<TableChanges, ChangeError>> {
+    place_changes_after(view, defined, predicate, since, since, commit)
 }
 
 /// Time alone can exclude a strictly older image, but cannot attribute an edit to a commit.
@@ -297,11 +300,18 @@ fn row_images(
     Ok(true)
 }
 
-/// The rows at a predicate's places that the predecessor shows, that were live at `clock` and can expire. A row of the
-/// basis that is no longer shown is an image of its change.
-fn rows_that_can_expire(view: &View<'_>, defined: &Defined, predicate: &Predicate, clock: Timestamp) -> Result<Vec<typed::Row>> {
-    let keys = super::expiry::expiring_keys(view, &defined.def.table, predicate)?;
-    let rows = visible_points(view, defined, &defined.def.table.table_ref(), keys)?;
+/// The rows that the predecessor shows, that a predicate's places and ids admit, that were live at `clock` and that ended
+/// by `commit`. A row of the basis that is no longer shown is an image of its change.
+fn rows_that_expired(
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, clock: Timestamp, commit: Timestamp,
+) -> Result<Vec<typed::Row>> {
+    let mut keys = super::expiry::expiring_keys(view, &defined.def.table, predicate, clock, Some(commit))?;
+    if let Some(pinned) = predicate.pinned_keys() { keys.retain(|key| pinned.contains(key)); }
+    let table = defined.def.table.table_ref();
+    let mut rows = Vec::new();
+    for (id, events) in standing(view, &table, keys)? {
+        rows.extend(cells::visible_rows(defined, &id, unmasked(view, &table, events).iter().map(Cow::as_ref))?);
+    }
     Ok(row_history::sought_rows(rows, Sought::Ending { clock: clock.0 }, |row| (predicate.admits_place(&row.place), row.expires)))
 }
 
@@ -322,7 +332,7 @@ fn a_clock_tie_needs_a_position_and_never_borrows_the_head() {
 
 /// Read only candidate keys that changed after the checked prefix, while keeping their original basis and images.
 fn place_changes_after(
-    view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, changed_after: Version,
+    view: &View<'_>, defined: &Defined, predicate: &Predicate, since: Version, changed_after: Version, commit: Timestamp,
 ) -> Result<std::result::Result<TableChanges, ChangeError>> {
     let def = &defined.def;
     let head = view.cut;
@@ -408,7 +418,7 @@ fn place_changes_after(
         if !row_images(&mut changes, defined, id, since, after, &stored, superseded)? { return Ok(Err(untold)); }
     }
     if def.expires {
-        changes.expiring = rows_that_can_expire(view, defined, predicate, after)?;
+        changes.expiring = rows_that_expired(view, defined, predicate, after, commit)?;
     }
     // An evolving definition keeps the table's generation, so its registry row says when the schema last changed.
     let registry = cells::definitions();

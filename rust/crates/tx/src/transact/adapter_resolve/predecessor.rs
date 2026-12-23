@@ -108,11 +108,6 @@ pub(super) enum GuardSeek {
 }
 
 impl GuardSeek {
-    pub(super) fn expiry_ranges(predicate: &Predicate, from: Option<i64>, to: i64) -> impl Iterator<Item = KeyRange> + '_ {
-        predicate.places.iter().map(move |place| index::expiring_at(place, from, Some(to)))
-            .chain(predicate.families.iter().map(|family| index::family_entries(family)))
-    }
-
     pub(super) fn of(predicate: &Predicate, visibility: Option<&Visibility>) -> Self {
         // A unit or expiry seek would discard governed candidates before the judge
         // could require visibility. Pinned guards already read their exact keys.
@@ -136,7 +131,7 @@ pub(super) fn sought_keys(predicate: &Predicate, visibility: Option<&Visibility>
         GuardSeek::Units(unit) => vec![range(&Index::Units.of(name), index::unit_entries(&unit))],
         GuardSeek::Expires(from, to) => {
             let expires = Index::Expires.of(name);
-            GuardSeek::expiry_ranges(predicate, from, to).map(|entries| range(&expires, entries)).collect()
+            PlaceSeeks::of(predicate).expiry_ranges(from, Some(to)).into_iter().map(|entries| range(&expires, entries)).collect()
         }
         GuardSeek::Places => {
             let table = name.table_ref();
@@ -409,12 +404,13 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 },
                 GuardRows::None => {}
             }
-            if let adapter::Guard::Unchanged { since, .. } = guard {
+            // The judge refuses a batch outside its window before it asks a guard.
+            if let adapter::Guard::Unchanged { since, .. } = guard && let Some(commit) = assigned {
                 let since = Version(*since);
                 if let Entry::Vacant(slot) = self.changes.entry((predicate.clone(), since)) {
                     let changes = if since > self.head.cut.through { Err(ChangeError::Unavailable) } else {
                         let prefix = request.staged_unchanged.get(&(predicate.clone(), since.0));
-                        staged_place_changes(view, def, predicate, since, prefix)?
+                        staged_place_changes(view, def, predicate, since, prefix, commit)?
                     };
                     slot.insert(changes);
                 }

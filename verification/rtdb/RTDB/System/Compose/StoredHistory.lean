@@ -40,7 +40,7 @@ The record that first shows copies under a legal hold, stored at or below the ba
 | `keeps`, `fresh` | An entry is one put over all of valid time at a key with its batch's position, and typed erases name rows. |
 | `sought` | Verus `change_reach`: `a_guards_ranges_hold_every_later_change`. |
 | `seeks` | A seek returns each key of its range that shows a put: Verus `primary_walk`, row Q9. |
-| `expires`, `selected` | A version with an expiry has an entry in the expiry index, a unit in the units index, and the ranges sought hold it: Verus `change_reach`, `IndexPostings.selected_version_is_found`. |
+| `expires`, `selected` | `expires` asks for the rows that ended after the clock of the basis and by the commit, and `rows_that_expired` seeks that window and drops the entries outside it and the ids that the filter does not name. A version with an expiry has an entry in the expiry index, a unit in the units index, and the ranges sought hold it: Verus `change_reach`, `IndexPostings.selected_version_is_found`. |
 
 Lean was not run on this file.
 -/
@@ -420,13 +420,13 @@ theorem both_ends_show_the_log [DecidableEq K] {row : R → K} {entry : R → Na
   exact ⟨same basis above (Nat.le_add_right basis m) mark (reads.reached k) t,
     same (basis + m) (Nat.le_trans above (Nat.le_add_right basis m)) (Nat.le_refl _) mark (reads.reached k) t⟩
 
-/-- What the seeks of the rows give. `expiries` and `looked` are the rows that the entries read by `rows_that_can_expire` and by
+/-- What the seeks of the rows give. `expiries` and `looked` are the rows that the entries read by `rows_that_expired` and by
 `Predecessor::visible` name. -/
 structure Seeks (row : R → K) (f : Nat → Rec) (basis m : Nat) (old : K → Version V → Left) (held : K → List (Version V))
     (expiries looked : R → Prop) (reading : Reading (R × Slice)) (select : Select (R × Slice)) (read clock commit : Int) :
     Prop where
   expires : ∀ r slice, AtHead (pasts clock (events means row f basis m old held r)) slice →
-    reading.expires (r, slice) ≠ none → expiries r
+    reading.holds select read (r, slice) → ¬ reading.dead clock (r, slice) → reading.dead commit (r, slice) → expiries r
   selected : ∀ instant, select = .present instant → ∀ r slice,
     AtHead (pasts clock (events means row f basis m old held r)) slice →
       reading.holds select read (r, slice) ∨ reading.holds select commit (r, slice) → looked r
@@ -475,7 +475,9 @@ theorem sources [DecidableEq K] {row : R → K} {entry : R → Nat → K} {f : N
       (fun at_ => looked at_.1 ∧ AtHead (pasts clock (events means row f basis m old held at_.1)) at_.2) where
   untouched := fun settled_ _ _ unnamed => an_unnamed_row_is_untouched means (reads settled_) clock unnamed
   given := handed
-  expiring := fun ⟨r, slice⟩ shown_ _ lives ends => ⟨seeks.expires r slice shown_ ends, shown_, ends, lives⟩
+  expiring := fun ⟨r, slice⟩ shown_ holds lives gone => by
+    obtain ⟨_, ends, _⟩ := id gone
+    exact ⟨seeks.expires r slice shown_ holds lives gone, shown_, by simp [ends], lives⟩
   stored := fun instant is ⟨r, slice⟩ shown_ _ holds => ⟨seeks.selected instant is r slice shown_ holds, shown_⟩
 
 end Log

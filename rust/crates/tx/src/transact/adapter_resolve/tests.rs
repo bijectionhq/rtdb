@@ -967,7 +967,7 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
         let (changes, _) = read_until(head, &buffers, &mut read_admission(4 << 20)?, BTreeSet::new(), |reads| {
             receipts::lookup_view(reads, head, |view| {
                 let defined = definitions(view)?.remove(&table()).expect("the table is defined");
-                rows::place_changes(view, &defined, &predicate, Version(2))
+                rows::place_changes(view, &defined, &predicate, Version(2), view.cut.system_time)
             })
         }).await?;
         Ok(changes)
@@ -995,6 +995,80 @@ async fn a_mask_that_the_ledger_does_not_explain_retires_the_basis() -> Result<(
     let explained = state.head().with_lineage_erasures(Arc::new(masks));
     let told = changes(&explained).await?.unwrap();
     assert!(told.images.iter().any(|(at, row)| (at.0, row.valid.from) == (3, 10)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_unchanged_guard_reads_only_the_rows_that_ended_since_its_basis() -> Result<()> {
+    use adapter::{Instant, Mutation, PutRow};
+    use rtdb_fold_persisted::persisted::read_admission;
+    use rtdb_typed::filter::{Column, Compare, Filter};
+    use rtdb_unit_store::cache::BufferPool;
+    use rtdb_value::{coord::{DatabaseId, SpaceId}, value::Value};
+
+    const DATABASE: DatabaseId = DatabaseId(*uuid::Uuid::from_u128(0x00000000000040008000000000000009).as_bytes());
+    const LATER: i64 = 1 << 40;
+
+    let store = rtdb_unit_store::memory::writer();
+    let memory = rtdb_budget::memory::MemoryBudget::new(16 << 20);
+    let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let head = HeadState::empty(SpaceId([3; 32]), DbHead::genesis(DATABASE.0), &store,
+        rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&memory)), Default::default(), rtdb_keys::memory::lineage_keys());
+    let mut state = TransactState::new(head, Arc::clone(&memory));
+    let put = |place: &[u8], id: u8, expires| Mutation::Put { table: table(), row: PutRow {
+        id: vec![id], place: place.to_vec(), units: Default::default(), columns: Default::default(),
+        valid_from: None, valid_to: None, expires: Some(Instant::At(expires)), bound_debits: Default::default(),
+    } };
+    let define = Mutation::Define(TableDef {
+        table: table(), columns: vec![], indexes: vec![], valid_mode: false.into(), expires: true, place_by: None, domain: None,
+    });
+    // The basis is the third commit, at 60, and the guards ask at 80 and around it.
+    let soon: Vec<(u8, i64)> = [60, 61, 79, 80, 81].into_iter().chain((0..40).map(|row| 41 + row * 37 % 60))
+        .zip(0..).map(|(expires, id)| (id, expires)).collect();
+    let mut rows: Vec<_> = soon.iter().map(|&(id, expires)| put(b"here", id, expires)).collect();
+    rows.extend((0..100).map(|row| put(b"here", 100 + row, LATER + i64::from(row))));
+    rows.push(put(b"away", 1, 70));
+    for (at, ops) in [(1, vec![define]), (2, rows), (3, vec![put(b"away", 2, LATER)])] {
+        let request = GuardedWrite::adapter_admitted([8; 32], adapter::Submit {
+            database_id: LogId::of(DATABASE).bytes(), retry_key: RetryIdentity::perpetual([at as u8; 16]).unwrap(),
+            guards: vec![], ops, alternative: None, fence_lineage: None, blinding: None, within: None,
+        }, DecisionVisibility::unrestricted());
+        let append = crate::transact::tests::prepare_typed(&state, &buffers, &request, at, None).await?;
+        assert_eq!(state.adopt_prepared(&append)?.outcome, Outcome::Then);
+    }
+
+    let entries = Index::Expires.of(&table());
+    let here = Predicate { places: [b"here".to_vec()].into(), ..every_place(None) };
+    let one = Predicate { filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(vec![1]) }), ..here.clone() };
+    for commit in [60, 61, 79, 80, 81, 95].map(Timestamp) {
+        let ended = |predicate: &Predicate| {
+            let predicate = predicate.clone();
+            let (head, buffers) = (state.head(), &buffers);
+            async move {
+                read_until(head, buffers, &mut read_admission(4 << 20)?, BTreeSet::new(), |reads| {
+                    receipts::lookup_view(reads, head, |view| {
+                        let defined = definitions(view)?.remove(&table()).expect("the table is defined");
+                        let changes = rows::place_changes(view, &defined, &predicate, Version(3), commit)?.unwrap();
+                        Ok(changes.expiring.iter().map(|row| row.id.clone()).collect::<BTreeSet<_>>())
+                    })
+                }).await
+            }
+        };
+        let since_basis = |expires: i64| 60 < expires && expires <= commit.0;
+        let (told, reads) = ended(&here).await?;
+        let expected: BTreeSet<_> = soon.iter().filter(|(_, expires)| since_basis(*expires)).map(|(id, _)| vec![*id]).collect();
+        assert_eq!(told, expected, "{commit:?}");
+        let sought: usize = PlaceSeeks::of(&here).expiry_ranges(Some(61), expiry::sought_until(commit)).iter()
+            .filter_map(|(lo, hi)| reads.seek(&entries, lo, hi).ok()).map(<[_]>::len).sum();
+        assert!(sought <= soon.len(), "{sought} entries read, and 100 rows end later");
+        assert_eq!(sought == 0, commit.0 == 60);
+
+        // Every place takes the row elsewhere too, and an id only its own.
+        let elsewhere = ended(&every_place(None)).await?.0;
+        assert_eq!(elsewhere.is_empty(), !(since_basis(70) || !told.is_empty()));
+        assert!(elsewhere.is_superset(&told));
+        assert_eq!(ended(&one).await?.0, told.into_iter().filter(|id| id.as_slice() == [1]).collect::<BTreeSet<_>>());
+    }
     Ok(())
 }
 
