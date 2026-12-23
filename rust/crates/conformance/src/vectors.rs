@@ -1308,7 +1308,7 @@ impl Fixture {
                     "seeded",
                 ),
                 read(Some("seeded"), strict, Expected::Read(ReadAnswer::InvalidQuery)),
-                read(Some("seeded"), page1, Expected::Rows { rows: Vec::new(), ordered: true }),
+                read(Some("seeded"), page1, Expected::Rows { cells: vec![] }),
                 read(Some("seeded"), page2, cells(HERE, 3, [("body", Value::Utf8("hit".into()))])),
             ],
         }
