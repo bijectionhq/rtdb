@@ -74,6 +74,7 @@ impl PrefixChain {
     }
 
     /// Extend this prefix commitment across a sequence of row digests in order.
+    #[cfg(test)]
     pub fn extend_all_digests<'a>(self, digests: impl IntoIterator<Item = &'a [u8; 32]>) -> Self {
         digests.into_iter().fold(self, Self::extend_digest)
     }

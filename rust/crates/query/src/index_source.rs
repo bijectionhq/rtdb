@@ -3,7 +3,9 @@ mod range_scan;
 use std::sync::Arc;
 
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_columnar::{FundedBatch, IidView};
+use rtdb_columnar::FundedBatch;
+#[cfg(test)]
+use {rtdb_columnar::IidView, rtdb_value::id::Iid};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::batch::EventBatch;
 use rtdb_fold_persisted::persisted::{DataProjection, PageReader, RoutedPages, page_buffer, read_metadata, read_point_directory, route_pages};
@@ -11,7 +13,7 @@ use rtdb_catalog::CatalogTrie;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_query_scan::{OpenedRange, RangeMetadata, POINT_READ_AHEAD_WORKSPACE, PointEvent, PointRead, PointRowRead, PointVisitor, ScanSource, visit_buffered_pages};
 
-use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, time::EventOp, id::Iid}, rtdb_format::table_keys::{TableSlug, TrieKey}};
+use {rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, time::EventOp}, rtdb_format::table_keys::{TableSlug, TrieKey}};
 
 struct IndexScanSource {
     storage: Arc<BufferPool>,
@@ -194,6 +196,7 @@ fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> An
 /// Visits pages up to the row limit and returns the number of rows visited.
 /// `None` means the next page exceeded the limit after any earlier pages were visited.
 #[doc(hidden)]
+#[cfg(test)]
 pub async fn visit_trie_iids(
     storage: &Arc<BufferPool>, trie: &CatalogTrie, limit: usize,
     memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>, mut visit: impl FnMut(Iid) -> Result<()>,
@@ -227,6 +230,7 @@ pub async fn visit_trie_iids(
 
 /// Counts rows from persisted IPC message metadata, stopping above the requested limit.
 #[doc(hidden)]
+#[cfg(test)]
 pub async fn trie_row_count_up_to(
     storage: &Arc<BufferPool>, trie: &CatalogTrie, limit: usize,
     memory: &Arc<MemoryBudget>, check_cancelled: impl Fn() -> Result<()>,
@@ -244,6 +248,7 @@ pub async fn trie_row_count_up_to(
     Ok(Some(rows))
 }
 
+#[cfg(test)]
 fn visit_iids(check_cancelled: &impl Fn() -> Result<()>, iids: IidView<'_>, visit: &mut impl FnMut(Iid) -> Result<()>) -> Result<()> {
     for row in 0..iids.len() {
         if row % 1024 == 0 { check_cancelled()?; }

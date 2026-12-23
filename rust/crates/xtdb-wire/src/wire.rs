@@ -192,6 +192,7 @@ enum Packed {
     TaggedFloats(Box<(String, Vec<f64>)>),
 }
 
+#[cfg(test)]
 pub fn decode_msgpack(bytes: &[u8]) -> Result<TransitValue> {
     unpack_value(packed_msgpack(bytes)?, false, &mut ReadCache::new(), 0, &mut WireValues)
 }
@@ -213,6 +214,7 @@ pub fn decode_msgpack_with_in<B: TransitReadBuilder>(
     Ok((value, cache.admission.0.ok_or_else(|| invalid("A Transit decode lost its reservation"))?))
 }
 
+#[cfg(test)]
 fn packed_msgpack(bytes: &[u8]) -> Result<Packed> {
     Cursor { input: Input::Slice(bytes), admission: ReadAdmission::default() }.complete_value()
 }

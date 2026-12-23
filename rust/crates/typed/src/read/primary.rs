@@ -24,9 +24,11 @@ use crate::{
     seek,
 };
 
+#[cfg(test)]
+use super::page_room::most_edits;
 use super::{
     AccessPath, AdapterRow, QueryWork, SectionSource,
-    page_room::{WalkCount, history_cost, most_edits},
+    page_room::{WalkCount, history_cost},
     primary_cmp,
 };
 
@@ -504,6 +506,7 @@ impl RowWindow {
     }
 
     /// The most edits of one key that `admit_history` still accepts.
+    #[cfg(test)]
     pub fn max_history_edits(&self, temporal: bool) -> usize {
         most_edits(self.edits.left(), temporal) as usize
     }

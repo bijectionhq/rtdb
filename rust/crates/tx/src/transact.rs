@@ -22,7 +22,7 @@ pub use crate::model::{
     Effects, FenceAdmission, FenceEnrollment, FenceGate, FencePremises, FiringRefusal, Frame, GrantedTime, Guard,
     GuardRound, GuardedWrite, HeldCopiesAhead, LayoutRead, LiveWitness, PlacedEntity,
     Receipt, Row, RowEffect, SideIndexDeclaration, Version, When, Window,
-    firing_sources_retired, recorded_admission, recorded_total_bound_refusal, reservation_deferred,
+    firing_sources_retired, recorded_admission, reservation_deferred,
     reservation_order_refusal, reservation_refused, reservation_restored, reservation_succeeded, seal_layout_read,
 };
 pub(crate) use crate::model::{OpenedWitness, Span, open_layout_witness};

@@ -2496,7 +2496,7 @@ The erase is safe with it for these reasons:
 - A page that does not open because its key is punctured is counted as holding nothing. This is true of the page that was sealed. Which key it is comes from the header, which is authenticated only when a page opens. A cached copy that names a punctured key is therefore read again at the provider (`UnitStore::tiered`), and the provider's own bytes are X-2.
 
 So a page can be wrongly said to be gone only if the store returns a changed header, which X-2 excludes.
-`visit_trie_iids` and `trie_row_count_up_to` of `rtdb-query` open a file by its footer too. Only tests call them.
+`visit_trie_iids` and `trie_row_count_up_to` of `rtdb-query` open a file by its footer too, and are compiled only for tests.
 
 `pages_cover_the_range` composes pages at one cut, given ranges that cover the read's.
 Verus `some_page_delivers_each_slice` and `no_two_pages_deliver_a_slice` give the cover for a primary page, and `every_chain_of_pages_is_one_read` for an ordered one.

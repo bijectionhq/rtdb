@@ -271,6 +271,7 @@ impl SubmittingMachine {
         self.key.not_after()
     }
 
+    #[cfg(test)]
     pub fn budget_end(&self) -> Timestamp {
         self.budget.end()
     }
@@ -399,10 +400,6 @@ impl Submitting {
 
     pub fn not_after(&self) -> Timestamp {
         self.machine.not_after()
-    }
-
-    pub fn budget_end(&self) -> Timestamp {
-        self.machine.budget_end()
     }
 
     pub fn standing(&self) -> Standing {

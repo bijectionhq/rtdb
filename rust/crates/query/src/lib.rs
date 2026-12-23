@@ -68,4 +68,6 @@ pub fn definition_ordinal(
 
 mod index_source;
 pub mod errors;
-pub use index_source::{open_source, trie_row_count_up_to, visit_trie_iids};
+pub use index_source::open_source;
+#[cfg(test)]
+pub(crate) use index_source::{trie_row_count_up_to, visit_trie_iids};

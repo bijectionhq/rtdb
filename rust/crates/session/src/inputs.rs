@@ -44,7 +44,7 @@ impl ReadableSqlArgumentSchema {
     }
 
     pub fn bind(self, batch: FundedBatch) -> Result<UploadedSqlArguments> {
-        SqlArguments::from_admitted_arrow_with_canonical_source(batch, self.0).map(UploadedSqlArguments)
+        SqlArguments::from_admitted_arrow(batch, self.0).map(UploadedSqlArguments)
     }
 }
 

@@ -1,9 +1,9 @@
 use rtdb_value::ordered::StructFields;
 use std::{borrow::Cow, ops::Deref, sync::Arc};
 
-use arrow_array::{Array, ArrayRef, RecordBatch, StructArray};
+use arrow_array::{Array, ArrayRef, StructArray};
 #[cfg(test)]
-use arrow_array::{ListArray, cast::AsArray};
+use arrow_array::{ListArray, RecordBatch, cast::AsArray};
 use arrow_schema::{DataType, Field, Fields, SchemaRef};
 #[cfg(test)]
 use arrow_schema::Schema;
@@ -12,8 +12,6 @@ use rtdb_columnar::{FundedBatch, from_field};
 use rtdb_columnar::documents::{ArrowDocuments, Documents, plain_scalar_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, logical::LogicalType, timestamp::Timestamp, value::Value};
-
-pub mod arguments;
 
 #[test]
 fn temporal_ingest_preserves_arrow_layout_and_document_values() {
@@ -90,33 +88,6 @@ fn scalar_ingest_batches_read_back_as_their_rows() {
     let null_first = FundedBatch::admit_raw(batch.as_record_batch().slice(1, 1), &memory).unwrap();
     let null_first = ArrowDocuments::from_ingest_batch(&null_first, &memory).unwrap();
     assert_eq!(null_first.array().column_by_name("number").unwrap().data_type(), &DataType::Null);
-}
-
-#[test]
-fn bulk_argument_pages_keep_source_order_and_canonicalize_leading_nulls() {
-    use arrow_array::{Int64Array, StringArray, types::Int64Type};
-    use arrow_schema::Field;
-
-    let memory = MemoryBudget::new(1 << 24);
-    let schema = Arc::new(Schema::new(vec![
-        Field::new("_id", DataType::Int64, false),
-        Field::new("payload", DataType::Utf8, true),
-    ]));
-    let page = |id, payload: Option<&str>| {
-        let arrays: Vec<ArrayRef> = vec![
-            Arc::new(Int64Array::from(vec![id])),
-            Arc::new(StringArray::from(vec![payload])),
-        ];
-        FundedBatch::admit_raw(RecordBatch::try_new(Arc::clone(&schema), arrays).unwrap(), &memory).unwrap()
-    };
-    let mut args = SqlArguments::from_arrow(page(7, None), &memory).unwrap();
-    args.append(SqlArguments::from_arrow(page(3, Some("next")), &memory).unwrap()).unwrap();
-    let docs = args.ingest_documents(&memory).unwrap().unwrap();
-    let ids = docs.array().column_by_name("_id").unwrap().as_primitive::<Int64Type>();
-    assert_eq!(ids.values().as_ref(), &[7, 3]);
-    let payload = docs.array().column_by_name("payload").unwrap().as_string::<i32>();
-    assert!(payload.is_null(0));
-    assert_eq!(payload.value(1), "next");
 }
 
 #[test]
@@ -216,11 +187,8 @@ impl EntityIds {
 #[derive(Clone, Debug)]
 enum ArgumentChunk {
     Rows { rows: Vec<Vec<Value>>, _reservation: Arc<MemoryReservation> },
-    Arrow { batch: FundedBatch, types: Arc<Vec<LogicalType>>, source_layout: SourceArgumentLayout, _reservation: Arc<MemoryReservation> },
+    Arrow { batch: FundedBatch, types: Arc<Vec<LogicalType>>, _reservation: Arc<MemoryReservation> },
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SourceArgumentLayout { Uploaded, Canonical, CanonicalRow }
 
 impl ArgumentChunk {
     fn len(&self) -> usize {
@@ -343,32 +311,13 @@ impl SqlArguments {
         Ok(Self { types: Arc::new(types), chunks: Arc::new(vec![(0, chunk)]), memory: Arc::clone(memory), schema_reservation, row_count })
     }
     pub fn from_arrow(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::arrow(batch, SourceArgumentLayout::Uploaded, memory)
+        let admitted = ArrowArgumentTypes::translate(batch.as_record_batch().schema(), memory, |_, _, _| Ok(()))?;
+        Self::from_admitted_arrow(batch, admitted)
     }
-    /// Retains the binding in Arrow and preserves the canonical field layout when encoding SQL source arguments.
-    pub fn from_arrow_with_canonical_source(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Self::arrow(batch, SourceArgumentLayout::Canonical, memory)
-    }
+
 
     /// Reuses the admitted types when the resulting batch keeps the very same schema.
-    pub fn from_admitted_arrow_with_canonical_source(batch: FundedBatch, admitted: ArrowArgumentTypes) -> Result<Self> {
-        Self::arrow_with_types(batch, SourceArgumentLayout::Canonical, admitted)
-    }
-
-    /// Retains a single argument row built with the source row writer's canonical fields and buffers.
-    pub fn from_canonical_arrow_row(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        if batch.as_record_batch().num_rows() != 1 {
-            return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Expected one canonical SQL argument row"));
-        }
-        Self::arrow(batch, SourceArgumentLayout::CanonicalRow, memory)
-    }
-
-    fn arrow(batch: FundedBatch, source_layout: SourceArgumentLayout, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let admitted = ArrowArgumentTypes::translate(batch.as_record_batch().schema(), memory, |_, _, _| Ok(()))?;
-        Self::arrow_with_types(batch, source_layout, admitted)
-    }
-
-    fn arrow_with_types(batch: FundedBatch, source_layout: SourceArgumentLayout, admitted: ArrowArgumentTypes) -> Result<Self> {
+    pub fn from_admitted_arrow(batch: FundedBatch, admitted: ArrowArgumentTypes) -> Result<Self> {
         if !Arc::ptr_eq(batch.as_record_batch().schema_ref(), &admitted.schema) {
             return Err(Anomaly::from_code(crate::errors::ARGUMENT_SCHEMA, "Arrow argument batch does not use the admitted schema"));
         }
@@ -376,8 +325,16 @@ impl SqlArguments {
         let memory = Arc::clone(schema_reservation.budget());
         let types = Arc::new(types);
         let row_count = batch.as_record_batch().num_rows();
-        let chunk = Arc::new(ArgumentChunk::Arrow { batch, types: Arc::clone(&types), source_layout, _reservation: Arc::clone(&schema_reservation) });
+        let chunk = Arc::new(ArgumentChunk::Arrow { batch, types: Arc::clone(&types), _reservation: Arc::clone(&schema_reservation) });
         Ok(Self { types, chunks: Arc::new(vec![(0, chunk)]), memory, schema_reservation, row_count })
+    }
+
+    /// Retains a single argument row built with the source row writer's canonical fields and buffers.
+    pub fn from_canonical_arrow_row(batch: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        if batch.as_record_batch().num_rows() != 1 {
+            return Err(Anomaly::from_code(crate::errors::INCORRECT_SQL_ARG_COUNT, "Expected one canonical SQL argument row"));
+        }
+        Self::from_arrow(batch, memory)
     }
     pub fn from_rows(rows: Vec<Vec<Value>>, memory: &Arc<MemoryBudget>) -> Result<Self> {
         let width = rows.first().map_or(0, Vec::len);
@@ -410,13 +367,6 @@ impl SqlArguments {
         }
     }
 
-    /// Builds one document operation from a stream bound as uniformly typed Arrow pages.
-    pub fn ingest_documents(&self, memory: &Arc<MemoryBudget>) -> Result<Option<ArrowDocuments>> {
-        let _pages = memory.reserve(self.chunks.len().checked_mul(2 * std::mem::size_of::<&RecordBatch>()).ok_or_else(overflow)?)?;
-        let Some(pages) = self.uniform_arrow_pages() else { return Ok(None); };
-        ArrowDocuments::from_external_pages(&pages, memory)
-    }
-
     pub fn rows(&self) -> impl Iterator<Item = Result<ArgumentRow<'_>>> {
         self.indexed_rows().map(|row| row.map(|(_, values)| values))
     }
@@ -447,15 +397,6 @@ impl SqlArguments {
             };
             Ok((start + row, bound, source))
         }))
-    }
-
-    pub fn uniform_arrow_pages(&self) -> Option<Vec<&RecordBatch>> {
-        let pages = self.chunks.iter().map(|(_, chunk)| match chunk.as_ref() {
-            ArgumentChunk::Arrow { batch, .. } => Some(batch.as_record_batch()),
-            ArgumentChunk::Rows { .. } => None,
-        }).collect::<Option<Vec<_>>>()?;
-        let first = pages.first()?.schema_ref();
-        pages.iter().all(|page| page.schema_ref() == first).then_some(pages)
     }
 
     /// Appends argument rows in order and widens each positional column's type.

@@ -613,7 +613,7 @@ impl GuardedWrite {
 mod tests {
     use super::*;
     use crate::{
-        model::{Receipt, recorded_total_bound_refusal},
+        model::Receipt,
         transaction_api::settlement::Outcome,
     };
     use rtdb_value::{
@@ -702,7 +702,6 @@ mod tests {
             cancelled_deadlines: Vec::new(),
             admission: None, decision: None,
         };
-        assert!(!recorded_total_bound_refusal(&receipt));
         Ok(())
     }
 }

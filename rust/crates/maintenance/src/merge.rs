@@ -77,6 +77,7 @@ impl MergeConfig {
         self
     }
     /// Resolves the physical output format and Row Group size for a normalized merge output.
+    #[cfg(test)]
     pub fn target_for_output(
         &self,
         recency: Option<CivilDate>,

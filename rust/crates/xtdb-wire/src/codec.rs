@@ -64,9 +64,10 @@ impl TransitCodec {
     }
 
     /// Decodes a single Transit MessagePack payload into a native [`Value`].
+    #[cfg(test)]
     pub fn decode_msgpack(bytes: &[u8]) -> Result<Value, TransitRefusal> {
         let wire = wire::decode_msgpack(bytes).map_err(TransitRefusal::from)?;
-        Self::wire_to_value(wire)
+        wire_to_native(wire)
     }
 
     /// Encodes a native [`Value`] as Transit JSON, omitting null/undefined struct fields.
@@ -131,11 +132,6 @@ impl TransitCodec {
     /// Decodes a Transit MessagePack transaction payload under a [`MemoryBudget`], packing entity ID lists.
     pub fn decode_transaction_msgpack_in(bytes: &[u8], memory: &Arc<MemoryBudget>) -> RtdbResult<DecodedTransit> {
         decode_msgpack_shaped(bytes, memory, Shape::Transaction)
-    }
-
-    /// Converts a wire [`TransitValue`] directly into a native [`Value`], refusing JVM-only kinds.
-    pub fn wire_to_value(value: T) -> Result<Value, TransitRefusal> {
-        wire_to_native(value)
     }
 
     /// Converts a native [`Value`] into a wire [`TransitValue`].

@@ -49,11 +49,6 @@ pub(crate) use identity::matches_cut;
 mod receipt;
 pub use receipt::Receipt;
 
-/// Whether `receipt` is a recorded refusal of a total bound (SHARD-v2 R65): terminal and typed, it has a receipt share and no effects.
-pub fn recorded_total_bound_refusal(receipt: &Receipt) -> bool {
-    matches!(&receipt.adapter, Some(rtdb_typed::submit::Evidence::Refused(cause)) if cause.bound_denial().is_some())
-}
-
 /// What the speculative head asks the writer driver to do with one request.
 #[derive(Debug)]
 pub enum Decision {
