@@ -142,6 +142,15 @@ async fn inherited_join_filters_stop_before_row_bounds_and_window_evaluation() {
     assert_eq!(scan(&rows(&context, &format!("EXPLAIN ANALYZE {sql}")).await.unwrap(), "bar")["pushdowns"], Value::Null);
 }
 
+#[tokio::test]
+async fn a_scalar_subquery_sees_every_match_so_that_it_can_refuse_a_second_one() {
+    let context = context();
+    let sql = "EXPLAIN ANALYZE SELECT q.id FROM (VALUES ('x')) AS f(v) JOIN (SELECT b._id AS id, (SELECT c.v FROM foo c WHERE c._id = b._id) AS w FROM bar b) q ON f.v = q.w";
+    let measured = rows(&context, sql).await.unwrap();
+    assert!(measured.iter().any(|row| row["op"] == Value::Keyword(Keyword::from_name("single-join"))));
+    assert_eq!(scan(&measured, "foo")["pushdowns"], Value::Null);
+}
+
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

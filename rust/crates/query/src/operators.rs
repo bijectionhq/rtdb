@@ -548,7 +548,9 @@ async fn build_complex_batches_inner(
                 Some(theta) => (theta, None),
                 None => (Default::default(), Some(rtdb_query_operators::batch_join::Residual::new(&layout, &execution.context.memory)?)),
             };
-            let Some(build) = build_batch_input(runtime.child(build_side)?,execution.child(build_side),pushdowns.clone()).await? else { return Ok(None) };
+            // A single join builds from its dependent side and refuses a second match, so it sees every match there is.
+            let build_filters = pushdowns.clone().filter(|_| kind != rtdb_plan::JoinKind::Single);
+            let Some(build) = build_batch_input(runtime.child(build_side)?,execution.child(build_side),build_filters).await? else { return Ok(None) };
             let Some(probe) = probe_input(runtime.child(probe_side)?, execution.child(probe_side), pushdowns)? else { return Ok(None); };
             let original_layout_charge = if swapped {
                 let mut layout = rtdb_query_operators::join_key::JoinLayout::new(left,right,condition.as_ref(),&execution.context.memory)?;

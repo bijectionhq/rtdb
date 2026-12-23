@@ -90,6 +90,7 @@
 -- Two through eight finite scalar candidates take the Boolean OR result type over the candidate equalities.
 -- Longer finite scalar lists, finite row constructors and genuine quantified relational membership yield nullable Boolean.
 -- A parenthesized singleton scalar subquery supplies its nullable column to SQL equality and raises a cardinality error if it returns more than one row.
+-- A join over such a subquery passes no filter of its keys into the subquery, so a second row is refused also where the join would drop the outer row.
 -- A restored PostgreSQL named statement describes its admitted result type before the client binds and executes it.
 -- A PostgreSQL prepared numeric parameter describes the numeric family and binds with the precision and scale of its supplied value.
 
