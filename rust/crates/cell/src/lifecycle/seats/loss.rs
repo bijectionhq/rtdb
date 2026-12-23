@@ -311,4 +311,68 @@ mod tests {
         assert_ne!(refused.code, rtdb_writer::errors::LOSS_BOUNDARY_PENDING, "the object does not open: {refused}");
         refuse_stored_end(store.as_ref(), db, Lsn(6)).await.unwrap();
     }
+
+    /// Puts an empty segment over the Hot head of `db` that no writer opens.
+    async fn replace_unopened(seats: &Seats, log: &DatabaseLog, db: Db) -> HeadObservation {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            loop {
+                let hot = log.observe_head().await.unwrap();
+                let Head::Hot { writer, .. } = &hot.head.value else { panic!("the head is Hot") };
+                let permit = Permit::Absent { version: hot.head.version.0, writer: *writer };
+                let standing = Standing::read_live(log, &hot.head).await.unwrap();
+                if seats.seal_unopened(db, hot.head.version.0, permit, &standing).await.is_ok() {
+                    return log.observe_head().await.unwrap();
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        }).await.expect("the seal lands once the writer is silent")
+    }
+
+    /// The first segment holds a commit, the second is empty, and the third is the Hot one. Every keeper lost its store, and only
+    /// the members of the second would be asked.
+    #[tokio::test]
+    async fn a_loss_is_refused_while_no_root_covers_the_segment_below_the_replaced_one() {
+        use rtdb_tx::transact::{Cell as Written, Effects, GuardedWrite, Row, RowEffect, Window};
+        use rtdb_value::{id::{EntityId, TableRef}, retry_identity::RetryIdentity, value::Value};
+        use crate::test_support::hosted_cell::HostedCell;
+        use super::super::movement::tests::TestDatabases;
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10))).with_scoped_heads();
+        let db = Db(uuid::Uuid::from_u128(0x70b));
+        cell.create(db.0).await;
+        let writer = cell.writer(db.0, 1).await;
+        writer.transact(GuardedWrite {
+            key: RetryIdentity::perpetual([1; 16]).unwrap(),
+            require: vec![], window: Window::default(), requires: vec![], guards: vec![],
+            then: Effects::rows(vec![RowEffect::Put {
+                table: TableRef::new("public", "docs"),
+                rows: vec![Row {
+                    id: EntityId::Integer(1), valid: None,
+                    cells: [("note".into(), Written::Value(Value::Utf8("acknowledged".into())))].into(),
+                }],
+                if_absent: false,
+            }]),
+            otherwise: Effects::default(), adapter: None, request_digest: None, request_memory: None,
+            client_admission_tag: None, write_admission: None, anchor: Default::default(),
+        }.into()).await.unwrap();
+        drop(writer);
+        let log = cell.logs().observer(db.0);
+        let seats = Seats::new(SeatsParts {
+            cell: Cell::new("cell"), pool: Pool::new("pool"), node: NodeId::new("node-2"), me: [2; 32],
+            own: cell.logs().observer_pool(), databases: Arc::new(TestDatabases::of(&cell)),
+            registers: DueStore::in_memory(), residency: Arc::new(Residency::new(8, 4)),
+        });
+        replace_unopened(&seats, &log, db).await;
+        let hot = replace_unopened(&seats, &log, db).await;
+        let Head::Hot { genesis, .. } = &hot.head.value else { panic!("the head is Hot") };
+        let replaced = genesis.replaced_end().expect("the hot segment replaced another");
+        assert!(replaced.genesis().base > Lsn(1), "the oldest segment holds the commit");
+        let (durable, _) = seats.durable(db).await.unwrap().expect("the birth root");
+        assert!(!durable.covers(replaced.genesis().base), "no root holds the commit");
+        cell.logs().replace_keepers(1);
+
+        let refused = seats.loss_durable(db, &hot).await.err().expect("nobody asked about the oldest segment");
+        assert_eq!(refused.code, rtdb_cell_records::errors::LOSS_UNCOVERED, "{refused}");
+        assert_eq!(log.observe_head().await.unwrap().head, hot.head, "nothing was declared");
+    }
 }

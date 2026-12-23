@@ -56,6 +56,7 @@ mod grant_step;
 mod loss;
 mod movement;
 mod parking;
+pub mod refused_open;
 mod restore;
 mod wake;
 use super::acts::{Handed, RestoreFrontier, SealOutcome, VerifiedDiscardBirth, WriterSeat};
@@ -247,6 +248,7 @@ pub struct Seats {
     residency: Arc<Residency>,
     fresh: FreshProbes,
     park_recovery: std::sync::OnceLock<Arc<dyn rtdb_writer::CertifyPark>>,
+    refused_opens: refused_open::RefusedOpens,
 }
 
 impl Seats {
@@ -254,7 +256,10 @@ impl Seats {
         let SeatsParts { cell, pool, node, me, own, databases, registers, residency } = parts;
         let fresh = FreshProbes::new(own.clone());
         let records = registers.control_records();
-        Self { cell, pool, node, me, own, databases, registers, records, residency, fresh, park_recovery: Default::default() }
+        Self {
+            cell, pool, node, me, own, databases, registers, records, residency, fresh, park_recovery: Default::default(),
+            refused_opens: Default::default(),
+        }
     }
 
     /// Installs the commissioned recovery capture before the host starts serving.

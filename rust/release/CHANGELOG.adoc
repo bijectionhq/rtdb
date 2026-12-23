@@ -551,6 +551,11 @@ A drop that was judged and did not end its database leaves the database stopped.
 A drop that was refused left a due item that failed for as long as the database lived, and `RtdbDueOverdue` then told an operator to repeat it.
 That item now ends after 30 minutes. Never repeat a drop because of `RtdbDueOverdue` alone.
 
+=== A database that cannot open because of a gap in its log is reported
+
+A database whose log misses a segment refuses every request with `rtdb/genesis-missing`, and only its clients saw that.
+`rtdb_open_refused_total` counts it now, and the new alert `RtdbOpenRefused` tells an operator. Do not declare a loss and do not drop the database because of it.
+
 === A declared loss never gives up a segment that nobody asked about
 
 A declared loss could also give up the segment before the lost one, when its keepers held nothing of it.

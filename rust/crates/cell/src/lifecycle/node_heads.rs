@@ -122,7 +122,12 @@ impl HeadAuthority for NodeHeads {
                 self.heads.commit_standing(db, expected_version, &next_standing).await
             }
             SealOp::Seat { expected_version, permit, writer_epoch, next_standing } => {
-                self.seats.seat(db, expected_version, permit, writer_epoch, &next_standing).await
+                let seated = self.seats.seat(db, expected_version, permit, writer_epoch, &next_standing).await;
+                match &seated {
+                    Ok(_) => self.seats.opened(db),
+                    Err(refused) => self.seats.report_refused_open(db, refused),
+                }
+                seated
             }
             SealOp::Park { expected_version, standing } => {
                 let parked = self.seats.park_selected(db, logkeeper_contract::HeadVersion(expected_version), &standing).await?;
@@ -224,6 +229,7 @@ impl HeadAuthority for NodeHeads {
             }
             SealOp::DeclareLost { expected_version, order, .. } => {
                 self.seats.declare_lost(db, expected_version, order).await
+                    .inspect_err(|refused| self.seats.report_refused_open(db, refused))
             }
         }
     }
@@ -257,7 +263,11 @@ impl HeadAuthority for NodeHeads {
     async fn birth(
         &self, db: Db, plan: BirthPlan, terms: rtdb_history::lineage::BirthTerms, admission: super::acts::BirthAdmission,
     ) -> Result<Born> {
-        self.seats.birth(db, &plan, terms, admission).await
+        let born = self.seats.birth(db, &plan, terms, admission).await;
+        if let (BirthPlan::LossSuccessor { lost, .. }, Err(refused)) = (&plan, &born) {
+            self.seats.report_refused_open(lost.db(), refused);
+        }
+        born
     }
 
     async fn prepare_fork(&self, child: Db, parent: Rebuildable, fork: PreparedFork) -> Result<Born> {
