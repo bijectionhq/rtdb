@@ -153,6 +153,26 @@ impl FeedPort {
         page.transpose().map(|page| FeedPage::Read(page, advances, release))
     }
 
+    /// The interests that the definition of their table at the page's cursor does not admit. A definition after a drop can
+    /// lack a column that an interest reads, and a restore can go back before the first definition of a name. Each of them
+    /// ends alone, and the page is read again for the others.
+    async fn redefined(&self, request: FeedRead<'_, ReadCall>) -> Outcome<Vec<(InterestId, Reason)>> {
+        let interests = request.interests;
+        let tables = interests.tables().chain(interests.keyed().map(|(_, keyed, _)| &keyed.rows.selection.table))
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut ended = Vec::new();
+        for table in tables {
+            let read = self.opened.attachment().adapter_feed_definition(table, request.after, request.after_event.is_some()).await
+                .map_err(|error| read_cut_refusal(self.database_id(), None, &error));
+            match read {
+                Ok(page) => if let Some(defined) = page.defined { ended.extend(interests.unanswerable(table, &defined.def)); },
+                Err(unknown @ Reason::UnknownTable(_)) => ended.extend(interests.of_table(table).map(|(id, ..)| (id, unknown.clone()))),
+                Err(reason) => return Err(reason),
+            }
+        }
+        Ok(ended)
+    }
+
     async fn keyed_lapsed(&self, interests: &InterestIndex<ReadCall>) -> Vec<(InterestId, Reason)> {
         let mut ended = Vec::new();
         for (id, keyed, admission) in interests.keyed() {
@@ -464,7 +484,15 @@ impl ChangeFeedPort for FeedPort {
         Ok(WatchedWitness::new(interest, head.lineage_keys()))
     }
 
-    async fn page(&self, read: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> { self.change_page(read).await }
+    async fn page(&self, read: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> {
+        match self.change_page(read).await {
+            Err(refused @ (Reason::InvalidPredicate(_) | Reason::InvalidRequest(_) | Reason::UnknownTable(_))) => {
+                let ended = self.redefined(read).await?;
+                if ended.is_empty() { Err(refused) } else { Ok(FeedPage::lapsed(ended)) }
+            }
+            page => page,
+        }
+    }
 
     async fn advanced(&self, read: FeedRead<'_, ReadCall>, witnessed: Option<u64>) -> Outcome<()> {
         let family = self.family_basis.get().and_then(Option::as_ref);

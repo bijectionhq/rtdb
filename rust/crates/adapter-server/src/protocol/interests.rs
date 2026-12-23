@@ -532,6 +532,26 @@ impl<A> InterestIndex<A> {
             .into_iter().flat_map(|(_, ids)| ids.iter().copied())
     }
 
+    /// The interests of `table` that no page under `def` can answer, each with its refusal.
+    pub fn unanswerable(&self, table: &TableName, def: &rtdb_typed::model::TableDef) -> Vec<(InterestId, proto::refusal::Reason)> {
+        let invalid = || proto::refusal::Reason::InvalidRequest(proto::Empty {});
+        self.of_table(table).filter_map(|(id, target, selection)| {
+            let refused = match target {
+                Target::Keyed(_) if def.instant_series() => invalid(),
+                Target::LatestRows(_) if def.valid_time() => invalid(),
+                Target::Keyed(_) | Target::LatestRows(_) | Target::Selection(_) | Target::Witnessed(_) =>
+                    proto::refusal::Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&selection.check_projection(def).err()?)),
+            };
+            Some((id, refused))
+        }).collect()
+    }
+
+    /// The interests that read rows of `table`, each with what it reads.
+    pub fn of_table<'a>(&'a self, table: &'a TableName) -> impl Iterator<Item = (InterestId, &'a Target, &'a Selection)> {
+        self.interests.keys().filter_map(|&id| Some((id, self.target(id)?, self.get(id)?)))
+            .filter(move |(.., selection)| selection.table == *table)
+    }
+
     /// Storage shares a scan only among interests on the same table under the same reader scope.
     pub fn scan_columns(
         &self, table: &TableName, scope: &ReaderScope, def: &rtdb_typed::model::TableDef,
@@ -1050,6 +1070,22 @@ mod tests {
         assert_eq!(index.end_authority(7), BTreeSet::from([1, 2]));
         assert_eq!(index.reading(&table("items"), b"home", None).map(|(id, ..)| id).collect::<Vec<_>>(), [3]);
         assert_eq!(budget.used_bytes(), 0);
+    }
+
+    #[test]
+    fn only_the_interests_that_a_new_definition_cannot_answer_are_named() {
+        use rtdb_typed::{interest::ChangeProjection, model::TableDef};
+
+        let mut index = InterestIndex::default();
+        let columns = |name: &str| Selection { projection: ChangeProjection::Columns([name.to_owned()].into()), ..selection("items", &[b"home"], &[]) };
+        index.register_scoped(1, columns("gone"), ReaderScope::Unrestricted, None).unwrap();
+        index.register_scoped(2, selection("items", &[b"home"], &[]), ReaderScope::Unrestricted, None).unwrap();
+        index.register_scoped(3, Selection { table: table("other"), ..columns("gone") }, ReaderScope::Unrestricted, None).unwrap();
+        let def = TableDef {
+            table: table("items"), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None,
+        };
+        let refused = index.unanswerable(&table("items"), &def);
+        assert!(matches!(refused.as_slice(), [(1, proto::refusal::Reason::InvalidPredicate(_))]), "{refused:?}");
     }
 
     #[test]
