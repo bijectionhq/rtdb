@@ -1084,6 +1084,12 @@ impl WriterHandle {
         Some(head)
     }
 
+    /// The schemas that the database had admitted at the newest local head, or `None` before this writer has one. It says
+    /// nothing about the seat.
+    pub fn admitted_schemas(&self) -> Option<rtdb_history::admission::AdmittedSchemas> {
+        Some(self.exact_mirror().probe(Basis::new(self.database_id, 0))?.head.meta.admitted_schemas().clone())
+    }
+
     pub async fn observe_head(&self) -> Result<()> {
         self.call_control(WriterControl::ObserveHead).await
     }

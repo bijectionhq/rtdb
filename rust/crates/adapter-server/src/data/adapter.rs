@@ -1570,7 +1570,7 @@ impl WriteCall {
             .map_err(|error| refusal_of(&error))?;
         let next = handed.version.checked_add(1).ok_or(Reason::EpochExhausted(proto::Empty {}))?;
         if let Some(successor) = successor {
-            successor.handed_off(self.database_id().0, handed.version, handed.last_writer).await;
+            successor.handed_off(self.database_id().0, handed.version, handed.last_writer, &handed.schemas).await;
         }
         Ok((WriterEpoch(handed.epoch), proto::Handoff {
             cut: Some(proto::Cut {

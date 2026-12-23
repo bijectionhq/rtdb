@@ -8,6 +8,7 @@ use logkeeper_contract::{Head, HeadVersion, KeyDigest, Lsn, Predecessor, Segment
 use parking_lot::Mutex;
 use rtdb_cell_records::standing::Standing;
 use logkeeper_contract::effects::WallClock;
+use rtdb_history::admission::AdmittedSchemas;
 use rtdb_identity::NodeIdentity;
 use rtdb_log::{FreshProbe, PoolLog, log_error};
 use rtdb_store::register::{Cell, Db, NodeId as MemberNode, Pool};
@@ -54,21 +55,22 @@ impl HandToSuccessor {
         })
     }
 
-    pub async fn handed_off(&self, database: [u8; 16], version: u64, last_writer: KeyDigest) {
+    /// `schemas` are those that the database has admitted, so its successor reads them.
+    pub async fn handed_off(&self, database: [u8; 16], version: u64, last_writer: KeyDigest, schemas: &AdmittedSchemas) {
         let database = DatabaseId(database);
-        if let Err(error) = self.seal_successor(database, version, last_writer).await {
+        if let Err(error) = self.seal_successor(database, version, last_writer, schemas).await {
             tracing::warn!(code = %error.code.name, "A handoff's successor did not seal over it; the next request wakes the database");
         }
     }
 
-    async fn seal_successor(&self, db_id: DatabaseId, handed: u64, last_writer: KeyDigest) -> Result<()> {
+    async fn seal_successor(&self, db_id: DatabaseId, handed: u64, last_writer: KeyDigest, schemas: &AdmittedSchemas) -> Result<()> {
         let budget = &DispatchBudget::within(self.dialer.monotonic(), SEAL_WITHIN);
         let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
         let key = Db(db_id.uuid()).to_string();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        let successor = self.membership.handoff_successor(&cell, &self.pool, &key, &self.member, now)
+        let successor = self.membership.handoff_successor(&cell, &self.pool, &key, &self.member, now, Some(schemas))
             .ok_or_else(|| Anomaly::from_code(
-                rtdb_cell_records::errors::HANDOFF_SUCCESSOR, "No other node of the pool ranks for the database",
+                rtdb_cell_records::errors::HANDOFF_SUCCESSOR, "No other node of the pool that reads its schemas ranks for the database",
             ))?;
         let request = Request::SealHandoff { db_id, handed, last_writer };
         match self.dialer.request_writer_peer(&successor, &request, budget).await? {
@@ -641,14 +643,20 @@ mod tests {
             let held = membership.pool(&pool);
             let view = rtdb_cell_membership::membership::PoolView::published(index as u64 + 1, now, expires, vec![source.clone(), wrong]);
             membership.install_fixture(&pool, held.as_deref(), view);
-            let error = hook.seal_successor(database, 7, last_writer).await.unwrap_err();
+            let error = hook.seal_successor(database, 7, last_writer, &AdmittedSchemas::default()).await.unwrap_err();
             assert_eq!(error.code, rtdb_cell_records::errors::WRITER_MOVING);
             assert!(recorded.0.lock().is_empty());
         }
         let held = membership.pool(&pool);
         let view = rtdb_cell_membership::membership::PoolView::published(3, now, expires, vec![source, correct]);
         membership.install_fixture(&pool, held.as_deref(), view);
-        hook.seal_successor(database, 7, last_writer).await.unwrap();
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+        let admission = AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
+        let unread = AdmittedSchemas::default().apply(admission, &inventory).unwrap();
+        let refused = hook.seal_successor(database, 7, last_writer, &unread).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_cell_records::errors::HANDOFF_SUCCESSOR);
+        assert!(recorded.0.lock().is_empty());
+        hook.seal_successor(database, 7, last_writer, &AdmittedSchemas::default()).await.unwrap();
         assert_eq!(*recorded.0.lock(), vec![Request::SealHandoff { db_id: database, handed: 7, last_writer }]);
 
         cancellation.cancel();

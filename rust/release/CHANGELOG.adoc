@@ -584,6 +584,7 @@ A database whose log misses a segment refuses every request with `rtdb/genesis-m
 
 A node took over a database first and read its records afterwards.
 If it could not read them, for example because it ran an older build, it held the database without serving it, and each try moved the database on.
+A drain and a handoff now choose a node that reads the database's records, and a drain parks a database that no such node can take.
 A node now reads the way to every record first, and a failed read leaves the database as it is for another node or a later build.
 `rtdb_open_refused_total` also counts `rtdb/segment-forgotten` and `rtdb.history/behind-schema`. Neither is a loss: do not declare one and do not drop the database.
 

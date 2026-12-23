@@ -15,6 +15,8 @@ It can inspect exact advertisements in the local pool and uses a joined publicat
 The client checks the selected identity and the earlier of the lease expiry and any publication refresh deadline after TLS, before writing the owner opening.
 The idle requester shares its deadline across the Home route and head reads, membership, the owner opening, and all Mark attempts and retry waits.
 An adapter handoff uses the same membership evidence for its ranked successor and excludes the source node.
+The successor of a handoff or a drain is a node that advertises every schema the database has admitted (`Membership::handoff_successor`), and a drain parks a database that no such node can take.
+A move to a node that the caller names is not ranked. There the look before the seal refuses, and the next request or due wakes the database.
 A planned handoff stops the source, settles its admitted writes and waits for the keeper fence of its checked Hot segment before opening the same private `SealHandoff` as the adapter.
 No process runs a pre-warmed handoff: nothing calls `Mover::move_to_prewarmed` or `Mover::hand_over_prewarmed`, only the tests of `handoff.rs` run its phases, and nothing carries a `PreWarmPort` between two nodes.
 There, the installed Hot genesis must continue the staged segment through its applied prefix.

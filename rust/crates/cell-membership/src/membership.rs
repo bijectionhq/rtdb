@@ -894,17 +894,19 @@ impl Membership {
         Ok(WriterPeer::observed(cell, pool, &record, valid_before).map_or(HomeWriter::Unknown, HomeWriter::Live))
     }
 
+    /// The best ranked node other than `source` that reads every schema in `admitted`. Without `admitted` the source could not
+    /// tell, and the look before the successor's seal answers for the schemas.
     pub fn handoff_successor(
-        &self, cell: &Cell, pool: &Pool, key: &str, source: &NodeId, now: Millis,
+        &self, cell: &Cell, pool: &Pool, key: &str, source: &NodeId, now: Millis, admitted: Option<&AdmittedSchemas>,
     ) -> Option<WriterPeer> {
-        self.ranked_writer_peers(cell, pool, key, now, None).into_iter().find(|candidate| candidate.node != *source)
+        self.ranked_writer_peers(cell, pool, key, now, admitted).into_iter().find(|candidate| candidate.node != *source)
     }
 
     /// The nodes that a move away from `source` may go to, best placed first: [`Self::handoff_successor`] and those after it.
     pub fn handoff_successors(
-        &self, cell: &Cell, pool: &Pool, key: &str, source: &NodeId, now: Millis,
+        &self, cell: &Cell, pool: &Pool, key: &str, source: &NodeId, now: Millis, admitted: Option<&AdmittedSchemas>,
     ) -> Vec<WriterPeer> {
-        self.ranked_writer_peers(cell, pool, key, now, None).into_iter().filter(|candidate| candidate.node != *source).collect()
+        self.ranked_writer_peers(cell, pool, key, now, admitted).into_iter().filter(|candidate| candidate.node != *source).collect()
     }
 
     pub(crate) fn ranked_writer_peers(
@@ -1903,6 +1905,32 @@ mod tests {
         assert_eq!(membership.pool(&pool).unwrap().by_writer_key(writer, 150), MemberStatus::Absent);
         let subject = hot_writer("cell-a", "pool-a", 4, writer, &node);
         assert_eq!(membership.writer_standing(&records, &cell, &pool, subject, wall.as_ref(), deadline).await, NamedWriter::Live);
+    }
+
+    #[test]
+    fn a_planned_move_goes_only_to_a_node_that_reads_the_admitted_schemas() {
+        let (cell, pool, source) = (Cell::new("cell-a"), Pool::new("pool-a"), NodeId::new("source"));
+        let inventory = rtdb_fold_persisted::catalog::roots::base_inventory();
+        let admission = AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
+        let admitted = AdmittedSchemas::default().apply(admission, &inventory).unwrap();
+        let reads = |name: &str| {
+            let mut record = node_record(name, 100);
+            let MemberRole::Node { schemas, .. } = &mut record.role else { unreachable!() };
+            *schemas = inventory.advertised();
+            record
+        };
+        let membership = Membership::default();
+        membership.replace(&pool, None, Some(view(50, vec![reads("source"), node_record("older", 100), reads("newer")])));
+        for key in ["a", "b", "c", "d", "e", "f"] {
+            let successor = membership.handoff_successor(&cell, &pool, key, &source, 10, Some(&admitted)).expect("one node can take it");
+            assert_eq!(successor.node, NodeId::new("newer"));
+        }
+
+        let held = membership.pool(&pool);
+        membership.replace(&pool, held.as_deref(), Some(view(50, vec![reads("source"), node_record("older", 100)])));
+        assert!(membership.handoff_successor(&cell, &pool, "a", &source, 10, Some(&admitted)).is_none());
+        assert!(membership.handoff_successors(&cell, &pool, "a", &source, 10, Some(&admitted)).is_empty());
+        assert_eq!(membership.handoff_successor(&cell, &pool, "a", &source, 10, None).unwrap().node, NodeId::new("older"));
     }
 
     #[test]

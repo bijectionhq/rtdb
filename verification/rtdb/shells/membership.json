@@ -197,7 +197,7 @@
         "rust/crates/cell/src/handoff.rs"
       ],
       "require": {
-        "the pinned handoff uses only the membership-selected successor": "let successor = self\\.membership\\.handoff_successor\\(&cell, &self\\.pool, &key, &self\\.member, now\\)[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed, last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(&successor, &request, budget\\)\\.await\\?"
+        "the pinned handoff uses only the membership-selected successor": "let successor = self\\.membership\\.handoff_successor\\(&cell, &self\\.pool, &key, &self\\.member, now, Some\\(schemas\\)\\)[\\s\\S]*?let request = Request::SealHandoff \\{ db_id, handed, last_writer \\};\\s*match self\\.dialer\\.request_writer_peer\\(&successor, &request, budget\\)\\.await\\?"
       }
     },
     {
@@ -205,7 +205,7 @@
         "rust/crates/cell-membership/src/membership.rs"
       ],
       "require": {
-        "the handoff rank excludes the source and bounds the evidence by the publication and the lease": "fn handoff_successor\\([\\s\\S]*?self\\.ranked_writer_peers\\(cell, pool, key, now, None\\)\\.into_iter\\(\\)\\.find\\(\\|candidate\\| candidate\\.node != \\*source\\)[\\s\\S]*?fn ranked_writer_peers\\([\\s\\S]*?let Some\\(view\\) = self\\.pool\\(pool\\)[\\s\\S]*?view\\.writer_peers\\(cell, pool, key, now, schemas\\)"
+        "the handoff rank excludes the source and bounds the evidence by the publication and the lease": "fn handoff_successor\\([\\s\\S]*?self\\.ranked_writer_peers\\(cell, pool, key, now, admitted\\)\\.into_iter\\(\\)\\.find\\(\\|candidate\\| candidate\\.node != \\*source\\)[\\s\\S]*?fn ranked_writer_peers\\([\\s\\S]*?let Some\\(view\\) = self\\.pool\\(pool\\)[\\s\\S]*?view\\.writer_peers\\(cell, pool, key, now, schemas\\)"
       }
     },
     {

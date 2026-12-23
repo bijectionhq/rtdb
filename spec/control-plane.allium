@@ -744,6 +744,8 @@ rule HomeWriterPeerDispatched {
 
 rule AdapterHandoffPeerDispatched {
     -- Membership ranks the successor in the source pool and excludes the source node.
+    -- It ranks only nodes that advertise every schema the database has admitted, for an adapter handoff and for each move of a drain.
+    -- Without such a node an adapter handoff leaves the database to the next request or due that wakes it, and a drain parks it.
     -- The adapter handoff sends its pinned predecessor only after the selected successor authenticates.
     when: AdapterHandoffPeerWrite(source, candidate, peer, predecessor, frame, now)
     requires: source.cell == candidate.cell

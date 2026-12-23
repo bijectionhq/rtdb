@@ -83,7 +83,7 @@ impl SubmitWork {
 /// to `Hot{successor}`, which installs head version `version + 1` as the successor's epoch, then
 /// opening the writer on the `Won` that seal returns. A seal expecting any other version fails, so no other
 /// seal lands between this handoff and that one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AdapterHandoff {
     pub epoch: u64,
     pub cut: rtdb_value::coord::TimedCut,
@@ -91,6 +91,8 @@ pub struct AdapterHandoff {
     pub version: u64,
     /// The departing writer's key, the `writer` of the `Hot` head the successor's seal replaces.
     pub last_writer: [u8; 32],
+    /// The schemas that the database has admitted, which the successor must read.
+    pub schemas: rtdb_history::admission::AdmittedSchemas,
 }
 
 /// The grant a granted adapter submission carries to its writer decision: the instant the grant expires, and whether it

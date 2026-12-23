@@ -397,14 +397,16 @@ impl Mover {
         let seats = self.residency.seats();
         let key = Db(db_id.uuid()).to_string();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        self.presence.membership().handoff_successor(seats.cell(), seats.pool(), &key, self.presence.node(), now)
+        let admitted = seats.held(Db(db_id.uuid())).and_then(|seat| seat.writer().admitted_schemas());
+        self.presence.membership().handoff_successor(seats.cell(), seats.pool(), &key, self.presence.node(), now, admitted.as_ref())
     }
 
     fn successors(&self, db_id: DatabaseId) -> Vec<WriterPeer> {
         let seats = self.residency.seats();
         let key = Db(db_id.uuid()).to_string();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-        self.presence.membership().handoff_successors(seats.cell(), seats.pool(), &key, self.presence.node(), now)
+        let admitted = seats.held(Db(db_id.uuid())).and_then(|seat| seat.writer().admitted_schemas());
+        self.presence.membership().handoff_successors(seats.cell(), seats.pool(), &key, self.presence.node(), now, admitted.as_ref())
     }
 
     /// Moves every database that is not in `stuck`, and adds those whose move fails. One that stays because this node cannot

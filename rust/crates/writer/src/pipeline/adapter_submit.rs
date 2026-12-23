@@ -79,12 +79,13 @@ impl SeatLifecycle<'_> {
         seat.stand().mark_fenced();
         fenced_end(seat.log.verifier.as_ref(), &seat.segment(),
             seat.log.maintenance.fence(&seat.segment()).await.map_err(write_anomaly)?)?;
-        let cut = self.database.applied_head()?.cut();
+        let head = self.database.applied_head()?;
+        let (cut, schemas) = (head.cut(), head.meta.admitted_schemas().clone());
         let version = super::seat::seat_version(&seat).await?.0;
         let last_writer = seat.segment().genesis.writer;
         self.database.writes().withdraw_writer();
         self.database.seat.phase.hand_off();
-        Ok(AdapterHandoff { epoch, cut, version, last_writer })
+        Ok(AdapterHandoff { epoch, cut, version, last_writer, schemas })
     }
 }
 
