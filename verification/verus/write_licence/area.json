@@ -1,5 +1,5 @@
 {
-  "summary": "Which row changes the frame of a typed record may hold: a change to a row that a client may write needs an operation that names it, the judge's own changes stay in the ledgers of the bounds and in the unit bindings, a page of the writer only removes, each change that admission clears is explained, and a record that the log holds replays wherever an earlier build replayed it.",
+  "summary": "Which row changes the frame of a typed record may hold: a change to a row that a client may write needs an operation that names it, the judge's own changes stay in the ledgers of the bounds and in the unit bindings, a page of the writer puts nothing but the refunds of a sweep into those ledgers, each change that admission clears is explained, and a record that the log holds replays wherever an earlier build replayed it.",
   "caller_sources": [
     "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
   ],
@@ -12,19 +12,19 @@
     "proof::laws::an_admitted_removal_replays": "verification/verus/write_licence/laws.rs",
     "proof::laws::a_client_s_row_changes_only_by_name": "verification/verus/write_licence/laws.rs",
     "proof::laws::the_judge_s_own_change_stays_in_its_own_tables": "verification/verus/write_licence/laws.rs",
-    "proof::laws::a_page_only_removes": "verification/verus/write_licence/laws.rs",
+    "proof::laws::a_page_puts_only_refunds": "verification/verus/write_licence/laws.rs",
     "proof::licence::ruling": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
     "proof::laws::a_recorded_change_replays_as_before": "verification/verus/write_licence/laws.rs",
     "proof::laws::an_append_is_never_reported_later": "verification/verus/write_licence/laws.rs"
   },
   "controls": {
     "a_page_puts_a_row": {
-      "defect": "A page of the expiry sweep may put a row.",
+      "defect": "A page of the expiry sweep may put a row into any table.",
       "mutate": [
         {
           "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
-          "find": "By::Sweep => match change { Change::RemoveAlways |",
-          "replace": "By::Sweep => match change { Change::Put | Change::RemoveAlways |"
+          "find": "Change::Put | Change::RemoveFromCommit => bounds && bare,",
+          "replace": "Change::Put | Change::RemoveFromCommit => bare,"
         }
       ],
       "expect": [

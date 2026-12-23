@@ -4237,6 +4237,48 @@ async fn a_submit_whose_record_no_append_carries_is_refused_alone_and_its_neighb
 }
 
 #[tokio::test]
+async fn a_sweep_gives_an_expired_row_back_to_its_bound_and_its_record_replays() {
+    use rtdb_typed::model::{IndexDef, IndexKind, TotalBound};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    definition.indexes.push(IndexDef { name: "seat_count".into(), kind: IndexKind::Total {
+        group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(),
+        bound: Some(TotalBound::new(String::new(), 1, Vec::new())),
+    } });
+    let seat = |id: &[u8], expires| {
+        let adapter::Mutation::Put { table, mut row } = expiring_put(ADAPTER_PLACE, id, expires) else { unreachable!() };
+        row.bound_debits = adapter::BoundDebits::new(vec![adapter::BoundDebit {
+            group: adapter::BoundGroup { table: table.clone(), index: "seat_count".into(), scope: Vec::new() },
+            disposition: adapter::BoundDisposition::Refuse,
+        }]).unwrap();
+        adapter::Mutation::Put { table, row }
+    };
+    cell.at(1_000);
+    let first = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), seat(b"first", 2_000)]);
+    assert!(matches!(submit(&mut writer, epoch, first).await.adapter, Some(Evidence::Applied { .. })));
+
+    cell.at(2_000);
+    let full = submission(&cell, &writer, 2, vec![], vec![seat(b"second", 9_000)]);
+    assert!(matches!(submit(&mut writer, epoch, full).await.adapter, Some(Evidence::Refused(_))));
+    let mut swept = false;
+    for _ in 0..6 {
+        swept = writer.sweep_row_expiry_page().await.unwrap();
+        if swept { break; }
+    }
+    assert!(swept);
+    assert!(stored_rows(&writer).await.is_empty());
+    let reader = cell.reader(DATABASE).await;
+    assert_eq!(reader.head().cut(), writer.head().cut());
+    let next = submission(&cell, &writer, 3, vec![], vec![seat(b"second", 9_000)]);
+    assert!(matches!(submit(&mut writer, epoch, next).await.adapter, Some(Evidence::Applied { .. })));
+}
+
+#[tokio::test]
 async fn an_ended_bound_is_reclaimed_in_pages_and_a_successor_finishes_the_walk() {
     use rtdb_typed::{bound, model::{IndexDef, IndexKind, TotalBound}};
 

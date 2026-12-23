@@ -566,7 +566,8 @@ fn check_condition_adds(
     Ok(())
 }
 
-/// A stale page may skip a row or end a subset of its expiry postings.
+/// A stale page may skip a row or end a subset of its expiry postings. After its rows come the folds of what expired and the
+/// refunds of the bounds that counted a deleted row.
 /// Deleting the row consumes the complete nominated group, in page order.
 fn check_sweep(entries: &[adapter::ExpiryEntry], writes: &[adapter::Write]) -> Result<()> {
     let mut pending = writes.iter().peekable();
@@ -583,8 +584,16 @@ fn check_sweep(entries: &[adapter::ExpiryEntry], writes: &[adapter::Write]) -> R
         });
         if !page_step::sweeps(delete, ended.map(BTreeSet::len), nominated, group.len()) { return Err(invalid_record()); }
     }
-    if pending.any(|write| !matches!(write, adapter::Write::FoldExpired { .. })) { return Err(invalid_record()); }
+    if pending.any(|write| !matches!(write, adapter::Write::FoldExpired { .. }) && !moves_ledger(write)) { return Err(invalid_record()); }
     Ok(())
+}
+
+/// Whether the judge moved a bound's ledger by this write, as it does for each change of a quantity that the bound counts.
+/// How far a bound's seeding has read is not a part of its ledger.
+fn moves_ledger(write: &adapter::Write) -> bool {
+    use rtdb_typed::bound::{bound_seeds_table, is_bound_table};
+    matches!(write, adapter::Write::Put { table, .. } | adapter::Write::Delete { table, .. }
+        if is_bound_table(table) && *table != bound_seeds_table().table)
 }
 
 /// A reclamation deletes only rows its page nominated, in the page's order. The page kept the others.
@@ -599,14 +608,13 @@ fn check_bound_reclaim(rows: &[adapter::LedgerRow], writes: &[adapter::Write]) -
 
 /// A seeding page advances its own seed to where it read and otherwise moves only the ledger.
 fn seeds_only(page: &adapter::BoundSeedPage, writes: &[adapter::Write]) -> bool {
-    use rtdb_typed::bound::{SeedRow, bound_seeds_table, is_bound_table};
+    use rtdb_typed::bound::{SeedRow, bound_seeds_table};
     let seeds = bound_seeds_table().table;
     let [adapter::Write::Put { table, row }, moved @ ..] = writes else { return false };
     *table == seeds
         && SeedRow::read(row).is_some_and(|seed| seed.table == page.table && seed.index == page.index && seed.generation == page.generation
             && seed.whole == page.through.is_none() && seed.reached == page.through.clone().or_else(|| page.after.clone()))
-        && moved.iter().all(|write| matches!(write, adapter::Write::Put { table, .. } | adapter::Write::Delete { table, .. }
-            if is_bound_table(table) && *table != seeds))
+        && moved.iter().all(moves_ledger)
 }
 
 fn check_bound_crossing(
@@ -717,6 +725,10 @@ mod tests {
         assert_eq!(licensed(By::Batch, owner_of(&rtdb_typed::erase::binding::table()), Change::Put, false, true), Licence::Given);
         assert_eq!(licensed(By::Reclaim, owner_of(&bounds), Change::RemoveAlways, false, true), Licence::Given);
         assert_eq!(licensed(By::Reclaim, owner_of(&table), Change::RemoveAlways, true, true), Licence::Refused);
+        for refund in [Change::Put, Change::RemoveFromCommit] {
+            assert_eq!(licensed(By::Sweep, owner_of(&bounds), refund, false, true), Licence::Given);
+            assert_eq!(licensed(By::Sweep, owner_of(&table), refund, false, true), Licence::Refused);
+        }
     }
 
     #[test]
@@ -732,8 +744,16 @@ mod tests {
         assert!(check_sweep(&page, &[end([1].into())]).is_ok());
         assert!(check_sweep(&page, &[delete.clone(), end([1, 2].into())]).is_ok());
         assert!(check_sweep(&page, &[delete.clone()]).is_err());
-        assert!(check_sweep(&page, &[delete, end([2].into())]).is_err());
+        assert!(check_sweep(&page, &[delete.clone(), end([2].into())]).is_err());
         assert!(check_sweep(&page, &[end([1].into()), end([1].into())]).is_err());
+
+        let refund = |table: TableName| adapter::Write::Delete {
+            table, key: key.clone(), valid: adapter::DeleteValidTime::FromCommit, units: BTreeSet::new(),
+        };
+        let swept = |last| check_sweep(&page, &[delete.clone(), end([1, 2].into()), last]);
+        assert!(swept(refund(rtdb_typed::bound::bound_blocks_table().table)).is_ok());
+        assert!(swept(refund(rtdb_typed::bound::bound_seeds_table().table)).is_err());
+        assert!(swept(refund(TableName::new("app", "other").unwrap())).is_err());
     }
 
     #[test]

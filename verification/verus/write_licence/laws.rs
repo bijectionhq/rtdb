@@ -40,13 +40,15 @@ fn the_judge_s_own_change_stays_in_its_own_tables(owner: Owner, change: Change, 
     assert(own is Given && !(change is Put) ==> bare);
 }
 
-/// A page of the writer puts, erases and drops nothing.
-fn a_page_only_removes(sweeps: bool, owner: Owner, bare: bool) {
+/// A page of the writer erases and drops nothing, and puts only what a sweep gives back to the ledger of a bound.
+fn a_page_puts_only_refunds(sweeps: bool, owner: Owner, bare: bool) {
     let by = if sweeps { By::Sweep } else { By::Reclaim };
     let put = licensed(by, owner, Change::Put, true, bare);
     let erase = licensed(by, owner, Change::Erase, true, bare);
     let drop = licensed(by, owner, Change::Drop, true, bare);
-    assert(put is Refused && erase is Refused && drop is Refused);
+    assert(put is Given ==> sweeps && owner is Bounds && bare);
+    assert(!(put is Given) ==> put is Refused);
+    assert(erase is Refused && drop is Refused);
 }
 
 /// What the build before this table replayed of a batch, by the arms it had: a removal over all time or over an interval

@@ -1828,7 +1828,7 @@ entity ExpirySweep {
     alone: Boolean
     -- The rows it removes that have a visible version live at its commit time.
     removed_live_rows: Integer
-    -- The records it writes: two per removed row and one per ended expiry entry.
+    -- The records it writes: two per removed row and one per ended expiry entry, beside the ledger rows of the bounds that it refunds.
     records: Integer
     applied: Boolean
 }
@@ -1842,6 +1842,8 @@ rule SweepExpiredRows {
     -- If the assigned commit time T precedes the expiry of any nominated entry, the page waits without a write.
     -- A row whose every visible version has _expires at or before T is deleted over all valid time.
     -- The delete records the row's change and ends its deadlines.
+    -- A bound that counted the row gets its quantity back in the same record, which then also moves the ledger of that bound.
+    -- A replay accepts such a move beside the rows of the page, and no other write to a table that the page does not nominate.
     -- A row with a version still live at T stays, including a row re-extended before T.
     -- Nominated entries of a removed row end, as do entries that no visible version carries.
     -- An entry still carried by a version of a kept row stays so a guard can find that version.

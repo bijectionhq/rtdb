@@ -86,7 +86,8 @@ pub(super) fn ruling(occasion: Occasion, licence: Licence) -> Ruling {
 /// the batch asks for this change, and `bare` that the change depends on no erasure unit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        by is Sweep ==> (out is Given) == (change is RemoveAlways || change is EndExpiries),
+        by is Sweep ==> (out is Given) == (change is RemoveAlways || change is EndExpiries
+            || (owner is Bounds && bare && (change is Put || change is RemoveFromCommit))),
         by is Reclaim ==> (out is Given) == (owner is Bounds && change is RemoveAlways && bare),
         by is Batch && change is EndExpiries ==> !(out is Given),
         by is Batch && (change is Erase || change is Drop || change is RemoveInterval) ==> (out is Given) == named,
@@ -100,7 +101,12 @@ pub(super) fn licensed(by: By, owner: Owner, change: Change, named: bool, bare: 
     let bounds = match owner { Owner::Bounds => true, _ => false };
     let bindings = match owner { Owner::Bindings => true, _ => false };
     let given = match by {
-        By::Sweep => match change { Change::RemoveAlways | Change::EndExpiries => true, _ => false },
+        By::Sweep => match change {
+            Change::RemoveAlways | Change::EndExpiries => true,
+            // A bound that counted a deleted row gets its quantity back.
+            Change::Put | Change::RemoveFromCommit => bounds && bare,
+            _ => false,
+        },
         By::Reclaim => bounds && bare && match change { Change::RemoveAlways => true, _ => false },
         By::Batch => match change {
             Change::Put => named || bounds || bindings,
