@@ -29,7 +29,7 @@ use crate::{
         LINEAGE_SNAPSHOT_ID, LINEAGE_SNAPSHOT_NAME, RETENTION_SNAPSHOT_ID, RETENTION_SNAPSHOT_NAME,
     },
     scoped_hold::{PublicationAddress, ScopedHold},
-    sections::{FlushCut, Punctured, RootPublish, catalog::head_wire},
+    sections::{FlushCut, Punctured, RootPublish, catalog::head_wire, fields::{read_maybe, write_maybe}},
 };
 use rtdb_value::labels::Visibility;
 
@@ -84,12 +84,11 @@ impl Schema for HeadWitness {
     const ID: SchemaId = HEAD_WITNESS_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::HeadWitnessSnapshot { witnessed_lo: self.persisted() }.encode_to_vec())
+        Ok(write_maybe(self.persisted()))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let snapshot = proto::HeadWitnessSnapshot::decode(bytes).map_err(malformed)?;
-        Ok(super::witness::reopened(snapshot.witnessed_lo))
+        Ok(super::witness::reopened(read_maybe(bytes).map_err(unread)?))
     }
 }
 

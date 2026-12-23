@@ -2903,10 +2903,10 @@ class HistoryShellTests(ShellCase):
     def test_fold_meta_checkpoint_uses_the_verified_floor_projection(self):
         law = "the checkpoint codec uses the verified witness projection in both directions"
         self.check_rejected_replacements(
-            "fold-meta", law, "witnessed_lo: self.persisted()", ("witnessed_lo: None",),
+            "fold-meta", law, "Ok(write_maybe(self.persisted()))", ("Ok(write_maybe(None::<i64>))",),
         )
         self.check_rejected_replacements(
-            "fold-meta", law, "super::witness::reopened(snapshot.witnessed_lo)", ("super::witness::reopened(None)",),
+            "fold-meta", law, "super::witness::reopened(read_maybe(bytes).map_err(unread)?)", ("super::witness::reopened(None)",),
         )
 
     def test_fold_meta_cannot_return_a_witnessed_head_on_refusal(self):

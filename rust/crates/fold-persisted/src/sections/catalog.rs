@@ -1,5 +1,5 @@
 use prost::Message;
-use {rtdb_value::object::ObjectName, rtdb_catalog::publish::RootPublish as KernelRootPublish};
+use {rtdb_value::object::{ObjectName, ObjectSpace}, rtdb_catalog::publish::RootPublish as KernelRootPublish};
 use rtdb_format::catalog::entry::DroppedSketches;
 use rtdb_value::schema::{Schema, SchemaId};
 use rtdb_catalog::{PublishRecord, proto as catalog_pb};
@@ -11,7 +11,7 @@ use rtdb_value::{
 
 use crate::{
     proto,
-    sections::RootCovered,
+    sections::{RootCovered, fields::{read_many, write_many}},
     schemas::{
         CATALOG_PUBLISH_ID, CATALOG_PUBLISH_NAME, FLUSH_CUT_ID, FLUSH_CUT_NAME,
         REMOVED_ID, REMOVED_NAME, ROOT_PUBLISH_ID, ROOT_PUBLISH_NAME,
@@ -176,32 +176,13 @@ impl Schema for Removed {
     const ID: SchemaId = REMOVED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(proto::Removed {
-            names: self.names.iter().map(|name| proto::RemovedObject {
-                database_id: Some(name.space.bytes().to_vec()),
-                sequence: Some(name.seq),
-            }).collect(),
-        }.encode_to_vec())
+        let names: Vec<_> = self.names.iter().map(|name| (name.space.bytes(), name.seq)).collect();
+        Ok(write_many(&names))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::Removed::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::Removed> for Removed {
-    type Error = Anomaly;
-
-    fn try_from(removed: proto::Removed) -> Result<Self> {
-        let names = removed.names.into_iter().map(|name| {
-            let space = name.database_id
-                .and_then(|bytes| bytes.try_into().ok())
-                .map(rtdb_value::object::ObjectSpace::from_bytes)
-                .ok_or_else(|| invalid("A removed object requires a 32-byte database id"))?;
-            let seq = name.sequence.ok_or_else(|| invalid("A removed object requires its sequence"))?;
-            Ok(ObjectName { space, seq })
-        }).collect::<Result<_>>()?;
-        Ok(Self { names })
+        let names = read_many(bytes).map_err(unread)?;
+        Ok(Self { names: names.into_iter().map(|(space, seq)| ObjectName { space: ObjectSpace::from_bytes(space), seq }).collect() })
     }
 }
 
@@ -232,34 +213,21 @@ impl Schema for SketchesDropped {
         if self.tables.is_empty() {
             return Err(invalid("A sketch drop names no table"));
         }
-        Ok(proto::SketchesDropped {
-            tables: self.tables.iter().map(|table| proto::DroppedSketches {
-                oid: Some(table.oid),
-                through: Some(table.through),
-            }).collect(),
-        }.encode_to_vec())
+        let tables: Vec<_> = self.tables.iter().map(|table| (table.oid, table.through)).collect();
+        Ok(write_many(&tables))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        proto::SketchesDropped::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()
-    }
-}
-
-impl TryFrom<proto::SketchesDropped> for SketchesDropped {
-    type Error = Anomaly;
-
-    fn try_from(dropped: proto::SketchesDropped) -> Result<Self> {
-        if dropped.tables.is_empty() {
+        let tables = read_many(bytes).map_err(unread)?;
+        if tables.is_empty() {
             return Err(invalid("A sketch drop names no table"));
         }
-        let tables = dropped.tables.into_iter().map(|table| {
-            let oid = table.oid.ok_or_else(|| invalid("A sketch drop requires its table oid"))?;
-            let through = table.through.ok_or_else(|| invalid("A sketch drop requires its through timestamp"))?;
-            Ok(DroppedSketches { oid, through })
-        }).collect::<Result<_>>()?;
-        Ok(Self { tables })
+        Ok(Self { tables: tables.into_iter().map(|(oid, through)| DroppedSketches { oid, through }).collect() })
     }
 }
+
+/// Bytes that are not the message of the section that names them.
+fn unread(error: rtdb_value::proto_field::FieldError) -> Anomaly { invalid(format!("A section does not decode: {error}")) }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_SECTION, message)

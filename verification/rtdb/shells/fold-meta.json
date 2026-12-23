@@ -46,7 +46,7 @@
         "rust/crates/fold-persisted/src/history/snapshots.rs"
       ],
       "require": {
-        "the checkpoint codec uses the verified witness projection in both directions": "(?s)impl Schema for HeadWitness \\{.*?Ok\\(proto::HeadWitnessSnapshot \\{ witnessed_lo: self\\.persisted\\(\\) \\}\\.encode_to_vec\\(\\)\\).*?let snapshot = proto::HeadWitnessSnapshot::decode\\(bytes\\)\\.map_err\\(malformed\\)\\?;\\s*Ok\\(super::witness::reopened\\(snapshot\\.witnessed_lo\\)\\)"
+        "the checkpoint codec uses the verified witness projection in both directions": "(?s)impl Schema for HeadWitness \\{.*?Ok\\(write_maybe\\(self\\.persisted\\(\\)\\)\\).*?Ok\\(super::witness::reopened\\(read_maybe\\(bytes\\)\\.map_err\\(unread\\)\\?\\)\\)"
       }
     },
     {

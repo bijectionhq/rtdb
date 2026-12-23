@@ -1,10 +1,11 @@
 {
-  "summary": "A section whose message holds only numbers and digests has exactly one form: it reads back as what was written, and no other bytes are read. The registers of the newest deciding version and of the index rows of a birth hold what was folded into them.",
+  "summary": "A section whose message holds only numbers and digests has exactly one form: it reads back as what was written, and no other bytes are read. The same holds for a message whose one field may be left out, holds text or repeats a message of two fields. The registers of the newest deciding version and of the index rows of a birth hold what was folded into them.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/sections.rs",
     "rust/crates/fold-persisted/src/sections/catalog.rs",
     "rust/crates/fold-persisted/src/history/decided_through.rs",
-    "rust/crates/fold-persisted/src/history/index_rows.rs"
+    "rust/crates/fold-persisted/src/history/index_rows.rs",
+    "rust/crates/fold-persisted/src/history/snapshots.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -19,6 +20,15 @@
     "proof::fields::read_two": "rust/crates/fold-persisted/src/sections/fields.rs",
     "proof::fields::write_three": "rust/crates/fold-persisted/src/sections/fields.rs",
     "proof::fields::read_three": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::maybe_form": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::scanned": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::many_form": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::write_maybe": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::read_maybe": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::write_text": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::read_text": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::write_many": "rust/crates/fold-persisted/src/sections/fields.rs",
+    "proof::fields::read_many": "rust/crates/fold-persisted/src/sections/fields.rs",
     "proof::plain::HistoryPinRequestRefused::payload": "rust/crates/fold-persisted/src/sections/plain.rs",
     "proof::plain::HistoryPinRequestRefused::read_payload": "rust/crates/fold-persisted/src/sections/plain.rs",
     "proof::plain::HistoryWindow::payload": "rust/crates/fold-persisted/src/sections/plain.rs",
@@ -44,7 +54,10 @@
     "proof::laws::punctured": "verification/verus/section_fields/laws.rs",
     "proof::laws::covered": "verification/verus/section_fields/laws.rs",
     "proof::laws::decided": "verification/verus/section_fields/laws.rs",
-    "proof::laws::index_rows": "verification/verus/section_fields/laws.rs"
+    "proof::laws::index_rows": "verification/verus/section_fields/laws.rs",
+    "proof::laws::left_out": "verification/verus/section_fields/laws.rs",
+    "proof::laws::text": "verification/verus/section_fields/laws.rs",
+    "proof::laws::repeated": "verification/verus/section_fields/laws.rs"
   },
   "controls": {
     "bytes_after_the_last_field_are_ignored": {
@@ -265,6 +278,40 @@
           "file": "rust/crates/fold-persisted/src/sections/plain.rs",
           "function": "payload",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_large_number_is_cut_to_32_bits": {
+      "defect": "A section with a table number that no table has drops the sketches of another table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "if held > u32::MAX as u64 { return Err(FieldError::Malformed(number * 8)); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_after_the_last_row_are_ignored": {
+      "defect": "A section with bytes that no build wrote opens as a valid list.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "find": "    if let Err(error) = end(rest) { return Err(error); }\n    let mut rows: Vec<(A, B)> = Vec::new();",
+          "replace": "    let mut rows: Vec<(A, B)> = Vec::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "read_many",
+          "category": "invariant not satisfied before loop"
         }
       ]
     }
