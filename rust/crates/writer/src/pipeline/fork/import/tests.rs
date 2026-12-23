@@ -1031,6 +1031,7 @@ async fn a_filtered_fork_of_an_imported_parent_is_born_at_the_version_of_its_roo
     parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_state(REPLACEMENT).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![ForkFilterEntry::new(table(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
     let birth = parked.forks()

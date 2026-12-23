@@ -211,6 +211,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let parked = database.park_cold().await.unwrap();
     database.seal_parked(parked).await.unwrap();
     let parent_reader = storage.reader_database(parent).await.unwrap();
+    parent_reader.load_newest_root().await.unwrap();
     let origin = parent_reader.cold_fork_point(child, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![
         rtdb_history::fork_filter::ForkFilterEntry::new(rtdb_value::id::TableRef::new("app", "rows"), rtdb_value::place::Selector::Family(b"private account".to_vec()), None).unwrap(),

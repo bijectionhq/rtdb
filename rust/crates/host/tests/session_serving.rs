@@ -6277,6 +6277,7 @@ async fn adapter_read_inherits_census_register_identity_for_native_and_filtered_
     parent.seal_parked(parked).await.unwrap();
 
     let parent_reader = cell.storage().reader_database(parent_id).await.unwrap();
+    parent_reader.load_newest_root().await.unwrap();
     let cancel = CancellationToken::new();
 
     // Native fork at the pre-edit cut inherits R1.

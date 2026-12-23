@@ -2598,6 +2598,7 @@ async fn filtered_child(cell: &Cell, cut: rtdb_value::coord::TimedCut, filter: &
     use rtdb_history::lineage::{Audience, BirthStatement};
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed);
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, filter, cut, None, terms).await.unwrap();
@@ -2815,6 +2816,7 @@ async fn a_filtered_fork_names_no_label_of_a_row_it_leaves_out() {
     parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![adapter_entry(family(b"left"), None)]).unwrap();
     let birth = parked.forks().filtered_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
@@ -2868,6 +2870,7 @@ async fn a_filtered_bitemporal_fork_materializes_only_the_selected_valid_interva
     let cut = TimedCut { basis: receipt.basis, system_time: receipt.system_time };
     parent.flush_writer().park().await.unwrap();
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
     let from = ForkFrom::Bitemporal {
         position: Some(cut.basis.position()), system_time: None, valid_time: Timestamp(200),
     };
@@ -2949,6 +2952,7 @@ async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     // Entries of one place select disjoint id ranges; the family entry selects its members beside them.
     let home = || places(&[ADAPTER_PLACE]);
@@ -3013,6 +3017,7 @@ async fn the_drop_of_a_lost_birth_segment_takes_the_staged_filter_of_its_fork() 
     parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
     let filter = ForkFilter::new(vec![adapter_entry(places(&[ADAPTER_PLACE]), Some((b"a/", Some(b"a0"))))]).unwrap();
     let terms = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed);
@@ -6932,6 +6937,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
 
     parent.flush_writer().park().await.unwrap();
     let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+    parked.forks().load_newest_root().await.unwrap();
 
     // (2) Capped shared fork of a parked parent starts moments at its independent birth time while keeping cut1's data time.
     let shared_child = Uuid::from_u128(0x5002);

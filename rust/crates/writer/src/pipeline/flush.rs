@@ -3462,6 +3462,7 @@ pub(super) mod publication_tests {
         parent.flush_writer().park().await.unwrap();
 
         let mut parked = cell.storage.reader_state(DATABASE).await.unwrap();
+        parked.forks().load_newest_root().await.unwrap();
         assert!(parked.head().cold_archive(&table()).is_some());
         let filter = ForkFilter::new(vec![ForkFilterEntry::new(table(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
         let memory = rtdb_budget::memory::MemoryBudget::new(64 << 20);
