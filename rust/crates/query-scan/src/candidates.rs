@@ -15,6 +15,7 @@ impl CandidateIids {
         Self::build(iids.len(), iids, memory)
     }
 
+    #[cfg(test)]
     pub fn from_sorted(iids: &[Iid], memory: &Arc<MemoryBudget>) -> Result<Self> {
         if !iids.is_sorted_by(|left, right| left < right) {
             return Err(invalid(crate::errors::CANDIDATE_IID, "Candidate IIDs must be strictly increasing"));
@@ -62,6 +63,7 @@ impl CandidateIids {
         Self::build(self.len(), self.iter().filter(|&iid| keep(iid)), memory)
     }
 
+    #[cfg(test)]
     pub fn select_visible(&self, visible: &[bool], memory: &Arc<MemoryBudget>) -> Result<Self> {
         if visible.len() != self.len() { return Err(invalid(crate::errors::VERIFIER_IID, "Visibility mask differs from its candidate selection")); }
         let count = visible.iter().filter(|&&selected| selected).count();

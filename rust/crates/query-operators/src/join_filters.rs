@@ -232,6 +232,7 @@ impl Pushdowns {
             .and_then(|iids| iids.entries_for(field, true))
             .is_some_and(|entries| !entries.is_empty())
     }
+    #[cfg(test)]
     pub fn iid_matches(&self, schema: &[Field], iid: Iid, canonical_entity_iids: bool) -> bool {
         self.iid_candidates(schema, canonical_entity_iids).is_none_or(|iids| selection_meets(iids, &iid, &iid))
     }

@@ -137,6 +137,7 @@ impl AccountNode {
         over
     }
 
+    #[cfg(test)]
     fn lowest_common_ancestor(&self, other: &Self) -> Option<*const AccountNode> {
         let mut ancestors: Vec<*const AccountNode> = Vec::new();
         let mut cur = Some(self);
@@ -364,6 +365,7 @@ impl Hold {
     /// * Disjoint accounts: charges `target`, then releases `self`.
     ///
     /// On refusal, `self` remains completely unchanged.
+    #[cfg(test)]
     pub fn transfer_to(&mut self, target: &Account) -> Result<Hold> {
         if self.bytes == 0 {
             return Ok(target.empty_hold());
@@ -388,6 +390,7 @@ impl Hold {
     pub fn release(self) { drop(self); }
 
     /// Converts this lease into a scoped RAII [`HoldAdmission`] with zero gap and zero re-charging.
+    #[cfg(test)]
     pub fn into_admission(self) -> HoldAdmission {
         HoldAdmission { hold: self, ceiling: None }
     }
@@ -492,6 +495,7 @@ impl RetainedBudget {
 
     /// Adopts an existing pre-allocation [`Hold`] (transferring it atomically onto this standing
     /// budget with zero gap and zero shared-ancestor double-charging) into a [`RetainedEntry`].
+    #[cfg(test)]
     pub fn admit_with_hold<T>(&self, value: T, mut hold: Hold) -> Result<RetainedEntry<T>> {
         let transferred = hold.transfer_to(&self.account)?;
         Ok(RetainedEntry { value, hold: transferred })

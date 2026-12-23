@@ -171,6 +171,7 @@ impl ReadCapture {
         Self::Overlaid { capture, scope, lease }
     }
 
+    #[cfg(test)]
     pub fn as_committed(&self) -> Option<&CommittedCapture> {
         match self {
             Self::Committed { capture, .. } => Some(capture),
@@ -178,6 +179,7 @@ impl ReadCapture {
         }
     }
 
+    #[cfg(test)]
     pub fn as_overlaid(&self) -> Option<&OverlaidCapture> {
         match self {
             Self::Overlaid { capture, .. } => Some(capture),
@@ -185,6 +187,7 @@ impl ReadCapture {
         }
     }
 
+    #[cfg(test)]
     pub fn is_overlaid(&self) -> bool {
         matches!(self, Self::Overlaid { .. })
     }

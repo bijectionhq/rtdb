@@ -89,6 +89,7 @@ impl BatchSort {
     }
 
     /// Overrides the morsel-driven intra-query parallelism configuration for this sort.
+    #[cfg(test)]
     pub fn with_morsel_config(mut self, config: MorselConfig) -> Self {
         self.morsel_config = config;
         self

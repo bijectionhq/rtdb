@@ -299,41 +299,6 @@ impl ColumnarSubmitBatch {
             valid_from,
         ))
     }
-
-    /// Returns the column index of a declared column in each `RecordBatch`, if present.
-    pub fn declared_column_index(&self, name: &str) -> Option<(usize, &ColumnType)> {
-        self.layout
-            .columns
-            .iter()
-            .zip(&self.declared_indices)
-            .find(|(col, _)| col.name == name)
-            .map(|(col, &idx)| (idx, &col.ty))
-    }
-
-    /// Column indices for system fields inside each batch.
-    pub fn id_column_index(&self) -> usize {
-        self.sys.id
-    }
-
-    pub fn place_column_index(&self) -> usize {
-        self.sys.place
-    }
-
-    pub fn units_column_index(&self) -> usize {
-        self.sys.units
-    }
-
-    pub fn valid_from_column_index(&self) -> Option<usize> {
-        self.sys.valid_from
-    }
-
-    pub fn valid_to_column_index(&self) -> Option<usize> {
-        self.sys.valid_to
-    }
-
-    pub fn expires_column_index(&self) -> Option<usize> {
-        self.sys.expires
-    }
 }
 
 fn resolve_system_indices(schema: &Schema, has_batches: bool) -> Result<SystemIndices, &'static str> {

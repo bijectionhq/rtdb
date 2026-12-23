@@ -262,6 +262,7 @@ impl<R: Clone> VectorRanking<'_, R> {
         })
     }
 
+    #[cfg(test)]
     pub fn finish_calibrated(self, omitted_bound: Option<f64>) -> Result<Answer<(Row, R)>> {
         self.finish_calibrated_bounded(omitted_bound, None, None, 0)
     }

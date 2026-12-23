@@ -95,6 +95,7 @@ impl BatchFilter {
     }
 
     /// Overrides the morsel-driven intra-query parallelism configuration for this filter.
+    #[cfg(test)]
     pub fn with_morsel_config(mut self, config: MorselConfig) -> Self {
         self.morsel_config = config;
         self
@@ -212,6 +213,7 @@ impl BatchCursor for BatchFilter {
 }
 
 /// The rows `predicate` holds at, evaluated via `rtdb_eval::Program`.
+#[cfg(test)]
 pub fn typed_predicate_mask(
     batch: &ColumnBatch,
     predicate: &rtdb_plan::Expr,

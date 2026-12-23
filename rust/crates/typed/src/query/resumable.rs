@@ -17,10 +17,9 @@
 pub mod equality;
 
 use super::{
-    Group, NULL,
+    Group,
     equijoin::{JoinedRow, SIDE_LIMIT},
     group_page::{GroupOrder, GroupTerm, sort_complete_groups},
-    tuple_expr::compare_values,
     window::window_nulls_last as nulls_last,
 };
 use crate::{errors::INVALID_PREDICATE, model::Value};
@@ -77,15 +76,6 @@ impl PrefixChain {
     /// Extend this prefix commitment across a sequence of row digests in order.
     pub fn extend_all_digests<'a>(self, digests: impl IntoIterator<Item = &'a [u8; 32]>) -> Self {
         digests.into_iter().fold(self, Self::extend_digest)
-    }
-
-    /// Verify that extending `anchor` by `segment_digests` yields `expected`.
-    pub fn verify_segment<'a>(
-        anchor: Self,
-        segment_digests: impl IntoIterator<Item = &'a [u8; 32]>,
-        expected: Self,
-    ) -> bool {
-        anchor.extend_all_digests(segment_digests) == expected
     }
 }
 
@@ -385,12 +375,6 @@ pub fn compare_group_keys(a: &[Value], b: &[Value]) -> Ordering {
         .map(|(left, right)| nulls_last(left, right, false))
         .find(|ordering| ordering.is_ne())
         .unwrap_or_else(|| a.len().cmp(&b.len()))
-}
-
-/// Whether `row` belongs to the partition identified by `expected` under exact
-/// relation-IR value equality (including cross-scale decimals and binary64 total order).
-pub fn matches_partition(row: &JoinedRow, field: &str, expected: &Value) -> bool {
-    compare_values(row.get(field).unwrap_or(&NULL), expected).is_eq()
 }
 
 /// One borrowed slice of an [`OrderedGroups`] snapshot.
@@ -701,7 +685,7 @@ mod tests {
         }
         assert_eq!(cursor.emitted, 100);
         assert_eq!(cursor.behind, full_chain);
-        assert!(PrefixChain::verify_segment(cursor.run_behind, &digests[80..100], cursor.behind));
+        assert_eq!(cursor.run_behind.extend_all_digests(&digests[80..100]), cursor.behind);
 
         // Reordering or dropping a duplicate breaks the chain.
         let mut swapped = digests.clone();
@@ -741,12 +725,7 @@ mod tests {
     }
 
     #[test]
-    fn matches_partition_and_ordered_groups_resume_use_exact_cross_scale_decimal_equality() {
-        let mut row = JoinedRow::new();
-        row.insert("price".into(), Value::Decimal { scale: 2, unscaled: 1250 });
-        assert!(matches_partition(&row, "price", &Value::Decimal { scale: 1, unscaled: 125 }));
-        assert!(!matches_partition(&row, "price", &Value::Decimal { scale: 2, unscaled: 1251 }));
-
+    fn ordered_groups_resume_uses_exact_cross_scale_decimal_equality() {
         let ordered = OrderedGroups::new(
             vec![
                 group(&[Value::Decimal { scale: 2, unscaled: 1250 }], &[Value::Int64(20)]),

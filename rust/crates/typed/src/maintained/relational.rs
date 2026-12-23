@@ -1476,6 +1476,7 @@ impl MaintainedTree {
     }
 
     /// Wrap a single flat [`RelationSpec`] (depth 0, leaf inputs `0..=steps.len()`).
+    #[cfg(test)]
     pub fn from_flat(spec: RelationSpec) -> Result<Self, Refusal> {
         let max_bytes = spec.max_bytes;
         let inputs = (0..=spec.steps.len())

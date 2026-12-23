@@ -51,6 +51,7 @@ use crate::truth_rows::{Admits, TruthRows, both, chosen, decided_words, packed, 
 /// execution context's [`MorselConfig`], returning a funded [`PredicateSelection`]
 /// when the entire predicate is supported.
 /// Returns `Ok(None)` to fall back to `rtdb_eval::ProgramRun`.
+#[cfg(test)]
 pub fn try_eval_predicate_selection(
     program: &Program,
     batch: &ColumnBatch,
@@ -144,6 +145,7 @@ fn try_eval_predicate_selection_serial(
 /// execution context's [`MorselConfig`], returning three-valued SQL truth per
 /// row when the entire predicate is supported.
 /// Returns `Ok(None)` to fall back to `rtdb_eval::ProgramRun`.
+#[cfg(test)]
 pub fn try_eval_truth(
     program: &Program,
     batch: &ColumnBatch,

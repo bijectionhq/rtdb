@@ -95,6 +95,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
     }
 
     /// Overrides the morsel-driven intra-query parallelism configuration for this aggregate cursor.
+    #[cfg(test)]
     pub fn with_morsel_config(mut self, config: MorselConfig) -> Self {
         self.morsel_config = config;
         self

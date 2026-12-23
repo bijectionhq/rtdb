@@ -441,6 +441,7 @@ impl BatchJoin {
     }
 
     /// Overrides the morsel-driven intra-query parallelism configuration for this join.
+    #[cfg(test)]
     pub fn with_morsel_config(mut self, config: MorselConfig) -> Self {
         self.spec.morsel_config = config;
         self

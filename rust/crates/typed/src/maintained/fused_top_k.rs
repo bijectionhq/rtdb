@@ -225,6 +225,7 @@ impl<R: Clone + PartialEq> MaintainedExactFusedTopK<R> {
 
     /// Checked total retained bytes across all component legs plus both materialized fused
     /// snapshots (`current_window` and `current_top`) without cloning rows (`F10-03`).
+    #[cfg(test)]
     pub fn retained_bytes_checked<F>(&self, measure_bytes: F) -> Result<u64, RefillReason>
     where
         F: Fn(&RankedRowKey, &F64, &R) -> u64,
@@ -669,6 +670,7 @@ impl MaintainedRankedJoinGuard {
     pub fn is_poisoned(&self) -> bool { self.poisoned.is_some() }
 
     /// Checked retained bytes for the guard's resident join-key set (0 when poisoned).
+    #[cfg(test)]
     pub fn retained_bytes_checked(&self) -> Result<u64, RefillReason> {
         if self.poisoned.is_some() {
             return Ok(0);

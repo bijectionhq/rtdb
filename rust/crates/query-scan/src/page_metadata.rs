@@ -105,27 +105,6 @@ impl PageTest {
         Self::any(tests)
     }
 
-    /// Builds a disjunction proving a root list/set column's elements (e.g. `_units`) may contain at
-    /// least one byte value in `elements`. An empty `elements` iterator yields [`PageTest::Never`].
-    pub fn for_any_list_element<B: AsRef<[u8]>>(
-        column: impl Into<String>,
-        elements: impl IntoIterator<Item = B>,
-        seed: StatsSeed,
-    ) -> Self {
-        let column = column.into();
-        let is_units = column == COL_UNITS;
-        let tests: Vec<Self> = elements
-            .into_iter()
-            .map(|element| {
-                let bytes = element.as_ref().to_vec();
-                let positions = BloomFilter::byte_positions(&bytes, seed);
-                let unit_digest = is_units.then(|| UnitDigest::of(&bytes).0);
-                Self::ListElementByteEq { column: column.clone(), bytes, positions, unit_digest }
-            })
-            .collect();
-        Self::any(tests)
-    }
-
     async fn build<'scan, F>(expr: &'scan Expr, scan: &'scan Scan, seed: StatsSeed, zone: ZoneId, evaluate: &impl Fn(&'scan Expr) -> F) -> Result<Self>
     where F: Future<Output = Result<Value>> {
         let column_of = |expr: &Expr| match expr {
@@ -905,12 +884,5 @@ mod tests {
         assert!(units_test.matches(&leaves[1]).unwrap());
         assert!(!units_test.matches_zone_map(&zm_a, &salt));
         assert!(units_test.matches_zone_map(&zm_b, &salt));
-
-        // 4. Programmatic unit membership test (`for_any_list_element`) prunes disjoint pages on both stats and zone map.
-        let any_unit = PageTest::for_any_list_element(COL_UNITS, [b"unit-3".as_slice()], seed);
-        assert!(!any_unit.matches(&leaves[0]).unwrap());
-        assert!(any_unit.matches(&leaves[1]).unwrap());
-        assert!(!any_unit.matches_zone_map(&zm_a, &salt));
-        assert!(any_unit.matches_zone_map(&zm_b, &salt));
     }
 }

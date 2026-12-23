@@ -4,10 +4,13 @@
 //! Settings are typed once here through a single temporal-literal parser, with no `admitted_basis` parser fork
 //! and no `"infinity"` branch.
 
+#[cfg(test)]
 use std::sync::Arc;
 
 use rtdb_plan::{QuerySettings, SettingValue};
-use rtdb_query::{QueryContext, StatementSettings};
+#[cfg(test)]
+use rtdb_query::QueryContext;
+use rtdb_query::StatementSettings;
 use rtdb_value::{
     error::{Anomaly, Result},
     instant_text::Instant,
@@ -79,6 +82,7 @@ pub fn resolve_settings(
 
 /// Resolves the statement's own `CLOCK_TIME`, `SNAPSHOT_TIME`, and `SNAPSHOT_TOKEN` settings into one
 /// `StatementSettings` value and settles `context` under it before handing the context to `rtdb-query`.
+#[cfg(test)]
 pub fn apply_statement_settings(
     context: Arc<QueryContext>,
     settings: &QuerySettings,
