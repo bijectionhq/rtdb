@@ -39,10 +39,10 @@ pub struct GroupPage {
 /// Checked bytes one finished [`Group`] holds in memory, its own slot included.
 pub fn checked_group_bytes(group: &Group) -> Result<u64> {
     let base = u64::try_from(std::mem::size_of_val(group))
-        .map_err(|_| crate::workspace::checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+        .map_err(|_| crate::workspace::exhausted())?;
     group.key.iter().chain(&group.measures).try_fold(base, |held, value| {
         let one = u64::try_from(value.held_bytes())
-            .map_err(|_| crate::workspace::checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+            .map_err(|_| crate::workspace::exhausted())?;
         crate::workspace::checked_add_bytes(held, one)
     })
 }
@@ -56,6 +56,7 @@ fn invalid(detail: &'static str) -> Anomaly {
     Anomaly::from_code(INVALID_PREDICATE, detail)
 }
 
+#[allow(clippy::indexing_slicing, reason = "`sort_complete_groups` alone reads terms, after it checked the order and every group against the arity.")]
 fn term(group: &Group, term: GroupTerm) -> &Value {
     match term {
         GroupTerm::Key(at) => &group.key[at],
@@ -87,7 +88,7 @@ pub fn sort_complete_groups(
         return Err(invalid("Every group shares the declared key and measure arity"));
     }
     groups.sort_unstable_by(|a, b| compare_key(&a.key, &b.key));
-    if groups.windows(2).any(|pair| compare_key(&pair[0].key, &pair[1].key).is_eq()) {
+    if !groups.is_sorted_by(|a, b| compare_key(&a.key, &b.key).is_lt()) {
         return Err(invalid("A group page orders complete groups, one per key"));
     }
     // Distinct keys leave no tie, so sorting in place needs no scratch copy.
@@ -112,7 +113,7 @@ pub fn order_groups(
             .ok_or_else(|| invalid("Stale group continuation"))?,
     };
     let end = groups.len().min(start.saturating_add(size));
-    let resume = (end < groups.len()).then(|| groups[end - 1].key.clone());
+    let resume = if end < groups.len() { groups.iter().take(end).next_back().map(|group| group.key.clone()) } else { None };
     groups.truncate(end);
     groups.drain(..start);
     Ok(GroupPage { groups, resume })

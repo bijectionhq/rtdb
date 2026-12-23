@@ -1090,7 +1090,7 @@ async fn join_answer<S: SectionSource>(
     let mut parts = Vec::new();
     let sub_report = ReadReport::from(clock.is_some());
     let left = match Box::pin(evaluate_pages(
-        captured, admission, definitions, std::slice::from_ref(&query.join_left()), cut, scope, erasures, incarnation, clock, &sub_report, max_page_bytes,
+        captured, admission, definitions, std::slice::from_ref(&query.join_left().map_err(invalid_predicate)?), cut, scope, erasures, incarnation, clock, &sub_report, max_page_bytes,
     )).await {
         Ok(left) => left,
         Err(error) => {
@@ -1147,7 +1147,7 @@ async fn join_answer<S: SectionSource>(
     let mut stopped = None;
     for (number, (row, score)) in rows.into_iter().enumerate() {
         let at = skip + number;
-        let right_page = match query.join_right(row.0.columns.get(column), right_after.take(), remaining as u32) {
+        let right_page = match query.join_right(row.0.columns.get(column), right_after.take(), remaining as u32).map_err(invalid_predicate)? {
             Some(probe) => {
                 let sub_report = ReadReport::from(clock.is_some());
                 let read = match Box::pin(evaluate_pages(
@@ -1170,7 +1170,7 @@ async fn join_answer<S: SectionSource>(
                         // This probe may have received only the unused pair budget.
                         // On continuation it runs first with the full budget.
                         if remaining < *limit as usize && let Some(cursor) = &mut page.resume {
-                            let ranking = probe.spatial_ranking(cut, *limit, (scope.read_fingerprint(), erasures));
+                            let ranking = probe.spatial_ranking(cut, *limit, (scope.read_fingerprint(), erasures))?;
                             cursor.ranking = cursor.position.binding(cursor.generation, ranking);
                         }
                         page
@@ -1232,7 +1232,7 @@ async fn nearest_answer<S: SectionSource>(
         section_key(def, name, captured.generation(&def.table.table_ref()))
             .map(|key| (key.generation, key.identity)).ok_or_else(|| invalid_predicate("No ranked projection"))
     };
-    let left_index = query.nearest_left_index().expect("the left ranking was checked");
+    let left_index = query.nearest_left_index().ok_or_else(|| invalid_predicate("No left ranking"))?;
     let indexes = (selection(left_def, left_index)?, selection(right_def, &right.index)?);
     let mut binding = crate::Sha256Writer::with_prefix(b"rtdb.typed-nearest-join.cursor.v1\0");
     bincode::serialize_into(&mut binding, &(
@@ -1251,7 +1251,7 @@ async fn nearest_answer<S: SectionSource>(
     let mut parts = Vec::new();
     let sub_report = ReadReport::from(clock.is_some());
     let read = match Box::pin(evaluate_pages(
-        captured, admission, definitions, std::slice::from_ref(&query.nearest_left()), cut, scope, erasures, incarnation, clock,
+        captured, admission, definitions, std::slice::from_ref(&query.nearest_left().map_err(invalid_predicate)?), cut, scope, erasures, incarnation, clock,
         &sub_report, max_page_bytes,
     )).await {
         Ok(read) => read,
@@ -3360,7 +3360,7 @@ async fn text_page<S: RankedPageSource>(
     let cut = boundary.cut();
     if matches!(boundary, RankBoundary::Recorded(_)) && access == RowAccess::Hidden {
         return Ok(Answer::Ranked(
-            query.text_replay_window(cut.basis)
+            query.text_replay_window(cut.basis)?
                 .with_max_page_bytes(max_page_bytes)
                 .finish_bounded(None, None, None, 0)?,
         ));
@@ -3503,7 +3503,7 @@ async fn text_page<S: RankedPageSource>(
     let mut window = match boundary {
         RankBoundary::Captured(at) => query.text_window(at.cut, at.ranked_generation(generation.finalize().into()),
             scored.ranking_digest(defined.def.valid_time() && !matches!(valid, ValidSelect::At(_))))?,
-        RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis),
+        RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis)?,
     }.with_max_page_bytes(max_page_bytes);
     // Order only the hits before the continuation and, chunk by chunk, those the page reaches.
     let mut ranked = scored.rank(window.text_after());

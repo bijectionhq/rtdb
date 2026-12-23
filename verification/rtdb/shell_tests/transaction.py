@@ -4705,7 +4705,7 @@ class TransactionShellTests(ShellCase):
     def test_answer_guard_replays_text_from_the_signed_predecessor(self):
         for law, original, replacement in (
             ("live and recorded text pages share the signed scoring path and use the recorded logical boundary",
-             "RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis),", "RankBoundary::Recorded(_) => window_without_cursor(),"),
+             "RankBoundary::Recorded(cut) => query.text_replay_window(cut.basis)?,", "RankBoundary::Recorded(_) => window_without_cursor(),"),
             ("live and recorded text pages share the signed scoring path and use the recorded logical boundary",
              "text.score(source, &corpus, &query.staged, partition)?;", "Vec::new();"),
             ("text replay uses signed predecessor sections and admits the published corpus at the assigned clock",

@@ -86,9 +86,9 @@ impl JoinCursor {
 impl Query {
     /// The join's left page: its own index and area, every column, so each
     /// fact's geometry is at hand, and the left cursor of `after`.
-    pub fn join_left(&self) -> Query {
-        let Shape::SpatialJoin { index, area, after, .. } = &self.shape else { unreachable!() };
-        Query {
+    pub fn join_left(&self) -> Result<Query, String> {
+        let Shape::SpatialJoin { index, area, after, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
+        Ok(Query {
             predicate: self.predicate.clone(),
             shape: Shape::Spatial {
                 index: index.clone(), area: area.clone(), project: Projection::All, limit: JOIN_LEFT_ROWS,
@@ -96,20 +96,20 @@ impl Query {
             },
             staged: self.staged.clone(),
             section_after: None,
-        }
+        })
     }
 
     /// The right read of one left fact's stored geometry, at most `limit`
     /// matches from `after`. None when the fact holds no geometry there.
-    pub fn join_right(&self, geometry: Option<&Value>, after: Option<RankedCursor>, limit: u32) -> Option<Query> {
-        let Shape::SpatialJoin { right, distance_m, .. } = &self.shape else { unreachable!() };
-        let wkb = match geometry? {
-            Value::Point { lon, lat } =>
+    pub fn join_right(&self, geometry: Option<&Value>, after: Option<RankedCursor>, limit: u32) -> Result<Option<Query>, String> {
+        let Shape::SpatialJoin { right, distance_m, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
+        let wkb = match geometry {
+            Some(Value::Point { lon, lat }) =>
                 Geometry::new(GeometryKind::Point, Coords::Point([lon.0, lat.0]), GeometrySpace::wgs84_xy()).wkb(),
-            Value::Geometry(wkb) => wkb.clone(),
-            _ => return None,
+            Some(Value::Geometry(wkb)) => wkb.clone(),
+            _ => return Ok(None),
         };
-        Some(Query {
+        Ok(Some(Query {
             predicate: right.predicate.clone(),
             shape: Shape::Spatial {
                 index: right.index.clone(), area: SpatialArea::Intersects { wkb, distance_m: *distance_m },
@@ -117,7 +117,7 @@ impl Query {
             },
             staged: right.staged.clone(),
             section_after: None,
-        })
+        }))
     }
 
     /// Every predicate the join reads: its left and right sides.
@@ -128,7 +128,7 @@ impl Query {
 
     /// The index of a correlated nearest read's left ranking.
     pub fn nearest_left_index(&self) -> Option<&str> {
-        let Shape::NearestJoin { left, .. } = &self.shape else { unreachable!() };
+        let Shape::NearestJoin { left, .. } = &self.shape else { return None };
         match left.as_ref() {
             Shape::Text { index, .. } | Shape::Vector { index, .. } | Shape::Spatial { index, .. } => Some(index),
             _ => None,
@@ -137,8 +137,8 @@ impl Query {
 
     /// A correlated nearest read's left page: its ranked shape with every column, so each fact's origin is at
     /// hand, resumed at the left position of `after`.
-    pub fn nearest_left(&self) -> Query {
-        let Shape::NearestJoin { left, after: cursor, .. } = &self.shape else { unreachable!() };
+    pub fn nearest_left(&self) -> Result<Query, String> {
+        let Shape::NearestJoin { left, after: cursor, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
         let mut shape = left.as_ref().clone();
         if let Shape::Text { after, project, .. } | Shape::Vector { after, project, .. }
             | Shape::Spatial { after, project, .. } = &mut shape
@@ -146,7 +146,7 @@ impl Query {
             *after = cursor.as_ref().and_then(|cursor| cursor.left.clone());
             *project = Projection::All;
         }
-        Query { predicate: self.predicate.clone(), shape, staged: self.staged.clone(), section_after: None }
+        Ok(Query { predicate: self.predicate.clone(), shape, staged: self.staged.clone(), section_after: None })
     }
 
     /// The right read of the `per` facts nearest one left fact's origin within the radius. Its window looks one
@@ -154,7 +154,7 @@ impl Query {
     /// is null. The origin is a point column, which `check_nearest` requires, so no stored fact holds a line or
     /// polygon there and no one fact can refuse the page.
     pub fn nearest_right(&self, origin: Option<&Value>) -> Result<Option<Query>, String> {
-        let Shape::NearestJoin { right, radius_m, per, .. } = &self.shape else { unreachable!() };
+        let Shape::NearestJoin { right, radius_m, per, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
         let [lon, lat] = match origin {
             None | Some(Value::Null) => return Ok(None),
             Some(Value::Point { lon, lat }) => [lon.0, lat.0],
@@ -175,7 +175,7 @@ impl Query {
     /// is exact and single: text, exact vector or spatial. An approximate or fused left ranking carries
     /// evidence that one right read per fact would not preserve.
     pub fn check_nearest(&self, left_def: &TableDef, right_def: &TableDef) -> Result<(), String> {
-        let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &self.shape else { unreachable!() };
+        let Shape::NearestJoin { left, origin, right, radius_m, per, after } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
         let limit = match left.as_ref() {
             Shape::Text { limit, after: None, .. } | Shape::Spatial { limit, after: None, .. }
                 | Shape::Vector { limit, after: None, near: Some(Nearness::Exact), .. } => *limit,
@@ -209,18 +209,18 @@ impl Query {
             return Err(format!("Table {} has no spatial index {}", right_def.table, right.index));
         }
         let (Shape::Text { project, .. } | Shape::Vector { project, .. } | Shape::Spatial { project, .. }) = left.as_ref() else {
-            unreachable!("the left ranking was matched above")
+            return Err(super::OTHER_SHAPE.into());
         };
         project.check(left_def)?;
-        self.nearest_left().check(left_def)?;
+        self.nearest_left()?.check(left_def)?;
         let probe = self.nearest_right(Some(&Value::Point { lon: F64(0.0), lat: F64(0.0) }))?
-            .expect("a point is an origin");
+            .ok_or(super::OTHER_SHAPE)?;
         probe.check(right_def)
     }
 
     /// The join's own bounds and both sides' shapes, against their tables.
     pub fn check_join(&self, left: &TableDef, right_def: &TableDef) -> Result<(), String> {
-        let Shape::SpatialJoin { right, distance_m, limit, after, project, .. } = &self.shape else { unreachable!() };
+        let Shape::SpatialJoin { right, distance_m, limit, after, project, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
         if *limit == 0 || *limit > MAX_ANSWER_ROWS {
             return Err(format!("A spatial join page holds 1 to {MAX_ANSWER_ROWS} pairs"));
         }
@@ -240,9 +240,9 @@ impl Query {
         if !matches!(right_def.index(&right.index).map(|index| &index.kind), Some(IndexKind::Spatial { .. })) {
             return Err(format!("Table {} has no spatial index {}", right_def.table, right.index));
         }
-        self.join_left().check(left)?;
-        let probe = self.join_right(Some(&Value::Point { lon: F64(0.0), lat: F64(0.0) }), None, *limit)
-            .expect("a point is a geometry");
+        self.join_left()?.check(left)?;
+        let probe = self.join_right(Some(&Value::Point { lon: F64(0.0), lat: F64(0.0) }), None, *limit)?
+            .ok_or(super::OTHER_SHAPE)?;
         probe.check(right_def)
     }
 }

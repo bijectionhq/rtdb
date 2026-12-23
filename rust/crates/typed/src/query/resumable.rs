@@ -480,7 +480,7 @@ impl OrderedGroups {
     /// would exceed the bound after emitting at least one group.
     pub fn tail_after(&self, after: Option<&[Value]>) -> Result<&[Group]> {
         let start = self.start_after(after)?;
-        Ok(&self.groups[start..])
+        self.groups.get(start..).ok_or_else(|| invalid("Stale group continuation"))
     }
 
     /// Borrow up to `size` groups strictly after `after`, with the exact resume
@@ -490,9 +490,9 @@ impl OrderedGroups {
             return Err(invalid("A group page holds at least one group"));
         }
         let tail = self.tail_after(after)?;
-        let take = tail.len().min(size);
-        let resume = (take < tail.len()).then(|| tail[take - 1].key.clone());
-        Ok(GroupSlice { groups: &tail[..take], resume })
+        let groups = tail.get(..size).unwrap_or(tail);
+        let resume = if groups.len() < tail.len() { groups.last().map(|group| group.key.clone()) } else { None };
+        Ok(GroupSlice { groups, resume })
     }
 }
 
@@ -504,11 +504,11 @@ pub fn group_bytes(group: &Group) -> u64 {
 /// Checked retained memory footprint of an [`OrderedGroups`] snapshot.
 pub fn checked_retained_groups_bytes(groups: &[Group], order: &[GroupOrder]) -> Result<u64> {
     let header = u64::try_from(size_of::<OrderedGroups>())
-        .map_err(|_| crate::workspace::checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+        .map_err(|_| crate::workspace::exhausted())?;
     let order_count = u64::try_from(order.len())
-        .map_err(|_| crate::workspace::checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+        .map_err(|_| crate::workspace::exhausted())?;
     let order_width = u64::try_from(size_of::<GroupOrder>())
-        .map_err(|_| crate::workspace::checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+        .map_err(|_| crate::workspace::exhausted())?;
     let base = crate::workspace::checked_add_bytes(
         header,
         crate::workspace::checked_mul_bytes(order_count, order_width)?,

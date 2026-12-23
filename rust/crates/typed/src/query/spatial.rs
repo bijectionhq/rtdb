@@ -77,11 +77,12 @@ pub type LeafOrder = (u64, Vec<u8>, Vec<u8>);
 
 impl<'a> SpatialProbe<'a> {
     pub fn new(def: &'a TableDef, query: &'a Query) -> Result<Self, String> {
-        let Shape::Spatial { index, area, .. } = &query.shape else { unreachable!() };
+        let Shape::Spatial { index, area, .. } = &query.shape else { return Err(super::OTHER_SHAPE.into()) };
         let index = def.index(index).ok_or("No spatial projection")?;
         let IndexKind::Spatial { column, .. } = &index.kind else { return Err("No spatial projection".into()) };
         let projection = projection(def, index, &[]).ok_or("No spatial projection")?;
         let prefixes = spatial_prefixes(&projection.partitions, query.predicate.row_filter())
+            .filter(|prefixes| prefixes.iter().all(|prefix| ordered_tuple_key(&[], prefix).is_some()))
             .ok_or("A spatial read must fix every partition field within the prefix bound")?;
         let shapes = def.column(column).is_some_and(|column| column.ty == ColumnType::Geometry);
         let area = area.prepare()?;
@@ -96,8 +97,9 @@ impl<'a> SpatialProbe<'a> {
 
     /// Covers the area for a section read: its envelope and its first ring.
     pub fn cover(&mut self) {
-        let Shape::Spatial { after, .. } = &self.query.shape else { unreachable!() };
-        self.reach = self.area.first_reach(after.as_ref().map(|after| after.position.score.0));
+        // `new` admits no other shape.
+        let after = if let Shape::Spatial { after, .. } = &self.query.shape { after.as_ref() } else { None };
+        self.reach = self.area.first_reach(after.map(|after| after.position.score.0));
         let mut every = self.area.leaves(None);
         if self.area.is_region() {
             self.full = every.clone();
@@ -107,13 +109,18 @@ impl<'a> SpatialProbe<'a> {
         self.leaves = if self.reach.is_some() { clip(self.area.leaves(self.reach), self.envelope) } else { every };
     }
 
+    #[allow(clippy::expect_used, reason = "`new` refuses a partition value that no ordered key holds.")]
+    fn partition_key(place: &[u8], prefix: &[Value]) -> Vec<u8> {
+        ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values")
+    }
+
     /// The current ring's posting ranges at `place`, and over a geometry column the cells reaching into each range.
     pub fn ranges<'p>(&'p self, place: &'p [u8]) -> impl Iterator<Item = KeyRange> + 'p {
         // Several ranges may seek the same ancestor or contain its first
         // leaf directly. Visit each physical key only once in this ring.
         let ranges = LeafRange::union(self.leaves.iter().flat_map(|leaves| self.reaching(*leaves)).collect());
         self.prefixes.iter().flat_map(move |prefix| {
-            let prefix = ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values");
+            let prefix = Self::partition_key(place, prefix);
             ranges.iter().map(|leaves| leaves.keys(&prefix)).collect::<Vec<_>>()
         })
     }
@@ -134,7 +141,7 @@ impl<'a> SpatialProbe<'a> {
     pub fn leaf_ranges<'p>(&'p self, place: &'p [u8], leaves: LeafRange) -> impl Iterator<Item = KeyRange> + 'p {
         let reaching = self.reaching(leaves);
         self.prefixes.iter().flat_map(move |prefix| {
-            let prefix = ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values");
+            let prefix = Self::partition_key(place, prefix);
             reaching.iter().map(|seek| {
                 let mut range = seek.keys(&prefix);
                 // Ancestor postings stand at this same logical floor. Skip
@@ -227,7 +234,7 @@ impl<'a> SpatialProbe<'a> {
     pub fn span<'p>(&'p self, place: &'p [u8]) -> impl Iterator<Item = KeyRange> + 'p {
         let envelope = self.envelope.map(|envelope| if self.shapes { envelope.from_face() } else { envelope });
         envelope.into_iter().flat_map(move |envelope| self.prefixes.iter().map(move |prefix| {
-            envelope.keys(&ordered_tuple_key(place, prefix).expect("spatial partitions have ordered values"))
+            envelope.keys(&Self::partition_key(place, prefix))
         }))
     }
 
@@ -382,7 +389,7 @@ fn score_geometry_value(area: &Area, full: &[LeafRange], value: &Value, lookahea
 /// the same physical key. Only the canonical posting may fetch the row.
 fn posting_meeting(entry: &SignedEntry, leaf: u64, leaves: &[LeafRange], prior: &[LeafRange]) -> ReadResult<Option<u64>> {
     let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
-    let body = entry.payload.len().checked_sub(8).map(|length| &entry.payload[..length]).ok_or_else(corrupt)?;
+    let (body, _) = entry.payload.split_last_chunk::<8>().ok_or_else(corrupt)?;
     let posted = Posted::decode(body).ok_or_else(corrupt)?;
     let point = [LeafRange { first: leaf, last: leaf }];
     let cover = match &posted {
@@ -564,12 +571,12 @@ fn ground_point(position: [f64; 2]) -> Geometry {
 /// the leaf shared by a tied lookahead and the edge of a searched ring.
 fn intersect(mut sought: &[LeafRange], mut near: &[LeafRange]) -> Vec<LeafRange> {
     let mut kept = Vec::new();
-    while let (Some(a), Some(b)) = (sought.first(), near.first()) {
+    while let (Some((a, sought_rest)), Some((b, near_rest))) = (sought.split_first(), near.split_first()) {
         let first = a.first.max(b.first);
         let last = a.last.min(b.last);
         if first <= last { kept.push(LeafRange { first, last }); }
-        if a.last <= b.last { sought = &sought[1..]; }
-        if b.last <= a.last { near = &near[1..]; }
+        if a.last <= b.last { sought = sought_rest; }
+        if b.last <= a.last { near = near_rest; }
     }
     kept
 }

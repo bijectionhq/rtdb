@@ -131,7 +131,7 @@ impl Query {
     }
 
     pub fn check_fuse(&self) -> std::result::Result<(), String> {
-        let Shape::Fuse { components, limit, after, .. } = &self.shape else { unreachable!() };
+        let Shape::Fuse { components, limit, after, .. } = &self.shape else { return Err(super::OTHER_SHAPE.into()) };
         if !(2..=MAX_FUSE_COMPONENTS).contains(&components.len()) {
             return Err("Fusion requires 2 to 32 components".into());
         }
@@ -150,7 +150,7 @@ impl Query {
             return Err("Fusion weights must be finite and nonnegative, with at least one positive weight".into());
         }
         if !self.staged.is_empty() || self.section_after.is_some()
-            || self.predicate != components[0].predicate
+            || Some(&self.predicate) != components.first().map(|component| &component.predicate)
         {
             return Err("Fusion selects and stages rows through its components".into());
         }
@@ -197,7 +197,7 @@ impl Query {
         answers: impl IntoIterator<Item = &'a Answer<(Row, R)>>,
         max_page_bytes: Option<u64>, nullable: impl Fn(&TableName, &str) -> bool, budget: &mut impl Admission,
     ) -> Result<Answer<(Row, R)>> {
-        let Shape::Fuse { components, limit, after } = &self.shape else { unreachable!() };
+        let Shape::Fuse { components, limit, after } = &self.shape else { return Err(super::other_shape()) };
         let ceilings = Self::fuse_ceilings(components, column)?;
         let within_ceilings = |table: &TableName, row: &Row| ceilings.iter()
             .filter(|(bounded, ..)| *bounded == table)
@@ -250,8 +250,8 @@ impl Query {
                     }
                 };
                 if component.weight.0 > 0.0 {
-                    let rank = u32::try_from(position + 1).expect("a component window is bounded by 128");
-                    ranks[index] = Some(rank);
+                    let rank = u32::try_from(position + 1).map_err(|_| invalid())?;
+                    *ranks.get_mut(index).ok_or_else(invalid)? = Some(rank);
                 }
             }
         }
@@ -281,7 +281,7 @@ impl Query {
             None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid),
         }.with_max_page_bytes(max_page_bytes);
         for ((table, ..), (row, extra), score, ranks) in candidates {
-            window.add_fused(table, row, (table, extra, ranks), score, &projects[table],
+            window.add_fused(table, row, (table, extra, ranks), score, projects.get(table).ok_or_else(invalid)?,
                 |name| nullable(table, name), budget)?;
         }
         let mut final_footprint: ReadFootprint = (&self.predicate).into();

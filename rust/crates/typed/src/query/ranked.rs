@@ -163,7 +163,7 @@ impl RankedPosition {
         let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.typed-ranked.position\0");
         writer.update(&generation);
         writer.update(&ranking);
-        bincode::serialize_into(&mut writer, self).expect("a ranked position has a fixed serialization");
+        writer.value(self);
         writer.finalize()
     }
 
@@ -559,8 +559,9 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         let position = self.position(table, row, score, version);
         self.best.push(Scored { bytes, page_bytes, order: self.order, position, row: copy() });
         self.kept_page_bytes += u128::from(page_bytes);
-        while self.best.len() > self.limit || capacity.is_some_and(|cap| self.kept_page_bytes > u128::from(cap)) {
-            let evicted = self.best.pop().expect("a nonempty page exceeds the limit");
+        while (self.best.len() > self.limit || capacity.is_some_and(|cap| self.kept_page_bytes > u128::from(cap)))
+            && let Some(evicted) = self.best.pop()
+        {
             self.kept_page_bytes -= u128::from(evicted.page_bytes);
             let pos = evicted.position;
             drop(evicted.row);
@@ -604,8 +605,9 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     /// reaches rejects positions at or past the prior exclusion. Each
     /// subsequent pop is earlier still, so no second minimum is needed.
     fn exclude(&mut self, position: RankedPosition, budget: &mut impl Admission) {
-        while self.best.peek().is_some_and(|worst| self.order.compare_positions(&worst.position, &position).is_gt()) {
-            let popped = self.best.pop().expect("peeked hit");
+        while self.best.peek().is_some_and(|worst| self.order.compare_positions(&worst.position, &position).is_gt())
+            && let Some(popped) = self.best.pop()
+        {
             self.kept_page_bytes -= u128::from(popped.page_bytes);
             let bytes = popped.bytes;
             drop(popped);
@@ -649,7 +651,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     pub(super) fn certifies_recall(&self, omitted_bound: f64, recall: f64) -> bool {
         let required = self.required_hits(recall);
         if required == 0 || self.best.len() < required { return false; }
-        let worst = self.best.peek().expect("a positive number of retained hits");
+        let Some(worst) = self.best.peek() else { return false };
         if worst.position.score.0 < omitted_bound { return true; }
         self.best.len() > required
             && self.best.iter().filter(|hit| hit.position.score.0 < omitted_bound).take(required).count() == required
@@ -687,7 +689,7 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
         let mut has_more = self.excluded.as_ref().is_some_and(within);
         // An exclusive cursor cannot split equal full keys. Check through the
         // first exclusion before side charges can move the boundary left.
-        if best.windows(2).any(|pair| pair[0] == pair[1])
+        if best.iter().zip(best.iter().skip(1)).any(|(hit, next)| hit == next)
             || best.last().zip(self.excluded.as_ref()).is_some_and(|(last, next)| {
                 order.compare_positions(&last.position, next).is_eq()
             })

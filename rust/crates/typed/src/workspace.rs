@@ -22,7 +22,7 @@ use meter::{Charge, Meter};
 /// The state one request's operators may hold together.
 pub const OPERATOR_STATE_BYTES: u64 = 64 << 20;
 
-fn exhausted() -> Anomaly {
+pub(crate) fn exhausted() -> Anomaly {
     let kind = Kind::Busy(BusyKind::ResourceExhausted);
     Anomaly::from_code(kind.code(), "The operators of this request exceed its state budget")
 }

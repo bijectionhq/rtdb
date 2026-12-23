@@ -649,7 +649,7 @@ impl RecordedAnswer {
         let mut probe = SpatialProbe::new(def, &self.query).map_err(|_| AnswerReadToken::invalid())?;
         let additions = admitted_staged_rows(&self.query.staged, time, access, visibility);
         let mut state = Workspace::unlimited();
-        let mut window = self.query.spatial_replay_window(self.witness.cut().basis);
+        let mut window = self.query.spatial_replay_window(self.witness.cut().basis)?;
         if !probe.is_region() {
             for (row, _) in rows_with_staged(&self.query, rows.map(|row| (row, &())), additions, &()) {
                 if let Some(rank) = probe.competitive_score(row, &window)? { window.add(row, &(), rank, &mut state)?; }

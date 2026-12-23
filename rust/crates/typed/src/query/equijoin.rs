@@ -13,7 +13,7 @@ use crate::{
     model::{MAX_DECIMAL_PRECISION, Value},
     planning::{JoinMatches, JoinStrategy, Run, run_workspace},
     read::Admission,
-    workspace::{checked_add_bytes, checked_fields_bytes, with_scratch},
+    workspace::{checked_add_bytes, checked_fields_bytes, exhausted, with_scratch},
 };
 use rtdb_value::{error::{Anomaly, Result}, exact_sum::LinearSum};
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}, ops::Range};
@@ -494,20 +494,20 @@ impl JoinReduction {
             let index = JoinMatches::new(left_keys, right_keys, scratch_bytes);
             let mut enumerated = 0;
             if let Some(on_pred) = self.on_predicate.as_ref() {
-                for ordinal in 0..left_keys.len() {
+                for (ordinal, &left_row) in left_rows.iter().enumerate() {
                     let run = index.run(ordinal);
                     let mut matched_any = false;
                     for nth in 0..run.len() {
                         let Some(right_ord) = run.get(nth) else { break };
                         enumerated += 1;
-                        if eval_on_pair(on_pred, left_rows[ordinal], &right_rows[right_ord])? {
+                        let right_row = entry(right_rows, right_ord)?;
+                        if eval_on_pair(on_pred, left_row, right_row)? {
                             matched_any = true;
                             match self.mode {
                                 Mode::Inner | Mode::Left => {
                                     if !fold_pair(
                                         &self.by, &self.measures, self.matching.as_ref(), &self.empty,
-                                        &mut self.groups, self.limit, left_rows[ordinal],
-                                        Some(&right_rows[right_ord]), budget,
+                                        &mut self.groups, self.limit, left_row, Some(right_row), budget,
                                     )? {
                                         return Ok(Fold::OverBound);
                                     }
@@ -515,7 +515,7 @@ impl JoinReduction {
                                 Mode::Semi => {
                                     if !fold_pair(
                                         &self.by, &self.measures, self.matching.as_ref(), &self.empty,
-                                        &mut self.groups, self.limit, left_rows[ordinal], None, budget,
+                                        &mut self.groups, self.limit, left_row, None, budget,
                                     )? {
                                         return Ok(Fold::OverBound);
                                     }
@@ -529,7 +529,7 @@ impl JoinReduction {
                         enumerated += 1;
                         if !fold_pair(
                             &self.by, &self.measures, self.matching.as_ref(), &self.empty,
-                            &mut self.groups, self.limit, left_rows[ordinal], None, budget,
+                            &mut self.groups, self.limit, left_row, None, budget,
                         )? {
                             return Ok(Fold::OverBound);
                         }
@@ -538,7 +538,8 @@ impl JoinReduction {
             } else {
                 for pair in pairs(self.mode, &index, left_keys.len()) {
                     enumerated += 1;
-                    if !self.pair(left_rows[pair.left], pair.right.map(|ordinal| &right_rows[ordinal]), budget)? {
+                    let right_row = pair.right.map(|ordinal| entry(right_rows, ordinal)).transpose()?;
+                    if !self.pair(entry(left_rows, pair.left)?, right_row, budget)? {
                         return Ok(Fold::OverBound);
                     }
                 }
@@ -602,8 +603,8 @@ impl JoinReduction {
         }
         let mut folded = 0usize;
         let existence = matches!(self.mode, Mode::Semi | Mode::Anti);
-        for (slot, &row) in left.iter().enumerate() {
-            if !(existence && matched[slot]) {
+        for (&row, matched) in left.iter().zip(matched) {
+            if !(existence && *matched) {
                 for partner in partners {
                     folded += 1;
                     let ok = match self.on_predicate.as_ref() {
@@ -611,7 +612,7 @@ impl JoinReduction {
                         None => true,
                     };
                     if ok {
-                        matched[slot] = true;
+                        *matched = true;
                         match self.mode {
                             Mode::Inner | Mode::Left => {
                                 if !fold_pair(
@@ -635,7 +636,7 @@ impl JoinReduction {
                     }
                 }
             }
-            if ended && !matched[slot] && matches!(self.mode, Mode::Left | Mode::Anti) {
+            if ended && !*matched && matches!(self.mode, Mode::Left | Mode::Anti) {
                 folded += 1;
                 if !fold_pair(
                     &self.by, &self.measures, self.matching.as_ref(), &self.empty,
@@ -779,11 +780,11 @@ impl MaterializedRight {
                 }
             };
             let slot_key = u64::try_from(size_of::<Option<JoinKey>>())
-                .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err());
+                .map_err(|_| exhausted());
             let slot_row = u64::try_from(size_of::<JoinedRow>())
-                .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err());
+                .map_err(|_| exhausted());
             let key_bytes = u64::try_from(key.as_ref().map_or(0, JoinKey::held_bytes))
-                .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err());
+                .map_err(|_| exhausted());
             let entry_bytes = slot_key
                 .and_then(|a| slot_row.and_then(|b| checked_add_bytes(a, b)))
                 .and_then(|a| key_bytes.and_then(|b| checked_add_bytes(a, b)))
@@ -849,7 +850,7 @@ impl MaterializedRight {
         let mut kept = Vec::with_capacity(rows.len());
         let mut bytes = 0u64;
         let slot_row = u64::try_from(size_of::<JoinedRow>())
-            .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+            .map_err(|_| exhausted())?;
         for row in rows {
             let entry_bytes = match checked_fields_bytes(&row).and_then(|fields| checked_add_bytes(slot_row, fields)) {
                 Ok(entry) => entry,
@@ -919,10 +920,11 @@ impl MaterializedRight {
     pub fn range_for(&self, key: &JoinKey) -> Range<usize> {
         let probe = Some(key);
         let start = self.keys.partition_point(|slot| slot.as_ref() < probe);
-        let end = start + self.keys[start..].partition_point(|slot| slot.as_ref() <= probe);
+        let end = self.keys.partition_point(|slot| slot.as_ref() <= probe);
         start..end
     }
 
+    #[allow(clippy::indexing_slicing, reason = "Every row has one key slot, so a range of the keys is a range of the rows.")]
     pub fn run_for(&self, key: &JoinKey) -> &[JoinedRow] {
         &self.rows[self.range_for(key)]
     }
@@ -997,11 +999,11 @@ impl MaterializedRight {
             replayed: 0,
         };
         let mut pairs = Vec::with_capacity(limit);
-        for ordinal in from.left..left_rows.len() {
+        for (ordinal, left_row) in left_rows.iter().enumerate().skip(from.left) {
             let range = if self.unkeyed {
                 0..self.rows.len()
             } else {
-                match &left_keys[ordinal] {
+                match left_keys.get(ordinal).and_then(Option::as_ref) {
                     Some(key) => self.range_for(key),
                     None => 0..0,
                 }
@@ -1009,9 +1011,9 @@ impl MaterializedRight {
             let skip = if ordinal == from.left { from.emitted } else { 0 };
             if matches!(mode, Mode::Semi | Mode::Anti) {
                 let mut any_match = false;
-                for slot in range {
+                for right_row in self.rows.iter().take(range.end).skip(range.start) {
                     let matched = match on_predicate {
-                        Some(predicate) => eval_on_pair(predicate, &left_rows[ordinal], &self.rows[slot])?,
+                        Some(predicate) => eval_on_pair(predicate, left_row, right_row)?,
                         None => true,
                     };
                     if matched {
@@ -1032,9 +1034,9 @@ impl MaterializedRight {
                 }
             } else {
                 let mut matched_slots: Vec<usize> = Vec::new();
-                for slot in range {
+                for (slot, right_row) in self.rows.iter().enumerate().take(range.end).skip(range.start) {
                     let matched = match on_predicate {
-                        Some(predicate) => eval_on_pair(predicate, &left_rows[ordinal], &self.rows[slot])?,
+                        Some(predicate) => eval_on_pair(predicate, left_row, right_row)?,
                         None => true,
                     };
                     if matched {
@@ -1073,7 +1075,7 @@ impl MaterializedRight {
             let slice = if self.unkeyed {
                 &self.rows[..]
             } else {
-                match &left_keys[idx] {
+                match left_keys.get(idx).and_then(Option::as_ref) {
                     Some(key) => self.run_for(key),
                     None => &[],
                 }
@@ -1101,15 +1103,15 @@ impl MaterializedRight {
                 }
                 continue;
             }
-            if slice.is_empty() {
+            let Some(first) = slice.first() else {
                 match reduction.run(&[row], &[], 0, true, budget)? {
                     Fold::Folded(pairs) => total += pairs,
                     Fold::OverBound => return Ok(Fold::OverBound),
                 }
                 continue;
-            }
+            };
             if existence {
-                match reduction.run(&[row], &slice[..1], 0, true, budget)? {
+                match reduction.run(&[row], std::slice::from_ref(first), 0, true, budget)? {
                     Fold::Folded(pairs) => total += pairs,
                     Fold::OverBound => return Ok(Fold::OverBound),
                 }
@@ -1135,6 +1137,11 @@ impl MaterializedRight {
 }
 
 
+/// The entry at a position that a match or a page of the same window gave.
+pub(super) fn entry<T>(window: &[T], at: usize) -> Result<&T> {
+    window.get(at).ok_or_else(|| Anomaly::from_code(INVALID_PREDICATE, "Invalid equality join window"))
+}
+
 impl JoinKey {
     fn cmp_prefix(&self, other: &Self, width: usize) -> Ordering {
         self.0.iter().zip(&other.0).take(width)
@@ -1148,9 +1155,10 @@ pub fn composite_group(probes: &[&JoinKey], width: usize, points: bool) -> Resul
     if width == 0 || probes.iter().any(|k| k.0.len() < width) || !probes.is_sorted() {
         return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composite probe order"));
     }
+    let Some(first) = probes.first() else { return Ok(0) };
     Ok(probes.iter().take_while(|key| {
-        !key.0[..width].iter().any(Value::is_null)
-            && (points || key.cmp_prefix(probes[0], width - 1).is_eq())
+        !key.0.iter().take(width).any(Value::is_null)
+            && (points || key.cmp_prefix(first, width - 1).is_eq())
     }).count())
 }
 

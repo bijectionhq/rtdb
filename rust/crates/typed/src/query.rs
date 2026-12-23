@@ -49,6 +49,11 @@ pub use vector::{VectorCandidate, VectorCandidates, VectorRanking, VectorStatist
 
 use ranked::RankOrder;
 
+/// What a function that serves one shape says of a query of another. Its caller matched the shape before.
+const OTHER_SHAPE: &str = "The query does not have the shape that this read serves";
+
+fn other_shape() -> error::Anomaly { error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, OTHER_SHAPE) }
+
 use super::{
     filter::{Keyset, OrderKey, Predicate, ValidSelect, check_order},
     model::{ColumnType, F32, F64, IndexKind, MAX_ANSWER_ROWS, Row, TableDef, TableName, Value},
@@ -593,7 +598,9 @@ impl Query {
                 project(projection)?;
                 checked_within(within.map(|d| d.0))?;
                 index(name, &|kind| matches!(kind, IndexKind::Vector { .. }))?;
-                let IndexKind::Vector { column, .. } = &def.index(name).expect("the index was found").kind else { unreachable!() };
+                let Some(IndexKind::Vector { column, .. }) = def.index(name).map(|index| &index.kind) else {
+                    return Err(OTHER_SHAPE.into());
+                };
                 check_probe(vector.iter().map(|component| component.0))?;
                 if let Some(Nearness::Approximate { recall }) = near && !(recall.0 > 0.0 && recall.0 <= 1.0) {
                     return Err("A vector recall target must lie in (0, 1]".into());
@@ -617,42 +624,43 @@ impl Query {
         }
     }
 
-    pub(crate) fn spatial_ranking(&self, cut: TimedCut, limit: u32, admission: ([u8; 32], [u8; 32])) -> [u8; 32] {
-        let Shape::Spatial { index, area, project, .. } = &self.shape else { unreachable!() };
-        self.ranked_digest(cut, project, limit, (2u8, index, area, admission))
+    pub(crate) fn spatial_ranking(
+        &self, cut: TimedCut, limit: u32, admission: ([u8; 32], [u8; 32]),
+    ) -> rtdb_value::error::Result<[u8; 32]> {
+        let Shape::Spatial { index, area, project, .. } = &self.shape else { return Err(other_shape()) };
+        Ok(self.ranked_digest(cut, project, limit, (2u8, index, area, admission)))
     }
 
     pub fn spatial_window<R: Clone>(
         &self, cut: TimedCut, generation: [u8; 32], admission: ([u8; 32], [u8; 32]),
     ) -> rtdb_value::error::Result<RankedWindow<'_, R>> {
-        let Shape::Spatial { project, limit, after, .. } = &self.shape else { unreachable!() };
-        let ranking = self.spatial_ranking(cut, *limit, admission);
+        let Shape::Spatial { project, limit, after, .. } = &self.shape else { return Err(other_shape()) };
+        let ranking = self.spatial_ranking(cut, *limit, admission)?;
         RankedWindow::new(RankOrder::Spatial, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 
-    pub(crate) fn spatial_replay_window(&self, cut: Cut) -> RankedWindow<'_, ()> {
-        let Shape::Spatial { project, limit, after, .. } = &self.shape else { unreachable!() };
-        RankedWindow::replay(RankOrder::Spatial, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid)
+    pub(crate) fn spatial_replay_window(&self, cut: Cut) -> rtdb_value::error::Result<RankedWindow<'_, ()>> {
+        let Shape::Spatial { project, limit, after, .. } = &self.shape else { return Err(other_shape()) };
+        Ok(RankedWindow::replay(RankOrder::Spatial, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid))
     }
 
     pub fn text_window<R: Clone>(
         &self, cut: TimedCut, generation: [u8; 32], candidates: [u8; 32],
     ) -> rtdb_value::error::Result<RankedWindow<'_, R>> {
-        let Shape::Text { index, query, project, limit, after } = &self.shape else { unreachable!() };
+        let Shape::Text { index, query, project, limit, after } = &self.shape else { return Err(other_shape()) };
         let ranking = self.ranked_digest(cut, project, *limit, (0u8, index, query, candidates));
         RankedWindow::new(RankOrder::Descending, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 
-    pub(crate) fn text_replay_window<R: Clone>(&self, cut: Cut) -> RankedWindow<'_, R> {
-        let Shape::Text { project, limit, after, .. } = &self.shape else { unreachable!() };
-        RankedWindow::replay(RankOrder::Descending, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid)
+    pub(crate) fn text_replay_window<R: Clone>(&self, cut: Cut) -> rtdb_value::error::Result<RankedWindow<'_, R>> {
+        let Shape::Text { project, limit, after, .. } = &self.shape else { return Err(other_shape()) };
+        Ok(RankedWindow::replay(RankOrder::Descending, cut, after.as_ref(), project, *limit, (&self.predicate).into(), self.predicate.valid))
     }
 
     fn ranked_digest(&self, cut: TimedCut, project: &Projection, limit: u32, probe: impl Serialize) -> [u8; 32] {
         // The probe can include every staged overlay of a fusion.
         let mut writer = crate::Sha256Writer::with_prefix(b"rtdb/ranked-cursor/v1\0");
-        bincode::serialize_into(&mut writer, &(cut.basis, cut.system_time.0, &self.predicate, &self.staged, project, limit, probe))
-            .expect("a typed query has a fixed serialization");
+        writer.value(&(cut.basis, cut.system_time.0, &self.predicate, &self.staged, project, limit, probe));
         writer.finalize()
     }
 
@@ -671,7 +679,7 @@ impl Query {
     fn vector_rank_in<'q, R: Clone>(
         &'q self, def: &'q TableDef, cut: TimedCut, generation: Option<[u8; 32]>,
     ) -> rtdb_value::error::Result<(VectorCandidates<'q>, VectorRanking<'q, R>)> {
-        let Shape::Vector { index, vector, near, project, limit, after, within } = &self.shape else { unreachable!() };
+        let Shape::Vector { index, vector, near, project, limit, after, within } = &self.shape else { return Err(other_shape()) };
         let Some(IndexKind::Vector { column, filter_fields, recall, .. }) = def.index(index).map(|index| &index.kind) else {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::INVALID_PREDICATE, "The vector query has no declared index"));
         };
@@ -744,7 +752,7 @@ impl<'a> AggregateFold<'a> {
     /// Folds the live count of one admitted prefix whose aggregate inputs are constant.
     pub fn push_repeated(&mut self, fields: &BTreeMap<String, Value>, count: LiveRows, budget: &mut impl Admission) -> error::Result<()> {
         let key = self.keys.iter().map(|column| fields.get(column).unwrap_or(&NULL));
-        let group = admit_group(&mut self.groups, key, &self.empty, usize::MAX, budget)?.expect("an unbounded group count");
+        let group = admit_group(&mut self.groups, key, &self.empty, usize::MAX, budget)?.ok_or_else(crate::workspace::exhausted)?;
         Self::push_measures(self.measures, group, fields, count, budget)
     }
 
@@ -766,27 +774,16 @@ impl<'a> AggregateFold<'a> {
     /// the same measure state as [`Self::push_repeated`], so batch boundaries
     /// and fragments cannot change an answer or its refusal.
     pub(crate) fn push_section(&mut self, rows: &[(&BTreeMap<String, Value>, LiveRows)], budget: &mut impl Admission) -> error::Result<()> {
-        let mut start = 0;
-        while start < rows.len() {
-            let first = rows[start].0;
-            let mut end = start + 1;
-            while end < rows.len()
-                && self.keys.iter().all(|key| {
-                    tuple_expr::compare_values(
-                        first.get(key).unwrap_or(&NULL),
-                        rows[end].0.get(key).unwrap_or(&NULL),
-                    )
-                    .is_eq()
-                })
-            {
-                end += 1;
-            }
+        let keys = self.keys;
+        for run in rows.chunk_by(|(fields, _), (next, _)| keys.iter().all(|key| {
+            tuple_expr::compare_values(fields.get(key).unwrap_or(&NULL), next.get(key).unwrap_or(&NULL)).is_eq()
+        })) {
+            let [(first, _), ..] = run else { continue };
             let key = self.keys.iter().map(|name| first.get(name).unwrap_or(&NULL));
-            let group = admit_group(&mut self.groups, key, &self.empty, usize::MAX, budget)?.expect("an unbounded group count");
-            for (fields, count) in &rows[start..end] {
+            let group = admit_group(&mut self.groups, key, &self.empty, usize::MAX, budget)?.ok_or_else(crate::workspace::exhausted)?;
+            for (fields, count) in run {
                 Self::push_measures(self.measures, group, fields, *count, budget)?;
             }
-            start = end;
         }
         Ok(())
     }

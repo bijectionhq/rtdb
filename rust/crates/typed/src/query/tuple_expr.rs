@@ -624,11 +624,11 @@ fn eval_apply<'v, C>(
 ) -> Result<Value, ScalarError> {
     match op {
         ScalarOp::Eq | ScalarOp::Ne | ScalarOp::Lt | ScalarOp::Le | ScalarOp::Gt | ScalarOp::Ge => {
-            if args.len() != 2 {
+            let [left, right] = args else {
                 return Err(ScalarError::Invalid(format!("Comparison {op:?} expects 2 operands")));
-            }
-            let left = args[0].eval(read)?;
-            let right = args[1].eval(read)?;
+            };
+            let left = left.eval(read)?;
+            let right = right.eval(read)?;
             let compare = match op {
                 ScalarOp::Eq => Compare::Eq,
                 ScalarOp::Ne => Compare::Ne,
@@ -636,7 +636,7 @@ fn eval_apply<'v, C>(
                 ScalarOp::Le => Compare::Le,
                 ScalarOp::Gt => Compare::Gt,
                 ScalarOp::Ge => Compare::Ge,
-                _ => unreachable!(),
+                _ => return Err(ScalarError::Invalid(format!("{op:?} is not a comparison"))),
             };
             Ok(from_truth(compare_truth(compare, &left, &right)?))
         }
@@ -760,6 +760,8 @@ fn decimal_checked(unscaled: i128, scale: u8) -> Result<Value, ScalarError> {
     Ok(Value::Decimal { scale: norm_scale, unscaled: norm_unscaled })
 }
 
+fn not_arithmetic(op: ScalarOp) -> ScalarError { ScalarError::Invalid(format!("{op:?} is not arithmetic")) }
+
 fn eval_arithmetic(op: ScalarOp, a: Value, b: Value) -> Result<Value, ScalarError> {
     if matches!(a, Value::Decimal { .. }) || matches!(b, Value::Decimal { .. }) {
         let Some((x_n, x_s)) = exact_of(&a) else {
@@ -795,7 +797,7 @@ fn eval_arithmetic(op: ScalarOp, a: Value, b: Value) -> Result<Value, ScalarErro
                     let combined = match op {
                         ScalarOp::Add => left.checked_add(right)?,
                         ScalarOp::Subtract => left.checked_sub(right)?,
-                        _ => unreachable!(),
+                        _ => return None,
                     };
                     Some((combined, scale))
                 };
@@ -812,7 +814,7 @@ fn eval_arithmetic(op: ScalarOp, a: Value, b: Value) -> Result<Value, ScalarErro
                 decimal_checked(combined, scale)
             }
             ScalarOp::Divide => Err(ScalarError::Invalid("Decimal division is unsupported".into())),
-            _ => unreachable!(),
+            _ => Err(not_arithmetic(op)),
         };
     }
     match (a, b) {
@@ -830,7 +832,7 @@ fn eval_arithmetic(op: ScalarOp, a: Value, b: Value) -> Result<Value, ScalarErro
                 .map(Value::Int64)
                 .ok_or_else(|| ScalarError::OutOfRange("An Int64 multiply leaves 64 bits".into())),
             ScalarOp::Divide => int64_quotient(x, y),
-            _ => unreachable!(),
+            _ => Err(not_arithmetic(op)),
         },
         (Value::Float64(F64(x)), Value::Float64(F64(y))) => {
             let result = match op {
@@ -838,7 +840,7 @@ fn eval_arithmetic(op: ScalarOp, a: Value, b: Value) -> Result<Value, ScalarErro
                 ScalarOp::Subtract => x - y,
                 ScalarOp::Multiply => x * y,
                 ScalarOp::Divide => x / y,
-                _ => unreachable!(),
+                _ => return Err(not_arithmetic(op)),
             };
             Ok(if result.is_finite() { Value::Float64(F64(result)) } else { Value::Null })
         }

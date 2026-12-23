@@ -194,7 +194,7 @@ impl<C> WindowSpec<C> {
 
     fn tie_break_order(&self) -> Vec<usize> {
         let mut indices: Vec<usize> = (0..self.output_names.len()).collect();
-        indices.sort_by(|&a, &b| self.output_names[a].cmp(&self.output_names[b]));
+        indices.sort_by_key(|&at| self.output_names.get(at));
         indices
     }
 }
@@ -431,6 +431,7 @@ impl WindowedRows {
         self.retained_bytes
     }
 
+    #[allow(clippy::indexing_slicing, reason = "`page` checked the width of the cursor, and every entry has the width of the order.")]
     fn compare_entry_to_cursor(&self, entry: &WindowEntry, cursor: &WindowCursor) -> Ordering {
         compare_window_keys(&entry.partition_key, &cursor.partition_key)
             .then_with(|| {
@@ -475,12 +476,10 @@ impl WindowedRows {
                 idx + 1
             },
         };
-        if start >= self.entries.len() {
-            return Ok(WindowSlice { entries: &[], resume: None });
-        }
-        let end = self.entries.len().min(start.saturating_add(size));
-        let resume = (end < self.entries.len()).then(|| self.entries[end - 1].cursor());
-        Ok(WindowSlice { entries: &self.entries[start..end], resume })
+        let left = self.entries.get(start..).unwrap_or_default();
+        let entries = left.get(..size).unwrap_or(left);
+        let resume = if entries.len() < left.len() { entries.last().map(WindowEntry::cursor) } else { None };
+        Ok(WindowSlice { entries, resume })
     }
 }
 
@@ -603,7 +602,8 @@ impl<C> PartitionWindow<C> {
         let mut slots: Vec<Option<Value>> = row_values.into_iter().map(Some).collect();
         let mut tie_row = Vec::with_capacity(self.tie_break_order.len());
         for &idx in &self.tie_break_order {
-            tie_row.push(slots[idx].take().unwrap_or(Value::Null));
+            tie_row.push(slots.get_mut(idx).and_then(Option::take)
+                .ok_or_else(|| invalid("Window input row does not match declared column width"))?);
         }
         let partition_key = PartitionKey(partition_values);
         let rank_key = RankKey { order: order_values, tie_row };
@@ -989,6 +989,7 @@ impl<C> PartitionWindow<C> {
     }
 }
 
+#[allow(clippy::indexing_slicing, reason = "The order is a permutation of the columns, and `width` is their count.")]
 fn unpermute_row(tie_row: Vec<Value>, tie_break_order: &[usize], width: usize) -> Vec<Value> {
     let mut row = vec![Value::Null; width];
     for (&out_idx, value) in tie_break_order.iter().zip(tie_row) {

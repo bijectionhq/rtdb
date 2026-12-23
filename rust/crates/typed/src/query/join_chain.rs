@@ -10,7 +10,7 @@
 //! key from yields the same multiset of tuples, under every mode. The order therefore changes work and never a group.
 use super::{
     NULL,
-    equijoin::{JoinKey, JoinedRow, KeyEquality, MAX_JOIN_KEYS, Mode, SIDE_LIMIT, key_of},
+    equijoin::{JoinKey, JoinedRow, KeyEquality, MAX_JOIN_KEYS, Mode, SIDE_LIMIT, entry, key_of},
     tuple_expr::{ScalarError, ScalarExpr},
     tuple_predicate::TuplePredicate,
 };
@@ -18,7 +18,7 @@ use crate::{
     errors::INVALID_PREDICATE,
     model::Value,
     read::Admission,
-    workspace::{checked_add_bytes, checked_fields_bytes, fields_bytes},
+    workspace::{checked_add_bytes, checked_fields_bytes, exhausted, fields_bytes},
 };
 use rtdb_value::error::{Anomaly, Result};
 
@@ -91,7 +91,8 @@ pub fn order_dag_with_barriers(relationships: &[DagRelationship], barriers: &[Ve
         for &from in &relationship.parents {
             let emitted = match from.checked_sub(1) {
                 None => true,
-                Some(parent) => parent < at && matches!(relationships[parent].mode, Mode::Inner | Mode::Left),
+                Some(parent) => relationships.iter().take(at).nth(parent)
+                    .is_some_and(|parent| matches!(parent.mode, Mode::Inner | Mode::Left)),
             };
             if !emitted {
                 return Err(invalid("A relationship joins from an earlier relation that emits its rows"));
@@ -107,10 +108,12 @@ pub fn order_dag_with_barriers(relationships: &[DagRelationship], barriers: &[Ve
     }
     let mut order: Vec<usize> = Vec::with_capacity(relationships.len());
     while order.len() < relationships.len() {
-        let next = (0..relationships.len())
-            .filter(|at| !order.contains(at))
-            .filter(|&at| {
-                let parents_ready = relationships[at]
+        let next = relationships
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| !order.contains(at))
+            .filter(|&(at, relationship)| {
+                let parents_ready = relationship
                     .parents
                     .iter()
                     .all(|&from| from.checked_sub(1).is_none_or(|parent| order.contains(&parent)));
@@ -119,8 +122,10 @@ pub fn order_dag_with_barriers(relationships: &[DagRelationship], barriers: &[Ve
                     .is_none_or(|required| required.iter().all(|earlier| order.contains(earlier)));
                 parents_ready && barriers_ready
             })
-            .min_by_key(|&at| (widening(relationships[at].mode, relationships[at].unique), at))
-            .expect("every relationship reads earlier relations");
+            .map(|(at, relationship)| (widening(relationship.mode, relationship.unique), at))
+            .min()
+            .map(|(_, at)| at)
+            .ok_or_else(|| invalid("A relationship joins from an earlier relation that emits its rows"))?;
         order.push(next);
     }
     Ok(order)
@@ -213,7 +218,7 @@ pub fn stages_for_steps(
     let min_stage = run
         .iter()
         .enumerate()
-        .filter_map(|(pos, &step)| steps[step].fallible_eval.then_some(pos + 1))
+        .filter_map(|(pos, &step)| steps.get(step).is_some_and(|step| step.fallible_eval).then_some(pos + 1))
         .max()
         .unwrap_or(0);
 
@@ -226,7 +231,7 @@ pub fn stages_for_steps(
             if !steps.get(at).is_some_and(|step| matches!(step.mode, Mode::Inner | Mode::Left)) {
                 return Err(invalid("A tuple predicate names a relation that emits its rows"));
             }
-            let pos = step_pos[at]
+            let pos = step_pos.get(at).copied().flatten()
                 .ok_or_else(|| invalid("A tuple predicate names a relation the join runs"))?;
             ready = ready.max(pos + 1);
         }
@@ -234,7 +239,7 @@ pub fn stages_for_steps(
             pin_to_final = true;
         }
         let stage = if pin_to_final { final_stage } else { ready.max(min_stage) };
-        stages[stage].push(conjunct);
+        stages.get_mut(stage).ok_or_else(|| invalid("A tuple predicate names a relation the join runs"))?.push(conjunct);
     }
     Ok(stages.into_iter().map(TuplePredicate::All).collect())
 }
@@ -266,10 +271,10 @@ impl Tuples {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composed join window"));
         }
         let slot_size = u64::try_from(size_of::<JoinedRow>())
-            .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+            .map_err(|_| exhausted())?;
         let held = rows.iter().try_fold(0u64, |bytes, row| {
             let qualified = u64::try_from(qualified_bytes(0, row))
-                .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+                .map_err(|_| exhausted())?;
             checked_add_bytes(checked_add_bytes(bytes, slot_size)?, qualified)
         })?;
         budget.charge(held)?;
@@ -336,7 +341,7 @@ impl Tuples {
         let keys = || self.rows.iter().map(|row| row.get(&name).filter(|value| !value.is_null()));
         let bytes = keys().try_fold(0u64, |bytes, key| {
             let one = u64::try_from(key.map_or(size_of::<Option<Value>>(), Value::held_bytes))
-                .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+                .map_err(|_| exhausted())?;
             checked_add_bytes(bytes, one)
         })?;
         let next_held = checked_add_bytes(self.held, bytes)?;
@@ -362,7 +367,7 @@ impl Tuples {
             mapped.push(expr.clone().map(&|named: TupleColumn| column(named.relation, &named.field)));
         }
         let none_slot_bytes = u64::try_from(size_of::<Option<JoinKey>>())
-            .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+            .map_err(|_| exhausted())?;
         let mut keys = Vec::with_capacity(self.rows.len());
         let mut bytes = 0u64;
         for (row, &mask) in self.rows.iter().zip(&self.present) {
@@ -406,7 +411,7 @@ impl Tuples {
                 Ok(slot) => slot,
                 Err(_) => {
                     budget.release(bytes);
-                    return Err(checked_add_bytes(u64::MAX, 1).unwrap_err());
+                    return Err(exhausted());
                 }
             };
             let next_bytes = match checked_add_bytes(bytes, slot_bytes) {
@@ -442,12 +447,12 @@ impl Tuples {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composed join window"));
         }
         let slot_size = u64::try_from(size_of::<JoinedRow>())
-            .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+            .map_err(|_| exhausted())?;
         let bytes = pairs.iter().try_fold(0u64, |bytes, (left, right)| {
-            let left_bytes = checked_fields_bytes(&self.rows[*left])?;
+            let left_bytes = checked_fields_bytes(entry(&self.rows, *left)?)?;
             let right_bytes = match right.as_ref() {
                 Some(row) => u64::try_from(qualified_bytes(relation, row))
-                    .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?,
+                    .map_err(|_| exhausted())?,
                 None => 0,
             };
             checked_add_bytes(checked_add_bytes(checked_add_bytes(bytes, slot_size)?, left_bytes)?, right_bytes)
@@ -456,11 +461,11 @@ impl Tuples {
         let mut rows = Vec::with_capacity(pairs.len());
         let mut present = Vec::with_capacity(pairs.len());
         for (left, right) in pairs {
-            let mut mask = self.present[left];
+            let mut mask = *entry(&self.present, left)?;
             if right.is_some() && relation < 8 {
                 mask |= 1u8 << relation;
             }
-            let mut tuple = self.rows[left].clone();
+            let mut tuple = entry(&self.rows, left)?.clone();
             tuple.extend(right.into_iter().flat_map(|row| qualified(relation, row)));
             rows.push(tuple);
             present.push(mask);
@@ -478,12 +483,12 @@ impl Tuples {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composed join window"));
         }
         let slot_size = u64::try_from(size_of::<JoinedRow>())
-            .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?;
+            .map_err(|_| exhausted())?;
         let bytes = pairs.iter().try_fold(0u64, |bytes, (left, right)| {
-            let left_bytes = checked_fields_bytes(&self.rows[*left])?;
+            let left_bytes = checked_fields_bytes(entry(&self.rows, *left)?)?;
             let right_bytes = match right {
                 Some(row) => u64::try_from(qualified_bytes(relation, row))
-                    .map_err(|_| checked_add_bytes(u64::MAX, 1).unwrap_err())?,
+                    .map_err(|_| exhausted())?,
                 None => 0,
             };
             checked_add_bytes(checked_add_bytes(checked_add_bytes(bytes, slot_size)?, left_bytes)?, right_bytes)
@@ -492,11 +497,11 @@ impl Tuples {
         let mut rows = Vec::with_capacity(pairs.len());
         let mut present = Vec::with_capacity(pairs.len());
         for &(left, right) in pairs {
-            let mut mask = self.present[left];
+            let mut mask = *entry(&self.present, left)?;
             if right.is_some() && relation < 8 {
                 mask |= 1u8 << relation;
             }
-            let mut tuple = self.rows[left].clone();
+            let mut tuple = entry(&self.rows, left)?.clone();
             if let Some(row) = right {
                 for (field, value) in row {
                     tuple.insert(column(relation, field), value.clone());

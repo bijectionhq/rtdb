@@ -127,12 +127,12 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
             Pending::Run { .. } | Pending::Batch { .. } => return Err(invalid("Missing equality reply")),
         }
         let start = self.at.ordinal;
-        if start == self.left.len() || self.plan.room == 0 {
+        let (Some(key), 1..) = (self.left.get(start), self.plan.room) else {
             self.pending = Pending::Done;
             return Ok(Request::Done);
-        }
+        };
         let existence = matches!(self.mode, Mode::Semi | Mode::Anti);
-        let Some(key) = self.left[start].as_ref() else {
+        let Some(key) = key.as_ref() else {
             self.pending = Pending::Offer {
                 pairs: vec![Pair { left: start, right: None }; emissions(self.mode, 0)],
                 source: Source::Null,
@@ -143,12 +143,12 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
             if let Some((slot, window)) = self.windows.iter().enumerate()
                 .find_map(|(i, w)| w.as_ref().filter(|w| w.settles(key)).map(|w| (i, w)))
             {
-                let end = (start..self.left.len())
-                    .find(|&i| self.left[i].as_ref().is_some_and(|k| !window.settles(k)))
-                    .unwrap_or(self.left.len());
+                let end = self.left.iter().enumerate().skip(start)
+                    .find(|(_, slot)| slot.as_ref().is_some_and(|k| !window.settles(k)))
+                    .map_or(self.left.len(), |(i, _)| i);
                 let emitted = self.at.split.emitted;
                 let from = Resume { left: start, emitted };
-                let result = page(self.mode, &self.left[..end], &window.keys, from, self.plan.room, JOIN_SCRATCH_BYTES)?;
+                let result = page(self.mode, self.left.get(..end).ok_or_else(|| invalid("Missing equality window"))?, &window.keys, from, self.plan.room, JOIN_SCRATCH_BYTES)?;
                 if emitted != 0 {
                     let mut chain = PrefixChain::empty();
                     for (i, _) in window.keys.iter().enumerate().filter(|(_, k)| k.as_ref() == Some(key)).take(emitted) {
@@ -167,13 +167,13 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
             }
             let first = self.windows.iter().all(Option::is_none) && self.plan.runs == 0;
             if first || (self.at.split.emitted == 0 && self.frontier.admits(key)) {
-                let members: Vec<_> = self.left[start..].iter()
+                let members: Vec<_> = self.left.iter().skip(start)
                     .map(|s| s.as_ref().filter(|k| self.frontier.admits(k))).collect();
                 let probes = probes(&members)?;
                 self.plan.unsettled = probes.len();
                 if first || probe_access(self.plan) == ProbeAccess::Batch {
                     let slot = usize::from(!first);
-                    self.windows[slot] = None;
+                    *self.windows.get_mut(slot).ok_or_else(|| invalid("Missing equality window"))? = None;
                     self.pending = Pending::Batch { slot, probes };
                     return Ok(Request::Batch { members, existence });
                 }
@@ -195,7 +195,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
         let (settled, frontier) = IntermediateFrontier::opened(from, below.as_ref());
         self.plan.batched(settled);
         self.frontier = frontier;
-        self.windows[slot] = Some(Window { from, below, keys, rows });
+        *self.windows.get_mut(slot).ok_or_else(|| invalid("Missing equality window"))? = Some(Window { from, below, keys, rows });
         self.pending = Pending::Ready;
         Ok(())
     }
@@ -249,7 +249,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
             return Err(invalid("Missing equality offer"));
         };
         let (rows, receipt) = match source {
-            Source::Batch { slot, receipt, .. } => (self.windows[*slot].as_ref().map(|w| &w.rows), Some(*receipt)),
+            Source::Batch { slot, receipt, .. } => (self.windows.get(*slot).and_then(Option::as_ref).map(|w| &w.rows), Some(*receipt)),
             Source::Run { rows, .. } => (Some(rows), None),
             Source::Null => (None, None),
         };
@@ -286,7 +286,7 @@ impl<'a, K: Ord + Clone, B, C: Clone + Eq> Traversal<'a, K, B, C> {
         if end != start { self.at = Position::at(end); }
         match source {
             Source::Batch { slot, .. } => {
-                let window = self.windows[slot].as_ref().ok_or_else(|| invalid("Missing equality window"))?;
+                let window = self.windows.get(slot).and_then(Option::as_ref).ok_or_else(|| invalid("Missing equality window"))?;
                 let mut behind = self.at.split.behind;
                 let mut n = 0;
                 for i in accepted.iter().filter(|p| p.left == end).filter_map(|p| p.right) {

@@ -99,13 +99,15 @@ impl<'q> VectorCandidates<'q> {
     pub(crate) fn retain_scoring_sources(&self, sources: &mut Vec<impl RankedSectionSource>) -> Result<()> {
         let mut total = VectorStatistics::default();
         let mut kept = 0;
-        for index in 0..sources.len() {
-            let local = self.statistics(&sources[index])?;
+        let mut index = 0;
+        while let Some(source) = sources.get(index) {
+            let local = self.statistics(source)?;
             total = total.combine(local)?;
             if local.covered_candidates != 0 {
                 sources.swap(kept, index);
                 kept += 1;
             }
+            index += 1;
         }
         sources.truncate(kept);
         Ok(())
@@ -134,8 +136,9 @@ impl<'q> VectorCandidates<'q> {
         let (id, rest) = rest.get(9 + depth * 4..).and_then(split_ordered_place).ok_or_else(corrupt)?;
         if id.is_empty() || !rest.is_empty() { return Err(corrupt()); }
         let key = row_key(&place, &id);
-        let end = entry.payload.len().checked_sub(self.code_bytes + 8).ok_or_else(corrupt)?;
-        let passes = self.filter.matches(&id, &entry.payload[..end]).ok_or_else(corrupt)?;
+        let covered = entry.payload.len().checked_sub(self.code_bytes + 8)
+            .and_then(|end| entry.payload.get(..end)).ok_or_else(corrupt)?;
+        let passes = self.filter.matches(&id, covered).ok_or_else(corrupt)?;
         Ok((passes && !self.staged.edits(&key)).then_some(VectorCandidate { key, version: entry.version, slice }))
     }
 }
