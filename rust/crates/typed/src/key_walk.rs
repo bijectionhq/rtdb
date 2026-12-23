@@ -227,7 +227,7 @@ pub(crate) fn after(reverse: bool, range: (Vec<u8>, Vec<u8>), cursor: &[u8], aga
         && (upper matches Some(bound) ==> lex::before(key, bound@))
     ),
 ))]
-fn narrow(range: (Vec<u8>, Vec<u8>), lower: Option<Vec<u8>>, upper: Option<Vec<u8>>) -> (Vec<u8>, Vec<u8>) {
+pub(crate) fn narrow(range: (Vec<u8>, Vec<u8>), lower: Option<Vec<u8>>, upper: Option<Vec<u8>>) -> (Vec<u8>, Vec<u8>) {
     let (start, end) = range;
     let start = match lower {
         Some(bound) => {

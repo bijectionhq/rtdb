@@ -34,8 +34,8 @@
 use std::collections::BTreeSet;
 
 use rtdb_value::index_key::{
-    KeyRange, RangeCut, lower_cut, ordered_bytes, ordered_field, ordered_place, skip_ordered_place,
-    split_ordered_place, split_ordered_place_cow, successor, upper_cut,
+    KeyRange, Scalar, ordered_bytes, ordered_field, ordered_place, skip_ordered_place, split_ordered_place,
+    split_ordered_place_cow, successor,
 };
 use rtdb_value::place::{family_of, row_key, split_key};
 use rtdb_value::id::TableRef;
@@ -164,6 +164,7 @@ mod posting;
 mod reach;
 mod row_postings;
 pub(crate) mod term;
+mod window;
 pub use posting::{ChangedRow, Step, changes_key};
 pub use reach::{changed_after, expiring_at, family_entries};
 pub use row_postings::expires_key;
@@ -508,7 +509,7 @@ pub struct OrderedWindow {
 
 impl OrderedWindow {
     pub(crate) fn range_count(&self) -> usize {
-        if !self.next.1.is_empty() && self.next.0 >= self.next.1 { 0 } else { self.prefixes.len() }
+        if crate::key_walk::open(&self.next.0, &self.next.1) { self.prefixes.len() } else { 0 }
     }
 
     pub(crate) fn admits_row(&self, columns: &[String], row: &super::model::Row) -> bool {
@@ -522,14 +523,8 @@ impl OrderedWindow {
 
     pub fn ranges<'a>(&'a self, place: &'a [u8]) -> impl Iterator<Item = KeyRange> + 'a {
         self.prefixes.iter().filter_map(move |values| {
-            let (prefix, prefix_end) = ordered_prefix(place, values)?;
-            let lo = [prefix.as_slice(), self.next.0.as_slice()].concat();
-            let hi = if self.next.1.is_empty() {
-                prefix_end
-            } else {
-                [prefix.as_slice(), self.next.1.as_slice()].concat()
-            };
-            (hi.is_empty() || lo < hi).then_some((lo, hi))
+            let (lo, hi) = window::under(&ordered_tuple_key(place, values)?, &self.next);
+            crate::key_walk::open(&lo, &hi).then_some((lo, hi))
         })
     }
 }
@@ -578,46 +573,19 @@ fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
     found
 }
 
-/// The intersection of ordering comparisons on the first column after the equality prefix: the last of their lower cuts
-/// and the first of their upper ones (Lean `IndexBounds.window_exact`, `Exact.both`). A null compares as nothing, so a
-/// range without a lower cut starts past the nulls.
+/// The window that the comparisons of one column leave ([`window::of`]).
 fn next_range(filter: &Filter, column: &str) -> KeyRange {
-    let mut lo = Vec::new();
-    let mut hi = Vec::new();
-    for term in conjuncts(filter) {
-        let Filter::Compare { column: Column::Field(field), op, value } = term else { continue };
-        if field != column || !ordered_comparison(value) {
-            continue;
-        }
-        let mut key = Vec::new();
-        if !ordered_field(&value.field(), &mut key) {
-            continue;
-        }
-        let past = successor(&key);
-        match lower_cut(op.relation()) {
-            RangeCut::Nowhere => {}
-            RangeCut::Before => lo = lo.max(key.clone()),
-            RangeCut::After => lo = lo.max(past.clone()),
-        }
-        let end = match upper_cut(op.relation()) {
-            RangeCut::Nowhere => continue,
-            RangeCut::Before => key,
-            RangeCut::After => past,
-        };
-        if hi.is_empty() || end < hi {
-            hi = end;
-        }
-    }
-    if lo.is_empty() && !hi.is_empty() {
-        let mut null = Vec::new();
-        ordered_field(&Value::Null.field(), &mut null);
-        lo = successor(&null);
-    }
-    (lo, hi)
+    let terms: Vec<_> = conjuncts(filter).filter_map(|term| match term {
+        Filter::Compare { column: Column::Field(name), op, value } if name == column =>
+            window_value(value).map(|value| (op.relation(), value)),
+        _ => None,
+    }).collect();
+    window::of(&terms)
 }
 
-fn ordered_comparison(value: &Value) -> bool {
-    !value.is_null()
+/// What a window compares by, where `value` can cut the keys of a column: a null compares as nothing.
+fn window_value(value: &Value) -> Option<Scalar<'_>> {
+    if value.is_null() { None } else { value.ordered_scalar() }
 }
 
 /// Only the constraints actually consumed by this window can discharge a term.
@@ -628,7 +596,7 @@ fn ranges_enforce(columns: &[String], pinned: usize, next: &KeyRange, filter: Op
         | Filter::In { column: Column::Field(name), .. } => columns[..pinned].contains(name),
         Filter::Compare { column: Column::Field(name), op: Compare::Gt | Compare::Ge | Compare::Lt | Compare::Le, value } =>
             columns.get(pinned) == Some(name) && (!next.0.is_empty() || !next.1.is_empty())
-                && ordered_comparison(value) && ordered_field(&value.field(), &mut Vec::new()),
+                && window_value(value).is_some(),
         _ => false,
     }))
 }
@@ -724,10 +692,7 @@ impl OrderedPage {
             for value in &values[self.omitted..] {
                 if !ordered_field(&value.field(), &mut prefix) { return None; }
             }
-            let prefix_end = successor(&prefix);
-            let (start, end) = &self.window.next;
-            let lo = [prefix.as_slice(), start].concat();
-            let hi = if end.is_empty() { prefix_end } else { [prefix.as_slice(), end].concat() };
+            let (lo, hi) = window::under(&prefix, &self.window.next);
             let (lo, hi) = match &self.cursor {
                 Some(after) => page::after(
                     (lo, hi), &prefix[..suffix_start], place, self.reverse, (after.suffix.as_slice(), after.place.as_deref()), after.within_row,

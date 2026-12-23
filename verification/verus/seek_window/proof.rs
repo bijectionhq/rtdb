@@ -1,0 +1,48 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+
+#[path = "../../../rust/crates/value/src/lex_native.rs"]
+pub mod lex_native;
+
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+pub mod big_endian;
+
+#[path = "../../../rust/crates/value/src/truth.rs"]
+pub mod truth;
+
+#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+pub mod bound;
+
+#[path = "../../../rust/crates/value/src/index_key/ordered.rs"]
+pub mod ordered;
+
+#[path = "../../../rust/crates/value/src/index_key/field.rs"]
+pub mod field;
+
+#[path = "../../../rust/crates/value/src/index_key/comparison.rs"]
+pub mod comparison;
+
+#[path = "../../../rust/crates/value/src/index_key/cut.rs"]
+pub mod cut;
+
+pub mod index_key {
+    pub use crate::bound::*;
+    pub use crate::comparison::*;
+    pub use crate::cut::*;
+    pub use crate::field::*;
+    pub use crate::ordered::*;
+
+    pub type KeyRange = (Vec<u8>, Vec<u8>);
+}
+
+#[path = "../../../rust/crates/typed/src/key_walk.rs"]
+pub mod key_walk;
+
+#[path = "../../../rust/crates/typed/src/seek/window.rs"]
+pub mod window;
+
+fn main() {}

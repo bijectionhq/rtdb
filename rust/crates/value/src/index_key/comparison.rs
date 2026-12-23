@@ -83,7 +83,7 @@ pub open spec fn admits(op: Comparison, held: Key, value: Key) -> bool {
 }
 
 /// Where a stored key lies against the compared value's key and against its variant.
-proof fn placed(prefix: Seq<u8>, value: Key, held: Key, tail: Seq<u8>)
+pub proof fn placed(prefix: Seq<u8>, value: Key, held: Key, tail: Seq<u8>)
     ensures ({
         let at = prefix + code(value);
         let variant = prefix + seq![tag(value)];
