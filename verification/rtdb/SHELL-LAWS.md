@@ -11,6 +11,25 @@ Not rendered yet.
 
 <!-- end index: live-shells -->
 
+## Size of a reviewed shell
+
+`shell_gate.py` checks the source patterns that `shells/*.json` requires or forbids.
+`shell_audit.py` asks another question: how much does a reviewed shell still decide by itself?
+It reads each function with status `shell` in `census-classified.tsv`, and gives it a score:
+
+`branches + 2 * swallowed + 3 * waits + loc // 10`
+
+A swallowed place may drop an error or put a default in its place, and a wait is a retry loop or a timed wait.
+The score ranks work and proves nothing.
+
+- `shell_audit.py [PATH]` lists the shells to carve first. `--top N` sets how many, `--by-crate` gives one line for each crate, and `--json` prints the same as JSON.
+- `shell_audit.py --check` refuses a shell above the ceiling of 8 that has no row in `shell-budget.tsv`, a shell above the budget of its row, and a row that no shell needs.
+- `shell_audit.py --tighten` lowers each budget to the present score and drops the rows that are not needed.
+
+When the check refuses a shell, move its decisions to a proved rule.
+No command adds a budget row.
+Add one by hand only when the function cannot leave its decisions to a proved rule, and say why in its reason.
+
 ## Laws that a sealed type replaces
 
 | Prior law of `restorable-floor` | What enforces it now |
