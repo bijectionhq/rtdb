@@ -189,7 +189,7 @@ mod cut_action;
 mod witness_time;
 #[path = "../../../rust/crates/writer/src/pipeline/writer/submitted.rs"]
 mod pipeline;
-use pipeline::{Append, bind_settled};
+use pipeline::Append;
 
 type InFlight = order::Pending<StagedBatch, Arc<DbHead>>;
 type PendingQueue = order::Queue<StagedBatch, Arc<DbHead>>;
@@ -416,7 +416,9 @@ fn pending_history<B, M, D: Clone, E, F, G>(
         forall|state: D, p: order::Pending<B, M>| #[trigger] call_requires(step, (state, &p)),
         call_requires(invalid, ()),
 {
+    hide(order::ordered);
     let mut q = order::Queue::<B, M>::new();
+    proof { assert(order::ordered(q@)) by { reveal(order::ordered); } }
     while turns.len() > 0
         invariant
             order::ordered(q@), q.indexed(),
@@ -434,6 +436,7 @@ fn pending_history<B, M, D: Clone, E, F, G>(
                 let staged = result.is_ok();
                 assert(staged == (!occupied && forall|i: int| 0 <= i < before.len() ==>
                     (#[trigger] before[i]).cut_value().basis.version.0 < cut.basis.version.0)) by {
+                    reveal(order::ordered);
                     if !occupied && before.len() > 0 {
                         let j = before.len() - 1;
                         if staged {

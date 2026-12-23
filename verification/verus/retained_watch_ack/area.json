@@ -4077,7 +4077,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
-          "find": "(marks, if fits && serving is None { Some(e) } else { serving }, Set::new(|x: u64| x != e && held.contains(x)))",
+          "find": "(marks, if fits && serving is None { Some(e) } else { serving }, ISet::new(|x: u64| x != e && held.contains(x)))",
           "replace": "(marks, if fits && serving is None { Some(e) } else { serving }, held)"
         }
       ],
@@ -4099,8 +4099,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/seat/phase.rs",
-          "find": "            Some(e) => (marks, None, Set::new(|x: u64| x == e || held.contains(x))),",
-          "replace": "            Some(e) => (marks, Some(e), Set::new(|x: u64| x == e || held.contains(x))),"
+          "find": "            Some(e) => (marks, None, ISet::new(|x: u64| x == e || held.contains(x))),",
+          "replace": "            Some(e) => (marks, Some(e), ISet::new(|x: u64| x == e || held.contains(x))),"
         }
       ],
       "expect": [

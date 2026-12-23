@@ -166,7 +166,7 @@ impl Seated {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == self.at(),
     ))]
-    pub fn epoch(&self) -> u64 {
+    pub(crate) fn epoch(&self) -> u64 {
         self.epoch
     }
 }
@@ -177,7 +177,7 @@ impl SeatEpochs {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out.served is None,
     ))]
-    pub fn fresh() -> Self {
+    pub(crate) fn fresh() -> Self {
         Self { served: None }
     }
 
@@ -188,7 +188,7 @@ impl SeatEpochs {
             out == old(self).admits(epoch),
             *final(self) == old(self).occupied(epoch),
     ))]
-    pub fn occupy(&mut self, epoch: u64) -> bool {
+    pub(crate) fn occupy(&mut self, epoch: u64) -> bool {
         if let Some(high) = self.served {
             if high >= epoch {
                 return false;
@@ -206,7 +206,7 @@ impl SeatEpochs {
             out matches Some(seated) ==> seated.at() == epoch,
             *final(self) == old(self).occupied(epoch),
     ))]
-    pub fn seat(&mut self, epoch: u64) -> Option<Seated> {
+    pub(crate) fn seat(&mut self, epoch: u64) -> Option<Seated> {
         if self.occupy(epoch) { Some(Seated { epoch }) } else { None }
     }
 }

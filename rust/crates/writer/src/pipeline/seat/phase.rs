@@ -77,11 +77,11 @@ pub enum SeatEvent {
 /// The seat as the events see it: the epoch mark, the epoch of the writer serving on it, and the epochs of the
 /// occupants taken out of it. A taken [`Occupant`] is a moved Rust value with its [`Seated`] credential, and
 /// [`Phase::put_back`] or its withdrawal consumes it: a linear token that puts its writer back at most once.
-pub type SeatModel = (SeatEpochs, Option<u64>, Set<u64>);
+pub type SeatModel = (SeatEpochs, Option<u64>, ISet<u64>);
 
 /// A database's seat before its first writer.
 pub(super) open spec fn seat_fresh() -> SeatModel {
-    (SeatEpochs { served: None }, None, Set::empty())
+    (SeatEpochs { served: None }, None, ISet::empty())
 }
 
 /// The seat after one event.
@@ -92,11 +92,11 @@ pub(super) open spec fn seat_step(s: SeatModel, ev: SeatEvent) -> SeatModel {
         SeatEvent::Occupy(e) => if serving is None && epoch_admits(marks, e) { (epoch_occupied(marks, e), Some(e), held) } else { s },
         SeatEvent::Withdraw => (marks, None, held),
         SeatEvent::Take => match serving {
-            Some(e) => (marks, None, Set::new(|x: u64| x == e || held.contains(x))),
+            Some(e) => (marks, None, ISet::new(|x: u64| x == e || held.contains(x))),
             None => s,
         },
         SeatEvent::Reoccupy(e, fits) => if held.contains(e) {
-            (marks, if fits && serving is None { Some(e) } else { serving }, Set::new(|x: u64| x != e && held.contains(x)))
+            (marks, if fits && serving is None { Some(e) } else { serving }, ISet::new(|x: u64| x != e && held.contains(x)))
         } else {
             s
         },
@@ -167,7 +167,7 @@ impl<P, E, O, W, M> Phase<P, E, O, W, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == self.serving(),
     ))]
-    pub fn serving_epoch(&self) -> Option<u64> {
+    pub(crate) fn serving_epoch(&self) -> Option<u64> {
         match self {
             Phase::Writing { occupant, .. } => Some(occupant.seated.epoch()),
             _ => None,
@@ -181,7 +181,7 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == self.opened_spec(),
     ))]
-    pub fn opened_seat(&self) -> Option<O> {
+    pub(crate) fn opened_seat(&self) -> Option<O> {
         match self {
             Phase::Vacant { opened, .. } => Some(*opened),
             Phase::Parked { opened, .. } => Some(*opened),
@@ -198,7 +198,7 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
             final(self).serving() is None,
             !final(self).vacant_ready(),
     ))]
-    pub fn take(&mut self) -> Self {
+    pub(crate) fn take(&mut self) -> Self {
         let mut left = match self.opened_seat() {
             Some(opened) => Phase::Vacant { prefix: Health::Unloaded, opened },
             None => match self {
@@ -246,12 +246,12 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is Ok <==> (admitted && old(self).vacant_ready() && old(epochs).admits(epoch)),
-            out is Ok ==> forall|held: Set<u64>|
+            out is Ok ==> forall|held: ISet<u64>|
                 #[trigger] seat_step((*old(epochs), old(self).serving(), held), SeatEvent::Occupy(epoch))
                     == (*final(epochs), final(self).serving(), held),
             out is Err ==> *final(epochs) == *old(epochs) && final(self).serving() == old(self).serving(),
     ))]
-    pub fn start(&mut self, writer: W, mode: M, epoch: u64, epochs: &mut SeatEpochs, admitted: bool) -> Result<(), W> {
+    pub(crate) fn start(&mut self, writer: W, mode: M, epoch: u64, epochs: &mut SeatEpochs, admitted: bool) -> Result<(), W> {
         if !admitted {
             return Err(writer);
         }
@@ -282,11 +282,11 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
         ensures
             out is None <==> old(self).serving() is None,
             out matches Some(o) ==> old(self).serving() == Some(o.seated.at()),
-            forall|marks: SeatEpochs, held: Set<u64>|
+            forall|marks: SeatEpochs, held: ISet<u64>|
                 #[trigger] seat_step((marks, old(self).serving(), held), SeatEvent::Withdraw)
                     == (marks, final(self).serving(), held),
     ))]
-    pub fn vacate(&mut self) -> Option<Occupant<W, O, M>> {
+    pub(crate) fn vacate(&mut self) -> Option<Occupant<W, O, M>> {
         match self.take() {
             Phase::Writing { prefix, occupant } => {
                 *self = Phase::Vacant { prefix: Health::Ready(prefix), opened: occupant.opened };
@@ -306,11 +306,11 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
             out.1 is Some <==> old(self).serving() is Some,
             out.1 matches Some(o) ==> old(self).serving() == Some(o.seated.at()),
             final(self).serving() is None,
-            forall|marks: SeatEpochs, held: Set<u64>|
+            forall|marks: SeatEpochs, held: ISet<u64>|
                 #[trigger] seat_step((marks, old(self).serving(), held), SeatEvent::Take) == (marks, final(self).serving(),
-                    match out.1 { Some(o) => Set::new(|x: u64| x == o.seated.at() || held.contains(x)), None => held }),
+                    match out.1 { Some(o) => ISet::new(|x: u64| x == o.seated.at() || held.contains(x)), None => held }),
     ))]
-    pub fn take_out(&mut self) -> (Option<P>, Option<Occupant<W, O, M>>) {
+    pub(crate) fn take_out(&mut self) -> (Option<P>, Option<Occupant<W, O, M>>) {
         match self.take() {
             Phase::Writing { prefix, occupant } => (Some(prefix), Some(occupant)),
             other => {
@@ -328,13 +328,13 @@ impl<P, E, O: Copy, W, M> Phase<P, E, O, W, M> {
         ensures
             out is None <==> (same && old(self).vacant_ready()),
             out is None ==> old(self).serving() is None,
-            forall|marks: SeatEpochs, held: Set<u64>| held.contains(occupant.seated.at()) ==>
+            forall|marks: SeatEpochs, held: ISet<u64>| held.contains(occupant.seated.at()) ==>
                 #[trigger] seat_step((marks, old(self).serving(), held),
                     SeatEvent::Reoccupy(occupant.seated.at(), out is None))
                     == (marks, final(self).serving(),
-                        Set::new(|x: u64| x != occupant.seated.at() && held.contains(x))),
+                        ISet::new(|x: u64| x != occupant.seated.at() && held.contains(x))),
     ))]
-    pub fn put_back(&mut self, occupant: Occupant<W, O, M>, same: bool) -> Option<Occupant<W, O, M>> {
+    pub(crate) fn put_back(&mut self, occupant: Occupant<W, O, M>, same: bool) -> Option<Occupant<W, O, M>> {
         if !same {
             return Some(occupant);
         }
