@@ -22,29 +22,11 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::row_tiles::tiles;
-
-/// Default row count per morsel (chosen to keep per-morsel state L2-cache hot
-/// and word-aligned for 64-bit bitmasks).
-pub const DEFAULT_MORSEL_ROWS: usize = 16_384;
-
-/// Default minimum batch row count required before spawning scoped workers.
-/// Batches smaller than this stay strictly on the single-threaded fast path.
-pub const DEFAULT_MIN_PARALLEL_ROWS: usize = 32_768;
+mod config;
+pub use config::{DEFAULT_MIN_PARALLEL_ROWS, DEFAULT_MORSEL_ROWS, MorselConfig};
 
 /// Upper bound on default intra-query worker threads.
 pub const MAX_DEFAULT_THREADS: usize = 8;
-
-/// Configuration governing morsel-driven intra-query parallelism.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MorselConfig {
-    /// Maximum worker threads (including the calling thread). `1` forces serial execution.
-    pub max_threads: usize,
-    /// Target number of rows per work-stealing morsel.
-    pub morsel_rows: usize,
-    /// Minimum batch row count required to engage parallel workers.
-    pub min_parallel_rows: usize,
-}
 
 impl Default for MorselConfig {
     fn default() -> Self {
@@ -56,93 +38,6 @@ impl Default for MorselConfig {
             morsel_rows: DEFAULT_MORSEL_ROWS,
             min_parallel_rows: DEFAULT_MIN_PARALLEL_ROWS,
         }
-    }
-}
-
-impl MorselConfig {
-    /// Strictly single-threaded execution with zero thread spawning.
-    pub const fn serial() -> Self {
-        Self {
-            max_threads: 1,
-            morsel_rows: DEFAULT_MORSEL_ROWS,
-            min_parallel_rows: DEFAULT_MIN_PARALLEL_ROWS,
-        }
-    }
-
-    /// Parallel execution capped at `max_threads` (minimum 1) using default thresholds.
-    pub const fn with_threads(max_threads: usize) -> Self {
-        Self {
-            max_threads: if max_threads == 0 { 1 } else { max_threads },
-            morsel_rows: DEFAULT_MORSEL_ROWS,
-            min_parallel_rows: DEFAULT_MIN_PARALLEL_ROWS,
-        }
-    }
-
-    /// Overrides the target morsel size in rows (minimum 1).
-    pub const fn with_morsel_rows(mut self, morsel_rows: usize) -> Self {
-        self.morsel_rows = if morsel_rows == 0 { 1 } else { morsel_rows };
-        self
-    }
-
-    /// Overrides the minimum row count required to engage parallel workers.
-    pub const fn with_min_parallel_rows(mut self, min_parallel_rows: usize) -> Self {
-        self.min_parallel_rows = min_parallel_rows;
-        self
-    }
-
-    /// Number of morsels needed to cover `total_rows`.
-    #[inline]
-    pub fn morsel_count(&self, total_rows: usize) -> usize {
-        let step = self.morsel_rows.max(1);
-        total_rows.div_ceil(step)
-    }
-
-    /// Effective number of worker threads to use for a batch of `total_rows`.
-    /// Returns `1` whenever serial execution should be used.
-    #[inline]
-    pub fn effective_threads(&self, total_rows: usize) -> usize {
-        if self.max_threads <= 1 || total_rows < self.min_parallel_rows {
-            return 1;
-        }
-        let morsels = self.morsel_count(total_rows);
-        if morsels <= 1 {
-            return 1;
-        }
-        self.max_threads.min(morsels).max(1)
-    }
-
-    /// Returns `true` iff `total_rows` should execute across multiple scoped workers.
-    #[inline]
-    pub fn should_parallelize(&self, total_rows: usize) -> bool {
-        self.effective_threads(total_rows) > 1
-    }
-
-    /// Splits `0..total_rows` into contiguous uniform morsel row ranges.
-    pub fn morsel_ranges(&self, total_rows: usize) -> Vec<Range<usize>> {
-        tiles(total_rows, self.morsel_rows.max(1))
-    }
-
-    /// Splits `0..total_rows` into contiguous morsel ranges, scaling chunk size
-    /// up above `self.morsel_rows` when `total_rows` is large so each worker
-    /// processes roughly `chunks_per_thread` cache-friendly morsels with
-    /// minimal `MemoryBudget` and cursor contention.
-    ///
-    /// When `self.morsel_rows` is explicitly configured smaller than
-    /// [`DEFAULT_MORSEL_ROWS`], `self.morsel_rows` is honored verbatim.
-    pub fn balanced_morsel_ranges(
-        &self,
-        total_rows: usize,
-        chunks_per_thread: usize,
-        align: usize,
-    ) -> Vec<Range<usize>> {
-        if self.morsel_rows < DEFAULT_MORSEL_ROWS {
-            return self.morsel_ranges(total_rows);
-        }
-        let workers = self.effective_threads(total_rows);
-        let target_chunks = workers.saturating_mul(chunks_per_thread.max(1)).max(1);
-        let raw_step = total_rows.div_ceil(target_chunks).max(self.morsel_rows);
-        let align = align.max(1);
-        tiles(total_rows, raw_step.div_ceil(align).saturating_mul(align))
     }
 }
 

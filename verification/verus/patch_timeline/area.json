@@ -1,0 +1,69 @@
+{
+  "summary": "The spans of valid time that a PATCH writes. Each stored row is cut to the patched period, and the time of its identity that no row covers becomes a gap, so every instant of the period up to the last row stands in one span.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/patch.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::timeline::a_patch_covers_each_instant_once": "rust/crates/query-operators/src/patch/timeline.rs",
+    "proof::timeline::gap": "rust/crates/query-operators/src/patch/timeline.rs",
+    "proof::timeline::PatchTimeline::over": "rust/crates/query-operators/src/patch/timeline.rs",
+    "proof::timeline::PatchTimeline::advance": "rust/crates/query-operators/src/patch/timeline.rs",
+    "proof::timeline::PatchTimeline::finish": "rust/crates/query-operators/src/patch/timeline.rs"
+  },
+  "controls": {
+    "the_gap_before_a_row_is_lost": {
+      "defect": "The time between two rows of one identity is not patched.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "find": "let before = if from.0 > reached.0 {",
+          "replace": "let before = if from.0 > self.to.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "function": "advance",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_new_identity_goes_on_from_the_one_before": {
+      "defect": "The first row of an identity starts its gap where the identity before it ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "find": "            if again { reached = ended; }\n            else if",
+          "replace": "            reached = ended;\n            if again {}\n            else if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "function": "advance",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_end_of_the_period_is_lost": {
+      "defect": "The time after the last row is not patched.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "find": "Some((iid, reached)) => if reached.0 < self.to.0 { Some(gap(iid, reached, self.to)) } else { None },",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/patch/timeline.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

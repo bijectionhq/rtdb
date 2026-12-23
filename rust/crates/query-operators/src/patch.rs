@@ -13,10 +13,13 @@ use rtdb_value::{
 
 use crate::{expression_execution::ExpressionExecution, invalid};
 
+mod timeline;
+use timeline::{PatchSpan, PatchTimeline};
+
 pub struct BatchPatchGaps {
     input: Option<BoxBatchCursor>,
     layout: PatchLayout,
-    timeline: PatchTimeline,
+    timeline: PatchTimeline<Iid>,
 }
 
 struct PatchLayout {
@@ -84,48 +87,8 @@ impl PatchLayout {
     }
 }
 
-#[derive(Clone, Copy)]
-struct PatchSpan {
-    iid: Iid,
-    from: Timestamp,
-    to: Timestamp,
-    document: Option<usize>,
-}
-
-struct PatchTimeline {
-    from: Timestamp,
-    to: Timestamp,
-    current: Option<(Iid, Timestamp)>,
-}
-
-impl PatchTimeline {
-    fn advance(&mut self, source: usize, iid: Iid, from: Timestamp, to: Timestamp) -> [Option<PatchSpan>; 3] {
-        let mut cursor = self.from;
-        let mut tail = None;
-        if let Some((previous, previous_to)) = self.current {
-            if iid == previous { cursor = previous_to; }
-            else if previous_to < self.to { tail = Some(Self::gap(previous, previous_to, self.to)); }
-        }
-        self.current = Some((iid, to));
-        [
-            tail,
-            (from > cursor).then(|| Self::gap(iid, cursor, from.min(self.to))),
-            Some(PatchSpan { iid, from: from.max(self.from), to: to.min(self.to), document: Some(source) }),
-        ]
-    }
-
-    fn finish(&mut self) -> Option<PatchSpan> {
-        let (iid, from) = self.current.take()?;
-        (from < self.to).then(|| Self::gap(iid, from, self.to))
-    }
-
-    fn gap(iid: Iid, from: Timestamp, to: Timestamp) -> PatchSpan {
-        PatchSpan { iid, from, to, document: None }
-    }
-}
-
 impl PatchLayout {
-    fn timeline(&self) -> PatchTimeline { PatchTimeline { from: self.from, to: self.to, current: None } }
+    fn timeline(&self) -> PatchTimeline<Iid> { PatchTimeline::over(self.from, self.to) }
 
     fn read_time(&self, value: &Value, upper: bool) -> Result<Timestamp> {
         if upper && matches!(value, Value::Null | Value::Undefined) { return Ok(Timestamp::MAX); }
@@ -165,7 +128,7 @@ impl BatchCursor for BatchPatchGaps {
         }
         let [iid, valid_from, valid_to, document] = layout.columns;
         let capacity = batch.as_ref().map_or(Ok(1), |batch| batch.len.checked_mul(3).ok_or_else(size_error))?;
-        let span_bytes = capacity.checked_mul(size_of::<PatchSpan>()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
+        let span_bytes = capacity.checked_mul(size_of::<PatchSpan<Iid>>()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
         let _spans = memory.reserve(span_bytes)?;
         let mut spans = Vec::with_capacity(capacity);
         if let Some(batch) = &batch {
@@ -192,7 +155,8 @@ impl BatchCursor for BatchPatchGaps {
                 let id = read_iid(row)?;
                 let from = read_time(valid_from, row, false)?;
                 let to = read_time(valid_to, row, true)?;
-                spans.extend(self.timeline.advance(row, id, from, to).into_iter().flatten());
+                let (tail, gap, patched) = self.timeline.advance(row, id, from, to, |first: Iid, second: Iid| first == second);
+                spans.extend(tail.into_iter().chain(gap).chain([patched]));
             }
         } else {
             spans.extend(self.timeline.finish());

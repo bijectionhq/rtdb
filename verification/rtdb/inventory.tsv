@@ -4053,6 +4053,16 @@ verification/verus/error_codes/laws.rs	-	verus	keep	r-w1-core	When two error cod
 verification/verus/error_codes/laws.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
 verification/verus/error_codes/proof.rs	-	verus	keep	r-w1-core	When two error codes are one.	design	active
 verification/verus/error_codes/proof.rs	error_codes	verus	keep	r-w1-core	When two error codes are one.	design	active
+rust/crates/plan/src/row_estimate.rs	row_estimate	verus	keep	r-w4-query	The row guesses that order joins neither overflow nor call an empty join anything else (spec sql.allium)	design	active
+verification/verus/row_estimate/area.json	-	verus	keep	r-w4-query	The row guesses that order joins neither overflow nor call an empty join anything else (spec sql.allium)	design	active
+verification/verus/row_estimate/area.json	row_estimate	verus	keep	r-w4-query	The row guesses that order joins neither overflow nor call an empty join anything else (spec sql.allium)	design	active
+verification/verus/row_estimate/proof.rs	-	verus	keep	r-w4-query	The row guesses that order joins neither overflow nor call an empty join anything else (spec sql.allium)	design	active
+verification/verus/row_estimate/proof.rs	row_estimate	verus	keep	r-w4-query	The row guesses that order joins neither overflow nor call an empty join anything else (spec sql.allium)	design	active
+rust/crates/query-operators/src/patch/timeline.rs	patch_timeline	verus	keep	r-w4-query	A PATCH writes each instant of its period once: the stored rows within it and the gaps between them (spec sql.allium)	design	active
+verification/verus/patch_timeline/area.json	-	verus	keep	r-w4-query	A PATCH writes each instant of its period once: the stored rows within it and the gaps between them (spec sql.allium)	design	active
+verification/verus/patch_timeline/area.json	patch_timeline	verus	keep	r-w4-query	A PATCH writes each instant of its period once: the stored rows within it and the gaps between them (spec sql.allium)	design	active
+verification/verus/patch_timeline/proof.rs	-	verus	keep	r-w4-query	A PATCH writes each instant of its period once: the stored rows within it and the gaps between them (spec sql.allium)	design	active
+verification/verus/patch_timeline/proof.rs	patch_timeline	verus	keep	r-w4-query	A PATCH writes each instant of its period once: the stored rows within it and the gaps between them (spec sql.allium)	design	active
 rust/crates/writer/src/pipeline/read_pins/pin_step.rs	read_pin	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
 rust/crates/writer/src/pipeline/read_pins.rs	read_pin	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
 verification/verus/read_pin/area.json	-	verus	keep	r-w1-core	A reader keeps its version and its time until its own pin goes (read_pin)	design	active
@@ -5655,6 +5665,7 @@ verification/verus/row_chains/area.json	row_chains	verus	keep	r-w4-query	RTDB.Qu
 verification/verus/row_chains/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	design	active
 verification/verus/row_chains/proof.rs	row_chains	verus	keep	r-w4-query	RTDB.Query.Relational joins and grouping: every row of a key is met once, in input order (spec sql.allium)	design	active
 rust/crates/query-operators/src/row_tiles.rs	row_tiles	verus	keep	r-w4-query	RTDB.Query.Relational: a page cut for parallel work answers as the whole page (spec sql.allium)	design	active
+rust/crates/query-operators/src/morsel/config.rs	row_tiles	verus	keep	r-w4-query	RTDB.Query.Relational: a page cut for parallel work answers as the whole page (spec sql.allium)	design	active
 verification/verus/row_tiles/area.json	-	verus	keep	r-w4-query	RTDB.Query.Relational: a page cut for parallel work answers as the whole page (spec sql.allium)	design	active
 verification/verus/row_tiles/area.json	row_tiles	verus	keep	r-w4-query	RTDB.Query.Relational: a page cut for parallel work answers as the whole page (spec sql.allium)	design	active
 verification/verus/row_tiles/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational: a page cut for parallel work answers as the whole page (spec sql.allium)	design	active

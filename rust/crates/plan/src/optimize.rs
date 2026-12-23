@@ -3,7 +3,7 @@ use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKi
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, decorrelate, with_children};
-use crate::{backfill::{beneath_backfill, passes_rows}, equal_columns, join_push, row_need};
+use crate::{backfill::{beneath_backfill, passes_rows}, equal_columns, join_push, row_estimate::{joined_rows, smaller_estimate}, row_need};
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
@@ -135,14 +135,6 @@ fn literal_fetch(fetch: Option<&Expr>) -> Option<u64> {
     u64::try_from(i64::try_from(rtdb_value::numeric_list::NumericCell::from_value(value)?.integer()?).ok()?).ok()
 }
 
-fn smaller_estimate(first: Option<u64>, second: Option<u64>) -> Option<u64> {
-    match (first, second) {
-        (Some(first), Some(second)) => Some(first.min(second)),
-        (Some(rows), None) | (None, Some(rows)) => Some(rows),
-        (None, None) => None,
-    }
-}
-
 /// `rows` filtered by `predicate`: an equality with a constant keeps a row per one of the column's `distinct` values,
 /// where its sketch gives them. A conjunction is discounted by its strongest term.
 fn filtered_rows(rows: Option<u64>, predicate: &Expr, distinct: &mut dyn FnMut(ColumnId) -> Result<Option<u64>>) -> Result<Option<u64>> {
@@ -194,20 +186,6 @@ fn direct_join_key(data_type: &LogicalType) -> bool {
     };
     matches!(ty, LogicalType::Null | LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
         | ScalarType::F32 | ScalarType::F64 | ScalarType::Bool | ScalarType::Utf8 | ScalarType::Uuid))
-}
-
-/// An equality join of inputs whose key has `key_values` distinct values, the larger side's, matches each row of one
-/// input with `rows / key_values` of the other; without a sketch of either key it holds the larger input's rows.
-fn joined_rows(left: Option<u64>, right: Option<u64>, equijoin: bool, key_values: Option<u64>) -> Option<u64> {
-    match (left, right) {
-        (Some(0), _) | (_, Some(0)) => Some(0),
-        (Some(left), Some(right)) if equijoin => Some(match key_values {
-            Some(values) => left.saturating_mul(right).div_ceil(values.max(1)),
-            None => left.max(right),
-        }),
-        (Some(left), Some(right)) => Some(left.saturating_mul(right)),
-        _ => None,
-    }
 }
 
 fn literal_equijoin_rows(left: &Relation, right: &Relation, condition: Option<&Expr>) -> Option<u64> {

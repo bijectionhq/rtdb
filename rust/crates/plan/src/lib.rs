@@ -49,6 +49,7 @@ mod join_push;
 mod optimize;
 pub mod pushdown;
 mod rewrite;
+mod row_estimate;
 mod row_need;
 pub mod errors;
 
