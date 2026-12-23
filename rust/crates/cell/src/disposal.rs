@@ -6,6 +6,7 @@ use rtdb_log::ended::LogEnded;
 use rtdb_store::register::{Cell, Db, Millis, NodeId, Pool};
 use {logkeeper_contract::effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
 use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, DropHolds, DropRecord, EndedAt, HoldDecision, HoldStatement};
+use rtdb_cell_records::registers_step::{HeadProof, RegistersNext, registers_next};
 use rtdb_erasure::{DisposalStep, DropOrder, EndedBranch, OrderedHolds};
 
 use crate::databases::WriterDatabases;
@@ -330,7 +331,7 @@ async fn forget_disposed_registers(registers: &DueStore, cell: &Cell, pool: &Poo
     registers.fired_dues().forget_database(pool, db).await?;
     let timers = registers.timers();
     for marker in timers.markers_of(pool, &db.to_string()).await? {
-        if marker.db() == Some(db) && !matches!(marker.kind, DueKind::Dispose | DueKind::RegisterDisposal | DueKind::ForkEdge | DueKind::LateBirth | DueKind::ForkStaging) {
+        if marker.db() == Some(db) && marker.kind != DueKind::Dispose && !marker.kind.outlives_disposal() {
             timers.clear_disposed(&marker).await?;
         }
     }
@@ -627,11 +628,22 @@ impl RegisterDisposer<'_> {
     /// last steps forget them. The decided End still selects its evidence for retained receipts. `now` is when the end is
     /// recorded.
     async fn drop_proven(&self, heads: &dyn DatabaseHeads, cell: &Cell, pool: &Pool, db: Db, now: Millis) -> Result<DropProof> {
-        let (head, drop) = match heads.head(pool, db).await? {
-            None => return Ok(DropProof::Unproven),
-            Some(ObservedHead::RetiredUnborn(_)) => return Ok(DropProof::Proven { selected_predecessor: None, end: None }),
-            Some(ObservedHead::Head { head, drop }) => (head, drop),
+        let (proof, selected_predecessor, end) = match heads.head(pool, db).await? {
+            None => (HeadProof::Absent, None, None),
+            Some(ObservedHead::RetiredUnborn(_)) => (HeadProof::Unborn, None, None),
+            Some(ObservedHead::Head { head, drop }) => self.end_proven(cell, db, &head, drop.as_ref(), now).await?,
         };
+        Ok(match registers_next(proof) {
+            RegistersNext::Dispose => DropProof::Proven { selected_predecessor, end },
+            RegistersNext::Disposed => DropProof::Disposed,
+            RegistersNext::Keep => DropProof::Unproven,
+        })
+    }
+
+    /// What this head proves of the end of `db`, the place of its terminal evidence, and the end as it is recorded.
+    async fn end_proven(
+        &self, cell: &Cell, db: Db, head: &Versioned<Head>, drop: Option<&DropRecord>, now: Millis,
+    ) -> Result<(HeadProof, Option<u64>, Option<(DatabaseEnd, EndedAt)>)> {
         let selected_predecessor = match &head.value {
             Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty() => true,
             Head::End { cause: EndCause::Split { .. }, .. } => true,
@@ -645,15 +657,16 @@ impl RegisterDisposer<'_> {
         match LogEnded::read(self.0.directory().shared(), cell, db.0, &head.value).await {
             Ok(_) => {
                 let end = crate::head_evidence::database_end(&self.0.control_records(), cell, db, &head.value).await?.map(|end| {
-                    (end, EndedAt::of(head.version.0, head.value.recorded().0, drop.as_ref(), now))
+                    (end, EndedAt::of(head.version.0, head.value.recorded().0, drop, now))
                 });
-                Ok(if end.is_some() { DropProof::Proven { selected_predecessor, end } } else { DropProof::Unproven })
+                Ok((HeadProof::Ended { told: end.is_some() }, selected_predecessor, end))
             }
             Err(error) if error.is(&Kind::Incorrect(IncorrectKind::NotEnded)) => {
-                let disposed = matches!(head.value, Head::End { .. })
+                let end = matches!(head.value, Head::End { .. });
+                let forgotten = end
                     && self.0.directory().shared().terminals().terminal(cell, db).await?.is_none()
                     && self.0.control_records().named(cell, db).await?.is_none();
-                Ok(if disposed { DropProof::Disposed } else { DropProof::Unproven })
+                Ok((HeadProof::Unended { end, forgotten }, selected_predecessor, None))
             }
             Err(error) => Err(error),
         }
@@ -774,7 +787,7 @@ impl RegisterDisposer<'_> {
     async fn forget_disposed_timers(&self, pool: &Pool, db: Db) -> Result<()> {
         let timers = self.0.timers();
         for marker in timers.markers_of(pool, &db.to_string()).await? {
-            if marker.db() == Some(db) && !matches!(marker.kind, DueKind::RegisterDisposal | DueKind::ForkEdge | DueKind::LateBirth | DueKind::ForkStaging) {
+            if marker.db() == Some(db) && !marker.kind.outlives_disposal() {
                 timers.clear_disposed(&marker).await?;
             }
         }

@@ -189,6 +189,17 @@ impl DueKind {
         }
     }
 
+    /// Whether a due of this kind stays when its database is disposed. It takes away what other records still say of the
+    /// database, or what a late writer of it still stores.
+    pub fn outlives_disposal(self) -> bool {
+        match self {
+            Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,
+            Self::Awake | Self::Unbound | Self::Fork | Self::Dispose | Self::Erasure | Self::Collect | Self::Maintenance | Self::IndexExpiry
+            | Self::PinExpiry | Self::RowDeadline | Self::ReactionConversion | Self::RowExpiry | Self::HeldCopies | Self::AfterErase
+            | Self::ScopeJob | Self::Restore => false,
+        }
+    }
+
     /// When an operator is told that a due of this kind keeps failing. `None` for a kind that has alerts of its own.
     pub(crate) fn told(self) -> Option<Told> {
         use crate::due_runner::FAILING_AFTER;

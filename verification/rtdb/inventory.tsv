@@ -4038,6 +4038,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/cell-records/src/registers_step.rs	registers_step	verus	keep	r-w1-core	Whether the cell takes away the registers of a database	design	active
+verification/verus/registers_step/area.json	-	verus	keep	r-w1-core	Whether the cell takes away the registers of a database	design	active
+verification/verus/registers_step/area.json	registers_step	verus	keep	r-w1-core	Whether the cell takes away the registers of a database	design	active
+verification/verus/registers_step/laws.rs	-	verus	keep	r-w1-core	Whether the cell takes away the registers of a database	design	active
+verification/verus/registers_step/laws.rs	registers_step	verus	keep	r-w1-core	Whether the cell takes away the registers of a database	design	active
+verification/verus/registers_step/proof.rs	-	verus	keep	r-w1-core	Whether the cell takes away the registers of a database	design	active
+verification/verus/registers_step/proof.rs	registers_step	verus	keep	r-w1-core	Whether the cell takes away the registers of a database	design	active
 rust/crates/cell-due/src/due_runner/claim_step.rs	due_claim	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active
 verification/verus/due_claim/area.json	-	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active
 verification/verus/due_claim/area.json	due_claim	verus	keep	r-w1-core	How the claim on a fired due item ends (due_claim) [spec/log.allium]	design	active

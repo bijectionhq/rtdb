@@ -3014,9 +3014,9 @@ class ControlPlaneShellTests(ShellCase):
         proof = "control disposes only a database whose head proves its drop, and only the registers of the claim's pool and of pools the database left"
         for original, replacement in (
             ("Ok(_) => {\n                let end = ", "Ok(_) | Err(_) => {\n                let end = "),
-            ("Ok(if end.is_some() { DropProof::Proven", "Ok(if true { DropProof::Proven"),
-            ("None => return Ok(DropProof::Unproven),",
-             "None => return Ok(DropProof::Proven { selected_predecessor: None, end: None }),"),
+            ("HeadProof::Ended { told: end.is_some() }", "HeadProof::Ended { told: true }"),
+            ("None => (HeadProof::Absent, None, None),", "None => (HeadProof::Unborn, None, None),"),
+            ("RegistersNext::Keep => DropProof::Unproven,", "RegistersNext::Keep => DropProof::Disposed,"),
             ("DropProof::Disposed => Ok(()),\n            DropProof::Unproven => Err(",
              "DropProof::Disposed | DropProof::Unproven => Ok(()),\n            _ => Err("),
             ("if bound_pool != *pool && self.names_as_its_own(&bound_pool, name, db).await? {", "if false {"),

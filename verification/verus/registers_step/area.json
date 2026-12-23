@@ -1,0 +1,69 @@
+{
+  "summary": "Whether the cell takes away the registers of a database, from what its head proves. Only an end that can be recorded, or an id under which nothing is ever born, lets them go. Premise: `told_end` reads the End, and disposal forgets the terminal register and the binding last.",
+  "caller_sources": [
+    "rust/crates/cell/src/disposal.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::registers_step::registers_next": "rust/crates/cell-records/src/registers_step.rs",
+    "proof::laws::a_living_database_keeps_its_registers": "verification/verus/registers_step/laws.rs",
+    "proof::laws::an_absent_head_keeps_the_registers": "verification/verus/registers_step/laws.rs",
+    "proof::laws::an_end_that_nobody_can_tell_keeps_the_registers": "verification/verus/registers_step/laws.rs",
+    "proof::laws::a_disposal_under_way_is_not_done": "verification/verus/registers_step/laws.rs"
+  },
+  "controls": {
+    "an_absent_head_disposes": {
+      "defect": "A database whose head was not found loses its registers.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/registers_step.rs",
+          "find": "HeadProof::Unborn | HeadProof::Ended { told: true } => RegistersNext::Dispose,",
+          "replace": "HeadProof::Absent | HeadProof::Unborn | HeadProof::Ended { told: true } => RegistersNext::Dispose,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/registers_step.rs",
+          "function": "registers_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_untold_end_disposes": {
+      "defect": "The registers go although the end cannot be recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/registers_step.rs",
+          "find": "HeadProof::Unborn | HeadProof::Ended { told: true } => RegistersNext::Dispose,",
+          "replace": "HeadProof::Unborn | HeadProof::Ended { .. } => RegistersNext::Dispose,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/registers_step.rs",
+          "function": "registers_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_living_database_counts_as_disposed": {
+      "defect": "A living database without a binding is answered as disposed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/registers_step.rs",
+          "find": "HeadProof::Unended { end: true, forgotten: true } => RegistersNext::Disposed,",
+          "replace": "HeadProof::Unended { forgotten: true, .. } => RegistersNext::Disposed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/registers_step.rs",
+          "function": "registers_next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
