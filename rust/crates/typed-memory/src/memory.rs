@@ -1359,6 +1359,12 @@ impl MemoryDatabase {
             .or_else(|| PastRestore::new(starts_empty, &self.interval_erases((cap, at), rows, scope)))
     }
 
+    /// Whether the history no longer holds every version after the cursor. This engine drops history by version alone, so it
+    /// has no time floor.
+    fn is_feed_expired(&self, after: u64) -> bool {
+        rtdb_typed::changes::expired(after, self.retention.floor, 0, 0, false)
+    }
+
     /// The end of a feed at `cursor`, which can go on from `floor`.
     fn expired_feed(&self, cursor: ChangeCursor, floor: u64) -> ExpiredFeed {
         let floor = rtdb_typed::changes::floor_after(cursor.version().0, cursor.ordinal().is_some(), floor);
@@ -1465,7 +1471,7 @@ impl MemoryDatabase {
         self.check_fault("changes")?;
         self.require_live()?;
         let after = cursor.version().0;
-        if after < self.retention.floor {
+        if self.is_feed_expired(after) {
             return Ok(Changes::Expired(self.expired_feed(cursor, self.retention.floor)));
         }
         if after > self.head { return Err(basis_ahead()); }

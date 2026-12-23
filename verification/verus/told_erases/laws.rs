@@ -1,6 +1,6 @@
 //! Laws of the erases that a head accounts for, over the functions that record and tell them.
 
-use super::open::{lists, tells, Entry, OpenErases};
+use super::open::{last_effect, lists, tells, Entry, OpenErases};
 use vstd::prelude::*;
 
 verus! {
@@ -75,6 +75,19 @@ fn the_erase_before_the_newest_is_named(open: &OpenErases, erase: Recorded, infl
         let named = next.named(0, u64::MAX);
         assert(next.line().last().start == erase.position ==> lists(named@, open.newest_erase()));
     }
+}
+
+/// TOLD-ERASES-5: no erase of the retired prefix takes effect above the version that the feeds start from. `effect` is where
+/// this one does: at its own version on the shared history, and else at its reflection, which lies at or below that of the
+/// last one because the reflections of one issuer rise.
+fn no_retired_erase_takes_effect_later(shared: Option<u64>, through: u64, reflected: Option<u64>, erase: u64, Ghost(effect): Ghost<Option<u64>>) -> (out: Option<u64>)
+    requires
+        erase <= through,
+        (shared matches Some(shared) && erase <= shared) ==> effect == Some(erase),
+        !(shared matches Some(shared) && erase <= shared) && effect is Some ==> reflected is Some && effect->0 <= reflected->0,
+    ensures effect is Some ==> out is Some && effect->0 <= out->0,
+{
+    last_effect(shared, through, reflected)
 }
 
 }

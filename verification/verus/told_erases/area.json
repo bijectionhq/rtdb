@@ -1,5 +1,5 @@
 {
-  "summary": "The own erases that a head accounts for. Each recorded erase stays in the list or in its closed prefix, whatever closes or joins, and a held read learns every erase above its position or is refused. An entry closes only after its legal deadline and the in-flight window of its commit.",
+  "summary": "The own erases that a head accounts for. Each recorded erase stays in the list or in its closed prefix, whatever closes or joins, and a held read learns every erase above its position or is refused. An entry closes only after its legal deadline and the in-flight window of its commit. `last_effect` gives the version from which a feed names every erase: no erase of a retired ledger prefix takes effect above it.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/erasure.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
@@ -26,7 +26,9 @@
     "proof::open::with_name": "rust/crates/fold-persisted/src/history/erasure/open.rs",
     "proof::open::a_longer_list_keeps_its_names": "rust/crates/fold-persisted/src/history/erasure/open.rs",
     "proof::open::OpenErases::named": "rust/crates/fold-persisted/src/history/erasure/open.rs",
-    "proof::laws::the_erase_before_the_newest_is_named": "verification/verus/told_erases/laws.rs"
+    "proof::laws::the_erase_before_the_newest_is_named": "verification/verus/told_erases/laws.rs",
+    "proof::open::last_effect": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+    "proof::laws::no_retired_erase_takes_effect_later": "verification/verus/told_erases/laws.rs"
   },
   "controls": {
     "a_reader_inside_a_joined_entry_is_given_a_part": {
@@ -162,6 +164,40 @@
           "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
           "function": "named",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_retired_erase_beyond_the_shared_history_is_passed": {
+      "defect": "A fork's feeds start at the end of the shared history, below the version that reflected a later erase whose entry is retired, so a follower passes the erase and never hears of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "Some(reflected) if shared < reflected => Some(reflected),",
+          "replace": "Some(reflected) if shared < reflected => Some(shared),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "last_effect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retired_erase_of_an_issuer_without_shared_history_is_passed": {
+      "defect": "The reflection of an issuer that shares no version is ignored, so no feed ends for its retired erases.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "find": "else { return reflected; };",
+          "replace": "else { return None; };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/erasure/open.rs",
+          "function": "last_effect",
+          "category": "postcondition not satisfied"
         }
       ]
     }

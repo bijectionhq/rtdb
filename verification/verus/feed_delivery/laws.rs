@@ -3,7 +3,7 @@
 // (`fields::change_groups`) use it.
 use crate::coverage::{Coverage, Interval, end_spec};
 use crate::scoped_number::scoped_number;
-use crate::delivery::{Keep, RestoreStep, examined, floor_after, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear, within};
+use crate::delivery::{Keep, RestoreStep, examined, expired, floor_after, is_expired, is_owed, is_within, keep, owed, restore_step, stays_clear, within};
 use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
 use crate::replaced::{PutOrigin, Replaced, replaced};
@@ -275,6 +275,19 @@ pub fn a_feed_goes_on_from_the_floor_that_it_named(
         }
     }
     out
+}
+
+/// The same for the embedded engine, which has no time floor. It names its version floor to a cursor below it, and its newest
+/// version to a cursor whose feed an erase after it ended. The version named is one that the engine has, so the feed is
+/// admitted there.
+pub fn a_feed_without_a_time_floor_goes_on_from_the_floor_that_it_named(
+    after: u64, inside: bool, floor: u64, named: u64, Ghost(newest): Ghost<u64>,
+) -> (out: (u64, bool))
+    requires floor <= named <= newest, after < newest || (inside && after == newest),
+    ensures after <= out.0 <= newest, !inside ==> after < out.0, !out.1,
+{
+    let out = floor_after(after, inside, named);
+    (out, expired(out, floor, 0, 0, false))
 }
 
 /// The step a cursor inside a restore takes is a refusal, never a page.

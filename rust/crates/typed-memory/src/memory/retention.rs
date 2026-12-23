@@ -235,7 +235,7 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid sealed change page bound"));
         }
         let expired = |floor| Ok(IndexedSealedChanges::Expired(self.expired_feed(ChangeCursor::Commit(Version(after)), floor)));
-        if after < self.retention.floor { return expired(self.retention.floor); }
+        if self.is_feed_expired(after) { return expired(self.retention.floor); }
         let through = match feed_window(after, through, self.restores.iter().rev(), |&&(cap, at)| (cap, at)) {
             FeedWindow::Restored(&restore) => {
                 let Some(past) = self.past_restore(after, restore, after == 0, None, scope) else { return expired(self.head); };

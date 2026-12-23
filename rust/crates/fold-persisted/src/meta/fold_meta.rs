@@ -608,10 +608,8 @@ impl DbHead {
     pub fn last_erase_through(&self, issuer: [u8; 16], through: u64) -> Option<Version> {
         let own = self.head().basis.database_id() == issuer;
         let shared = if own { Some(self.head().basis.position()) } else { self.shared_ancestor_through(issuer) };
-        let shared_at = shared.map(|shared| Version(shared.min(through)));
-        let reflected = shared.is_none_or(|shared| shared < through)
-            .then(|| self.index.erasure.last_reflection_of(issuer, through)).flatten();
-        shared_at.max(reflected).map(|at| self.index.lineage.undone_restore(at.0).map_or(at, |mark| Version(mark.at)))
+        let at = self.index.erasure.last_effect_of(issuer, shared, through)?;
+        Some(Version(self.index.lineage.undone_restore(at).map_or(at, |mark| mark.at)))
     }
 
     /// The replacement this ledger entry names for a source version on the receiving history.

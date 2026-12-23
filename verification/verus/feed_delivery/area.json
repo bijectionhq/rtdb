@@ -11,7 +11,8 @@
     "rust/crates/fold-persisted/src/persisted/read_set/seek.rs",
     "rust/crates/fold-persisted/src/history/address_history.rs",
     "rust/crates/tx/src/transact/db_writer.rs",
-    "rust/crates/writer/src/pipeline/writer/firing_sources.rs"
+    "rust/crates/writer/src/pipeline/writer/firing_sources.rs",
+    "rust/crates/typed-memory/src/memory.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -72,7 +73,8 @@
     "proof::page_start::PageStart::holds_until": "rust/crates/database/src/feeds/page_start.rs",
     "proof::page_start::PageStart::reach": "rust/crates/database/src/feeds/page_start.rs",
     "proof::laws::the_scan_starts_where_the_page_does": "verification/verus/feed_delivery/laws.rs",
-    "proof::laws::a_page_with_a_version_in_reach_advances": "verification/verus/feed_delivery/laws.rs"
+    "proof::laws::a_page_with_a_version_in_reach_advances": "verification/verus/feed_delivery/laws.rs",
+    "proof::laws::a_feed_without_a_time_floor_goes_on_from_the_floor_that_it_named": "verification/verus/feed_delivery/laws.rs"
   },
   "controls": {
     "a_repeated_put_reads_as_new": {

@@ -1528,8 +1528,8 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
         Follows::Rows(request) => copies_shown_after(home, &request.table, at),
         Follows::Every(_) => None,
     };
-    // The same feed is answered at the version that this names, at or after `least`, while the head stays: no floor lies
-    // above it, and no copy is shown after it.
+    // The same feed is answered at the version that this names, after the cursor and at or after `least`, while the head
+    // stays: no floor lies above it, and no copy is shown after it.
     let floor = |least: u64| async move {
         let kept = if floor_time == Timestamp::MIN || raised.is_some_and(|floor| floor.time >= floor_time) {
             min_floor
@@ -1537,7 +1537,7 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
             storage.first_surviving_version_at_or_after(home, floor_time).await?
                 .unwrap_or(home.cut().basis.position()).min(seen).max(min_floor)
         };
-        let mut at = kept.max(least);
+        let mut at = rtdb_typed::changes::floor_after(after, start.inside, kept.max(least));
         while let Some(shown) = shown_after(at) { at = shown; }
         Ok::<_, Anomaly>(at)
     };
