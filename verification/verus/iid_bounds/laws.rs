@@ -2,6 +2,7 @@ use crate::id::Iid;
 use crate::iid_block::{selected, selection_meets};
 use crate::iid_bounds::{a_branch_encloses, between, chained, in_path, page_placed, path_bounds, records, IidPrefixRange};
 use crate::lex;
+use crate::page_ids::{admits, joined, selected_on};
 use vstd::prelude::*;
 
 verus! {
@@ -73,6 +74,30 @@ fn a_partition_hides_no_row(part: &[u8], path: &[u8], rows: &[[u8; 16]], id: &[u
             }
         }
     }
+}
+
+/// LAW IID-BOUNDS-5. A read of selected ids asks a page of two leaves for every id that has a row in either. An id that it
+/// passes over there has none, so its history is not read short.
+fn a_page_of_two_leaves_hides_no_row(
+    here: Option<(Iid, Iid)>, there: Option<(Iid, Iid)>, rows: Ghost<Seq<[u8; 16]>>, probes: &[Iid],
+) -> (out: (usize, usize))
+    requires
+        selected(probes@),
+        forall|r: int| 0 <= r < rows@.len() ==> admits(here, (#[trigger] rows@[r])@) || admits(there, rows@[r]@),
+    ensures
+        forall|r: int, j: int| 0 <= r < rows@.len() && 0 <= j < probes@.len()
+            && (#[trigger] rows@[r])@ == (#[trigger] probes@[j]).0@ ==> out.0 <= j < out.1,
+{
+    let page = joined(here, there);
+    let ghost bounds = page;
+    let out = selected_on(probes, page);
+    proof {
+        assert forall|r: int, j: int| 0 <= r < rows@.len() && 0 <= j < probes@.len()
+            && (#[trigger] rows@[r])@ == (#[trigger] probes@[j]).0@ implies out.0 <= j < out.1 by {
+            assert(admits(bounds, rows@[r]@));
+        }
+    }
+    out
 }
 
 }

@@ -2,7 +2,7 @@ use super::*;
 use crate::persisted::{last_below::LastBelow, page_reader::{PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
 use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
-use rtdb_format::page_walk::{Bounds, Selection, leaves_out};
+use rtdb_format::{page_ids, page_walk::{Bounds, Selection, leaves_out}};
 use rtdb_value::coord::Version;
 
 /// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
@@ -1306,7 +1306,7 @@ impl<'a> Reader<'a> {
             let (from, to) = history.window_bounds();
             let candidates: Vec<(usize, super::super::page_reader::KeyedPage)> = keyed.iter().enumerate()
                 .flat_map(|(trie, keyed)| keyed.pages.iter()
-                    .filter(|page| page.iids.is_none_or(|(first, last)| first <= iid && iid <= last))
+                    .filter(|page| page_ids::may_stand(page.iids, &iid))
                     .map(move |page| (trie, page.clone())))
                 .collect();
             let mut collected = history.take_events();
@@ -1408,7 +1408,7 @@ impl<'a> Reader<'a> {
             for trie in 0..tries.len() {
                 let pages: Vec<usize> = numbered(&keyed, trie)?.pages.iter()
                     .filter(|page| page.times.may_meet(start, from) && page.times.may_reach(shown.system_from))
-                    .filter(|page| page.iids.is_none_or(|(first, last)| first <= iid && iid <= last))
+                    .filter(|page| page_ids::may_stand(page.iids, &iid))
                     .map(|page| page.page)
                     .collect();
                 for page in pages {
@@ -1772,25 +1772,15 @@ pub(super) enum SoughtHistory<E> {
     Visible(visible::VisibleHistory<E>),
 }
 
-/// Page order may regress or overlap. Reposition only when the lower bound moves backwards.
+/// The pages that may hold a row of a selected id. They stand in any order and may overlap.
 fn matching_pages<'a>(
     pages: &'a [super::super::page_reader::KeyedPage], iids: &'a [Iid],
 ) -> impl Iterator<Item = &'a super::super::page_reader::KeyedPage> {
-    let mut cursor = 0;
     pages.iter().enumerate().filter_map(move |(index, page)| {
         if let Some(next) = pages.get(index + 2) {
             rtdb_format::probe::prefetch_read_l1(next);
         }
-        let Some((first, last)) = page.iids else { return Some(page) };
-        let (passed, _) = iids.split_at(cursor);
-        if passed.last().is_some_and(|iid| *iid >= first) {
-            cursor = passed.partition_point(|iid| *iid < first);
-        } else {
-            while iids.get(cursor).is_some_and(|iid| *iid < first) {
-                cursor += 1;
-            }
-        }
-        iids.get(cursor).is_some_and(|iid| *iid <= last).then_some(page)
+        page.iids.is_none_or(|(first, last)| rtdb_format::selection_meets(iids, &first, &last)).then_some(page)
     })
 }
 
@@ -1805,13 +1795,7 @@ fn collect_matching_page_rows(
 ) -> Result<Vec<(usize, usize, EventHeader)>> {
     use arrow_array::Array as _;
 
-    let (start, end) = match bounds {
-        Some((first, last)) => (
-            iids.partition_point(|iid| *iid < first),
-            iids.partition_point(|iid| *iid <= last),
-        ),
-        None => (0, iids.len()),
-    };
+    let (start, end) = page_ids::selected_on(iids, bounds);
     let targets = iids.get(start..end).ok_or_else(miss)?;
     if targets.is_empty() || events.is_empty() {
         return Ok(Vec::new());
@@ -1851,9 +1835,7 @@ fn collect_matching_page_rows(
 pub(super) fn needs_history_page(
     iids: &[Iid], histories: &[SoughtHistory<impl HistoryEvent>], bounds: Option<(Iid, Iid)>, newest: Option<Timestamp>,
 ) -> bool {
-    let (first, last) = bounds.unwrap_or((Iid::MIN, Iid::MAX));
-    let start = iids.partition_point(|iid| *iid < first);
-    let end = iids.partition_point(|iid| *iid <= last);
+    let (start, end) = page_ids::selected_on(iids, bounds);
     // A page whose bounds name no range of the selection is read, and its rows are judged there.
     histories.get(start..end).is_none_or(|histories| histories.iter().any(|history| match (history, newest) {
         (SoughtHistory::Visible(history), _) if history.in_closure() => false,

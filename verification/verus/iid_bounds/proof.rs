@@ -30,6 +30,9 @@ pub mod iid_bounds;
 #[path = "../../../rust/crates/format/src/page_walk.rs"]
 pub mod page_walk;
 
+#[path = "../../../rust/crates/format/src/page_ids.rs"]
+pub mod page_ids;
+
 mod laws;
 
 #[path = "../../../rust/crates/value/src/algebra/cut.rs"]

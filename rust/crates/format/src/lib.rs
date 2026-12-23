@@ -60,6 +60,7 @@ pub mod timeseries;
 mod label_slots;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_facts;
+pub mod page_ids;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_instants;
 pub mod zone_map;

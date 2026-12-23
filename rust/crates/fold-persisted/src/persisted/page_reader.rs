@@ -1893,8 +1893,7 @@ impl KeyedPage {
         self.keys = rtdb_format::key_bound::joined(
             self.keys.take(), other.keys.as_ref().map(|(min, max)| (min.as_slice(), max.as_slice())),
         );
-        self.iids = self.iids.zip(other.iids)
-            .map(|((min, max), (other_min, other_max))| (min.min(other_min), max.max(other_max)));
+        self.iids = rtdb_format::page_ids::joined(self.iids, other.iids);
         self.times = self.times.joined(other.times);
     }
 
