@@ -270,7 +270,7 @@
         "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
       ],
       "require": {
-        "an interest proves exact capability coverage and passes the tenant check before obtaining reader scope": "\\)\\.bind\\(opened\\.database\\.clone\\(\\), Right::Read\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*call\\.interest_scope\\(\\)\\.await\\?;\\s*let scope = call\\.reader_scope\\(\\)"
+        "an interest proves exact capability coverage and passes the tenant check before obtaining reader scope": "\\)\\.bind_read\\(opened\\.database\\.clone\\(\\)\\)\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;\\s*call\\.interest_scope\\(\\)\\.await\\?;\\s*let scope = call\\.reader_scope\\(\\)"
       }
     },
     {

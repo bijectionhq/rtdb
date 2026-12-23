@@ -25,6 +25,7 @@ use crate::protocol::pages::{
     TypedChangeSource, TypedChangesRead, frame_sealed_exactly, project_typed_changes, read_cut, sealed_exactly,
     typed_read_page,
 };
+use super::writer_step::{Grant, WriterVerb, needs};
 use crate::verbs;
 use crate::protocol::{
     ChangeFeedPort, DataSubmitError, database::to_wire, EraseAnswer, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,
@@ -260,6 +261,16 @@ impl Pause {
     }
 }
 
+/// The right that `call` opens its database with.
+pub(super) fn writer_right(call: WriterVerb) -> Right {
+    match needs(call).grant {
+        Grant::Read => Right::Read,
+        Grant::Write => Right::Write,
+        Grant::HandoffWriter => Right::HandoffWriter,
+        Grant::Erase => Right::Erase,
+    }
+}
+
 /// A read call: bound to a catalog attachment or a pool reader.
 pub(crate) type ReadCall = Call<Reading>;
 /// A writer call: bound only to a catalog attachment, the one that serves the adapter's lifecycle verbs.
@@ -285,7 +296,17 @@ impl Call<()> {
         Self { captured: Some(pause), ..self }
     }
 
-    pub(crate) fn bind<D: Serves>(self, database: D, needed: Right) -> rtdb_value::error::Result<Call<D>> {
+    /// A read call, under the right to read.
+    pub(crate) fn bind_read(self, database: Reading) -> rtdb_value::error::Result<ReadCall> {
+        self.bind(database, Right::Read)
+    }
+
+    /// A writer call, under the right that `call` needs.
+    pub(super) fn bind_writer(self, database: Arc<dyn ServingAttachment>, call: WriterVerb) -> rtdb_value::error::Result<WriteCall> {
+        self.bind(database, writer_right(call))
+    }
+
+    fn bind<D: Serves>(self, database: D, needed: Right) -> rtdb_value::error::Result<Call<D>> {
         let Self {
             monotonic, wall, database: (), capability_scope: _, principal, cancellation, writer_epoch, descendant_reader,
             #[cfg(test)]
@@ -2091,7 +2112,7 @@ mod tests {
                 let target = Arc::new(HostedDatabase::new(Arc::clone(seat.handle()), cell.memory.clone())
                     .with_capability_scope(pool.to_owned(), vec![birth_key]));
                 let call = Call::unbound(monotonic.clone(), wall.clone(), principal.clone(), CancellationToken::new(), None);
-                assert_eq!(call.bind(writer_reading(&target), Right::Read).is_ok(), expected);
+                assert_eq!(call.bind_read(writer_reading(&target)).is_ok(), expected);
             }
         }
 
@@ -2128,7 +2149,7 @@ mod tests {
             let target = Arc::new(HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))
                 .with_capability_scope(pool.as_str().to_owned(), vec![1]));
             let call = Call::unbound(Arc::clone(&monotonic), Arc::clone(&wall), principal, CancellationToken::new(), None)
-                .bind(writer_reading(&target), Right::Read).unwrap();
+                .bind_read(writer_reading(&target)).unwrap();
 
             let view = AnswerRead::new(Arc::clone(&cell.memory), Arc::clone(&monotonic), Arc::clone(&wall));
             view.track_protected_cut(HeldView::new(Arc::new(())),
@@ -2157,7 +2178,7 @@ mod tests {
         async fn reading(writer: &Arc<HostedDatabase>, epoch: u64) -> Arc<ReadCall> {
             let position = writer.linearizable_head().await.unwrap().cut().basis.position();
             let request = ReadRequest { selector: Some(proto::read_request::Selector::MinCut(position)), ..read() };
-            Arc::new(call(Some(epoch)).await.bind(replica(Arc::clone(writer), &request), Right::Read).unwrap())
+            Arc::new(call(Some(epoch)).await.bind_read(replica(Arc::clone(writer), &request)).unwrap())
         }
 
         async fn protected_reading(writer: &Arc<HostedDatabase>, epoch: Option<u64>) -> ReadCall {
@@ -2172,7 +2193,7 @@ mod tests {
                 database: "orders".into(), selector: Some(proto::read_request::Selector::MinCut(position)), ..read()
             };
             Call::unbound(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
-                principal, CancellationToken::new(), epoch).bind(replica(Arc::clone(writer), &request), Right::Read).unwrap()
+                principal, CancellationToken::new(), epoch).bind_read(replica(Arc::clone(writer), &request)).unwrap()
         }
 
         fn table() -> proto::Table {
@@ -2806,7 +2827,7 @@ mod tests {
                 selector: Some(proto::read_request::Selector::At(initial.cut.unwrap().position)),
                 ..original
             };
-            let bound = call(Some(epoch)).await.bind(replica(Arc::clone(&writer), &request), Right::Read).unwrap();
+            let bound = call(Some(epoch)).await.bind_read(replica(Arc::clone(&writer), &request)).unwrap();
             let redeemed = Arc::new(bound).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap()
                 .chunks.next().await.unwrap().unwrap();
             let answer = &redeemed.answers[0];
@@ -3006,8 +3027,8 @@ mod tests {
                 Arc::clone(&principal), CancellationToken::new(), epoch,
             );
             let opened = call(None).paused_after_capture(Arc::clone(pause));
-            let opened = opened.bind(writer_reading(writer), Right::Read).unwrap();
-            let interest = call(Some(epoch)).bind(writer_reading(writer), Right::Read).unwrap();
+            let opened = opened.bind_read(writer_reading(writer)).unwrap();
+            let interest = call(Some(epoch)).bind_read(writer_reading(writer)).unwrap();
             let port = FeedPort::new(opened, None, RequestOrigin::default(), None, None);
             let mut pending = tokio::spawn(async move {
                 let mut interests = InterestIndex::default();
@@ -3239,13 +3260,13 @@ mod tests {
             let mut interests = InterestIndex::default();
             for (id, (rights, count)) in [(read, 0), (read.with(Right::ReadProtected), 1)].into_iter().enumerate() {
                 for attachment in [&writer, &follower] {
-                    let bound = make_call(rights).await.bind(replica(Arc::clone(attachment), &request), Right::Read).unwrap();
+                    let bound = make_call(rights).await.bind_read(replica(Arc::clone(attachment), &request)).unwrap();
                     let mut read = Arc::new(bound).checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
                     let reply = read.next().await.unwrap().unwrap();
                     assert!(matches!(&reply.answers[0].answer, Some(proto::answer::Answer::Count(n)) if *n == count));
                     assert_eq!(reply.definitions[0].visibility.as_ref().unwrap().column, "_place");
                 }
-                let bound = make_call(rights).await.bind(replica(Arc::clone(&writer), &request), Right::Read).unwrap();
+                let bound = make_call(rights).await.bind_read(replica(Arc::clone(&writer), &request)).unwrap();
                 let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
                 let admission = port.admit_authority(&proto::InterestAuthority::default()).await;
                 if count == 0 {
@@ -3260,7 +3281,7 @@ mod tests {
                 assert!(interests.register_authority(id, admission, None));
                 interests.register(id, selection.clone(), id, None).unwrap();
             }
-            let bound = make_call(read.with(Right::ReadProtected)).await.bind(replica(writer, &request), Right::Read).unwrap();
+            let bound = make_call(read.with(Right::ReadProtected)).await.bind_read(replica(writer, &request)).unwrap();
             let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
             let page = port.change_page(FeedRead {
                 interests: &interests, after: declaration.basis.position(), after_event: None, open: &typed_changes(), witness_after: None, drain_through: None,
@@ -3284,7 +3305,7 @@ mod tests {
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
                 let request = request.clone();
-                async move { Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await }
+                async move { Arc::new(call(None).await.bind_read(reading).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await }
             };
 
             let at_least = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(defined)), wait_millis: 10_000, ..typed_read() };
@@ -3312,7 +3333,7 @@ mod tests {
             let read_on = |request: &ReadRequest| {
                 let reading = replica(Arc::clone(&follower), request);
                 let request = request.clone();
-                async move { Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await }
+                async move { Arc::new(call(None).await.bind_read(reading).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await }
             };
 
             let exact = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(defined)), wait_millis: 10_000, ..typed_read() };
@@ -3363,7 +3384,7 @@ mod tests {
                 };
                 async move {
                     let request = ReadRequest { report_work: true, ..typed_read() };
-                    Arc::new(call(None).await.bind(reading, Right::Read).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await
+                    Arc::new(call(None).await.bind_read(reading).unwrap()).checked_read(DecodedRead::try_from(&request).unwrap()).await
                 }
             };
             let current = writer.handle().certify_read_index(None).await.unwrap();

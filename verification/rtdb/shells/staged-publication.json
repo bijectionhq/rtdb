@@ -301,7 +301,7 @@
       ],
       "require": {
         "publication routing passes the admitted target to the local call": "(?s)let target = publication_target\\(target\\(&request\\.body\\)\\)\\.map_err\\(\\|error\\| status_before_handoff\\(verb_of\\(verb\\), error\\)\\)\\?;\\s*let route = WriterRoute \\{\\s*verb,\\s*name: target\\.name\\.clone\\(\\),\\s*//[^\\n]*\\s*epoch: if verb == WriterVerb::Publish \\{ None \\} else \\{ target\\.writer_epoch \\},\\s*\\};\\s*self\\.unary_writer_write\\(\\s*request, route,\\s*move \\|mut call, body, admitted, metadata\\| async move \\{(?:(?!\\n    pub\\(super\\) async fn ).)*?local\\(call, target, body, wire_bytes\\)\\.await",
-        "paged Publish routes by the serving writer and leaves its key unsettled on early failures": "(?s)async fn publish_pages\\(.*?let before = \\|error\\| status_before_handoff\\(Verb::PublishPages, error\\);\\s*let target = publication_target\\(&body\\.target\\)\\.map_err\\(before\\)\\?;.*?self\\.writer\\(&admitted, &target\\.name, None, Right::Write, WriterPurpose::Serving\\)\\.await\\.map_err\\(before\\)\\?.*?relay_unary\\(Verb::PublishPages, &admitted, self\\.0\\.monotonic\\.as_ref\\(\\),\\s*deadline,\\s*stream, &metadata, body,\\s*\\|mut client, request\\| async move \\{ client\\.publish_pages\\(request\\)\\.await \\},\\s*\\)\\.await\\?"
+        "paged Publish routes by the serving writer and leaves its key unsettled on early failures": "(?s)async fn publish_pages\\(.*?let before = \\|error\\| status_before_handoff\\(Verb::PublishPages, error\\);\\s*let target = publication_target\\(&body\\.target\\)\\.map_err\\(before\\)\\?;.*?self\\.writer\\(&admitted, &target\\.name, None, WriterVerb::PublishPages\\)\\.await\\.map_err\\(before\\)\\?.*?relay_unary\\(Verb::PublishPages, &admitted, self\\.0\\.monotonic\\.as_ref\\(\\),\\s*deadline,\\s*stream, &metadata, body,\\s*\\|mut client, request\\| async move \\{ client\\.publish_pages\\(request\\)\\.await \\},\\s*\\)\\.await\\?"
       }
     },
     {
@@ -567,7 +567,7 @@
         "rust/crates/adapter-server/src/data/service/unary.rs"
       ],
       "require": {
-        "the shared writer classifies publication routing failures before handoff": "let placed = self\\.writer\\(&admitted, &route\\.name, route\\.epoch, right, purpose\\)\\.await\\s*\\.map_err\\(\\|error\\| status_before_handoff\\(verb, error\\)\\)\\?;",
+        "the shared writer classifies publication routing failures before handoff": "let placed = self\\.writer\\(&admitted, &route\\.name, route\\.epoch, route\\.verb\\)\\.await\\s*\\.map_err\\(\\|error\\| status_before_handoff\\(verb, error\\)\\)\\?;",
         "the shared relay preserves an admitted publication refusal and distinguishes a lost answer": "let client = relay_to_peer\\(peer\\)\\.await\\.map_err\\(\\|error\\| status_before_handoff\\(verb, error\\)\\)\\?;\\s*relayed_reply\\(run_until\\(admitted,\\s*monotonic,\\s*deadline,\\s*forward\\(client,\\s*relayed_req\\), effect\\)\\.await, effect\\)"
       }
     },

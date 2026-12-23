@@ -26,7 +26,7 @@ impl DataService {
         let refused = |why| refusal(Verb::SwapFenceLineage, why, "Fence lineage swap refused");
         let name = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, heads.fence_ledger_name(proposal.next.ledger), RefusalEffect::NotApplied)
             .await?.map_err(refused)?;
-        let (call, _held) = match self.writer(&admitted, &name, None, Right::Write, WriterPurpose::Serving).await? {
+        let (call, _held) = match self.writer(&admitted, &name, None, WriterVerb::SwapFenceLineage).await? {
             Placed::Here(call, held) => (call, held),
             Placed::Peer(peer) => {
                 return relay_unary(Verb::SwapFenceLineage, &admitted, self.0.monotonic.as_ref(), controls.deadline, peer, &metadata, body,

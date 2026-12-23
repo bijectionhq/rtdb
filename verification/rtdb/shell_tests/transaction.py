@@ -2528,8 +2528,8 @@ class TransactionShellTests(ShellCase):
              "self.publish_order(&target, request, tag).await.map_err(unappended_write_status)?;",
              "self.publish_order(&target, request, tag).await?;"),
             ("the shared writer classifies publication routing failures before handoff",
-             "right, purpose).await\n            .map_err(|error| status_before_handoff(verb, error))?;",
-             "right, purpose).await?;"),
+             "route.verb).await\n            .map_err(|error| status_before_handoff(verb, error))?;",
+             "route.verb).await?;"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (replacement,))
 
@@ -2552,10 +2552,10 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "staged-publication", "paged Publish routes by the serving writer and leaves its key unsettled on early failures",
-            "self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(before)?",
+            "self.writer(&admitted, &target.name, None, WriterVerb::PublishPages).await.map_err(before)?",
             (
-                "self.writer(&admitted, &target.name, target.writer_epoch, Right::Write, WriterPurpose::Serving).await.map_err(before)?",
-                "self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await?",
+                "self.writer(&admitted, &target.name, target.writer_epoch, WriterVerb::PublishPages).await.map_err(before)?",
+                "self.writer(&admitted, &target.name, None, WriterVerb::PublishPages).await?",
             ),
         )
 

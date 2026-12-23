@@ -1,7 +1,7 @@
 //! Admission and execution of bounded Data RPCs.
 
 use super::*;
-use super::writer_step::{Grant, needs, verb_of};
+use crate::data::writer_step::verb_of;
 
 pub(super) enum UnaryBudget {
     Uncharged,
@@ -23,15 +23,6 @@ pub(super) struct WriterRoute {
     pub(super) verb: WriterVerb,
     pub(super) name: String,
     pub(super) epoch: Option<u64>,
-}
-
-fn right(grant: Grant) -> Right {
-    match grant {
-        Grant::Read => Right::Read,
-        Grant::Write => Right::Write,
-        Grant::HandoffWriter => Right::HandoffWriter,
-        Grant::Erase => Right::Erase,
-    }
 }
 
 pub(super) fn relay_effect(verb: Verb) -> RefusalEffect {
@@ -149,13 +140,8 @@ impl DataService {
         P: Future<Output = Result<Response<T>, Status>>,
     {
         let UnaryRequest { admitted, metadata, body, _charge, controls, .. } = request;
-        let (verb, needs) = (verb_of(route.verb), needs(route.verb));
-        let right = right(needs.grant);
-        if needs.whole {
-            self.admit_whole(&admitted, &route.name, right)?;
-        }
-        let purpose = if needs.wakes { WriterPurpose::Erasure } else { WriterPurpose::Serving };
-        let placed = self.writer(&admitted, &route.name, route.epoch, right, purpose).await
+        let verb = verb_of(route.verb);
+        let placed = self.writer(&admitted, &route.name, route.epoch, route.verb).await
             .map_err(|error| status_before_handoff(verb, error))?;
         match placed {
             Placed::Here(call, _held) => {

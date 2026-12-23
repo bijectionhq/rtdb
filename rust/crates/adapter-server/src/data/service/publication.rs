@@ -1,7 +1,7 @@
 //! Publication-part admission and publication delivery at the data service.
 
 use super::*;
-use super::writer_step::verb_of;
+use crate::data::writer_step::verb_of;
 use crate::protocol::{decode_client_admission_tag, decode_generation_lease};
 use rtdb_typed::generation_floor::GenerationLease;
 use rtdb_value::admission::ClientAdmissionTag;
@@ -78,7 +78,7 @@ impl DataService {
         let effect = relay_effect(Verb::PublishPages);
         let deadline = controls.deadline;
         let pages: Replies<proto::PublicationReplyPage> =
-            match self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(before)? {
+            match self.writer(&admitted, &target.name, None, WriterVerb::PublishPages).await.map_err(before)? {
                 Placed::Here(mut call, held) => {
                     let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
                     call.descendant_reader = self.family_subjects()

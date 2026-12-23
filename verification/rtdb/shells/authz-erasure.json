@@ -76,7 +76,7 @@
         "rust/crates/adapter-server/src/data/service/unary.rs"
       ],
       "require": {
-        "the shared writer route opens the declared scoped right and seat": "(?s)async fn unary_writer_write(?:(?!\\n    pub\\(super\\) async fn ).)*?let \\(verb, needs\\) = \\(verb_of\\(route\\.verb\\), needs\\(route\\.verb\\)\\);\\s*let right = right\\(needs\\.grant\\);\\s*if needs\\.whole \\{\\s*self\\.admit_whole\\(&admitted, &route\\.name, right\\)\\?;\\s*\\}\\s*let purpose = if needs\\.wakes \\{ WriterPurpose::Erasure \\} else \\{ WriterPurpose::Serving \\};\\s*let placed = self\\.writer\\(&admitted, &route\\.name, route\\.epoch, right, purpose\\)\\.await"
+        "the shared writer route opens the declared scoped right and seat": "(?s)async fn unary_writer_write(?:(?!\\n    pub\\(super\\) async fn ).)*?let verb = verb_of\\(route\\.verb\\);\\s*let placed = self\\.writer\\(&admitted, &route\\.name, route\\.epoch, route\\.verb\\)\\.await"
       }
     },
     {

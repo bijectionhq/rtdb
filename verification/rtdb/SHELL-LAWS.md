@@ -79,6 +79,11 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | --- | --- |
 | The part of `hosted database lifecycle checks the verb in trust before dispatch` that names the access of each verb, and the four mutants of it | Verus `cell_call_access` over `needed` and `gate` in `cell/lifecycle/verb_step.rs`. The law still binds the calls and their order. |
 
+| Prior law of `authz-erasure`, `staged-publication` and `suspension` | What enforces it now |
+| --- | --- |
+| The right and the seat that a call opens its writer with | `Call::bind` is private, and `Call::bind_writer` takes a `WriterVerb`, so no caller can name a right. Verus `writer_access` proves which right and seat each verb needs. `suspension` still binds that the epoch of an EraseStatus request reaches `WriterVerb::EraseStatus`. |
+| The lock call in `the read handoff still checks its custody delivery grant` (`scoped-delivery`) and in `a read publishes its delivery view only for a page that passed its checked read` (`suspension`) | Both laws are unchanged. Their text names the call that recovers a poisoned lock, because production no longer unwraps it. |
+
 | Prior law of `complete-listing`, `retirement-gate`, `authz-read-release` and `seal-evidence` | What enforces it now |
 | --- | --- |
 | `the evidence of a deletion is not copied` | Two `compile_fail` doctests on `Unneeded`: it is moved once, and it has no `clone`. |

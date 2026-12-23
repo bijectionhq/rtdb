@@ -360,7 +360,7 @@ impl ChangeFeedPort for FeedPort {
         require_feed_visibility(&principal.reader_scope(opened.database.name()))?;
         let call = Call::unbound(
             Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
-        ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;
+        ).bind_read(opened.database.clone()).map_err(|error| refusal_of(&error))?;
         call.interest_scope().await?;
         let scope = call.reader_scope();
         let lapses_at = call.principal.capability().map(|capability| capability.expires_at());
@@ -689,7 +689,7 @@ mod tenant_admission_tests {
             let ReadConsistency::Bounded(read) = ReadConsistency::of(None, None, Some(0)) else { unreachable!() };
             let database = Reading::Replica { attachment, read, name: "orders".to_owned(), signed_cut: None };
             let call = Call::unbound(Arc::clone(&monotonic), Arc::clone(effects.wall()), Arc::clone(&principal),
-                CancellationToken::new(), None).bind(database, Right::Read)?;
+                CancellationToken::new(), None).bind_read(database)?;
             Ok::<_, rtdb_value::error::Anomaly>(FeedPort::new(
                 call, Some(chains.clone()), RequestOrigin { proof, ..Default::default() }, Some(pool.to_string()), None,
             ))

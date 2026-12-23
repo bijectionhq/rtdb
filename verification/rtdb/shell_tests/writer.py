@@ -3531,7 +3531,7 @@ class WriterShellTests(ShellCase):
         law = "a suspended submit exchange wakes for erasure only on an erase-only first submit"
         for original, replacement in (
             # A write submit wakes a suspended database: every first submit retries for erasure;
-            ("if needed == Right::Erase {",
+            ("if needs(opens).grant == Grant::Erase {",
              "if true {"),
             # or every submit session wakes for erasure from the start;
             ("match ingress.writer(&name, admitted.principal(), admitted.origin(), WriterPurpose::Serving).await {",
@@ -3560,8 +3560,8 @@ class WriterShellTests(ShellCase):
         for original, replacement in (
             # The defect: the wake requires a primary mutation the writer does not, so an erase-only alternative with no
             # primary mutation is erasure at the writer and never wakes a parked suspended database;
-            ("if needed == Right::Erase {",
-             "if needed == Right::Erase && !first.mutations.is_empty() {"),
+            ("if needs(opens).grant == Grant::Erase {",
+             "if needs(opens).grant == Grant::Erase && !first.mutations.is_empty() {"),
             # or reads the frame some other way than the writer's lowering.
             ("let first_decoded = DecodedSubmit::decode(&first, first_wire_bytes)?;",
              "let first_decoded = DecodedSubmit::decode(&SubmitRequest::default(), first_wire_bytes)?;"),

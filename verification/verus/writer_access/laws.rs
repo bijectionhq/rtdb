@@ -5,11 +5,11 @@ use crate::writer_step::{enter, needs, verb_of, WriterVerb};
 
 verus! {
 
-/// A call that changes state asks for more than the right to read or to erase.
+/// A call that changes state asks for more than the right to read or to erase. A session that only erases asks for Erase.
 pub fn a_change_asks_for_a_writing_grant(call: WriterVerb) {
     let out = needs(call);
     let changes = is_mutating(verb_of(call));
-    assert(changes ==> out.grant is Write || out.grant is HandoffWriter);
+    assert(changes ==> out.grant is Write || out.grant is HandoffWriter || (call == (WriterVerb::Submit { writes: false }) && out.grant is Erase));
 }
 
 /// The Read grant opens nothing at a writer but the place of a row.
