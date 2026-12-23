@@ -18,12 +18,12 @@ use std::{
     collections::BTreeMap,
 };
 
-use crate::{model::F64, read::ExactFallback};
-use super::window::Window;
+use crate::model::F64;
+use super::{ranked_plan::kept_window, window::Window};
+pub use super::ranked_plan::{
+    MAX_MAINTAINED_TOP_K, RankedMaintenance, RankedPlanEligibility, RankedPlanKind, RefillReason, classify_ranked_maintenance,
+};
 pub use crate::query::{Rank, SpatialRowScorer};
-
-/// Maximum retained entries (`limit + lookahead`) one bounded top-k operator holds.
-pub const MAX_MAINTAINED_TOP_K: usize = 5_120;
 
 /// Rank direction before deterministic tiebreaking on `K`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,41 +32,6 @@ pub enum TopKOrder {
     Ascending,
     /// Larger scores rank first (BM25 text score, RRF fused score).
     Descending,
-}
-
-/// Why a bounded top-k maintainer cannot step incrementally and requires native recomputation/refill.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RefillReason {
-    /// Deletions emptied the lookahead buffer below `limit` while unseen entries exist beyond `cutoff`.
-    LookaheadExhausted,
-    /// A resident entry's score moved at or past `cutoff`, leaving fewer than `limit` certified entries.
-    ScoreDropBelowCutoff,
-    /// Retained state exceeded the operator's memory ceiling.
-    MemoryBound,
-    /// An erasure closure or unit-bearing write invalidated retained state (unit-exclusion rule).
-    ErasureInvalidated,
-    /// A database restore ended the stream's baseline.
-    RestoreInvalidated,
-    /// BM25 corpus-wide statistics (`N`, `length`, `df`) shifted while unseen candidates or published epochs prevent sound incremental rescoring.
-    CorpusStatsDrifted,
-    /// Table generation, index projection identity, or schema changed.
-    IndexVersionChanged,
-    /// A learned vector router lifecycle or calibration epoch changed.
-    RouterCalibrated,
-    /// A fused leg shift or cross-leg vector distance ceiling requires native recomputation.
-    FusedRankShift,
-    /// A joined partner table mutation may admit or disqualify ranked hits.
-    PartnerMutation,
-    /// A left ranked mutation introduced a non-null join key whose partner rows are not cached locally.
-    PartnerKeyUncached,
-    /// An unseen row change lacked the prior row image needed to maintain exact counters or corpus statistics.
-    MissingPriorImage,
-    /// A ranked equality key has no valid representation in the partner index.
-    InvalidJoinKey,
-    /// The initial seed had duplicate keys or an invalid cutoff ordering.
-    InvalidSeed,
-    /// The operator was already poisoned by an earlier refill/refusal and must be discarded.
-    Poisoned,
 }
 
 impl RefillReason {
@@ -89,19 +54,6 @@ impl RefillReason {
             Self::InvalidSeed => "invalid-seed",
             Self::Poisoned => "poisoned",
         }
-    }
-
-    /// Whether a caller may attempt bounded in-place native refill after this reason
-    /// (as opposed to mandatory full rebaseline or invalidation).
-    pub const fn is_refillable(self) -> bool {
-        matches!(
-            self,
-            Self::LookaheadExhausted
-                | Self::ScoreDropBelowCutoff
-                | Self::CorpusStatsDrifted
-                | Self::FusedRankShift
-                | Self::PartnerKeyUncached
-        )
     }
 }
 
@@ -139,107 +91,6 @@ impl std::fmt::Display for RefillReason {
 }
 
 impl std::error::Error for RefillReason {}
-
-/// Classification of a ranked or spatial query's incremental watch semantics,
-/// explicitly separating bounded maintained answers from wake-only witnesses
-/// and recomputed approximate plans.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RankedMaintenance {
-    /// Exact row-local ranking maintained with a bounded lookahead buffer (`limit + lookahead`).
-    MaintainedTopK { limit: usize, lookahead: usize },
-    /// Narrowed dependency witness only; wakes the watcher to recompute natively at the new cut.
-    /// `calibrated` is true iff router lifecycle and calibration commits must wake watchers.
-    WakeOnlyWitness { calibrated: bool },
-    /// Full native recomputation on wake; never claims silent maintenance or unsupported recall.
-    /// Structurally disjoint from `ExactFallback`: `approximate == true` always.
-    RecomputeOnly { approximate: bool, calibrated: bool },
-}
-
-/// Logical ranked query family passed to [`classify_ranked_maintenance`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RankedPlanKind {
-    /// BM25 text ranking: scores depend on corpus statistics (`N`, `avgdl`, `df`).
-    Text,
-    /// Explicitly exact vector ranking (`Nearness::Exact` or `recall == 1.0`).
-    VectorExact,
-    /// Approximate request answered exactly by fallback (`ReaderLabels` or `NoActiveRouter`).
-    VectorExactFallback(ExactFallback),
-    /// Approximate vector ranking served via learned router cells (`exact == false`).
-    VectorApproximate,
-    /// Exact spatial distance ranking (`Near` / `Knn`).
-    SpatialDistance,
-    /// Exact spatial region ordering (`Within` / `Intersects`).
-    SpatialRegion,
-    /// Multi-component fusion (`Shape::Fuse`).
-    Fused {
-        has_approximate_vector: bool,
-        has_router_dependent_vector: bool,
-    },
-}
-
-/// Eligibility inputs for classifying a ranked/spatial watch plan.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RankedPlanEligibility {
-    pub kind: RankedPlanKind,
-    pub limit: usize,
-    pub lookahead: usize,
-    /// True iff the plan is a single-read, atemporal, non-custody, non-expiring,
-    /// non-paged selection whose row scores are computable from admitted row images.
-    pub row_local_eligible: bool,
-}
-
-/// Classify a ranked/spatial plan into maintained top-k, wake-only witness, or recompute-only.
-///
-/// Laws enforced:
-/// - Approximate vector plans (`VectorApproximate`) and fused plans with any approximate
-///   vector component ALWAYS return `RecomputeOnly { approximate: true, calibrated: true }`,
-///   never `MaintainedTopK`.
-/// - `VectorExactFallback(ExactFallback::ReaderLabels)` stays `WakeOnlyWitness { calibrated: false }`
-///   because per-row label visibility prevents raw-feed silent maintenance and no router can serve it.
-/// - `VectorExactFallback(ExactFallback::NoActiveRouter)` and fused plans with any router-dependent
-///   vector leg stay `WakeOnlyWitness { calibrated: true }` because a future router activation changes
-///   the read into approximate calibrated ANN.
-/// - Explicitly exact `VectorExact`, pattern-free `Text`, all-exact non-router-dependent `Fused`,
-///   and exact `SpatialDistance`/`SpatialRegion` plans are eligible for `MaintainedTopK` when
-///   `row_local_eligible && limit > 0 && lookahead > 0 && limit + lookahead <= MAX_MAINTAINED_TOP_K`,
-///   otherwise `WakeOnlyWitness { calibrated: false }`.
-pub fn classify_ranked_maintenance(plan: RankedPlanEligibility) -> RankedMaintenance {
-    let bounded_eligible = || {
-        plan.row_local_eligible && plan.limit > 0 && plan.lookahead > 0
-            && crate::request_limit::ranked_window(plan.limit, plan.lookahead)
-                .is_some_and(|(kept, _)| kept <= MAX_MAINTAINED_TOP_K)
-    };
-    match plan.kind {
-        RankedPlanKind::VectorApproximate => RankedMaintenance::RecomputeOnly {
-            approximate: true,
-            calibrated: true,
-        },
-        RankedPlanKind::Fused { has_approximate_vector: true, .. } => RankedMaintenance::RecomputeOnly {
-            approximate: true,
-            calibrated: true,
-        },
-        RankedPlanKind::Fused { has_approximate_vector: false, has_router_dependent_vector: true } => {
-            RankedMaintenance::WakeOnlyWitness { calibrated: true }
-        }
-        RankedPlanKind::VectorExactFallback(ExactFallback::ReaderLabels) => {
-            RankedMaintenance::WakeOnlyWitness { calibrated: false }
-        }
-        RankedPlanKind::VectorExactFallback(ExactFallback::NoActiveRouter) => {
-            RankedMaintenance::WakeOnlyWitness { calibrated: true }
-        }
-        RankedPlanKind::Fused { has_approximate_vector: false, has_router_dependent_vector: false }
-        | RankedPlanKind::VectorExact
-        | RankedPlanKind::Text
-        | RankedPlanKind::SpatialDistance
-        | RankedPlanKind::SpatialRegion => {
-            if bounded_eligible() {
-                RankedMaintenance::MaintainedTopK { limit: plan.limit, lookahead: plan.lookahead }
-            } else {
-                RankedMaintenance::WakeOnlyWitness { calibrated: false }
-            }
-        }
-    }
-}
 
 /// Exact vector report counters tracked beside a row-local exact top-k buffer.
 /// Any admitted vector insert or delete changes `examined` (and `beyond` when
@@ -369,10 +220,7 @@ impl<S: Ord + Clone, K: Ord + Clone, R: Clone + PartialEq> MaintainedTopK<S, K, 
         if limit == 0 {
             return Err(RefillReason::InvalidSeed);
         }
-        let (capacity, _) = crate::request_limit::ranked_window(limit, lookahead).ok_or(RefillReason::MemoryBound)?;
-        if capacity > MAX_MAINTAINED_TOP_K {
-            return Err(RefillReason::MemoryBound);
-        }
+        let capacity = kept_window(limit, lookahead).ok_or(RefillReason::MemoryBound)?;
         let cutoff = match (exhausted, unseen_cutoff) {
             (true, _) => None,
             (false, Some((score, key))) => Some(RankedKey::new(order, score, key)),
@@ -727,6 +575,7 @@ pub(crate) fn checked_entry_bytes<S, K, R>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::read::ExactFallback;
 
     fn flat_bytes(_: &String, _: &F64, row: &String) -> u64 {
         row.len() as u64

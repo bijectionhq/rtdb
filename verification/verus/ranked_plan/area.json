@@ -1,0 +1,87 @@
+{
+  "summary": "A ranked read is maintained only where its window is bounded and its scores come from the rows shown; an approximate one is recomputed, and one that awaits a router is woken by it.",
+  "caller_sources": [
+    "rust/crates/typed/src/maintained/top_k.rs",
+    "rust/crates/typed/src/maintained/ranked_state.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::ranked_plan::RefillReason::is_refillable": "rust/crates/typed/src/maintained/ranked_plan.rs",
+    "proof::ranked_plan::kept_window": "rust/crates/typed/src/maintained/ranked_plan.rs",
+    "proof::ranked_plan::check_window": "rust/crates/typed/src/maintained/ranked_plan.rs",
+    "proof::ranked_plan::classify_ranked_maintenance": "rust/crates/typed/src/maintained/ranked_plan.rs",
+    "proof::request_limit::ranked_window": "rust/crates/typed/src/request_limit.rs"
+  },
+  "controls": {
+    "an_approximate_fusion_is_maintained": {
+      "defect": "A fusion with an approximate vector leg is held as if exact.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_plan.rs",
+          "find": "if has_approximate_vector { return recomputed; }",
+          "replace": "if false { return recomputed; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_plan.rs",
+          "function": "classify_ranked_maintenance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_router_activates_unseen": {
+      "defect": "A plan that a router would change is not woken by one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_plan.rs",
+          "find": "if has_router_dependent_vector { return RankedMaintenance::WakeOnlyWitness { calibrated: true }; }",
+          "replace": "if has_router_dependent_vector { return RankedMaintenance::WakeOnlyWitness { calibrated: false }; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_plan.rs",
+          "function": "classify_ranked_maintenance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_past_the_bound_is_kept": {
+      "defect": "A window may pass the most that an operator keeps.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_plan.rs",
+          "find": "if kept <= MAX_MAINTAINED_TOP_K { Some(kept) }",
+          "replace": "if kept <= MAX_MAINTAINED_TOP_K + 1 { Some(kept) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_plan.rs",
+          "function": "kept_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_without_lookahead_is_kept": {
+      "defect": "A window without rows past the list is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_plan.rs",
+          "find": "if limit == 0 || lookahead == 0 {",
+          "replace": "if limit == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/ranked_plan.rs",
+          "function": "check_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

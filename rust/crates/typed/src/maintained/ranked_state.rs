@@ -42,13 +42,14 @@ use super::{
         JoinedPartnerRowChange, MaintainedExactFusedTopK, MaintainedRankedJoinState,
         PartnerRepairStep, PartnerStored, keyset_held_bytes,
     },
+    ranked_plan::check_window,
     text_top_k::{
         ExactTextChange, ExactTextStep, MaintainedExactTextTopK, TextCorpusMode, TextQuery,
         TextRowAnalysis, TextStatistics, TextTermSpec, analyze_text_row, score_text_candidate,
         stored_text_entry_extra_size, text_candidate_overhead_bytes,
     },
     top_k::{
-        ExactVectorCounter, MAX_MAINTAINED_TOP_K, MaintainedTopK, PriorRowState,
+        ExactVectorCounter, MaintainedTopK, PriorRowState,
         RankedIndexVersion, RankedKey, RankedRowKey, RefillReason, TopKChange, TopKOrder, TopKStep,
         checked_entry_bytes, ranked_index_bytes,
     },
@@ -708,19 +709,19 @@ impl RankedStateSpec {
     pub fn validate(&self) -> Result<(), RefillReason> {
         match self {
             Self::Spatial { leg, limit, lookahead, projection } => {
-                validate_window(*limit, *lookahead)?;
+                check_window(*limit, *lookahead)?;
                 validate_ranked_projection(projection)?;
                 validate_predicate(&leg.predicate)?;
                 leg.scorer()?;
                 Ok(())
             }
             Self::Vector { leg, limit, lookahead, projection } => {
-                validate_window(*limit, *lookahead)?;
+                check_window(*limit, *lookahead)?;
                 validate_ranked_projection(projection)?;
                 validate_vector_leg(leg)
             }
             Self::Text { leg, limit, lookahead, projection } => {
-                validate_window(*limit, *lookahead)?;
+                check_window(*limit, *lookahead)?;
                 validate_ranked_projection(projection)?;
                 validate_text_leg(leg)
             }
@@ -732,7 +733,7 @@ impl RankedStateSpec {
                     return Err(RefillReason::InvalidSeed);
                 }
                 // A fused leg may keep up to the whole ranked page.
-                validate_window(RANKED_PAGE_LIMIT, *lookahead)?;
+                check_window(RANKED_PAGE_LIMIT, *lookahead)?;
                 validate_ranked_projection(projection)?;
                 if !crate::query::valid_weights(legs.iter().map(|leg| leg.weight)) {
                     return Err(RefillReason::InvalidSeed);
@@ -3413,16 +3414,6 @@ fn ingest_ranked_page_inner(
             Err(RefillReason::InvalidSeed)
         }
     }
-}
-
-fn validate_window(limit: usize, lookahead: usize) -> Result<(), RefillReason> {
-    if limit == 0 || lookahead == 0 {
-        return Err(RefillReason::InvalidSeed);
-    }
-    if ranked_window(limit, lookahead).is_none_or(|(kept, _)| kept > MAX_MAINTAINED_TOP_K) {
-        return Err(RefillReason::MemoryBound);
-    }
-    Ok(())
 }
 
 fn validate_projection(projection: &Projection) -> Result<(), RefillReason> {

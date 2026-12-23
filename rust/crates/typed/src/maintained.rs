@@ -6,6 +6,7 @@ mod byte_sums;
 mod counts;
 pub mod coverage;
 pub mod fused_top_k;
+mod ranked_plan;
 pub mod ranked_state;
 pub mod relational;
 mod signed384;
