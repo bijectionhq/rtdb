@@ -1,4 +1,70 @@
 path	item	status	reason
+rust/crates/blob/src/io_region.rs	admit_read	shell	keeps the owner and the target with what admit grants; open callees: admit (this file)
+rust/crates/blob/src/io_region.rs	child	shell	passes the call to child_holding
+rust/crates/blob/src/io_region.rs	close_and_wait	shell	closes the region and waits for its tasks; open callees: close (this file)
+rust/crates/blob/src/io_region.rs	read	shell	passes the call to read_sized; open callees: read_sized (this file)
+rust/crates/blob/src/io_region.rs	read_async	shell	passes the call to read_async_sized
+rust/crates/blob/src/io_region.rs	read_async_sized	shell	keeps the owner and the target in the context and runs the work through run_async_sized; open callees: with_held_view (this file), run_until_cancelled (this file)
+rust/crates/blob/src/io_region.rs	run	shell	passes the call to run_sized
+rust/crates/blob/src/io_region.rs	run_admitted	shell	runs the work and has the lease, if there is one, classify its result; open callees: run_admitted_unclassified (this file), classify (blob/src/read_lease.rs)
+rust/crates/blob/src/io_region.rs	run_async	shell	passes the call to run_async_sized
+rust/crates/blob/src/io_region.rs	run_async_admitted	shell	runs the work and has the lease, if there is one, classify its result; open callees: classify (blob/src/read_lease.rs)
+rust/crates/blob/src/io_region.rs	run_async_sized	shell	admits the work through admit_scheduled and runs it; open callees: run_async_admitted (this file), admit_scheduled (this file)
+rust/crates/blob/src/io_region.rs	run_sized	shell	admits the work through admit_scheduled and runs it; open callees: admit_scheduled (this file), run_admitted (this file)
+rust/crates/blob/src/io_region.rs	wait	shell	waits for the tasks of the region
+rust/crates/blob/src/key.rs	deserialize	shell	ObjectKey::new decides whether the text is a key
+rust/crates/blob/src/key.rs	from_provider_listing	shell	turns the refusal of ObjectKey::listed into an error
+rust/crates/blob/src/key.rs	qualify	shell	joins the key to the prefix, if there is one
+rust/crates/blob/src/key.rs	serialize	shell	passes the text to serde
+rust/crates/blob/src/memory.rs	observe_head	shell	passes the call to head in the foreground context; open callees: head (this file)
+rust/crates/blob/src/memory.rs	open_decorated	shell	opens the provider over the leaf that the caller decorated; open callees: from_probed (blob/src/spaces.rs)
+rust/crates/blob/src/object.rs	body	shell	format_tag::body decides whether the bytes have the format
+rust/crates/blob/src/object.rs	crc32c_base64	shell	one checksum call; open callees: update (this file), finalize_base64 (this file)
+rust/crates/blob/src/object.rs	file_sha256	shell	opens the file and passes it to reader_sha256; open callees: open (this file), reader_sha256 (this file)
+rust/crates/blob/src/object.rs	into_bytes	shell	returns the bytes, or reads the staged file once; open callees: read_staged_file (this file)
+rust/crates/blob/src/object.rs	sha256	shell	one digest call
+rust/crates/blob/src/object/reading.rs	begin	shell	takes the next draw
+rust/crates/blob/src/object/reading.rs	draw	shell	one atomic addition
+rust/crates/blob/src/object/reading.rs	joined	shell	passes the earlier start to ReadSince::earliest, which decides
+rust/crates/blob/src/object/reading.rs	now	shell	takes the next draw
+rust/crates/blob/src/object/reading.rs	read	shell	draws before and after one read
+rust/crates/blob/src/probe.rs	abort	shell	passes the call to the inner store
+rust/crates/blob/src/probe.rs	allocate_fork	shell	passes the call to the inner store after the probe counted it
+rust/crates/blob/src/probe.rs	cancel_fork	shell	passes the call to the inner store
+rust/crates/blob/src/probe.rs	certifies_tagged_absence	shell	passes the call to the inner store; open callees: certifies_tagged_absence (blob/src/store.rs)
+rust/crates/blob/src/probe.rs	complete	shell	passes the call to the inner store after the probe counted it; open callees: complete (blob/src/memory.rs or blob/src/store.rs)
+rust/crates/blob/src/probe.rs	completed	shell	passes the call to the inner store
+rust/crates/blob/src/probe.rs	completed_fork	shell	passes the call to the inner store
+rust/crates/blob/src/probe.rs	delete_tagged	shell	passes the call to the inner store after the probe counted it
+rust/crates/blob/src/probe.rs	failures	shell	one atomic load
+rust/crates/blob/src/probe.rs	get_if_changed	shell	passes the call to the inner store after the probe counted it; open callees: get_if_changed (blob/src/store.rs)
+rust/crates/blob/src/probe.rs	get_tagged	shell	passes the call to the inner store after the probe counted it
+rust/crates/blob/src/probe.rs	head	shell	passes the call to the inner store
+rust/crates/blob/src/probe.rs	replace	shell	passes the call to the inner store after the probe counted it; open callees: replace (blob/src/memory.rs or blob/src/store.rs)
+rust/crates/blob/src/probe.rs	stage	shell	passes the call to the inner store after the probe counted it
+rust/crates/blob/src/probe.rs	transfer_fork	shell	passes the call to the inner store after the probe counted it
+rust/crates/blob/src/profile.rs	open	shell	opens one file and reads its length; open callees: open (blob/src/object.rs)
+rust/crates/blob/src/profile.rs	seek	shell	one seek of the file
+rust/crates/blob/src/read_lease.rs	local_cutoff	shell	takes the tick of local_wakeup; open callees: local_wakeup (this file)
+rust/crates/blob/src/spaces.rs	allocate_fork	shell	allocates at the qualified key; check_fork_token decides whether the token is for it; open callees: check_fork_token (this file)
+rust/crates/blob/src/spaces.rs	cancel_fork	shell	cancels after check_fork_token, which decides whether the token is for the key; open callees: check_fork_token (this file), open (blob/src/object.rs)
+rust/crates/blob/src/spaces.rs	certifies_tagged_absence	shell	passes the call to the store; open callees: certifies_tagged_absence (blob/src/store.rs)
+rust/crates/blob/src/spaces.rs	complete_staged	shell	checks the token through check_upload_token and passes it to publish_staged; open callees: check_upload_token (this file), publish_staged (blob/src/publish.rs)
+rust/crates/blob/src/spaces.rs	create	shell	one conditional create of the qualified key
+rust/crates/blob/src/spaces.rs	delete_tagged	shell	one conditional delete of the qualified key
+rust/crates/blob/src/spaces.rs	erase	shell	one erase of the key in its space; open callees: space_key (blob/src/key.rs), erase (blob/src/memory.rs)
+rust/crates/blob/src/spaces.rs	fill	shell	one conditional replace of the qualified key
+rust/crates/blob/src/spaces.rs	get_if_changed	shell	one conditional read of the qualified key; open callees: get_if_changed (blob/src/store.rs)
+rust/crates/blob/src/spaces.rs	get_tagged	shell	one tagged read of the qualified key
+rust/crates/blob/src/spaces.rs	head	shell	reads the metadata of the qualified key and names it by the caller's key
+rust/crates/blob/src/spaces.rs	open_units	shell	hands the four spaces to the caller's opener
+rust/crates/blob/src/spaces.rs	publish_file	shell	qualifies the key and passes the file on; open callees: publish_file_with_limit (blob/src/publish.rs)
+rust/crates/blob/src/spaces.rs	qualify	shell	passes the key to ObjectKey::join
+rust/crates/blob/src/spaces.rs	remove_immutable_tagged	shell	one conditional delete of the key in the immutable space; open callees: space_key (blob/src/key.rs)
+rust/crates/blob/src/spaces.rs	remove_register_tagged	shell	one conditional delete of the key in the register space; open callees: space_key (blob/src/key.rs)
+rust/crates/blob/src/spaces.rs	replace	shell	one conditional replace of the qualified key; open callees: replace (blob/src/memory.rs or blob/src/store.rs)
+rust/crates/blob/src/spaces.rs	reserve	shell	one conditional create of the marker
+rust/crates/blob/src/spaces.rs	stage	shell	qualifies the key and passes the payload to the store
 rust/crates/cli/src/arguments.rs	config	shell	passes the flag name to document
 rust/crates/cli/src/arguments.rs	document	shell	reads the named file; Config::decode_with_environment decides; open callees: required (this file), decode_with_environment (deploy/src/config.rs)
 rust/crates/cli/src/grant_root.rs	json_file	shell	reads the named file and has serde_json check that it is JSON; open callees: required (cli/src/arguments.rs)
@@ -133,7 +199,7 @@ rust/crates/host/src/resources.rs	metrics	shell	passes the call to rows; open ca
 rust/crates/host/src/resources.rs	sample_step	shell	passes the call to rows; open callees: rows (this file)
 rust/crates/host/src/resources.rs	segment_keys	shell	hands the key home to keyhome::SegmentKeys::new
 rust/crates/host/src/resources.rs	session_state_keys	shell	checks the three names and hands the buckets to SessionStateKeys::new
-rust/crates/host/src/runtime.rs	drop	shell	stops the parts that the handle owns
+rust/crates/host/src/runtime.rs	drop	shell	stops the parts that the handle owns; open callees: close (this file)
 rust/crates/host/src/runtime.rs	shutdown	shell	one cancellation
 rust/crates/host/src/tracing.rs	close	shell	closes the recorder and cancels the drain; open callees: close (host/src/runtime.rs)
 rust/crates/host/src/tracing.rs	drop	shell	passes the call to close
