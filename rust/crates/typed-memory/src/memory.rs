@@ -30,7 +30,7 @@ use rtdb_typed::{
     changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, EraseNotice, ErasedEdit, ErasedRow, erase_notice, ExpiredFeed, FeedWindow, IntervalErase, IntervalErases, KeySelector, KeyedSelection, LastRestore, PastRestore, PriorImage, PutOrigin, ReceiptedChange, RemovalSeen, Replaced, RowChange, Selected, change_before_images, feed_window, group_limit, lanes::Lane, may_hold_erased, prior_images, range_completeness, retain_latest_rows, surviving_slices, names_series},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
-    filter::{Predicate, ValidSelect, WitnessSelection},
+    filter::{NamedPlaces, Predicate, ValidSelect, WitnessSelection},
     interest::{IndexedSelection, PlaceFamilyRows, Selection, WitnessInterest},
     judge::{judge_step::{RetryRoute, retry_route}, woken::{self, first_woken}, BatchOutcome, PreparedBatch, Resolution, SubmitJudge},
     model::{Defined, Row, TableName, ValidTime, Value, legal_hold_definition},
@@ -2313,16 +2313,14 @@ impl Table {
             }
             return;
         }
-        if predicate.every_place() {
-            for events in self.rows.values() {
-                visit(events);
+        let places: BTreeSet<&[u8]> = match predicate.named_places() {
+            NamedPlaces::Every => {
+                self.rows.values().for_each(visit);
+                return;
             }
-            return;
-        }
-        let places = if predicate.has_membership() || !predicate.families.is_empty() {
-            self.places().filter(|place| predicate.admits_place(place)).collect::<BTreeSet<_>>()
-        } else {
-            predicate.places.iter().map(Vec::as_slice).collect()
+            NamedPlaces::Listed(places) => places.all().iter().map(Vec::as_slice).collect(),
+            NamedPlaces::Families { .. } | NamedPlaces::Members =>
+                self.places().filter(|place| predicate.admits_place(place)).collect(),
         };
         for place in places {
             let range = rtdb_typed::seek::place_rows(place);

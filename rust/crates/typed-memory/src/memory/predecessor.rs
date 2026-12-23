@@ -244,16 +244,18 @@ impl<'a> PredecessorView<'a> {
                         record_events(&predicate.table, data, events);
                     }
                 }
-            } else if predicate.every_place() {
-                noted_all_tables.insert(&predicate.table);
-                for events in data.rows.values() {
-                    record_events(&predicate.table, data, events);
-                }
             } else {
-                let places: Vec<&[u8]> = if predicate.has_membership() || !predicate.families.is_empty() {
-                    data.places().filter(|place| predicate.admits_place(place)).collect()
-                } else {
-                    predicate.places.iter().map(Vec::as_slice).collect()
+                let places: Vec<&[u8]> = match predicate.named_places() {
+                    NamedPlaces::Every => {
+                        noted_all_tables.insert(&predicate.table);
+                        for events in data.rows.values() {
+                            record_events(&predicate.table, data, events);
+                        }
+                        continue;
+                    }
+                    NamedPlaces::Listed(places) => places.all().iter().map(Vec::as_slice).collect(),
+                    NamedPlaces::Families { .. } | NamedPlaces::Members =>
+                        data.places().filter(|place| predicate.admits_place(place)).collect(),
                 };
                 let seen_places = noted_places.entry(&predicate.table).or_default();
                 for place in places {
@@ -387,8 +389,8 @@ impl<'a> PredecessorView<'a> {
 /// host.
 fn inherited_erase_touches(predicate: &Predicate, key: &[u8]) -> bool {
     if let Some(pinned) = predicate.pinned_keys() { return pinned.contains(key); }
-    if predicate.places.is_empty() || !predicate.families.is_empty() { return true; }
-    rtdb_value::place::split_key(key).is_none_or(|(place, _)| predicate.places.contains(place))
+    let Some(places) = predicate.closed_places() else { return true };
+    rtdb_value::place::split_key(key).is_none_or(|(place, _)| places.contains(place))
 }
 
 impl ErasedUnits for PredecessorView<'_> {
