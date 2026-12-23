@@ -1755,19 +1755,20 @@ impl MemoryDatabase {
         let captured_liveness = time.filter(|_| clock.is_none()).map(|time| time.frame.live_at);
         for (&at, entry) in self.history.range((std::ops::Bound::Excluded(since), std::ops::Bound::Included(self.head))) {
             let changed = entry.changes.get(&selection.table);
-            let new_place = membership_tables.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
-                predicate.admits_place(&row.place) && witness.footprint().admits_member(&selection.families, &row.place)));
             let table = entry.state.tables.get(&selection.table);
             let label = table.and_then(|table| table.visibility.as_ref());
             let access = scope.for_table(label.is_some());
+            // A row that the reader may not see ends no answer: the end would tell of that row.
+            let reads = |row: &Row| access.admits(label.and_then(|label| row.visibility_label(&label.column)));
+            let new_place = membership_tables.is_empty() && changed.is_some_and(|change| change.images.iter().any(|(_, row)|
+                predicate.admits_place(&row.place) && witness.footprint().admits_member(&selection.families, &row.place) && reads(row)));
             let place_changed = changed.is_some_and(|change| {
                 change.images.iter().any(|(_, row)| {
                     let selected = row_scope.map_or_else(
                         || witness.footprint().is_place_selection() && predicate.admits_place(&row.place),
                         |(places, _)| places.contains(&row.place),
                     );
-                    selected && predicate.valid.admits(&row.valid)
-                        && access.admits(label.and_then(|label| row.visibility_label(&label.column)))
+                    selected && predicate.valid.admits(&row.valid) && reads(row)
                 })
             });
             let membership_replaced = membership_tables.values()

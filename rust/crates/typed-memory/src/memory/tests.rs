@@ -9475,6 +9475,38 @@ fn a_folding_total_reads_and_replays_alike_for_a_reader_of_labels() {
 }
 
 #[test]
+fn a_hidden_row_in_a_new_place_of_a_family_does_not_wake_its_reader() {
+    use rtdb_typed::model::PLACE;
+    use rtdb_value::labels::LabelScope;
+
+    let scope = ReaderScope::scoped(LabelScope { read: [b"team\0a".to_vec(), b"team\0c".to_vec()].into(), ..Default::default() });
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(mut def) = definition() else { unreachable!() };
+    def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
+        group_by: Vec::new(), sums: Vec::new(), keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None,
+    } }];
+    apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: PLACE.into() } }]);
+    let event = |id, place: &[u8]| {
+        let Mutation::Put { table, mut row } = put(id, "event", b"unit/subject") else { unreachable!() };
+        row.place = place.to_vec();
+        Mutation::Put { table, row }
+    };
+    apply(&mut db, 2, vec![event(1, b"team\0a"), event(2, b"team\0b")]);
+    let mut query = Query { shape: Shape::Total { index: "events".into(), group: Vec::new(), frame: None }, ..text() };
+    query.predicate.places.clear();
+    query.predicate.families.insert(b"team".to_vec());
+    let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(2), None)).unwrap();
+    assert_eq!(read.result.answers[0].answer, Answer::Total { count: 1, sums: vec![] });
+    let watch = db.register_witness(read.witnesses[0].as_ref().unwrap(), &scope).unwrap();
+    for (time, id, place) in [(3, 3, b"team\0b"), (4, 4, b"team\0d")] {
+        apply(&mut db, time, vec![event(id, place)]);
+        assert_eq!(db.witness_changes(&watch, &scope, Timestamp(i64::from(time))).unwrap(), None, "a hidden row at {place:?}");
+    }
+    apply(&mut db, 5, vec![event(5, b"team\0c")]);
+    assert_eq!(db.witness_changes(&watch, &scope, Timestamp(5)).unwrap(), Some(db.cut().basis.version()));
+}
+
+#[test]
 fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     let mut root = MemoryDatabase::create([1; 16], [9; 32]);
     let Mutation::Define(mut def) = definition() else { unreachable!() };

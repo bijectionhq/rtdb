@@ -864,6 +864,7 @@ entity TypedRead {
     -- Projection, visibility and erase invalidations require a new read.
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.
+    -- A write that the reader may not see in such a member invalidates nothing, since the end of the answer would tell of the row.
     -- Every host judges that member, and every definition, erase, restore and row-history change, before folding the commit's signed entries; the first commit one fires on is the witness's first change.
     -- An indexed place-set operand resolves one or more family selectors through admitted rows of ordered membership indexes on other tables at the same system cut as the data read.
     -- An indexed selector names its family and a complete tuple, a leading tuple prefix or a half-open tuple range at its registry place.
