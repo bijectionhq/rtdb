@@ -3937,7 +3937,8 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     let bad_bounds = proto::SealedChangesRequest { after: 4, ..request.clone() };
     assert!(DecodedSealedChanges::try_from(bad_bounds).is_err());
     let no_interest = proto::SealedChangesRequest { interests: Vec::new(), ..request.clone() };
-    assert!(DecodedSealedChanges::try_from(no_interest).is_err());
+    let refusal = crate::protocol::status::decode_status_refusal(&DecodedSealedChanges::try_from(no_interest).err().unwrap()).unwrap();
+    assert!(matches!(refusal.reason, Some(proto::refusal::Reason::InvalidRequest(_))), "an empty list exceeds no limit");
     let reused = proto::SealedChangesRequest { interests: [request.interests.clone(), request.interests.clone()].concat(), ..request.clone() };
     assert!(DecodedSealedChanges::try_from(reused).is_err(), "interest ids are distinct");
     let too_many = proto::SealedChangesRequest {

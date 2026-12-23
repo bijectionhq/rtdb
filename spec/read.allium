@@ -1472,6 +1472,7 @@ entity TypedFeedPage {
     -- when every interest it was read for held its own authority before the read and still holds it after the
     -- snapshot the page answers from.
     -- A sealed (paged) read names 1 to 64 interests; a live feed's interests are bounded by its memory alone.
+    -- A sealed read that names no interest is refused InvalidRequest, and one that names more than 64 is refused LimitExceeded{BATCH_SIZE}.
     -- A page reads of each interested table only the storage keys of its interests' explicit places, one key range
     -- per place (the place's length and bytes as the key prefix).
     -- A delivered page reports inclusive whole-version completeness for each named range under its interest's own selection and authority.

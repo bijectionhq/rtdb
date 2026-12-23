@@ -15,8 +15,7 @@
     "proof::laws::an_empty_token_is_refused": "verification/verus/field_shape/laws.rs",
     "proof::laws::the_longest_token_is_admitted": "verification/verus/field_shape/laws.rs",
     "proof::laws::exclusion_is_symmetric": "verification/verus/field_shape/laws.rs",
-    "proof::laws::a_needed_field_is_present": "verification/verus/field_shape/laws.rs",
-    "proof::laws::an_empty_list_is_refused": "verification/verus/field_shape/laws.rs"
+    "proof::laws::a_needed_field_is_present": "verification/verus/field_shape/laws.rs"
   },
   "controls": {
     "an_empty_token_passes": {

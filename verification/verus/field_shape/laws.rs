@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::shape_step::{at_most, one_to, pair, token, Bound};
+use crate::shape_step::{at_most, pair, token, Bound};
 
 verus! {
 
@@ -41,12 +41,6 @@ pub fn exclusion_is_symmetric(first: bool, second: bool) {
 pub fn a_needed_field_is_present(first: bool, second: bool) {
     let out = pair(first, Bound::Needs, second);
     assert(out && first ==> second);
-}
-
-/// A list that needs one entry is refused when it is empty.
-pub fn an_empty_list_is_refused(most: usize) {
-    let out = one_to(0, most);
-    assert(!out);
 }
 
 }

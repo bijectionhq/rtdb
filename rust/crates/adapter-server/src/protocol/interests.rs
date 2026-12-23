@@ -189,11 +189,12 @@ pub struct SealedInterests {
 
 impl SealedInterests {
     pub fn decode(interests: &[proto::Interest]) -> Result<Self, Status> {
-        use super::fields::{interest, require, require_one_to};
+        use super::fields::{interest, require, require_at_most};
         const MAX: usize = 64;
-        require_one_to(
+        require(!interests.is_empty(), "a paged change read names an interest")?;
+        require_at_most(
             interests.len(), MAX, proto::refusal::LimitKind::BatchSize,
-            "a paged change read names 1 to 64 interests",
+            "a paged change read names at most 64 interests",
         )?;
         let mut ids = BTreeSet::new();
         let mut rows = Vec::with_capacity(interests.len());

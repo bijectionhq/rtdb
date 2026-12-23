@@ -31,18 +31,7 @@ pub fn require(valid: bool, message: &'static str) -> Result<(), Status> {
 pub(crate) fn require_at_most(
     size: usize, most: usize, kind: proto::refusal::LimitKind, message: &'static str,
 ) -> Result<(), Status> {
-    within(shape_step::at_most(size, most), most, kind, message)
-}
-
-/// Refuses a `size` of zero or past `most`, and names `most` as the limit.
-pub(crate) fn require_one_to(
-    size: usize, most: usize, kind: proto::refusal::LimitKind, message: &'static str,
-) -> Result<(), Status> {
-    within(shape_step::one_to(size, most), most, kind, message)
-}
-
-fn within(valid: bool, most: usize, kind: proto::refusal::LimitKind, message: &'static str) -> Result<(), Status> {
-    valid
+    shape_step::at_most(size, most)
         .then_some(())
         .ok_or_else(|| limit_exceeded_status(kind, Some(most as u64), message))
 }
@@ -356,12 +345,11 @@ mod tests {
     fn a_refused_size_names_the_limit_that_judged_it() {
         let kind = proto::refusal::LimitKind::BatchSize;
         assert!(require_at_most(0, 4, kind, "size").is_ok());
-        assert!(require_one_to(4, 4, kind, "size").is_ok());
-        for refused in [require_at_most(5, 4, kind, "size"), require_one_to(0, 4, kind, "size"), require_one_to(5, 4, kind, "size")] {
-            let refusal = crate::protocol::status::decode_status_refusal(&refused.unwrap_err()).unwrap();
-            let Some(proto::refusal::Reason::LimitExceeded(exceeded)) = refusal.reason else { panic!("a typed limit") };
-            assert_eq!((exceeded.kind(), exceeded.limit), (kind, Some(4)));
-        }
+        assert!(require_at_most(4, 4, kind, "size").is_ok());
+        let refused = require_at_most(5, 4, kind, "size").unwrap_err();
+        let refusal = crate::protocol::status::decode_status_refusal(&refused).unwrap();
+        let Some(proto::refusal::Reason::LimitExceeded(exceeded)) = refusal.reason else { panic!("a typed limit") };
+        assert_eq!((exceeded.kind(), exceeded.limit), (kind, Some(4)));
         let token = bytes::Bytes::from_static(b"next");
         assert!(require_token(None, 4, "token").is_ok());
         assert!(require_token(Some(&token), 4, "token").is_ok());
