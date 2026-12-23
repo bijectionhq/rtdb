@@ -51,3 +51,50 @@ pub fn element_place(position: usize, base: usize, last: i32, list: Option<i32>,
         _ => None,
     }
 }
+
+/// The place in the file of the summary at `index` of a leaf that starts at `base`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(place) ==> place == index + base,
+    base >= 0 ==> (out is Some <==> index + base <= i32::MAX),
+))]
+pub fn file_place(index: usize, base: i32) -> Option<i32> {
+    match i32::try_from(index) { Ok(index) => index.checked_add(base), Err(_) => None }
+}
+
+/// How far the summaries of a leaf move that starts at `base` in one file and at `to` in another.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> i32::MIN <= to - base,
+    out matches Some(distance) ==> distance == to - base,
+))]
+pub fn leaf_distance(base: usize, to: i32) -> Option<i32> {
+    let base = match i64::try_from(base) { Ok(base) => base, Err(_) => return None };
+    let distance = match (to as i64).checked_sub(base) { Some(distance) => distance, None => return None };
+    if distance < i32::MIN as i64 { None } else { Some(distance as i32) }
+}
+
+/// A child place after its leaf moved. A place that the first file states outside of the leaf stays outside of it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> i32::MIN <= child + distance <= i32::MAX,
+    out matches Some(moved) ==> moved == child + distance,
+))]
+pub fn moved_child(child: i32, distance: i32) -> Option<i32> { child.checked_add(distance) }
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_child_keeps_its_place_in_a_leaf_that_moves() {
+        let distance = leaf_distance(10, 3).unwrap();
+        assert_eq!((distance, moved_child(12, distance), moved_child(9, distance)), (-7, Some(5), Some(2)));
+        assert_eq!(element_place(3, 10, 12, Some(11), None), element_place(3, 3, 5, Some(4), None));
+        assert_eq!(element_place(3, 3, 5, Some(2), None), None, "a place outside of its leaf answers in neither file");
+        assert_eq!((leaf_distance(usize::MAX, 0), moved_child(i32::MAX, 1)), (None, None));
+    }
+
+    #[test]
+    fn a_place_past_the_index_width_is_refused() {
+        assert_eq!((file_place(4, 3), file_place(4, i32::MAX - 4)), (Some(7), Some(i32::MAX)));
+        assert_eq!((file_place(5, i32::MAX - 4), file_place(usize::MAX, 0)), (None, None));
+    }
+}

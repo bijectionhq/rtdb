@@ -1,4 +1,4 @@
-mod element_place;
+pub(crate) mod element_place;
 pub mod iid_path;
 
 use rtdb_value::ordered::StructFields;
@@ -1220,9 +1220,10 @@ fn build_struct(field: &Field, arrays: Vec<ArrayRef>, nulls: Option<NullBuffer>,
 /// `array`, a leaf's summaries whose children count from `base`, with children that count from `place`.
 fn placed_children(array: ArrayRef, base: usize, place: i32) -> Result<ArrayRef> {
     let records = array.as_any().downcast_ref::<StructArray>().ok_or_else(|| invalid("Column metadata must be a struct"))?;
-    let shift = i64::from(place) - i64::try_from(base).map_err(invalid)?;
-    if shift == 0 || !crate::statistics::has_child_offsets(records) { return Ok(array); }
-    Ok(Arc::new(crate::statistics::offset_page_children(records, i32::try_from(shift).map_err(invalid)?)?))
+    if !crate::statistics::has_child_offsets(records) { return Ok(array); }
+    let distance = element_place::leaf_distance(base, place).ok_or_else(|| invalid("A metadata leaf starts past the index width"))?;
+    if distance == 0 { return Ok(array); }
+    Ok(Arc::new(crate::statistics::offset_page_children(records, distance)?))
 }
 
 /// The summaries of `leaves`, one leaf after another. A leaf from another file, or behind a leaf that changed its number of

@@ -560,3 +560,23 @@ class StorageShellTests(ShellCase):
              'reader.seek(SeekFrom::Start(body))?;'),
         ):
             self.check_rejected_replacements("arrow-buffer-layout", law, original, (mutant,))
+
+    def test_child_place_mutants(self):
+        for law, original, mutant in (
+            ("a new column summary is named by its place in the file",
+             'file_place(output.len(), base)',
+             'file_place(output.len(), 0)'),
+            ("every child place of a leaf that moves is moved by one distance",
+             'moved_child(index, distance)',
+             'moved_child(index, 0)'),
+            ("every child place of a leaf that moves is moved by one distance",
+             'indices.values().iter().copied().map(shift).collect',
+             'indices.values().iter().copied().map(Ok).collect'),
+            ("a leaf from another file has its children counted from its place in this one",
+             'element_place::leaf_distance(base, place)',
+             'element_place::leaf_distance(0, place)'),
+            ("a leaf from another file has its children counted from its place in this one",
+             'let array = placed_children(array, columns.base(), ends.last())?;',
+             'let array = placed_children(array, columns.base(), 0)?;'),
+        ):
+            self.check_rejected_replacements("child-places", law, original, (mutant,))

@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/format/src/statistics.rs"
+      ],
+      "require": {
+        "a new column summary is named by its place in the file": "fn summary_place\\(output: &\\[ColumnSummary\\], base: i32\\) -> Result<i32> \\{\\s*file_place\\(output\\.len\\(\\), base\\)",
+        "every child place of a leaf that moves is moved by one distance": "let shift = \\|index: i32\\| moved_child\\(index, distance\\)\\.ok_or_else\\([\\s\\S]*?children\\.iter\\(\\)\\.map\\(\\|index\\| index\\.map\\(shift\\)\\.transpose\\(\\)\\)[\\s\\S]*?indices\\.values\\(\\)\\.iter\\(\\)\\.copied\\(\\)\\.map\\(shift\\)\\.collect"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/metadata.rs"
+      ],
+      "require": {
+        "a leaf from another file has its children counted from its place in this one": "let distance = element_place::leaf_distance\\(base, place\\)\\.ok_or_else\\([^;]*\\)\\?;\\s*if distance == 0 \\{ return Ok\\(array\\); \\}\\s*Ok\\(Arc::new\\(crate::statistics::offset_page_children\\(records, distance\\)\\?\\)\\)[\\s\\S]*?let array = placed_children\\(array, columns\\.base\\(\\), ends\\.last\\(\\)\\)\\?;"
+      }
+    }
+  ]
+}
