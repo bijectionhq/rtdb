@@ -1604,7 +1604,7 @@ class TransactionShellTests(ShellCase):
             ("no counter of a condition is created under an entry of a receipt",
              "|| !add.units_on_create.iter().all(|unit| may_name(UnitUse::Attach, unit_name(unit)))", ""),
             ("an untyped put names no erasure unit, since no index would hold it",
-             "                require_application_column(UNITS)?;\n", ""),
+             "                return Err(untyped_row_keeps_units());\n", ""),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 

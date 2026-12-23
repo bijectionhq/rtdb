@@ -1373,7 +1373,9 @@ mod registration_tests {
         assert!(ClearedArm::of(&put(Value::Null)).is_ok(), "a SQL update copies a null");
         let effects = put(Value::list(vec![Value::Binary(b"unit/subject".to_vec())]));
         let reserved = rtdb_value::unit_digest::require_application_column(rtdb_typed::model::UNITS).unwrap_err();
-        assert_eq!(ClearedArm::of(&effects).err().unwrap().code, reserved.code);
+        let refused = ClearedArm::of(&effects).err().unwrap();
+        assert_eq!(refused.code, reserved.code);
+        assert!(refused.to_string().contains("delete it and put its content again through a typed submission"), "{refused}");
     }
 
     #[test]

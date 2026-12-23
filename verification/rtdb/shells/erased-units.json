@@ -391,7 +391,7 @@
         "rust/crates/tx/src/transact/decide/author.rs"
       ],
       "require": {
-        "an untyped put names no erasure unit, since no index would hold it": "Some\\(Cell::Value\\(units\\)\\) if !crate::erased_units::row_units\\(Some\\(units\\)\\)\\.is_empty\\(\\)\\)[\\s\\S]*?rows\\.iter\\(\\)\\.any\\(names_a_unit\\) \\{\\s*require_application_column\\(UNITS\\)\\?;"
+        "an untyped put names no erasure unit, since no index would hold it": "Some\\(Cell::Value\\(units\\)\\) if !crate::erased_units::row_units\\(Some\\(units\\)\\)\\.is_empty\\(\\)\\)[\\s\\S]*?rows\\.iter\\(\\)\\.any\\(names_a_unit\\) \\{\\s*return Err\\(untyped_row_keeps_units\\(\\)\\);"
       }
     },
     {

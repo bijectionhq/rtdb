@@ -4,7 +4,7 @@
 //! table it names and every unit of a typed one. The database's own comes from the two writers in this directory, `resolve` and `router`.
 
 use rtdb_typed::{client_write::{Admitted, Cleared, clear_untyped}, model::UNITS};
-use rtdb_value::{error::{Anomaly, Result}, unit_digest::require_application_column};
+use rtdb_value::{error::{Anomaly, Result}, unit_digest::untyped_row_keeps_units};
 
 use crate::{errors::invalid_record, record_effect::Effect};
 use super::super::{Cell, Effects, Row, RowEffect};
@@ -57,7 +57,7 @@ impl<'a> ClearedArm<'a> {
             "A system table takes no write of a transaction, and a typed table only a typed submission's"))?;
         for effect in &effects.rows {
             if let RowEffect::Put { rows, .. } = effect && rows.iter().any(names_a_unit) {
-                require_application_column(UNITS)?;
+                return Err(untyped_row_keeps_units());
             }
         }
         Ok(Self { effects, cleared })

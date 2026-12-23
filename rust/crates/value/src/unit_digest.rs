@@ -17,6 +17,15 @@ pub fn require_application_column(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// The refusal of an untyped write of a row that would store an erasure unit. An `UPDATE` or `PATCH` copies the unit of a row
+/// that an earlier build stored, and never names the column itself, so the text says what does work.
+pub fn untyped_row_keeps_units() -> Anomaly {
+    Anomaly::from_code(Kind::Incorrect(IncorrectKind::ReservedColumn).code(),
+        "This write would store erasure units in the column _units, and only a typed submission attaches units. \
+         To change a row that already carries units, delete it and put its content again through a typed submission")
+        .with_context("column", UNITS.into())
+}
+
 /// The unit prefix that routes an R97 anchor to Home in every database.
 pub const HOME_UNIT_PREFIX: u64 = 0xFFFF_FFFF_FFFF_FFFF;
 

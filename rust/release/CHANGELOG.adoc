@@ -10,7 +10,7 @@ Each one names the section or the reason below.
 . *Find out whether the step is a reset.*
 It is one if the cell runs a build from before `03a1ee2766`, or if a writer of a build older than `db9b5d302f` opened a database that you want to keep.
 Then make a new cell or new databases with this build alone, and stop here: a rolling release does not work, and there is no migration.
-. *Read what changes for callers* before anything is replaced: `statement_timeout`, the SQL answers, the refused request fields, and the forks for which there is no way back.
+. *Read what changes for callers* before anything is replaced: `statement_timeout`, the SQL answers, the refused request fields, the refused `UPDATE` and `PATCH` of a row that carries an erasure unit outside the typed tables ("Erasure units on native writes"), and the forks for which there is no way back.
 There is no way back to the earlier build once this one has recorded a drop, the disposal of an ended census member, or a pass of an erase.
 . *Look at the open erases.*
 Start only if the release can finish well before the deadline of the earliest one, because the purge of such an erase can stand still while both builds run.
@@ -479,11 +479,11 @@ WHERE column_name = '_units' AND table_schema NOT IN ('app', 'sys')
 
 An erase of the unit hides such a row at once, and its purge removes the stored bytes.
 Before this release the purge did not read the files of these tables or their column sketches, so a purge receipt of an earlier build does not cover them.
-The same holds for the column sketches of a row that a restore in place undid before the erase.
+The same holds for the column sketches of a row that a restore in place undid before the erase, and for the index entry that ended such a row, whose key holds the indexed values.
 The first erase by unit after the upgrade drops these sketches, so the planner estimates such a table without them until new rows are flushed.
 A maintenance rewrite may have removed the row since. Erase the unit again to obtain a receipt that covers it.
 No ledger entry names the row and no change feed tells of it, so a copy that a feed built keeps it. Rebuild such a copy, or delete the row by its id before the erase.
-A SQL `UPDATE` or `PATCH` of such a row is refused with `rtdb.error/reserved-column`, since it would store the unit again. Delete the row, and put its content through a typed submission.
+A SQL `UPDATE` or `PATCH` of such a row is refused with `rtdb.error/reserved-column`, since it would store the unit again. The error text says what to do: delete the row, and put its content again through a typed submission.
 
 === What a put replaced
 
