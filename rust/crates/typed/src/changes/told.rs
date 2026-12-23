@@ -1,0 +1,50 @@
+//! What a selection is told of one change.
+//!
+//! A follower keeps the rows that its feed gives it. So a change that ends a row which the selection held is told, whatever the
+//! reader may see of the change, and a reader is told of nothing else (`RTDB.Read.FeedTold.told`).
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What a selection sees of a put.
+#[derive(Clone, Copy)]
+pub struct PutSeen {
+    /// The reader may see the new row, the selection takes it and it has not expired.
+    pub shown: bool,
+    /// The selection takes an image that the put replaces and that the reader may see, expired or not.
+    pub ended: bool,
+    /// An erase hides an image that the put replaces, the reader reads every row, and the selection can take the row's id.
+    pub masked: bool,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum PutTold {
+    Put,
+    /// The row left the selection.
+    Delete,
+    /// The row may have been in the selection. It is named, and no image of it is shown.
+    Erased,
+    Nothing,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Put <==> seen.shown,
+        out is Delete <==> !seen.shown && seen.ended,
+        out is Erased <==> !seen.shown && !seen.ended && seen.masked,
+))]
+pub fn told_of_put(seen: PutSeen) -> PutTold {
+    if seen.shown { PutTold::Put }
+    else if seen.ended { PutTold::Delete }
+    else if seen.masked { PutTold::Erased }
+    else { PutTold::Nothing }
+}
+
+/// Whether a change that leaves no image is told. `visible` says that the reader may be told of the row, and `ended` that the
+/// selection takes an image that the change ends. `whole` says that the change is no delete of some of the row's slices, whose
+/// ended images would say whether the selection held one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (ended || (visible && whole))))]
+pub fn told_of_end(visible: bool, ended: bool, whole: bool) -> bool { ended || (visible && whole) }

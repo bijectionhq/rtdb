@@ -3183,7 +3183,7 @@ class TransactionShellTests(ShellCase):
             ("an unchanged guard's expiring inputs are live at its basis",
              ".filter(|event| !event_after(event, basis));", ".filter(|event| event.system_from <= live_at);"),
             ("a typed change read drops a row expired at its batch's time",
-             "if visible && selects(after) && row(after).live_at(at) {", "if visible && selects(after) {"),
+             "let shown = visible && selects(after) && row(after).live_at(at);", "let shown = visible && selects(after);"),
             ("the hosted change projection takes its batch time from the touch position",
              "row.shared_selection(touch.visible, time.0, def.map(|def| &def.def), touch.origin)", "row.shared_selection(touch.visible, 0, def.map(|def| &def.def), touch.origin)"),
             ("the hosted change projection takes its batch time from the touch position",

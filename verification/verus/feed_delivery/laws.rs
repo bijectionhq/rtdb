@@ -7,6 +7,7 @@ use crate::delivery::{Keep, RestoreStep, examined, expired, floor_after, is_expi
 use crate::page_start::PageStart;
 use crate::position::{TransactionKey, rises};
 use crate::replaced::{PutOrigin, Replaced, replaced};
+use crate::told::{PutSeen, PutTold, told_of_end, told_of_put};
 use crate::signed_line::{Coverage as Addresses, begun, coverage, covers, latest, possible, trimmed};
 use vstd::prelude::*;
 
@@ -518,6 +519,34 @@ pub fn a_whole_window_misses_no_change(
     if let Addresses::Whole = coverage(from, unsigned, first) {
         assert(forall|at: u64| first <= at && #[trigger] changed(at) ==> signed(at));
     }
+}
+
+/// Lean `System.Compose.FeedCopy.told_row`: a follower that applies what a put tells it holds the row exactly if the selection
+/// shows it. It held the row before only if the selection took the replaced image, which the reader sees or an erase hides.
+pub fn a_follower_of_a_put_holds_what_is_shown(seen: PutSeen, held: bool)
+    requires held ==> seen.ended || seen.masked,
+{
+    let after = match told_of_put(seen) {
+        PutTold::Put => true,
+        PutTold::Delete | PutTold::Erased => false,
+        PutTold::Nothing => held,
+    };
+    assert(after == seen.shown);
+}
+
+/// After a change that leaves no image the follower holds none.
+pub fn a_follower_of_an_end_holds_nothing(visible: bool, ended: bool, whole: bool, held: bool)
+    requires held ==> ended || (visible && whole),
+{
+    let after = held && !told_of_end(visible, ended, whole);
+    assert(!after);
+}
+
+/// A reader that may not see a change, and from whose selection it takes no image, is told nothing.
+pub fn a_reader_is_told_nothing_of_a_row_that_it_cannot_see(whole: bool) {
+    let put = told_of_put(PutSeen { shown: false, ended: false, masked: false });
+    let end = told_of_end(false, false, whole);
+    assert(put is Nothing && !end);
 }
 
 } // verus!

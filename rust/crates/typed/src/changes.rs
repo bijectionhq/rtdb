@@ -31,6 +31,8 @@ mod delivery;
 pub use delivery::{Keep, examined, expired, floor_after, keep, owed, within};
 mod replaced;
 pub use replaced::{PutOrigin, Replaced};
+mod told;
+use told::{PutSeen, PutTold, told_of_end, told_of_put};
 pub mod events;
 pub mod lanes;
 
@@ -494,22 +496,16 @@ impl<Image> RowChange<Image> {
         self.before.retain(|image| row(image).live_at(at));
         let mut replaced = Replaced::NotStated;
         if let ChangeAction::Put(after) = &self.action {
-            if visible && selects(after) && row(after).live_at(at) {
-                if selection.projection == ChangeProjection::Ids {
-                    self.action = ChangeAction::Touched;
-                } else {
-                    replaced = replaced::replaced(origin, held, selected, self.before.len());
-                }
-            } else if ended {
-                self.action = ChangeAction::Delete;
-            } else if origin.masked() && selection.filter.as_ref().is_none_or(|filter| filter.may_match_id(&self.id)) {
-                self.action = ChangeAction::Erased;
-            } else {
-                return None;
+            let shown = visible && selects(after) && row(after).live_at(at);
+            let masked = origin.masked() && selection.filter.as_ref().is_none_or(|filter| filter.may_match_id(&self.id));
+            match told_of_put(PutSeen { shown, ended, masked }) {
+                PutTold::Put if selection.projection == ChangeProjection::Ids => self.action = ChangeAction::Touched,
+                PutTold::Put => replaced = replaced::replaced(origin, held, selected, self.before.len()),
+                PutTold::Delete => self.action = ChangeAction::Delete,
+                PutTold::Erased => self.action = ChangeAction::Erased,
+                PutTold::Nothing => return None,
             }
-        } else if !ended
-            && (!visible || (valid != ValidSelect::All && matches!(self.action, ChangeAction::Delete)))
-        {
+        } else if !told_of_end(visible, ended, valid == ValidSelect::All || !matches!(self.action, ChangeAction::Delete)) {
             return None;
         }
         if selection.projection == ChangeProjection::Ids || matches!(self.action, ChangeAction::Erased | ChangeAction::Schema) {
