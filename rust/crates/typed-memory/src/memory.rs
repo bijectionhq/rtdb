@@ -48,7 +48,7 @@ use rtdb_typed::{
 };
 
 use rtdb_index::{derive::{Asserted, ProjectableImage, derive_event}, kept_total::{KeptGroup, KeptTotalIdentity}, projection::VersionId, read_token::{AnswerHandle, AnswerReadToken, AnswerRecipeToken, DerivedReadToken, TokenPayload, TokenSealer}, section::{HeadSection, IndexDelta, Section, SectionKey}};
-use rtdb_index_witness::{footprint::{Effect, Use}, witness::{KeptCount, SummaryClock, WitnessEvidence}};
+use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::{KeptCount, SummaryClock, WitnessEvidence}};
 
 #[macro_use]
 mod snapshot;
@@ -1770,13 +1770,13 @@ impl MemoryDatabase {
             // A row that the reader may not see ends no answer: the end would tell of that row.
             let reads = |row: &Row| access.admits(label.and_then(|label| row.visibility_label(&label.column)));
             let images: Vec<_> = changed.into_iter().flat_map(|change| &change.images).map(|(_, row)| {
-                let new_place = membership_tables.is_empty() && predicate.admits_place(&row.place)
-                    && witness.footprint().admits_member(&selection.families, &row.place);
-                let selected = row_scope.map_or_else(
-                    || witness.footprint().is_place_selection() && predicate.admits_place(&row.place),
-                    |(places, _)| places.contains(&row.place),
-                );
-                woken::Image { at, asked: new_place || selected && predicate.valid.admits(&row.valid), read: reads(row) }
+                // The entries of an index are judged at `valid`, so a new place is too.
+                let taken = if witness.footprint().is_place_selection() { predicate.valid } else { valid };
+                let asked = Asked {
+                    selected: predicate.admits_place(&row.place) && taken.admits(&row.valid),
+                    timed: predicate.valid.admits(&row.valid), families: !selection.families.is_empty(),
+                };
+                woken::Image { at, asked: touches(&witness.footprint().parts_at(&row.place), asked), read: reads(row) }
             }).collect();
             let membership_replaced = membership_tables.values()
                 .any(|table| entry.changes.get(table).is_some_and(|change| change.wholesale.is_some()));

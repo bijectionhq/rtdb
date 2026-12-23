@@ -1,0 +1,127 @@
+{
+  "summary": "Whether an image of a row touches the footprint of an answer. The judges of a hosted witness, of an embedded witness and of a reservation all ask touches with what each part of the footprint holds at the place of the row. A row that the answer draws on touches it, or every index part depends on its place and the signed entries are judged. A row that the answer cannot hold never touches it.",
+  "caller_sources": [
+    "rust/crates/typed-memory/src/memory.rs",
+    "rust/crates/typed/src/reservation.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/witness.rs",
+    "rust/crates/index-witness/src/witness.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::touch::touches": "rust/crates/index-witness/src/touch.rs",
+    "proof::laws::a_drawn_row_is_seen": "verification/verus/footprint_touch/laws.rs",
+    "proof::laws::an_unseen_change_alters_no_answer": "verification/verus/footprint_touch/laws.rs",
+    "proof::laws::a_foreign_row_touches_nothing": "verification/verus/footprint_touch/laws.rs"
+  },
+  "controls": {
+    "the_named_rows_are_dropped": {
+      "defect": "A change at a place whose rows the answer read leaves the answer standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/touch.rs",
+          "find": "            Part::Rows(true) => rows = true,",
+          "replace": "            Part::Rows(true) => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/touch.rs",
+          "function": "touches",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_missing_dependency_is_dropped": {
+      "defect": "A new place of a family joins the answer, and the reader keeps the old one.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/touch.rs",
+          "find": "Part::Rows(false) | Part::Entries(false) => missed = true,",
+          "replace": "Part::Rows(false) | Part::Entries(false) => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/touch.rs",
+          "function": "touches",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_registry_is_dropped": {
+      "defect": "A place that the registry does not name ends the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/touch.rs",
+          "find": "            Part::Registry => registry = true,",
+          "replace": "            Part::Registry => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/touch.rs",
+          "function": "touches",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_selection_without_parts_is_dropped": {
+      "defect": "An answer that was read from rows alone is touched by no row.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/touch.rs",
+          "find": "    parts.is_empty() && asked.selected || rows",
+          "replace": "    rows"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/touch.rs",
+          "function": "touches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_valid_time_is_dropped": {
+      "defect": "A row outside the valid time of the answer ends it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/touch.rs",
+          "find": "|| rows && asked.timed ||",
+          "replace": "|| rows ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/touch.rs",
+          "function": "touches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_drops_new_places": {
+      "defect": "The contract lets a new place of a family pass unseen.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/touch.rs",
+          "find": "    ||| uncovered(parts) && !by_registry(parts) && asked.selected && asked.families\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/touch.rs",
+          "function": "touches",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/footprint_touch/laws.rs",
+          "function": "a_drawn_row_is_seen",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

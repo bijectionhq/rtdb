@@ -864,6 +864,7 @@ entity TypedRead {
     -- Projection, visibility and erase invalidations require a new read.
     -- Single-owner selections of explicit places and families and non-staged section answers are eligible for this witness.
     -- An admitted write in a newly enumerated family member invalidates the witness of the previous enumeration.
+    -- A write outside the valid times of the answer in such a member invalidates nothing.
     -- A write that the reader may not see in such a member invalidates nothing, since the end of the answer would tell of the row.
     -- Two histories that differ only in rows hidden from a reader end its answer at the same commit, or both leave it.
     -- A commit ends an answer over places where it puts an image that the reader may see, or ends one that stood before it, and an older image that the row no longer shows counts for nothing.

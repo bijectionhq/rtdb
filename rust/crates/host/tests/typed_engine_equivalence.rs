@@ -139,6 +139,11 @@ fn an_erase_tells_nothing_of_a_hidden_place() {
 }
 
 #[test]
+fn a_new_place_outside_the_valid_time_ends_nothing() {
+    engine_equivalence::a_new_place_outside_the_valid_time_ends_nothing::<Embedded>();
+}
+
+#[test]
 fn an_erase_tells_nothing_of_a_hidden_label() {
     engine_equivalence::an_erase_tells_nothing_of_a_hidden_label::<Embedded>();
 }

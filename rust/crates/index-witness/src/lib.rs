@@ -5,4 +5,6 @@
 #![forbid(unsafe_code)]
 
 pub mod footprint;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod touch;
 pub mod witness;

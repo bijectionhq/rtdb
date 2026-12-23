@@ -4050,6 +4050,13 @@ verification/verus/pending_resume/laws.rs	-	verus	keep	r-w1-core	What is left of
 verification/verus/pending_resume/laws.rs	pending_resume	verus	keep	r-w1-core	What is left of a Resume that the head recorded, and that every caller ends in one successor (pending_resume)	design	active
 verification/verus/pending_resume/proof.rs	-	verus	keep	r-w1-core	What is left of a Resume that the head recorded, and that every caller ends in one successor (pending_resume)	design	active
 verification/verus/pending_resume/proof.rs	pending_resume	verus	keep	r-w1-core	What is left of a Resume that the head recorded, and that every caller ends in one successor (pending_resume)	design	active
+rust/crates/index-witness/src/touch.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
+verification/verus/footprint_touch/area.json	-	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
+verification/verus/footprint_touch/area.json	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
+verification/verus/footprint_touch/laws.rs	-	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
+verification/verus/footprint_touch/laws.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
+verification/verus/footprint_touch/proof.rs	-	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
+verification/verus/footprint_touch/proof.rs	footprint_touch	verus	keep	r-w1-core	Whether an image of a row touches the footprint of an answer	design	active
 rust/crates/query-operators/src/run_starts.rs	run_starts	verus	keep	r-w4-query	Run starts (no Lean rule): the page and the window partition that hold a row; two rows get one partition exactly when no partition starts between them (run_starts).	design	active
 rust/crates/query-operators/src/batch_join.rs	run_starts	verus	keep	r-w4-query	Run starts (no Lean rule): the page and the window partition that hold a row; two rows get one partition exactly when no partition starts between them (run_starts).	design	active
 rust/crates/query-operators/src/window.rs	run_starts	verus	keep	r-w4-query	Run starts (no Lean rule): the page and the window partition that hold a row; two rows get one partition exactly when no partition starts between them (run_starts).	design	active

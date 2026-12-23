@@ -2,7 +2,7 @@
 
 use super::*;
 use super::live_verdict::{self, Observed, Verdict};
-use rtdb_index_witness::witness::KeptCount as KeptSummaryCount;
+use rtdb_index_witness::{touch::{Asked, touches}, witness::KeptCount as KeptSummaryCount};
 use rtdb_typed::{changes::{may_hold_erased, prior_images}, judge::woken::{self, first_woken}, model::ValidTime};
 use crate::transact::ended_labels::slice;
 
@@ -644,8 +644,10 @@ fn witness_part_at(
         }
     }
     let commits = commits.into_iter().map(|(position, writes)| {
-        let new_member = !indexed && writes.values().flatten().any(|entry| {
-            split_ordered_place(&entry.key).is_some_and(|(place, _)| witness.footprint().admits_member(&predicate.families, &place))
+        // An entry says that the selection takes its row. A row at a named place is judged by its images above.
+        let asked = Asked { selected: true, timed: false, families: !predicate.families.is_empty() };
+        let new_member = writes.values().flatten().any(|entry| {
+            split_ordered_place(&entry.key).is_some_and(|(place, _)| touches(&witness.footprint().parts_at(&place), asked))
         });
         (position, (writes, new_member))
     }).collect();

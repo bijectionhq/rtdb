@@ -7,7 +7,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::{NonZeroU32, NonZeroU64}};
 
 use bincode::Options;
 use rtdb_index::section::{IndexDelta, SectionKey, Sign, SignedEntry};
-use rtdb_index_witness::{footprint::{Effect, Use}, witness::{DerivedFootprint, PlaceCensusRangePremise}};
+use rtdb_index_witness::{footprint::{Effect, Use}, touch::{Asked, touches}, witness::{DerivedFootprint, PlaceCensusRangePremise}};
 use serde::{Deserialize, Serialize};
 use rtdb_value::{error::{ReservationStock, ReservationStockExhaustion}, hash::Digest, id::TableRef, index_key::{KeyRange, KeySpan, prefix_range}, timestamp::Timestamp};
 
@@ -309,23 +309,19 @@ impl Footprint {
         let Self::Signed { dependency, .. } = self else {
             return change.is_some_and(|change| change.images.iter().any(|(_, row)| predicate.matches(row)));
         };
-        let mut memberships = dependency.memberships().peekable();
-        let invalidated = if memberships.peek().is_some() {
-            memberships.any(|membership| TableName::new(&membership.section.table.schema, &membership.section.table.table)
-                .and_then(|table| changes.get(&table)).is_some_and(|change| change.wholesale.is_some())
-            )
-        } else {
-            change.is_some_and(|change| change.images.iter().any(|(_, row)| predicate.matches(row)
-                && (dependency.is_place_selection() || dependency.admits_member(&predicate.families, &row.place))))
-        };
-        let row_changed = dependency.row_scope().is_some_and(|(places, _)| change.is_some_and(|change| {
-            change.images.iter().any(|(_, row)| places.contains(&row.place) && predicate.valid.admits(&row.valid))
+        let registry_replaced = dependency.memberships()
+            .any(|membership| TableName::new(&membership.section.table.schema, &membership.section.table.table)
+                .and_then(|table| changes.get(&table)).is_some_and(|change| change.wholesale.is_some()));
+        let row_changed = change.is_some_and(|change| change.images.iter().any(|(_, row)| {
+            touches(&dependency.parts_at(&row.place), Asked {
+                selected: predicate.matches(row), timed: predicate.valid.admits(&row.valid), families: !predicate.families.is_empty(),
+            })
         }));
         // A posting that expired before the instant the guard read at was never in its answer.
         let read = |section: &SectionKey, entry: &SignedEntry| dependency.live_at(section).is_none_or(|instant| {
             entry.temporal_bounds().is_none_or(|(_, expires)| instant.0 < expires)
         });
-        invalidated || row_changed || dependency.matcher(Use::Unchanged).commit(delta, read, |_| true) == Effect::Recheck
+        registry_replaced || row_changed || dependency.matcher(Use::Unchanged).commit(delta, read, |_| true) == Effect::Recheck
     }
 }
 

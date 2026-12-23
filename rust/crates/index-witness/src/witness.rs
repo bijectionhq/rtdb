@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use bincode::Options;
-use crate::footprint::{Effect, Footprint, Matcher, Use};
+use crate::{footprint::{Effect, Footprint, Matcher, Use}, touch::Part};
 use rtdb_index::section::{ContributorDigest, IndexDelta, IndexRead, ScanDirection, SectionKey, Sign, SignedEntry, ValidSlice, WideSummary};
 use rtdb_value::index_key::{KeyRange, OrderedField, ordered_place, prefix_range, skip_ordered_field, split_ordered_field, split_ordered_place};
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
@@ -693,25 +693,19 @@ impl<A: Clone> DerivedFootprint<A> {
         })
     }
 
-    /// Whether an admitted write at `place` adds a member the read's family selection enumerated without: the selection
-    /// names `families` and some projection has no dependency at the place. Every host judges a new family member by
-    /// this rule before folding the commit's signed entries.
-    pub fn admits_member(&self, families: &BTreeSet<Vec<u8>>, place: &[u8]) -> bool {
-        !families.is_empty() && !self.covers_place(place)
-    }
-
-    /// Does every projection have a dependency at this place? An admitted write
-    /// to a new family member invalidates the old enumeration.
-    pub fn covers_place(&self, place: &[u8]) -> bool {
+    /// What each part of the footprint holds of `place`.
+    pub fn parts_at(&self, place: &[u8]) -> Vec<Part> {
         let range = prefix_range(ordered_place(place));
-        self.projections.iter().all(|part| match part.sections.as_ref() {
+        self.projections.iter().map(|part| match part.sections.as_ref() {
             Sections::OrderedRanges(_) | Sections::ExactVector(_) | Sections::Summary(..) | Sections::PlaceCensusRange(_) => {
-                part.keys.ranges_in(&range).next().is_some()
+                Part::Entries(part.keys.ranges_in(&range).next().is_some())
             }
-            Sections::Membership(_) | Sections::PlaceCensus(_) => true,
-            Sections::Rows { places, .. } => places.contains(place),
-            Sections::Partitioned(partitions) => partitions.values().any(|places| places.contains(place)),
-        })
+            Sections::Membership(_) => Part::Registry,
+            // A census reads every place.
+            Sections::PlaceCensus(_) => Part::Entries(true),
+            Sections::Rows { places, .. } => Part::Rows(places.contains(place)),
+            Sections::Partitioned(partitions) => Part::Entries(partitions.values().any(|places| places.contains(place))),
+        }).collect()
     }
 
     pub fn matcher(&self, use_as: Use) -> DerivedMatcher<A> where A: SummaryMatch {
@@ -901,7 +895,7 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
 
     /// Match one ordered commit across its selected parts. The caller admits valid time, expiry and row authority
     /// independently of any candidate residual. The projection footprint excludes writes from every other generation.
-    /// The caller judges its definition, erase, row-history and [`DerivedFootprint::admits_member`] channels first and
+    /// The caller judges its definition, erase, row-history and [`crate::touch::touches`] channels first and
     /// folds only a commit none of them fired on: this judges the signed questions alone.
     pub fn commit(
         &mut self,
@@ -1338,8 +1332,8 @@ mod tests {
         );
         let mut routes = BTreeMap::new();
         footprint.visit_ranges(|key, range| { routes.insert(key.clone(), range.clone()); });
-        assert!(footprint.covers_place(b"left"));
-        assert!(!footprint.covers_place(b"unseen"));
+        assert_eq!(footprint.parts_at(b"left"), [Part::Entries(true)]);
+        assert_eq!(footprint.parts_at(b"unseen"), [Part::Entries(false)]);
         assert_eq!(routes, BTreeMap::from([
             (left, prefix_range(ordered_place(b"left"))),
             (right, prefix_range(ordered_place(b"right"))),
@@ -1358,8 +1352,8 @@ mod tests {
         assert_eq!(exact.sections().collect::<Vec<_>>(), vec![&section]);
         assert!(exact.router_sections().next().is_none());
         assert_eq!(routed.router_sections().collect::<Vec<_>>(), vec![&section]);
-        assert!(exact.covers_place(b"home"));
-        assert!(!exact.covers_place(b"away"));
+        assert_eq!(exact.parts_at(b"home"), [Part::Entries(true)]);
+        assert_eq!(exact.parts_at(b"away"), [Part::Entries(false)]);
 
         let cut = TimedCut { basis: Cut::new([1; 16], 10), system_time: Timestamp(20) };
         let witness = WitnessEvidence::new(cut, 1, &ReaderScope::Unrestricted, b"home".to_vec(), exact, Timestamp(20));

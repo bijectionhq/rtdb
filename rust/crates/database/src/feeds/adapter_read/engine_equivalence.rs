@@ -1039,6 +1039,38 @@ pub fn a_watched_family_tells_nothing_of_a_hidden_place<R: Reference>() {
     });
 }
 
+/// A row in a new place of the family ends a watched total only where the total reads its valid time.
+pub fn a_new_place_outside_the_valid_time_ends_nothing<R: Reference>() {
+    use rtdb_typed::model::{IndexDef, IndexKind};
+
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let Mutation::Define(mut def) = define(true) else { unreachable!() };
+        def.indexes = vec![IndexDef { name: "events".into(), kind: IndexKind::Total {
+            group_by: vec![], sums: vec![], keeps_erased: false, overflow: Default::default(), on_expire: Default::default(), bound: None,
+        } }];
+        let event = |id, place: &[u8], valid| {
+            let Mutation::Put { table, mut row } = put(id, 0, Some(valid)) else { unreachable!() };
+            row.place = place.to_vec();
+            Mutation::Put { table, row }
+        };
+        pair.apply(vec![Mutation::Define(def)]).await;
+        pair.apply(vec![event(1, b"team\0a", (10, 20))]).await;
+
+        let mut query = scan(1, None, false);
+        query.predicate.places.clear();
+        query.predicate.families.insert(b"team".to_vec());
+        query.predicate.valid = ValidSelect::At(15);
+        query.shape = Shape::Total { index: "events".into(), group: vec![], frame: None };
+        let scope = ReaderScope::Unrestricted;
+        let (answer, watched) = pair.watched(&scope, &query).await;
+        assert_eq!(answer, Answer::Total { count: 1, sums: vec![] });
+        pair.apply(vec![event(2, b"team\0b", (30, 40))]).await;
+        assert_eq!(pair.ended(&scope, &watched).await, None);
+        let came = pair.apply(vec![event(3, b"team\0b", (10, 20))]).await;
+        assert_eq!(pair.ended(&scope, &watched).await, Some(came));
+    });
+}
+
 /// An erase of a row in a place that the reader does not read ends no watched answer. One of a row that it read does.
 pub fn an_erase_tells_nothing_of_a_hidden_place<R: Reference>() {
     use rtdb_typed::{model::{IndexDef, IndexKind, PLACE as BY_PLACE}, submit::EraseUnits};
