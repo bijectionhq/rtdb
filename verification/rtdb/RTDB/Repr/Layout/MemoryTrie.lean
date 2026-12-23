@@ -24,6 +24,17 @@ def contents : Trie Row → List Row
 
 variable {Row Iid : Type}
 
+/-- The rows of each leaf, in bucket order. A flush writes one page for each. -/
+def leaves : Trie Row → List (List Row)
+  | .leaf rows => [rows]
+  | .branch zero one two three => leaves zero ++ (leaves one ++ (leaves two ++ leaves three))
+
+theorem flatten_leaves (trie : Trie Row) : (leaves trie).flatten = contents trie := by
+  induction trie with
+  | leaf rows => simp [leaves, contents]
+  | branch zero one two three iz io it ih =>
+    simp only [leaves, contents, List.flatten_append, iz, io, it, ih]
+
 def inBucket (bucketOf : Row → Nat → Bucket) (depth : Nat) (bucket : Bucket)
     (rows : List Row) : List Row :=
   rows.filter fun row => decide (bucketOf row depth = bucket)

@@ -281,6 +281,22 @@ verus! {
         reveal_with_fuel(count_rows, 2);
     }
 
+    /// The leaves of a tree that grew from an empty leaf cut its rows into runs: each row stands in them as often as it
+    /// was added, and nothing else does (Lean `Read.FlushedPages.mem_grownTree`).
+    pub(crate) proof fn a_new_tree_cuts_its_rows<N: Layer>(node: N, rows: Seq<u32>, out: N, iid_at: IidAt)
+        requires
+            node.shape() == (Shape::<N>::Leaf { path: path_of(node), data: Seq::empty(), log: Seq::empty() }),
+            grown(node, rows, out, iid_at),
+        ensures forall |row: u32| #[trigger] count_rows(runs_of(out), row) == times(rows, row),
+    {
+        assert forall |row: u32| #[trigger] count_rows(runs_of(out), row) == times(rows, row) by {
+            leaf_holds(node, row);
+            assert(Seq::<u32>::empty() + Seq::<u32>::empty() =~= Seq::<u32>::empty());
+            assert(times(Seq::<u32>::empty(), row) == 0);
+            assert(holds(out, row) == holds(node, row) + times(rows, row));
+        }
+    }
+
     proof fn times_add(left: Seq<u32>, right: Seq<u32>, row: u32)
         ensures times(left + right, row) == times(left, row) + times(right, row),
     {

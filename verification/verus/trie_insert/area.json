@@ -19,6 +19,7 @@
     "proof::insert_step::stores_what_a_split_makes": "rust/crates/format/src/trie/insert_step.rs",
     "proof::insert_step::layer_runs": "rust/crates/format/src/trie/insert_step.rs",
     "proof::insert_step::leaf_holds": "rust/crates/format/src/trie/insert_step.rs",
+    "proof::insert_step::a_new_tree_cuts_its_rows": "rust/crates/format/src/trie/insert_step.rs",
     "proof::insert_step::times_add": "rust/crates/format/src/trie/insert_step.rs",
     "proof::insert_step::reordered_in_path": "rust/crates/format/src/trie/insert_step.rs",
     "proof::insert_step::branch_grown": "rust/crates/format/src/trie/insert_step.rs",
