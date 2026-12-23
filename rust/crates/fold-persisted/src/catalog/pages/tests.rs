@@ -301,16 +301,20 @@ fn publish_requires_an_erase_at_its_ordered_catalog_position() {
 /// A rebuilt catalog holds no file the erase tainted, and still records the erase.
 #[tokio::test]
 async fn a_rebuilt_catalog_keeps_the_latest_erase_of_a_table_with_or_without_a_file() {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
+    let fresh = || {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
+        (store, empty)
+    };
     let erase = rtdb_catalog::Taint::erased(Version(5), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0);
-    let source = empty.step(Version(2), &flush(0, 1, 100)).unwrap().step(Version(5), &erase).unwrap();
+    let source = |empty: &BoundedCatalog| empty.step(Version(2), &flush(0, 1, 100)).unwrap().step(Version(5), &erase).unwrap();
 
-    let written_again = empty.step(Version(5), &flush(0, 4, 101)).unwrap();
-    let without_rows = empty.step(Version(5), &CatalogEvent::Advance).unwrap();
-    for (rebuilt, files) in [(written_again, 1), (without_rows, 0)] {
+    // Both catalogs name their pages alike, so each has a store of its own.
+    for (event, files) in [(flush(0, 4, 101), 1), (CatalogEvent::Advance, 0)] {
+        let (store, empty) = fresh();
+        let rebuilt = empty.step(Version(5), &event).unwrap();
         assert_eq!(rebuilt.last_erase(&table()), None);
-        let kept = rebuilt.with_erases_of(&source).unwrap();
+        let kept = rebuilt.with_erases_of(&source(&empty)).unwrap();
         let root = written(&kept, &empty, &store).await;
         let opened = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)), &crate::BaseHead).await.unwrap();
         assert_eq!(opened.last_erase(&table()), Some(Version(5)));
@@ -318,8 +322,9 @@ async fn a_rebuilt_catalog_keeps_the_latest_erase_of_a_table_with_or_without_a_f
         assert_eq!((tries.files().len(), tries.files().iter().any(|file| file.tainted)), (files, false));
     }
 
+    let (_, empty) = fresh();
     let below = empty.step(Version(4), &CatalogEvent::Advance).unwrap();
-    assert_eq!(below.with_erases_of(&source).unwrap_err().code, crate::errors::REBUILT_BEFORE_ERASE);
+    assert_eq!(below.with_erases_of(&source(&empty)).unwrap_err().code, crate::errors::REBUILT_BEFORE_ERASE);
 }
 
 #[tokio::test]
@@ -1533,16 +1538,17 @@ fn a_top_page_without_a_salt_is_neither_written_nor_opened() {
 #[tokio::test]
 async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_counter_key() {
     use crate::catalog::roots::{base_inventory, write_root};
-    use rtdb_format::census::{CensusCounter, CensusRegister};
+    use rtdb_format::census::{COUNTER_FIELD, CensusCounter, CensusRegister};
 
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let units = rtdb_unit_store::memory::MemoryUnits::new();
+    let store = Arc::clone(units.writer());
     let names = rtdb_keys::memory::object_name_key();
     let cold = || PageCache::new(MemoryBudget::new(0));
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), cold());
     // Everything else of the state is known to the one who guesses.
     let state = |key: &[u8]| {
         let counted = CensusRegister::with_counters(1, Vec::new(), vec![CensusCounter {
-            name: "balance".into(), table: table(), key: key.to_vec(), field: "total".into(),
+            name: "balance".into(), table: table(), key: key.to_vec(), field: COUNTER_FIELD.into(),
         }]).unwrap();
         empty.with_head_image_with(&DbHead::genesis([1; 16]).with_census_register(counted), &crate::BaseHead, &base_inventory()).unwrap()
     };
@@ -1569,7 +1575,7 @@ async fn once_a_root_is_collected_no_stored_digest_confirms_a_guessed_counter_ke
     other.root.salt = salt;
     assert!(!kept.contains(&other.top_digest(through).unwrap()), "the digest does depend on the counted key");
 
-    store.delete(&root_key(&root, &names).unwrap()).await.unwrap();
+    units.retire(&root_key(&root, &names).unwrap()).await.unwrap();
     assert_eq!(page(root).await.unwrap_err().code, rtdb_blob::error::MISSING_OBJECT);
     for salt in [page(later).await.unwrap(), TopSalt::FIXTURE, TopSalt([0xff; 32])] {
         assert!(!confirms(salt), "no salt that is left confirms the guess");
@@ -1772,21 +1778,22 @@ async fn census_snapshot_roundtrips_multi_page_folds_and_refuses_unknown_formats
 /// The merge that reclaimed the receipts can have left the log, so only the image can tell that the head's floor is wrong.
 #[tokio::test]
 async fn an_image_keeps_its_highest_reclaimed_floor_and_refuses_a_head_below_it() {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let cache = || PageCache::new(MemoryBudget::new(1 << 20));
     let inventory = crate::catalog::roots::base_inventory();
-    let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), cache());
     let mut fold = FoldImage::default();
     assert!(fold.reclaimed_within(None), "an image that reclaimed nothing takes any head");
     for floor in [7, 4] { fold.fold_reclaimed(Timestamp(floor)); }
     assert!(!fold.reclaimed_within(None));
 
-    let stepped = empty.step(Version(2), &flush(0, 1, 100)).unwrap().with_fold(fold);
     let genesis = DbHead::genesis([1; 16]);
     for (head, opens) in [
         (genesis.clone(), false), (genesis.witnessed(Timestamp(6)), false),
         (genesis.witnessed(Timestamp(7)), true), (genesis.witnessed(Timestamp(8)), true),
     ] {
+        // The images name their pages alike, so each has a store of its own.
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), cache());
+        let stepped = empty.step(Version(2), &flush(0, 1, 100)).unwrap().with_fold(fold.clone());
         let image = stepped.with_head_image_with(&head, &crate::BaseHead, &inventory).unwrap();
         let root = written(&image, &empty, &store).await;
         let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), cache(), &crate::BaseHead).await.unwrap();

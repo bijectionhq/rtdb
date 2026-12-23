@@ -34,6 +34,13 @@ Explicit construction::
 +
 For wire formats, persisted records, and domain configurations, construct every field explicitly instead of hiding intent behind silent defaults.
 
+Stored identities::
++
+`verification/rtdb/shells/placed-only-descriptors-frozen.json` pins the identity of every record family that an ordinary open admits.
+From the pins of 2026-12-23 on, an identity that moves is a break of the stored form.
+It needs a row in `dev/architecture/format-changes-before-first-data.md`, a line in the release notes and `!` in the commit subject.
+Never pin a moved identity again without them.
+
 Layering and narrow ports::
 +
 Follow the crate layers in `dev/architecture/README.md`.

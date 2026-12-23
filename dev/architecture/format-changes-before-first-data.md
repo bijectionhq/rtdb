@@ -64,6 +64,10 @@ The decision is one of three.
 
 - A feature name is admitted like a lazy family (`SchemaInventory::add_lazy`): the first write that uses it appends its admission before it.
   An older build does not know the name and refuses the database as `BehindSchema`, so it never skips a field that it cannot read, and never writes a record again without it.
+- An import alone moves an id too: `TableDefinitions` and `ScopedHoldEdit` got new ones in December 2026, and `edits.proto` had not changed.
+  With row 1 this ends, because an id then moves only with its generation.
+  If row 1 is refused, the ids should be taken over the messages that a family reaches and not over whole files. That moves every id once, so it can come only with the reset.
+- The pins of 2026-12-23 are the base. From then on a moved id is a break: it needs a row on this page and `!` in the commit, and nobody pins it again without them.
 - The stored shape of `SchemaAdmitted` and of a framed value does not change, and the ids of today need not change either: a build only compares them.
   So each family keeps today's digest as the id of its first generation, and row 1 closes no database. It can land before the break ([the plan](format-break-plan.md)).
 - Who may enable a name during an upgrade is the rest of the schema proposal, and it can follow later without a reset.

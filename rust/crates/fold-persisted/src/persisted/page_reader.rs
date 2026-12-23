@@ -3463,6 +3463,8 @@ pub(in crate::persisted) mod zone_map_tests {
         let keyed = KeyedTrie::open(&pool, &memory, &slug, &trie).await.unwrap();
         let mut keyed = keyed;
         keyed.ensure_open(&memory).await.unwrap();
+        let metadata = pool.budget().decoded_cache_stats();
+        assert_eq!(metadata.entry_count, 1);
 
         for p in 0..NUM_PAGES {
             let (_batch, _, _res) = keyed.opened_event_batch(p, &memory, None).await.unwrap();
@@ -3470,11 +3472,18 @@ pub(in crate::persisted) mod zone_map_tests {
         let stats = pool.budget().decoded_cache_stats();
         assert_eq!(stats.entry_count, NUM_PAGES + 1, "all {NUM_PAGES} wide pages plus trie metadata must remain resident without eviction");
         assert_eq!(stats.evictions, 0, "modest budget must not LRU-thrash 16 wide pages");
+        let page_bytes = stats.resident_bytes - metadata.resident_bytes;
         assert!(
-            stats.resident_bytes <= raw_data_len * 2,
-            "charged decoded bytes ({}) must be <= 2x raw IPC file size ({}), not 15-25x",
-            stats.resident_bytes,
-            raw_data_len,
+            page_bytes <= raw_data_len * 2,
+            "the event pages are charged {page_bytes} bytes for a file of {raw_data_len}, and the metadata {}",
+            metadata.resident_bytes,
+        );
+        // The metadata is charged the bound that its decode reserved, not what it holds.
+        assert!(
+            metadata.resident_bytes <= usize::try_from(stored_meta.length).unwrap() * 16 + (128 << 10),
+            "the metadata is charged {} bytes for {} stored ones",
+            metadata.resident_bytes,
+            stored_meta.length,
         );
 
         let decodes_after_warm = PageReader::page_decodes(&pool);

@@ -17,7 +17,7 @@ use crate::{
     StoredUnit,
     keyrings::UnitKeyrings,
     publication::UploadTag,
-    unit_name::UnitName,
+    unit_name::{KeyFamily, UnitName},
     unit_store::{PlaintextTier, RecoveryDigest, UnitStore},
 };
 
@@ -91,9 +91,9 @@ impl MemoryUnits {
         Self { leaf, keyrings, writer, retirement }
     }
 
-    /// Erases the unit `key` from the leaf, as pass D's collector retires one: the key may then be published again.
+    /// Erases the object `key` from its space of the leaf, as pass D's collector retires one: the key may then be published again.
     pub async fn retire(&self, key: &ObjectKey) -> Result<()> {
-        self.retirement.erase(rtdb_blob::FamilySpace::Unit, key).await.map(drop)
+        self.retirement.erase(KeyFamily::of(key)?.space(), key).await.map(drop)
     }
 
     /// The writer of these units, as [`writer`] makes one.
