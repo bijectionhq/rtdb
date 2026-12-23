@@ -203,14 +203,8 @@ struct ProjectedRow<'a> {
 impl<'a> ProjectedRow<'a> {
     #[inline]
     fn new(row: &'a Row) -> Self {
-        Self {
-            id: &row.id,
-            place: &row.place,
-            units: &row.units,
-            valid: row.valid,
-            expires: row.expires,
-            columns: ProjectedColumns(&row.columns),
-        }
+        let Row { id, place, units, valid, expires, columns } = row;
+        Self { id, place, units, valid: *valid, expires: *expires, columns: ProjectedColumns(columns) }
     }
 }
 
@@ -879,7 +873,24 @@ fn decode_tagged_recorded_body(body: &[u8]) -> Result<(RecordedBody, RecordedKin
 type VectorReport = (Nearness, bool, F64, u64, u64);
 
 fn vector_report(served: crate::query::VectorServed) -> VectorReport {
-    (served.mode, served.exact, served.bound, served.examined, served.beyond)
+    let crate::query::VectorServed { route: _, mode, exact, bound, examined, beyond } = served;
+    (mode, exact, bound, examined, beyond)
+}
+
+/// A ranked page without what is physical or named elsewhere. The witness holds the footprint. `meta` is the baseline of a
+/// maintained watch: a recorded read promises its hits and scores, and no corpus statistics.
+fn shown_page<R>(page: &RankedPage<R>) -> (&[(R, F64)], Option<&crate::query::RankedPosition>) {
+    let RankedPage { rows, resume, footprint: _, meta: _ } = page;
+    let position = resume.as_ref().map(|cursor| {
+        let crate::query::RankedCursor { cut: _, generation: _, ranking: _, position } = cursor;
+        position
+    });
+    (rows, position)
+}
+
+fn section_position(cursor: &crate::query::SectionCursor) -> &SectionPosition {
+    let crate::query::SectionCursor { cut: _, context: _, position } = cursor;
+    position
 }
 
 fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
@@ -890,38 +901,46 @@ fn digest<R>(answer: &Answer<(Row, R)>) -> Result<Option<Digest>> {
         },
         Answer::SectionRows { rows, resume } => AnswerValue::SectionRows {
             rows: rows.iter().map(|(row, _)| ProjectedRow::new(row)).collect(),
-            position: &resume.position,
+            position: section_position(resume),
         },
         Answer::Count(count) => AnswerValue::Count(*count),
         Answer::Groups(groups) => AnswerValue::Groups(Cow::Borrowed(groups)),
         Answer::SectionAggregate { fragment, resume } => AnswerValue::AggregatePage {
-            fragment, position: resume.as_ref().map(|cursor| &cursor.position),
+            fragment, position: resume.as_ref().map(section_position),
         },
         Answer::Total { count, sums } => AnswerValue::Total { count: *count, sums },
-        Answer::Ranked(page) => AnswerValue::Spatial {
-            rows: page.rows.iter().map(|((row, _), score)| (ProjectedRow::new(row), *score)).collect(),
-            resume: logical_rank_resume(page),
-        },
-        Answer::Nearest { page, served } => AnswerValue::Vector {
-            rows: page.rows.iter().map(|((row, _), score)| (ProjectedRow::new(row), *score)).collect(),
-            resume: logical_rank_resume(page), served: vector_report(*served),
-        },
-        Answer::Fused { page, served, truncated, .. } => AnswerValue::Fused {
-            rows: page.rows.iter().map(|(hit, score)| (&hit.table, ProjectedRow::new(&hit.row.0), *score, hit.ranks.as_slice())).collect(),
-            resume: page.resume.as_ref().map(|cursor| &cursor.position),
-            served: served.iter().map(|served| served.map(vector_report)).collect(),
-            truncated,
-        },
-        _ => return Ok(None),
+        Answer::Ranked(page) => {
+            let (rows, resume) = shown_page(page);
+            AnswerValue::Spatial { rows: scored_rows(rows), resume: resume.map(logical_position) }
+        }
+        Answer::Nearest { page, served } => {
+            let (rows, resume) = shown_page(page);
+            AnswerValue::Vector { rows: scored_rows(rows), resume: resume.map(logical_position), served: vector_report(*served) }
+        }
+        Answer::Fused { page, served, truncated, footprints: _ } => {
+            let (rows, resume) = shown_page(page);
+            AnswerValue::Fused {
+                rows: rows.iter().map(|(hit, score)| {
+                    let crate::query::FusedHit { table, row: (row, _), ranks } = hit;
+                    (table, ProjectedRow::new(row), *score, ranks.as_slice())
+                }).collect(),
+                resume,
+                served: served.iter().map(|served| served.map(vector_report)).collect(),
+                truncated,
+            }
+        }
+        Answer::Joined { .. } | Answer::Described(_) | Answer::EmptyRange { .. } | Answer::FirstExpiry(_) => return Ok(None),
     };
     value_digest(&value).map(Some)
 }
 
-fn logical_rank_resume<R>(page: &RankedPage<R>) -> Option<LogicalPosition<'_>> {
-    page.resume.as_ref().map(|cursor| {
-        let position = &cursor.position;
-        (position.score, position.cell, position.id.as_slice(), position.place.as_slice())
-    })
+fn scored_rows<R>(rows: &[((Row, R), F64)]) -> Vec<(ProjectedRow<'_>, F64)> {
+    rows.iter().map(|((row, _), score)| (ProjectedRow::new(row), *score)).collect()
+}
+
+fn logical_position(position: &crate::query::RankedPosition) -> LogicalPosition<'_> {
+    let crate::query::RankedPosition { table: _, score, cell, id, place, version: _, ordinal: _, valid_from: _ } = position;
+    (*score, *cell, id, place)
 }
 
 fn value_digest(value: &AnswerValue<'_>) -> Result<Digest> {

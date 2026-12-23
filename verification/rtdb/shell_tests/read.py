@@ -190,8 +190,8 @@ class ReadShellTests(ShellCase):
         """R77 at N > 1: a placed census certifies every owner's cells and merges occupancy by cell custody."""
         for law, original, mutants in (
             ("the shared continuation commits to the erase state and retained inventory (R77)",
-             'stamp.update(self.erasure);\n        stamp.update(inventory);',
-             ('stamp.update(inventory);', 'stamp.update(self.erasure);')),
+             'stamp.update(erasure);\n        stamp.update(inventory);',
+             ('stamp.update(inventory);', 'stamp.update(erasure);')),
         ):
             self.check_rejected_replacements("place-census", law, original, mutants)
 

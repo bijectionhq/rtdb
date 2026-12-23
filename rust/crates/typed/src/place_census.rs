@@ -136,15 +136,18 @@ impl<'a> Census<'a> {
     }
 
     fn retained_context(&self, floor: [u8; 8], inventory: [u8; 32]) -> [u8; 32] {
+        // The cursor holds the cut beside this context, and the cut fixes the generation.
+        let Census { table: _, generation: _, cut: _, incarnation: _, scope, erasure } = self;
         let mut stamp = Sha256::new_with_prefix(b"rtdb.read/place-census-context/v1\0");
         self.stamp_selection(&mut stamp);
         stamp.update(floor);
-        stamp.update(self.scope.read_fingerprint());
-        stamp.update(self.erasure);
+        stamp.update(scope.read_fingerprint());
+        stamp.update(erasure);
         stamp.update(inventory);
         stamp.finalize().into()
     }
 
+    /// The table and its incarnation. Each caller adds the other fields.
     fn stamp_selection(&self, stamp: &mut Sha256) {
         for name in [&self.table.schema, &self.table.name] {
             stamp.update((name.len() as u64).to_be_bytes());

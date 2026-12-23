@@ -75,28 +75,33 @@ impl<'r> ScoredText<'r> {
     pub fn ranking_digest(&self, slices: bool) -> [u8; 32] {
         let mut sum = [0u64; 4];
         for hit in &self.hits {
+            // `candidate` holds what `score` was computed of.
+            let Hit { document, id, place, score, candidate: _ } = hit;
             let mut element = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.candidate\0");
-            for key in [&hit.id, &hit.place] {
+            for key in [id, place] {
                 element.update((key.len() as u64).to_be_bytes());
                 element.update(key);
             }
-            match hit.document {
-                Document::Stored { version, slice, .. } => {
+            match document {
+                // The id and the place name the row, and the partition is where it lies.
+                Document::Stored { version: VersionId { iid: _, system_from, version, ordinal }, partition: _, slice } => {
                     element.update([0]);
-                    element.update(version.system_from.to_be_bytes());
-                    element.update(version.version.to_be_bytes());
-                    element.update(version.ordinal.to_be_bytes());
+                    element.update(system_from.to_be_bytes());
+                    element.update(version.to_be_bytes());
+                    element.update(ordinal.to_be_bytes());
+                    let ValidSlice { from, to } = slice;
                     if slices {
-                        element.update(slice.from.to_be_bytes());
-                        element.update(slice.to.to_be_bytes());
+                        element.update(from.to_be_bytes());
+                        element.update(to.to_be_bytes());
                     }
                 }
+                // The query's own digest holds the staged row.
                 Document::Staged(row) => {
                     element.update([1]);
                     element.update(row.valid.from.to_be_bytes());
                 }
             }
-            element.update(hit.score.0.to_bits().to_be_bytes());
+            element.update(score.0.to_bits().to_be_bytes());
             let element: [u8; 32] = element.finalize().into();
             let mut carry = false;
             for (limb, bytes) in sum.iter_mut().zip(element.as_chunks::<8>().0.iter().rev()) {

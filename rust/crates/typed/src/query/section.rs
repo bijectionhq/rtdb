@@ -49,7 +49,9 @@ impl SectionCursor {
         writer.update(&incarnation.to_be_bytes());
         writer.update(&scope);
         writer.update(&erasures);
-        writer.value(&(&query.predicate, &query.shape));
+        // A strict scan reads a committed cut (`Query::check`), and `section_after` holds this digest.
+        let Query { predicate, shape, staged: _, section_after: _ } = query;
+        writer.value(&(predicate, shape));
         writer.finalize()
     }
 
@@ -57,13 +59,15 @@ impl SectionCursor {
         query: &Query, section: &SectionKey, scope: [u8; 32], erasures: [u8; 32], incarnation: u64,
     ) -> [u8; 32] {
         let mut writer = Sha256Writer::with_prefix(b"rtdb.read/section-position/v1\0");
-        writer.update(&section.identity);
-        writer.update(&section.generation.to_be_bytes());
+        // The identity is of the projection, and the predicate names the table.
+        let SectionKey { table: _, identity, generation } = section;
+        writer.update(identity);
+        writer.update(&generation.to_be_bytes());
         writer.update(&incarnation.to_be_bytes());
         writer.update(&scope);
         writer.update(&erasures);
-        let shape = (&query.predicate, &query.shape, &query.staged);
-        writer.value(&shape);
+        let Query { predicate, shape, staged, section_after: _ } = query;
+        writer.value(&(predicate, shape, staged));
         writer.finalize()
     }
 }

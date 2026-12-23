@@ -660,7 +660,9 @@ impl Query {
     fn ranked_digest(&self, cut: TimedCut, project: &Projection, limit: u32, probe: impl Serialize) -> [u8; 32] {
         // The probe can include every staged overlay of a fusion.
         let mut writer = crate::Sha256Writer::with_prefix(b"rtdb/ranked-cursor/v1\0");
-        writer.value(&(cut.basis, cut.system_time.0, &self.predicate, &self.staged, project, limit, probe));
+        // The caller takes `project`, `limit` and `probe` from the shape, whose cursor holds this digest.
+        let Self { predicate, shape: _, staged, section_after: _ } = self;
+        writer.value(&(cut.basis, cut.system_time.0, predicate, staged, project, limit, probe));
         writer.finalize()
     }
 

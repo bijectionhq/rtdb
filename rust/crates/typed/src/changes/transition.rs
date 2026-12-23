@@ -35,7 +35,8 @@ pub fn transition_columns<'a>(
 
 /// Selected nulls remain distinct from omitted columns.
 pub fn transition_image(row: &Row) -> [u8; 32] {
-    transition_columns(&row.place, &row.id, row.columns.iter().map(|(key, value)| (key.as_str(), value)))
+    let Row { id, place, units: _, valid: _, expires: _, columns } = row;
+    transition_columns(place, id, columns.iter().map(|(key, value)| (key.as_str(), value)))
 }
 
 /// Embedded events use interest zero and the big-endian ordinal as their key.

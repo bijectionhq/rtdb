@@ -2146,8 +2146,10 @@ pub struct SectionPageCut {
 
 impl SectionPageCut {
     fn ranked_generation(&self, generation: [u8; 32]) -> [u8; 32] {
+        // A ranked cursor holds the cut itself.
+        let Self { cut: _, scope, erasures, incarnation } = self;
         Sha256::new_with_prefix(b"rtdb.typed-ranked.admission\0")
-            .chain_update(self.scope).chain_update(self.erasures).chain_update(self.incarnation.to_be_bytes())
+            .chain_update(scope).chain_update(erasures).chain_update(incarnation.to_be_bytes())
             .chain_update(generation).finalize().into()
     }
 

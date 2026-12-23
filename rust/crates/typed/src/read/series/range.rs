@@ -56,17 +56,18 @@ fn field(hash: &mut Sha256, bytes: &[u8]) {
 
 impl Piece {
     fn leaf(version: Version, sample: &Sample) -> Self {
+        let Sample { at_micros, accepted_micros, expires_after_micros, expires_micros, value, label, units } = sample;
         let mut hash = Sha256::new_with_prefix(b"rtdb.instant.leaf/v1\0");
         hash.update(version.0.to_be_bytes());
-        let at = sample.at_micros;
+        let at = *at_micros;
         hash.update(at.to_be_bytes());
-        for value in [sample.accepted_micros, sample.expires_micros, sample.expires_after_micros] {
+        for value in [accepted_micros, expires_micros, expires_after_micros] {
             hash.update([u8::from(value.is_some())]);
             if let Some(value) = value { hash.update(value.to_be_bytes()); }
         }
-        field(&mut hash, &sample.value);
-        field(&mut hash, &sample.label);
-        for unit in &sample.units { field(&mut hash, unit); }
+        field(&mut hash, value);
+        field(&mut hash, label);
+        for unit in units { field(&mut hash, unit); }
         Self { span: Span { lo: at, hi: at }, hash: hash.finalize().into() }
     }
 

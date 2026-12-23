@@ -326,17 +326,17 @@ pub struct LedgerKey {
 
 impl LedgerKey {
     pub fn id(&self) -> BoundId {
-        let BoundKey { table, index, scope } = &self.bound;
+        let Self { bound: BoundKey { table, index, scope }, generation } = self;
         let mut digest = Sha256::new();
         digest.update(b"rtdb.typed.v1/bound\0");
-        digest.update(self.generation.to_be_bytes());
+        digest.update(generation.to_be_bytes());
         for part in [table.to_string().as_bytes(), index.as_bytes(), scope] {
             digest.update((part.len() as u64).to_be_bytes());
             digest.update(part);
         }
         let digest: [u8; 32] = digest.finalize().into();
         let mut id = [0; 48];
-        id[..GENERATION_PREFIX].copy_from_slice(&generation_prefix(table, index, self.generation));
+        id[..GENERATION_PREFIX].copy_from_slice(&generation_prefix(table, index, *generation));
         id[GENERATION_PREFIX..].copy_from_slice(&digest[..48 - GENERATION_PREFIX]);
         id
     }

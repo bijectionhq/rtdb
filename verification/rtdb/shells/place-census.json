@@ -107,7 +107,7 @@
         "rust/crates/typed/src/place_census.rs"
       ],
       "require": {
-        "the shared continuation commits to the erase state and retained inventory (R77)": "stamp\\.update\\(self\\.erasure\\);\\s*stamp\\.update\\(inventory\\);"
+        "the shared continuation commits to the erase state and retained inventory (R77)": "stamp\\.update\\(erasure\\);\\s*stamp\\.update\\(inventory\\);"
       }
     },
     {
