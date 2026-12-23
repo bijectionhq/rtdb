@@ -289,14 +289,15 @@ impl BoundedCatalog {
 
     /// The tables whose sketches a writer drops before it publishes a root: those `erased` names past their last drop,
     /// those that may hold a value of a closed unit that no entry names ([`TableCatalog::unnamed_sketches`]), where
-    /// `undone` marks the newest restore, and those whose sketch page this replica cannot read, which it could not encode the
-    /// next change of.
+    /// `undone` marks the newest restore and `earlier` the tables whose name an earlier table had, and those whose sketch
+    /// page this replica cannot read, which it could not encode the next change of.
     pub fn sketch_drops(
         &self, erased: &rtdb_fold_core::erasure::LineageErasures, undone: Option<rtdb_value::coord::Version>,
+        earlier: impl Fn(&TableRef) -> bool,
     ) -> Vec<rtdb_format::catalog::entry::DroppedSketches> {
         let mut drops = self.schema.sketch_drops(|table| erased.inherited_t_e(table));
         if let Some(t_e) = erased.newest_erase().filter(|_| erased.has_closed_units()) {
-            for entry in self.schema.unnamed_sketches(t_e, undone) {
+            for entry in self.schema.unnamed_sketches(t_e, undone, &earlier) {
                 match drops.iter_mut().find(|drop| drop.oid == entry.oid) {
                     Some(drop) => drop.through = drop.through.max(t_e.0),
                     None => drops.push(rtdb_format::catalog::entry::DroppedSketches { oid: entry.oid, through: t_e.0 }),

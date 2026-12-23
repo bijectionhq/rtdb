@@ -545,14 +545,16 @@ impl TableCatalog {
     }
     /// The tables whose sketches may hold a value of a row with a unit that no ledger entry names, for an erase admitted at
     /// `t_e`. A table outside the unit index has such rows from an earlier build. Any other table with units has them where the
-    /// restore marked at `undone` undid a version, since an erase names only the versions that stand.
-    pub fn unnamed_sketches(
-        &self, t_e: rtdb_value::timestamp::Timestamp, undone: Option<rtdb_value::coord::Version>,
-    ) -> impl Iterator<Item = &TableEntry> + '_ {
+    /// restore marked at `undone` undid a version, since an erase names only the versions that stand, and where an `earlier`
+    /// table of its name left rows, since an erase before this one may have taken their postings and not named them.
+    pub fn unnamed_sketches<'a>(
+        &'a self, t_e: rtdb_value::timestamp::Timestamp, undone: Option<rtdb_value::coord::Version>, earlier: impl Fn(&TableRef) -> bool + 'a,
+    ) -> impl Iterator<Item = &'a TableEntry> + 'a {
         self.entries.values().filter(move |entry| self.tables.get(&entry.table).is_some_and(|meta| {
             let carries = meta.column_types.contains_key(UNITS);
             if untyped_may_write(&entry.table) { return carries && meta.sketches_predate(t_e); }
-            !survives_restore(&entry.table) && (carries || is_units(&entry.table)) && meta.sketches_hold_undone(undone)
+            !survives_restore(&entry.table) && (carries || is_units(&entry.table))
+                && (meta.sketches_hold_undone(undone) || meta.sketches_predate(t_e) && earlier(&entry.table))
         }))
     }
     /// This registry with `sketches` joined into `table`'s column sketches: what a rewrite that absorbed an erase restores
@@ -754,7 +756,7 @@ mod tests {
             (docs(), counted(true)), (plain, counted(false)), (typed.clone(), counted(true)), (posted.clone(), counted(false)),
         ])).unwrap();
         let named = |registry: &TableCatalog, t_e, undone: Option<u64>| -> BTreeSet<TableRef> {
-            registry.unnamed_sketches(Timestamp(t_e), undone.map(Version)).map(|entry| entry.table.clone()).collect()
+            registry.unnamed_sketches(Timestamp(t_e), undone.map(Version), |_| false).map(|entry| entry.table.clone()).collect()
         };
         assert_eq!(named(&registry, 10, None), [docs()].into());
         assert_eq!(named(&registry, 10, Some(5)), [docs(), typed.clone(), posted.clone()].into());
@@ -763,7 +765,12 @@ mod tests {
             .fold(registry, |registry, table| registry.with_sketches_dropped(table, Version(7), Timestamp(10)));
         assert!(named(&dropped, 10, Some(5)).is_empty());
         assert_eq!(named(&dropped, 11, Some(5)), [docs()].into(), "the next erase can be of a unit that the last one left");
-        assert_eq!(named(&dropped, 10, Some(8)), [typed, posted].into(), "a later restore can undo a version sketched since");
+        assert_eq!(named(&dropped, 10, Some(8)), [typed.clone(), posted].into(), "a later restore can undo a version sketched since");
+        let redefined = |t_e| -> BTreeSet<TableRef> {
+            dropped.unnamed_sketches(Timestamp(t_e), None, |table| *table == typed).map(|entry| entry.table.clone()).collect()
+        };
+        assert!(redefined(10).is_empty());
+        assert_eq!(redefined(11), [docs(), typed.clone()].into(), "a rewrite can have sketched the rows of the earlier table again");
     }
 
     #[test]

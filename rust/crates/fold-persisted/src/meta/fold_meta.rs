@@ -839,6 +839,9 @@ impl DbHead {
             .map_or(0, |definition| if definition.dropped { u64::MAX } else { definition.generation })
     }
 
+    /// [`DbHead::shown_from`] at the head: every stored row of `table` below it belongs to an earlier table of the name.
+    pub fn shown_now(&self, table: &TableRef) -> u64 { self.shown_from(table, self.head().basis.version()) }
+
     pub fn tables_at_version(&self, version: rtdb_value::coord::Version) -> impl Iterator<Item = (&TableRef, &BranchTable)> {
         self.index.definitions.tables(Basis::new(self.head().basis.database_id(), version.0))
     }
@@ -1042,6 +1045,7 @@ mod tests {
             .advance(cut(3))?.define(table.clone(), BranchTable { dropped: false, ..dropped }, Timestamp::MIN)?;
         let shown = [0, 1, 2, 3].map(|at| meta.shown_from(&table, rtdb_value::coord::Version(at)));
         assert_eq!(shown, [0, 0, u64::MAX, 2]);
+        assert_eq!(meta.shown_now(&table), 2);
         Ok(())
     }
 

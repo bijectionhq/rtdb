@@ -187,23 +187,31 @@ impl<'a> ContentAudit<'a> {
 
     /// Whether `file`'s data object holds a version at or below `t_e` of a subject of `table` on a page that still
     /// opens, read from the pages its page index routes a subject to, or from every page where its metadata no longer
-    /// opens. A punctured page opens for no reader, so nothing on it is held. An `undone` file, one that
-    /// [`super::plan::Visited::undone`] names, is searched by unit too, since no subject names a version a restore undid.
+    /// opens. A punctured page opens for no reader, so nothing on it is held. An `unnamed` file, one that
+    /// [`super::plan::Visited::unnamed`] names, is searched by unit too, below the version that it says.
     pub(super) async fn data_file(
-        &mut self, table: &TableRef, slug: &TableSlug, file: &publication::File, source: SourceCut, undone: bool,
+        &mut self, table: &TableRef, slug: &TableSlug, file: &publication::File, source: SourceCut, unnamed: Option<u64>,
     ) -> Result<Read> {
         let erased = source.subjects(self.subjects);
-        let held = undone || self.dependencies.may_hold(table, file, self.closed_units)?;
+        let attached = self.dependencies.may_hold(table, file, self.closed_units)?;
+        let held = attached || unnamed.is_some();
+        // A bound can rise between two passes, so the record of a clean search names it.
+        let bound = unnamed.filter(|below| !attached && *below != u64::MAX);
         if !held && erased.reach(table).is_none() { return Ok(Read::Clean) }
         let Some(key) = data_key(file)? else { return Ok(Read::Clean) };
         let name = source.audit_name(table, &key);
-        let name = if held { format!("held-attachment:{name}") } else { name };
+        let name = match bound {
+            Some(below) => format!("held-below-{below}:{name}"),
+            None if held => format!("held-attachment:{name}"),
+            None => name,
+        };
         if let Some(known) = self.known(&name) { return Ok(known) }
         if !self.admit() { return Ok(Read::Unread) }
         let trie = CatalogTrie::published(file)?;
         let content = FileContent::new(&self.buffers, &self.memory, slug, &trie, table);
         let held_pages = if held {
-            let found = self.dependencies.held_versions(&content, table, self.closed_units, source).await?;
+            let mut found = self.dependencies.held_versions(&content, table, self.closed_units, source).await?;
+            if let Some(below) = bound { super::plan::keep_below(&mut found, below); }
             if !found.versions.is_empty() {
                 return Ok(self.settle(name, true, found.pages));
             }
@@ -293,7 +301,7 @@ impl<'a> ContentAudit<'a> {
     /// Whether `file` was read whole and holds no version at or below `t_e` of a subject of `table`.
     #[cfg(any(test, feature = "test-support"))]
     pub(super) async fn file_clean(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<bool> {
-        Ok(self.data_file(table, slug, file, SourceCut::same_line_fixture(self.subjects.version), false).await? == Read::Clean)
+        Ok(self.data_file(table, slug, file, SourceCut::same_line_fixture(self.subjects.version), None).await? == Read::Clean)
     }
 }
 
@@ -339,7 +347,7 @@ impl<'a> ErasureAudit<'a> {
     pub async fn content_holds(&self, table: &TableRef, slug: &TableSlug, file: &publication::File, subjects: &ErasedSubjects) -> Result<bool> {
         let mut content = self.content_audit(subjects, &[], BTreeSet::new(), None);
         content.remaining = usize::MAX;
-        Ok(content.data_file(table, slug, file, SourceCut::same_line_fixture(subjects.version), false).await? == Read::Holds)
+        Ok(content.data_file(table, slug, file, SourceCut::same_line_fixture(subjects.version), None).await? == Read::Holds)
     }
 
     /// Whether `file` of `table` was read whole within `budget` pages and holds no version at or below `t_e` of a
@@ -392,14 +400,14 @@ impl<'a> ErasureAudit<'a> {
             .ordering(&self.storage, erased.issuer, erased.position, &members, family)?;
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
         let reading: Vec<_> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
-        let super::plan::Visited { tables, undone } = erased.tables(&plan, &reading).await?;
+        let super::plan::Visited { tables, unnamed } = erased.tables(&plan, &reading).await?;
         let routers = super::plan::retired_router_sections(erased.subjects);
         let scope = plan.outside_reach(erased.issuer, &members, &subtree, &tables).await?;
         let mut sketches = BTreeSet::new();
         for member in members.iter().filter(|member| subtree.contains(&member.database)) {
-            let restored = plan.last_undo(member)?;
+            let head = plan.newest_head(member)?;
             for catalog in plan.retained_catalogs(member).await? {
-                for page in erased.sketch_pages(&catalog, restored).await? {
+                for page in erased.sketch_pages(&catalog, head.as_ref()).await? {
                     if !scope.may_puncture(&page) || !sketches.insert(page.clone()) { continue; }
                     match self.storage.store().read_object(&page, ObjectRead::Whole).await {
                         Ok(_) => audit.sketch_pages += 1,
@@ -434,7 +442,7 @@ impl<'a> ErasureAudit<'a> {
                         let Some((key, _, _)) = data_object(descriptor, self.storage.incidents())? else { continue };
                         if scope.may_puncture(&key) {
                             let source = sources.bind(file.source_catalog)?;
-                            if content.data_file(table, &slug, descriptor, source, undone.contains(&file.meta.object.name)).await? == Read::Holds {
+                            if content.data_file(table, &slug, descriptor, source, unnamed.get(&file.meta.object.name).copied()).await? == Read::Holds {
                                 files.insert(key.clone());
                             }
                         }
@@ -448,7 +456,7 @@ impl<'a> ErasureAudit<'a> {
                     for file in tries.files() {
                         let descriptor = &file.descriptor;
                         let source = sources.bind(file.source_catalog)?;
-                        if content.data_file(table, &slug, descriptor, source, undone.contains(&file.meta.object.name)).await? == Read::Holds {
+                        if content.data_file(table, &slug, descriptor, source, unnamed.get(&file.meta.object.name).copied()).await? == Read::Holds {
                             files.extend(data_key(descriptor)?);
                         }
                         held.extend(erased.held_artefacts(table, descriptor).await?);

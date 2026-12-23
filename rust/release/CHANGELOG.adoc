@@ -30,6 +30,7 @@ Wait until no node, follower or worker of the earlier build is left in any pool.
 . *Finish.*
 List only the new build in the store admission, if the cell has such a record, and repeat the call until `floor` equals `generation`.
 Order the drops and disposals that you held back.
+Erase again the units whose receipts have to cover the rows named in "Units to erase again".
 Check that the open erases go on and that `RtdbDueOverdue` is not raised.
 
 A deployment outside Terraform applies the output of `rtdb iam-policy cell` and `rtdb iam-policy pool` of the new build before the first process of it starts, and then replaces the processes in the same order.
@@ -69,6 +70,19 @@ An earlier build never reads them and never lists them, so both builds can serve
 Until the last Control process is replaced, the caller of a birth that ended unborn can still be told that its id is taken, and not that the birth ended.
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
+
+=== Units to erase again
+
+A purge receipt that an earlier build issued for an erase by unit proves nothing about these rows with the unit, which could still be stored:
+
+* rows of a table that was dropped, or of an earlier table of the same name,
+* versions that a restore in place had undone,
+* rows of a table outside `app` and `sys`.
+
+No old receipt can be made good.
+Once every process runs this release, erase the unit again in a new request with a new retry key: the old key only returns the old answer.
+The new erase is recorded although the unit is closed and no row that shows carries it.
+It has its own position, deadline and receipt, and that receipt covers these rows in the database and in its forks. Keep it in place of the old one.
 
 === Changed bytes
 

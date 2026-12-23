@@ -1433,7 +1433,9 @@ impl FlushWriter<'_> {
 
     fn sketch_drops(&self) -> Result<Vec<rtdb_format::catalog::entry::DroppedSketches>> {
         let head = self.database.require_prefix()?.transactions.head();
-        Ok(head.catalog().sketch_drops(&self.database.erasure_reader.current(), head.meta.last_undo()))
+        Ok(head.catalog().sketch_drops(
+            &self.database.erasure_reader.current(), head.meta.last_undo(), |table| head.meta.shown_now(table) > 0,
+        ))
     }
 
     /// Appends a masking `Punctured` for each erase of the lineage chain whose job's keyring swap punctured and which this

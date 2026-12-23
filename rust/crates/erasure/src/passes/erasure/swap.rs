@@ -522,7 +522,7 @@ impl<'a> EraseSwap<'a> {
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         let sources = SourceCuts::read(self.storage.store().as_ref(), issuer, members).await?
             .ordering(&self.storage, issuer, erased.position, members, family)?;
-        let super::plan::Visited { tables, undone } = erased.tables(&plan, &reading).await?;
+        let super::plan::Visited { tables, unnamed } = erased.tables(&plan, &reading).await?;
         self.fold_chains(issuer, &due, members, &tables).await?;
         let routers = super::plan::retired_router_sections(subjects);
         let scope = plan.outside_reach(issuer, members, &subtree, &tables).await?;
@@ -548,7 +548,7 @@ impl<'a> EraseSwap<'a> {
                 for table in &tables {
                     let Some(slug) = catalog.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
                     let tries = catalog.erasure_tries(table).await?;
-                    let retracted = pages.view_versions(table, &slug, &tries, &sources, &undone).await?;
+                    let retracted = pages.view_versions(table, &slug, &tries, &sources, &unnamed).await?;
                     let originals = catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?;
                     let stored: BTreeMap<_, _> = originals.files().iter().map(|file| (file.meta.object.name, &file.descriptor)).collect();
                     for original in originals.files() {
@@ -599,7 +599,7 @@ impl<'a> EraseSwap<'a> {
                             descriptor.index_backfills.clone_from(&carried.index_backfills);
                         }
                         let descriptor = &descriptor;
-                        let held = pages.held_versions(table, &slug, descriptor, &trie, source, undone.contains(&file.meta.object.name)).await?;
+                        let held = pages.held_versions(table, &slug, descriptor, &trie, source, unnamed.get(&file.meta.object.name).copied()).await?;
                         let with_held = held.as_ref().map(|held| super::plan::held_subjects(&subjects, table, &held.versions));
                         let file_subjects = with_held.as_ref().unwrap_or(&subjects);
                         let reached = footprint(&Site::File { table, file: descriptor }, file_subjects, &index).await?;
@@ -889,9 +889,9 @@ impl<'a> EraseSwap<'a> {
         let plan = ErasePlan::over(&self.storage);
         let mut pages = BTreeSet::new();
         for member in members {
-            let undone = plan.last_undo(member)?;
+            let head = plan.newest_head(member)?;
             for catalog in plan.retained_catalogs(member).await? {
-                pages.extend(erased.sketch_pages(&catalog, undone).await?);
+                pages.extend(erased.sketch_pages(&catalog, head.as_ref()).await?);
             }
         }
         for object in pages {

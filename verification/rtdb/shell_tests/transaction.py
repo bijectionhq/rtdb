@@ -624,10 +624,12 @@ class TransactionShellTests(ShellCase):
              ".chain(dropped.iter().map(|name| (name, None)))", ("",)),
             ("erased-units", "an erase by unit reads the postings of dropped tables and the rows of every generation",
              "unerased_carriers(unmasked_generation(view, &table, 0, events))", ("unerased_carriers(unmasked(view, &table, events))",)),
-            ("held-image-erasure", "a member with a restore in its lineage has every file that can hold an undone version searched by unit",
+            ("held-image-erasure", "every file that can hold a version that a restore undid, or a row of an earlier table of the name, is searched by unit",
              ".unwrap_or_else(|| head.may_hold_undone(file.first, file.capped_at))", (".unwrap_or(false)",)),
-            ("held-image-erasure", "a member with a restore in its lineage has every file that can hold an undone version searched by unit",
-             "tables.extend(undone.keys().cloned());", ("",)),
+            ("held-image-erasure", "every file that can hold a version that a restore undid, or a row of an earlier table of the name, is searched by unit",
+             "tables.extend(unnamed.keys().cloned());", ("",)),
+            ("held-image-erasure", "every file that can hold a version that a restore undid, or a row of an earlier table of the name, is searched by unit",
+             "searched_below(undone, file.first.0, shown_from)", ("searched_below(undone, file.first.0, 0)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

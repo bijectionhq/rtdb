@@ -10,7 +10,7 @@ use rtdb_lineage::{lineage, lineage::lineage};
 use rtdb_catalog::proto::publication;
 use rtdb_value::object::published_object_key;
 use rtdb_catalog::CatalogTrie;
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, TableTries, database_id}, persisted::HeldVersions};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, TableTries, database_id}, history::DbHead, persisted::HeldVersions};
 use rtdb_catalog::NoSuccessors;
 use crate::footprint::{ObjectReach, PageIndex, PageKind, Site, footprint};
 use rtdb_fold_core::{erasure::{EraseMark, ErasedSubjects, dependency}, temporal::time_map::receipts_table};
@@ -230,23 +230,31 @@ impl SourceCuts {
 /// What one erase visits in the roots of its members.
 pub(super) struct Visited {
     pub(super) tables: Vec<TableRef>,
-    /// The files searched by unit for versions that a restore in place undid ([`Erased::undone_files`]).
-    pub(super) undone: BTreeSet<ObjectName>,
+    /// The files searched by unit for versions that no entry names, each with the version that such a version lies below
+    /// ([`Erased::unnamed_files`]).
+    pub(super) unnamed: BTreeMap<ObjectName, u64>,
 }
 
 impl Erased<'_> {
-    /// The files that can hold a version a restore in place undid and that carries a closed unit. The decision of an erase
-    /// reads the history that stands, so no ledger entry names such a version, while its file stays stored until a merge
-    /// drops it and every older root is gone. A member that no restore reached costs one look at its lineage.
+    /// The files that can hold a version that carries a closed unit and that no ledger entry names, each with the version
+    /// that such a version lies below. There are two kinds.
+    ///
+    /// A version that a restore in place undid: the decision of an erase reads the history that stands, while the file stays
+    /// stored until a merge drops it and every older root is gone. Such a file is searched whole.
+    ///
+    /// A row of an earlier table of the name: an erase of an earlier build named only the rows of the table that stood, and
+    /// took the unit index entry that both rows of one key share. No later erase finds the earlier row through the index.
+    /// Its file is searched below the version from which the table shows rows. A later row in it is left to the decision of
+    /// its own database.
     ///
     /// In the newest root the cap of a restore lies on each such file. In an older root a file the newest one no longer names
     /// is judged by the versions it covers. Each base file is judged by its unit evidence, which a posting file does not have.
-    async fn undone_files(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<BTreeMap<TableRef, BTreeSet<ObjectName>>> {
-        let mut undone = BTreeMap::<_, BTreeSet<_>>::new();
-        if self.closed_units.is_empty() { return Ok(undone); }
+    async fn unnamed_files(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<BTreeMap<TableRef, BTreeMap<ObjectName, u64>>> {
+        let mut unnamed = BTreeMap::<_, BTreeMap<_, u64>>::new();
+        if self.closed_units.is_empty() { return Ok(unnamed); }
         for member in members {
             let Some(head) = plan.storage.open_head(&member.catalog)? else { continue };
-            if !head.undid_versions() { continue; }
+            let restored = head.undid_versions();
             let mut newest = BTreeMap::new();
             for (root, catalog) in plan.retained_catalogs(member).await?.iter().enumerate() {
                 for table in catalog.table_catalog().tables().keys() {
@@ -254,10 +262,13 @@ impl Erased<'_> {
                     let rows = rtdb_typed::model::TableName::new(&table.schema, &table.table).is_some();
                     // A restore undoes no receipt and no held copy, and each is searched in every root anyway.
                     if rtdb_value::id::survives_restore(table) || !(posting || rows) { continue; }
+                    // The entry that hid a row of the table that stood took its posting whole, so no posting is left unnamed.
+                    let shown_from = if posting { 0 } else { head.shown_now(table) };
+                    if !restored && shown_from == 0 { continue; }
                     for file in catalog.with_successors(Arc::new(NoSuccessors)).erasure_tries(table).await?.files() {
                         if !posting && !file.descriptor.may_contain_units(self.closed_units.iter().copied().map(UnitDigest))? { continue; }
                         let name = file.meta.object.name;
-                        let holds = if root == 0 {
+                        let undone = restored && if root == 0 {
                             let capped = head.inherited_file_cap(table, file.capped_at).is_some_and(|cap| cap.position < file.capped_at.0);
                             newest.insert((table.clone(), name), capped);
                             capped
@@ -265,12 +276,14 @@ impl Erased<'_> {
                             newest.get(&(table.clone(), name)).copied()
                                 .unwrap_or_else(|| head.may_hold_undone(file.first, file.capped_at))
                         };
-                        if holds { undone.entry(table.clone()).or_default().insert(name); }
+                        let Some(below) = searched_below(undone, file.first.0, shown_from) else { continue };
+                        let known = unnamed.entry(table.clone()).or_default().entry(name).or_insert(below);
+                        *known = (*known).max(below);
                     }
                 }
             }
         }
-        Ok(undone)
+        Ok(unnamed)
     }
 
     /// The tables outside the unit index of which a stored file may hold a version that carries a closed unit. The decision of
@@ -297,17 +310,17 @@ impl Erased<'_> {
     /// Includes every table that could carry a tainted generation, even if its own row versions all survive.
     pub(super) async fn tables(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Visited> {
         let mut tables = self.subjects.table_refs();
-        let undone = self.undone_files(plan, members).await?;
-        tables.extend(undone.keys().cloned());
+        let unnamed = self.unnamed_files(plan, members).await?;
+        tables.extend(unnamed.keys().cloned());
         if !self.closed_units.is_empty() {
             let held = rtdb_typed::model::legal_hold_definition().table;
             tables.insert(held.table_ref());
             tables.insert(rtdb_typed::seek::Index::Units.of(&held));
             tables.extend(self.unposted_tables(plan, members).await?);
             for member in members {
-                let undone = plan.last_undo(member)?;
+                let head = plan.newest_head(member)?;
                 for catalog in plan.retained_catalogs(member).await? {
-                    tables.extend(catalog.table_catalog().unnamed_sketches(self.subjects.t_e, undone).map(|entry| entry.table.clone()));
+                    tables.extend(self.unnamed_sketches(&catalog, head.as_ref()).into_iter().map(|(table, _)| table));
                 }
             }
         }
@@ -331,13 +344,13 @@ impl Erased<'_> {
                 }
             }
         }
-        Ok(Visited { tables: tables.into_iter().collect(), undone: undone.into_values().flatten().collect() })
+        Ok(Visited { tables: tables.into_iter().collect(), unnamed: unnamed.into_values().flatten().collect() })
     }
 
     /// The sketch pages `catalog` names that may hold an erased value, as the [`crate::footprint::SketchLocator`]
-    /// finds them, and those that may hold a value of a closed unit that no entry names, where `undone` marks the newest
-    /// restore of the database.
-    pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog, undone: Option<Version>) -> Result<BTreeSet<ObjectKey>> {
+    /// finds them, and those that may hold a value of a closed unit that no entry names, where `head` is the newest of the
+    /// database.
+    pub(super) async fn sketch_pages(&self, catalog: &BoundedCatalog, head: Option<&DbHead>) -> Result<BTreeSet<ObjectKey>> {
         let mut pages = BTreeSet::new();
         for table in &self.subjects.table_refs() {
             let site = Site::Catalog { table, catalog, issuer: rtdb_fold_persisted::catalog::database_id(self.issuer), position: Version(self.position) };
@@ -345,11 +358,16 @@ impl Erased<'_> {
             pages.extend(reached.into_iter().filter(|object| object.kind == PageKind::Sketch).map(|object| object.object));
         }
         if !self.closed_units.is_empty() {
-            for entry in catalog.table_catalog().unnamed_sketches(self.subjects.t_e, undone) {
-                pages.extend(catalog.sketch_page_key(entry.oid)?);
-            }
+            for (_, oid) in self.unnamed_sketches(catalog, head) { pages.extend(catalog.sketch_page_key(oid)?); }
         }
         Ok(pages)
+    }
+
+    /// The tables of `catalog`, with their oids, whose sketches may hold a value that no entry names.
+    fn unnamed_sketches(&self, catalog: &BoundedCatalog, head: Option<&DbHead>) -> Vec<(TableRef, u32)> {
+        catalog.table_catalog()
+            .unnamed_sketches(self.subjects.t_e, head.and_then(DbHead::last_undo), move |table| head.is_some_and(|head| head.shown_now(table) > 0))
+            .map(|entry| (entry.table.clone(), entry.oid)).collect()
     }
 
     /// The objects of `file`'s derived files that `reached`, its footprint, reaches and whose builds were planned before
@@ -453,16 +471,18 @@ impl<'a> SegmentPages<'a> {
         RootPages { catalog, segments: self, source }
     }
 
-    /// `undone` says whether [`Visited::undone`] names the file.
+    /// `unnamed` is what [`Visited::unnamed`] says of the file.
     pub(super) async fn held_versions(
         &self, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug, file: &publication::File, trie: &CatalogTrie,
-        source: SourceCut, undone: bool,
+        source: SourceCut, unnamed: Option<u64>,
     ) -> Result<Option<Arc<HeldVersions>>> {
-        if !undone && !self.dependencies.may_hold(table, file, self.closed_units)? { return Ok(None); }
+        let attached = self.dependencies.may_hold(table, file, self.closed_units)?;
+        if unnamed.is_none() && !attached { return Ok(None); }
         let view = (source, table.clone(), trie.metadata_key());
         if let Some(found) = self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&view).cloned() { return Ok(found); }
         let content = FileContent::new(&self.buffers, &self.storage.options().memory, slug, trie, table);
-        let found = self.dependencies.held_versions(&content, table, self.closed_units, source).await?;
+        let mut found = self.dependencies.held_versions(&content, table, self.closed_units, source).await?;
+        if let Some(below) = unnamed.filter(|_| !attached) { keep_below(&mut found, below); }
         let found = (!found.versions.is_empty()).then(|| Arc::new(found));
         self.held.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(view, found.clone());
         Ok(found)
@@ -473,15 +493,15 @@ impl<'a> SegmentPages<'a> {
     /// unit finds again.
     pub(super) async fn view_versions(
         &self, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug, tries: &TableTries, sources: &SourceCuts,
-        undone: &BTreeSet<ObjectName>,
+        unnamed: &BTreeMap<ObjectName, u64>,
     ) -> Result<ViewVersions> {
         let mut view = ViewVersions::default();
         if self.closed_units.is_empty() || tries.files().iter().all(|file| file.descriptor.sections.is_empty()) { return Ok(view); }
         for file in tries.files() {
             if data_key(&file.descriptor)?.is_none() { continue; }
             let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
-            let undone = undone.contains(&file.meta.object.name);
-            if let Some(held) = self.held_versions(table, slug, &file.descriptor, &trie, source, undone).await? {
+            let unnamed = unnamed.get(&file.meta.object.name).copied();
+            if let Some(held) = self.held_versions(table, slug, &file.descriptor, &trie, source, unnamed).await? {
                 view.add(source, file.capped_at, held);
             }
             if !may_hold_emptied(&file.descriptor, self.closed_units)? { continue; }
@@ -602,6 +622,22 @@ pub(super) fn may_hold_attachment_versions(table: &TableRef, file: &publication:
 /// Whether an erase that closes `closed_units` can have emptied a row of `file`. The filter of a file outlives its rows.
 pub(super) fn may_hold_emptied(file: &publication::File, closed_units: &[[u8; 32]]) -> Result<bool> {
     file.may_contain_units(closed_units.iter().copied().map(UnitDigest))
+}
+
+/// The version below which a file is searched by unit for versions that no entry names, `None` where it holds none. A file with
+/// `undone` versions is searched whole. `first` is the earliest version in the file, and its table shows no row below
+/// `shown_from`.
+fn searched_below(undone: bool, first: u64, shown_from: u64) -> Option<u64> {
+    if undone { Some(u64::MAX) } else { (first < shown_from).then_some(shown_from) }
+}
+
+/// Leaves out of `found` each version that is not below `below`.
+pub(super) fn keep_below(found: &mut HeldVersions, below: u64) {
+    if below == u64::MAX { return; }
+    found.versions.retain(|_, marks| {
+        marks.retain(|mark| mark.version < below);
+        !marks.is_empty()
+    });
 }
 
 /// Extend the ledger's selection for this file view alone.
@@ -841,10 +877,8 @@ impl<'a> ErasePlan<'a> {
         }
     }
 
-    /// The marker of the newest restore of `member` or of the history it was born from.
-    pub(super) fn last_undo(&self, member: &Member) -> Result<Option<Version>> {
-        Ok(self.storage.open_head(&member.catalog)?.and_then(|head| head.last_undo()))
-    }
+    /// The head that the newest root of `member` holds.
+    pub(super) fn newest_head(&self, member: &Member) -> Result<Option<DbHead>> { self.storage.open_head(&member.catalog) }
 
     /// What the erase may puncture: which of the objects it might change are read outside its scope. Refuses the pass while a
     /// database that would read one of them is being born.
@@ -993,6 +1027,15 @@ mod tests {
     use {rtdb_value::id::Iid, rtdb_value::object::ObjectName};
 
     use super::*;
+
+    #[test]
+    fn a_file_is_searched_whole_for_undone_versions_and_else_only_for_the_rows_of_an_earlier_table() {
+        assert_eq!(searched_below(false, 3, 0), None, "the name had no earlier table");
+        assert_eq!(searched_below(false, 9, 9), None, "the table that stands wrote every row");
+        assert_eq!(searched_below(false, 8, 9), Some(9));
+        assert_eq!(searched_below(false, 8, u64::MAX), Some(u64::MAX), "a dropped name shows no row");
+        assert_eq!(searched_below(true, 9, 9), Some(u64::MAX));
+    }
 
     #[test]
     fn a_root_that_left_the_register_and_came_back_was_not_read() {

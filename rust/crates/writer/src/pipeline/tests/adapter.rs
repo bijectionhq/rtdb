@@ -7722,6 +7722,11 @@ async fn a_legal_hold_captures_a_retained_version_after_its_table_is_dropped() {
 /// The stored versions that carry `unit` in the adapter table, its unit postings or the untyped docs table, read from every page of the files that
 /// `writer`'s catalog names, each as it is stored and as its patches leave it. A punctured page opens for nobody.
 async fn stored_with_unit(cell: &Cell, writer: &WriterCore, unit: &[u8]) -> usize {
+    stored_in(cell, writer, &[adapter_table().table_ref(), rtdb_typed::seek::Index::Units.of(&adapter_table())], unit).await
+}
+
+/// [`stored_with_unit`] over `tables`.
+async fn stored_in(cell: &Cell, writer: &WriterCore, tables: &[TableRef], unit: &[u8]) -> usize {
     use rtdb_fold_persisted::persisted::held_versions_of;
 
     let digests = [rtdb_value::unit_digest::UnitDigest::of(unit).0];
@@ -7730,13 +7735,13 @@ async fn stored_with_unit(cell: &Cell, writer: &WriterCore, unit: &[u8]) -> usiz
     let followed = head.catalog().clone();
     let stored = followed.with_successors(Arc::new(rtdb_catalog::NoSuccessors));
     let mut found = 0;
-    for table in [adapter_table().table_ref(), rtdb_typed::seek::Index::Units.of(&adapter_table())] {
-        let Some(slug) = followed.table_catalog().entry(&table).map(|entry| entry.slug.clone()) else { continue };
-        for tries in [followed.erasure_tries(&table).await.unwrap(), stored.erasure_tries(&table).await.unwrap()] {
+    for table in tables {
+        let Some(slug) = followed.table_catalog().entry(table).map(|entry| entry.slug.clone()) else { continue };
+        for tries in [followed.erasure_tries(table).await.unwrap(), stored.erasure_tries(table).await.unwrap()] {
             for file in tries.files() {
                 let trie = rtdb_catalog::CatalogTrie::published(&file.descriptor).unwrap();
                 let buffers = cell.passes.unshared_buffers(options.buffer_bytes);
-                let versions = held_versions_of(&buffers, &options.memory, &slug, &trie, &table, &digests).await.unwrap().versions;
+                let versions = held_versions_of(&buffers, &options.memory, &slug, &trie, table, &digests).await.unwrap().versions;
                 found += versions.values().map(|marks| marks.len()).sum::<usize>();
             }
         }
@@ -7853,6 +7858,54 @@ async fn an_erase_names_and_purges_the_rows_of_a_dropped_table_and_of_an_earlier
         root.forks().retained_root(None).await.unwrap();
         purge_newest(&cell, &root).await;
         assert_eq!(stored_with_unit(&cell, &root, UNIT).await, 0, "defined again: {defined_again}");
+    }
+}
+
+/// Unrun. An erase of an earlier build named only the rows of the table that stood and took the posting that an earlier row of
+/// the same key shares, so the entry of the next erase of the unit names no row. The entry of an erase of another unit,
+/// sealed again with this one, stands for it. The purge finds the row in the files of the earlier table and leaves the later
+/// one alone.
+#[tokio::test]
+async fn a_purge_finds_the_row_of_an_earlier_table_that_no_erase_entry_names() {
+    use rtdb_erase_ledger::erase_ledger::{Issued, OwedEntry, Rows, written_entry};
+
+    for defined_again in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let (mut root, epoch) = writer_with_history(&cell).await;
+        assert!(!put_refused(&cell, &mut root, epoch, 1, b"row", UNIT).await);
+        root.forks().retained_root(None).await.unwrap();
+        let mut steps = vec![drop_adapter_table()];
+        if defined_again { steps.extend([define(), put_value(b"row", b"later")]); }
+        steps.push(erase_unit(OTHER_UNIT));
+        for (retry, step) in (2..).zip(steps) {
+            let step = submission(&cell, &root, retry, vec![], vec![step]);
+            assert!(matches!(submit(&mut root, epoch, step).await.adapter, Some(Evidence::Applied { .. })), "{retry}");
+        }
+        root.forks().retained_root(None).await.unwrap();
+
+        let (domain, position) = (root.options.domain.clone(), newest_erase(&root, DATABASE).await);
+        let owed = written_entry(root.store.as_ref(), &domain, DATABASE, position).await.unwrap().unwrap();
+        super::erasure::lose_ledger(&cell, DATABASE).await;
+        let units = [rtdb_value::unit_digest::UnitDigest::of(UNIT).0];
+        let tag = rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&root.store), DATABASE, position);
+        let (_, sealing) = root.store.as_ref().clone().confined_to(rtdb_keys::names::LineageId(DATABASE.into_bytes())).publication(tag);
+        let ledger = root.erase_ledger();
+        ledger.write(&sealing, OwedEntry {
+            erase_ordinals: owed.erase_ordinals.clone(), held_losses: owed.held_losses.clone(), position, t_e: owed.t_e, erase_by: owed.erase_by,
+            requested_at: owed.requested_at, erased: &[], versions: &[], places: &BTreeSet::new(), units: &units, after: None, resolves: &[],
+            rows_owed: false, part_of: None, scope: vec![DATABASE], inflight: owed.inflight().unwrap(),
+        }).await.unwrap();
+        ledger.publish_and_mark(position, None, Issued {
+            time: owed.t_e, requested_at: owed.requested_at, ordinals: &owed.erase_ordinals, held_losses: &owed.held_losses, units: &units,
+            resolves: &[], rows_owed: false, part_of: None, rows: Rows::NONE,
+        }).await.unwrap();
+
+        let rows = [adapter_table().table_ref()];
+        assert!(stored_in(&cell, &root, &rows, UNIT).await > 0);
+        purge_newest(&cell, &root).await;
+        assert_eq!(stored_in(&cell, &root, &rows, UNIT).await, 0, "defined again: {defined_again}");
+        if defined_again { assert_eq!(adapter_rows(&root).await, [(b"row".to_vec(), b"later".to_vec())]); }
     }
 }
 
