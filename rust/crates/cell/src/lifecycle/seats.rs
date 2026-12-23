@@ -84,6 +84,12 @@ const SEAL_ATTEMPTS: usize = 3;
 const STAGING_BOUND: Duration = Duration::from_secs(300);
 
 /// How long after a birth attempt begins its fork edge and its unbound timer take back what it left.
+///
+/// They fire by keeper time. The attempt ends itself earlier by [`Monotonic::sleep`], which on Linux stands still while the
+/// machine is suspended. So an attempt on a machine that was suspended can write after its timer fired, and nobody takes that
+/// back.
+///
+/// [`Monotonic::sleep`]: logkeeper_contract::effects::Monotonic::sleep
 pub(super) const BIRTH_BOUND: Duration = Duration::from_secs(420);
 
 /// How long a storage request that an attempt sent last may still land after the attempt gave up.
@@ -597,7 +603,7 @@ pub(crate) async fn keep_parked_seal(registers: &DueStore, cell: &Cell, db: Db, 
 }
 
 mod fork;
-pub(super) use birth::arm_late_birth;
+pub(crate) use birth::arm_late_birth;
 pub(super) use fork::fork_time;
 mod quarantine;
 mod terminal;

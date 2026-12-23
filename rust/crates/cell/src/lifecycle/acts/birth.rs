@@ -87,23 +87,29 @@ impl LifecycleActs {
         } else {
             BirthAdmission::Replay
         };
-        let unbound_due = if !already_bound {
-            self.heads.arm_unbound_birth(db).await?
-        } else {
-            None
-        };
         let is_created = matches!(plan, BirthPlan::Created { .. });
         // A loss successor's id is planned before its birth, and several calls can use it. Its record comes first: it fixes
         // the access that the birth signs, and it says which loss an unborn or unnamed successor waits for.
         let recorded_first = matches!(plan, BirthPlan::LossSuccessor { .. });
-        if recorded_first {
-            self.record_birth(db, &named).await?;
-        }
-        // The birth signs what this record stores, and nothing else can give it terms.
-        let mut born = self.heads.birth(db, plan, named.terms(db)?, admission).await?;
-        if claim != IdClaim::Genesis && !recorded_first {
-            self.record_birth(db, &named).await?;
-        }
+        let attempt = async {
+            let unbound_due = if already_bound { None } else { self.heads.arm_unbound_birth(db).await? };
+            if recorded_first {
+                self.record_birth(db, &named).await?;
+            }
+            // The birth signs what this record stores, and nothing else can give it terms.
+            let born = self.heads.birth(db, plan, named.terms(db)?, admission).await?;
+            if claim != IdClaim::Genesis && !recorded_first {
+                self.record_birth(db, &named).await?;
+            }
+            Ok::<_, Anomaly>((unbound_due, born))
+        };
+        // The arm and both places of the record spend the same bound. It is polled first, so an attempt that slept past it
+        // issues no further write.
+        let (unbound_due, mut born) = tokio::select! {
+            biased;
+            outlived = self.heads.birth_outlived() => return Err(outlived),
+            attempted = attempt => attempted?,
+        };
         if takes_name {
             self.bind_born(db, name).await?;
             if let Some(marker) = &unbound_due {

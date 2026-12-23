@@ -118,7 +118,7 @@ impl ControlDispatcher {
 
 #[async_trait]
 impl ActDispatcher for ControlDispatcher {
-    async fn arm_birth(&self, pool: &Pool, db: Db, now_millis: i64) -> Result<()> {
+    async fn arm_birth(&self, pool: &Pool, db: Db, budget: &DispatchBudget) -> Result<()> {
         // Before a record stands under the id: the record of a refused birth would let its writer reach the id, and learn that
         // somebody used it.
         let cell = Cell::new(self.dialer.identity().scope().cell.as_str());
@@ -129,9 +129,13 @@ impl ActDispatcher for ControlDispatcher {
             Ok(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!("{db} has a head"))),
             Err(error) => return Err(rtdb_log::log_error(error)),
         }
-        // The node that runs the attempt finds this timer armed and keeps its time, so it leaves room for the dispatch.
-        let at = now_millis.saturating_add(rtdb_cell_records::timing::millis(crate::lifecycle::RESERVED_BIRTH_BOUND));
-        self.registers.timers().arm(&DueMarker::of_db(pool.clone(), at, DueKind::Unbound, db), "control").await
+        // The timer fires by the time of the pool's keepers, so it is armed by that time too. It stands for a birth that no node
+        // ever attempts, and leaves room for the dispatch. Each attempt arms a timer of its own beside it.
+        let now = self.read(pool, LifecycleRead::fork_time(), budget).await?.fork_time_witness()?.hi_micros();
+        let bound = i64::try_from(crate::lifecycle::RESERVED_BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX);
+        let expires_at = now.saturating_add(bound);
+        let marker = DueMarker::of_db(pool.clone(), expires_at.div_euclid(1_000), DueKind::Unbound, db);
+        self.registers.timers().arm_named(&marker, "control", Some(&expires_at.to_string())).await
     }
 
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct, budget: &DispatchBudget) -> Result<LifecycleOutcome> {
@@ -339,7 +343,7 @@ impl ControlPlane {
                 birth_access: Some(rtdb_database::attached::TenantAccess::restricted(request.audience.clone(), request.ceilings.clone())),
                 ..NamedRecord::new(request.name.as_str(), request.statement)
             };
-            self.desk.reserve_birth(&pool, db, &record, now).await?;
+            self.desk.reserve_birth(&pool, db, &record).await?;
         }
         let record = records.named(cell, db).await?;
         let Some(reserved) = record.and_then(|record| record.value.provisioned)

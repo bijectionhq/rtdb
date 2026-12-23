@@ -65,20 +65,6 @@ impl NodeHeads {
 
     fn losses(&self) -> CollectionRecords<'_> { CollectionRecords::new(self.seats.opener().store().as_ref()) }
 
-    /// Runs one birth attempt and gives it up at [`BIRTH_ATTEMPT`], before the timer it armed fires. The timer takes back
-    /// what the attempt wrote for an id that was disposed meanwhile, so an attempt that wrote later would leave a birth
-    /// record nobody removes. Giving up is a crash of the attempt, and a retry finishes or refuses the birth.
-    /// The bound is polled first, so an attempt that slept past it issues no further write.
-    async fn within_birth_attempt(&self, attempt: impl std::future::Future<Output = Result<Born>>) -> Result<Born> {
-        tokio::select! {
-            biased;
-            () = self.monotonic.sleep(BIRTH_ATTEMPT) => Err(Anomaly::from_code(
-                rtdb_cell_records::errors::ACT_OUTCOME, "The birth attempt outlived its bound; retry",
-            )),
-            born = attempt => born,
-        }
-    }
-
     /// The version of `db`'s head once any `Hot{me}` head this node holds is parked: a seal that ends or
     /// restores always seals a `Cold` head. A head another node writes is not this node's to seal.
     async fn parked_version(&self, db: Db, expected_version: u64) -> Result<u64> {
@@ -275,12 +261,16 @@ impl HeadAuthority for NodeHeads {
     async fn birth(
         &self, db: Db, plan: BirthPlan, terms: rtdb_history::lineage::BirthTerms, admission: super::acts::BirthAdmission,
     ) -> Result<Born> {
-        self.within_birth_attempt(self.seats.birth(db, &plan, terms, admission)).await
+        self.seats.birth(db, &plan, terms, admission).await
     }
 
     async fn prepare_fork(&self, child: Db, parent: Rebuildable, fork: PreparedFork) -> Result<Born> {
         require_source(parent, fork.parent)?;
-        self.within_birth_attempt(self.seats.prepare_fork(child, &fork)).await
+        tokio::select! {
+            biased;
+            outlived = self.birth_outlived() => Err(outlived),
+            born = self.seats.prepare_fork(child, &fork) => born,
+        }
     }
 
     async fn fork_id_spent(&self, child: Db) -> Result<bool> {
@@ -442,6 +432,14 @@ impl HeadAuthority for NodeHeads {
 
     async fn arm_unbound_birth(&self, db: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> {
         self.seats.arm_unbound_birth(db).await.map(Some)
+    }
+
+    /// An attempt is given up at [`BIRTH_ATTEMPT`], before the timer it armed fires. The timer takes back what the attempt
+    /// wrote for an id that was disposed meanwhile, so an attempt that wrote later would leave a birth record nobody removes.
+    /// Giving up is a crash of the attempt, and a retry finishes or refuses the birth.
+    async fn birth_outlived(&self) -> Anomaly {
+        self.monotonic.sleep(BIRTH_ATTEMPT).await;
+        Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The birth attempt outlived its bound; retry")
     }
 
     async fn clear_unbound_birth(&self, marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> {

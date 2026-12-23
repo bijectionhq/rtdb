@@ -303,7 +303,7 @@ rust/crates/cell/src/lifecycle/node_heads.rs	admit_loss	shell	passes the call to
 rust/crates/cell/src/lifecycle/node_heads.rs	append_history_window	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	arm_unborn_disposal	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	arm_unbound_birth	shell	passes the call to the seats
-rust/crates/cell/src/lifecycle/node_heads.rs	birth	shell	passes the birth of the seats to within_birth_attempt; open callees: within_birth_attempt (this file), birth (cell/src/lifecycle/region_recovery/source.rs or cell/src/lifecycle/seats/birth.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	birth	shell	answers the birth of the seats; open callees: birth (cell/src/lifecycle/region_recovery/source.rs or cell/src/lifecycle/seats/birth.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	birth_evidence	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	clear_unbound_birth	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	database_end	shell	passes the call to the heads
@@ -321,7 +321,7 @@ rust/crates/cell/src/lifecycle/node_heads.rs	loss_holds	shell	passes the call to
 rust/crates/cell/src/lifecycle/node_heads.rs	loss_predecessor	shell	passes the call to the seats
 rust/crates/cell/src/lifecycle/node_heads.rs	loss_successor_status	shell	passes the call to the heads
 rust/crates/cell/src/lifecycle/node_heads.rs	lost_erases	shell	reads the two flags of the database
-rust/crates/cell/src/lifecycle/node_heads.rs	prepare_fork	shell	require_source decides; then the fork of the seats runs in within_birth_attempt; open callees: require_source (this file), within_birth_attempt (this file), prepare_fork (cell/src/lifecycle/acts/birth.rs or cell/src/lifecycle/seats/fork.rs)
+rust/crates/cell/src/lifecycle/node_heads.rs	prepare_fork	shell	require_source decides; then the fork of the seats runs until birth_outlived ends first; open callees: require_source (this file), birth_outlived (this file), prepare_fork (cell/src/lifecycle/acts/birth.rs or cell/src/lifecycle/seats/fork.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	prepared_move_version	shell	passes the call to the heads
 rust/crates/cell/src/lifecycle/node_heads.rs	read_standing	shell	passes the call to the heads; open callees: read_standing (cell/src/lifecycle/pool_heads.rs)
 rust/crates/cell/src/lifecycle/node_heads.rs	recorded_forks	shell	passes the call to the seats

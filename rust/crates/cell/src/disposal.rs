@@ -123,6 +123,15 @@ impl DisposalRunner {
         Self { wall, cell, pool, registers, log, databases, deferred: Default::default() }
     }
 
+    /// Arms `DueKind::LateBirth` where an unbound timer of `db` is about to be cleared. The attempt that armed it can still run
+    /// and write the birth root again, with the group names, tables and selectors of its owner. An attempt arms its timer before
+    /// it asks whether the disposal was admitted, so every attempt that can still write has its timer here.
+    async fn keep_late_birth(&self, db: Db) -> Result<()> {
+        let armed = self.registers.timers().markers_of(&self.pool, &db.to_string()).await?;
+        if !armed.iter().any(|marker| marker.db() == Some(db) && marker.kind == DueKind::Unbound) { return Ok(()); }
+        crate::lifecycle::seats::arm_late_birth(&self.registers, &self.log, self.databases.opener(), &self.pool, "disposal", db).await
+    }
+
     /// Advances disposal and then expiry of the drop record, as the `dispose` timer asks.
     /// `Some(at)` asks the timer to fire again at `at` (milliseconds).
     pub(crate) async fn dispose_until(&self, mut ended: LogEnded) -> Result<Option<Millis>> {
@@ -223,6 +232,7 @@ impl DisposalRunner {
         if opener.disposed(ended.db()).await? {
             return Ok(Some(now + DISPOSAL_RETRY_MS));
         }
+        self.keep_late_birth(db).await?;
         forget_disposed_registers(&self.registers, &self.cell, &self.pool, db).await?;
         let time = KeeperTime::new(&self.log.database(ended.db()));
         // An ended writer loses its keys and then its last request ends. An index page it stored in that time is in no head,

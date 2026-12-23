@@ -913,7 +913,7 @@ pub trait ActDispatcher: Send + Sync {
     /// Arms the timer in `pool` that ends the birth of `db` if no attempt finishes it, and refuses an id that a database was
     /// born under or that ended unborn. Before the birth is reserved, so that no reservation is left without an end. Only the
     /// control process reserves births.
-    async fn arm_birth(&self, _pool: &Pool, _db: Db, _now_millis: i64) -> Result<()> { Ok(()) }
+    async fn arm_birth(&self, _pool: &Pool, _db: Db, _budget: &DispatchBudget) -> Result<()> { Ok(()) }
 }
 
 /// Passive lifecycle admission desk hosted by the control process (Pass C §3.2).

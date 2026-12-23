@@ -460,6 +460,9 @@ pub trait HeadAuthority: Send + Sync {
     async fn retire_abandoned_unborn(&self, _db: Db) -> Result<AbandonedUnborn> { Ok(AbandonedUnborn::Occupied) }
     /// Arms a durable `DueKind::Unbound` timer before a birth begins, paced by keeper time.
     async fn arm_unbound_birth(&self, _db: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> { Ok(None) }
+    /// Ends when a birth attempt that began with this call has run for its whole bound, and answers why it is given up. A port
+    /// without a bound never answers.
+    async fn birth_outlived(&self) -> Anomaly { std::future::pending().await }
     /// Clears an armed `DueKind::Unbound` timer once the birth bound its name or completed.
     async fn clear_unbound_birth(&self, _marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> { Ok(()) }
     /// Whether an attempt to bear the headless `db` left anything in storage: a lineage manifest, a birth record of its

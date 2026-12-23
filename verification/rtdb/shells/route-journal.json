@@ -2,6 +2,30 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/control.rs"
+      ],
+      "require": {
+        "Control arms the timer of a birth by the time of the pool's keepers": "async fn arm_birth\\([\\s\\S]*?let now = self\\.read\\(pool, LifecycleRead::fork_time\\(\\), budget\\)\\.await\\?\\.fork_time_witness\\(\\)\\?\\.hi_micros\\(\\);[\\s\\S]*?RESERVED_BIRTH_BOUND[\\s\\S]*?let expires_at = now\\.saturating_add\\(bound\\);[\\s\\S]*?arm_named\\(&marker, \\\"control\\\", Some\\(&expires_at\\.to_string\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/disposal.rs"
+      ],
+      "require": {
+        "a disposal arms the timer of a late birth before it clears the timer of the attempt": "marker\\.kind == DueKind::Unbound\\) \\{ return Ok\\(\\(\\)\\); \\}\\s+crate::lifecycle::seats::arm_late_birth\\([\\s\\S]*?self\\.keep_late_birth\\(db\\)\\.await\\?;\\s+forget_disposed_registers\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/birth.rs"
+      ],
+      "require": {
+        "a birth attempt spends one bound on its timer, its record and its birth": "let attempt = async \\{\\s+let unbound_due = if already_bound \\{ None \\} else \\{ self\\.heads\\.arm_unbound_birth\\(db\\)\\.await\\? \\};\\s+if recorded_first \\{\\s+self\\.record_birth\\(db, &named\\)\\.await\\?;[\\s\\S]*?self\\.heads\\.birth\\(db, plan, named\\.terms\\(db\\)\\?, admission\\)\\.await\\?;[\\s\\S]*?biased;\\s+outlived = self\\.heads\\.birth_outlived\\(\\) => return Err\\(outlived\\),\\s+attempted = attempt => attempted\\?,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/seats/birth.rs"
       ],
       "require": {
@@ -13,7 +37,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "the timer of a birth is armed before its record, which is written in time for it": "self\\.dispatcher\\.arm_birth\\(pool,\\s+db,\\s+now_millis\\)\\.await\\?;\\s+self\\.records\\.create_named\\(&self\\.cell,\\s+db,\\s+record\\)\\.await[\\s\\S]*?biased;\\s+\\(\\)\\s+=\\s+self\\.monotonic\\.sleep\\(crate::lifecycle::BIRTH_RECORDED_WITHIN\\)\\s+=>\\s+Err\\("
+        "the timer of a birth is armed before its record, which is written in time for it": "self\\.dispatcher\\.arm_birth\\(pool,\\s+db,\\s+&DispatchBudget::standard\\(&self\\.monotonic\\)\\)\\.await\\?;\\s+self\\.records\\.create_named\\(&self\\.cell,\\s+db,\\s+record\\)\\.await[\\s\\S]*?biased;\\s+\\(\\)\\s+=\\s+self\\.monotonic\\.sleep\\(crate::lifecycle::BIRTH_RECORDED_WITHIN\\)\\s+=>\\s+Err\\("
       }
     },
     {
@@ -29,7 +53,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "a placed create refuses a taken name and arms its timer before it writes a birth record": "records\\.require_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;\\s+let record = NamedRecord \\{[\\s\\S]*?held_until_micros: Some\\(Provisioned::held_from\\(now\\)\\),[\\s\\S]*?self\\.desk\\.reserve_birth\\(&pool, db, &record, now\\)\\.await\\?;"
+        "a placed create refuses a taken name and arms its timer before it writes a birth record": "records\\.require_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;\\s+let record = NamedRecord \\{[\\s\\S]*?held_until_micros: Some\\(Provisioned::held_from\\(now\\)\\),[\\s\\S]*?self\\.desk\\.reserve_birth\\(&pool, db, &record\\)\\.await\\?;"
       }
     },
     {
@@ -37,7 +61,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "no birth record is written under an id that already has a head slot": "async fn arm_birth\\([\\s\\S]*?match self\\.heads\\.read\\([^;{]*\\{\\s+Err\\(logkeeper_contract::Refusal::NotFound\\) => \\{\\}\\s+Err\\(logkeeper_contract::Refusal::RetiredUnborn \\{ \\.\\. \\}\\) => return Err\\([\\s\\S]*?Ok\\(_\\) => return Err\\([\\s\\S]*?Err\\(error\\) => return Err\\([\\s\\S]*?self\\.registers\\.timers\\(\\)\\.arm\\("
+        "no birth record is written under an id that already has a head slot": "async fn arm_birth\\([\\s\\S]*?match self\\.heads\\.read\\([^;{]*\\{\\s+Err\\(logkeeper_contract::Refusal::NotFound\\) => \\{\\}\\s+Err\\(logkeeper_contract::Refusal::RetiredUnborn \\{ \\.\\. \\}\\) => return Err\\([\\s\\S]*?Ok\\(_\\) => return Err\\([\\s\\S]*?Err\\(error\\) => return Err\\([\\s\\S]*?self\\.registers\\.timers\\(\\)\\.arm_named\\("
       }
     },
     {
@@ -45,7 +69,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "a declared create arms its timer before its birth record": "if self\\.records\\.named\\(&self\\.cell, \\*planned\\)\\.await\\?\\.is_none\\(\\) \\{\\s+self\\.reserve_birth\\(pool_ref, \\*planned, &birth, now_millis\\)\\.await\\?;"
+        "a declared create arms its timer before its birth record": "if self\\.records\\.named\\(&self\\.cell, \\*planned\\)\\.await\\?\\.is_none\\(\\) \\{\\s+self\\.reserve_birth\\(pool_ref, \\*planned, &birth\\)\\.await\\?;"
       }
     },
     {
@@ -313,7 +337,7 @@
       ],
       "require": {
         "placement uses fresh headroom and the requested class of open pools": "if !matches!\\(self\\.membership\\(\\)\\.placement_capacity\\(&pool, now\\), PlacementCapacity::Available\\(_\\)\\) \\{ continue; \\};?\\s*if records\\.pool_class\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(desired\\) \\{\\s+continue;\\s+\\}[\\s\\S]*?pool_domain\\(&pool\\)\\.await\\?\\.as_ref\\(\\) != Some\\(domain\\)[\\s\\S]*?match records\\.require_open_route_pool\\(self\\.desk\\.cell\\(\\), &pool\\)\\.await \\{\\s*Ok\\(\\(\\)\\) => open\\.push\\(pool\\),[\\s\\S]*?let now = rtdb_cell_records::timing::wall_millis\\(self\\.wall\\.as_ref\\(\\)\\);\\s*let candidates = open\\.into_iter\\(\\)\\.filter_map\\(\\|pool\\| \\{\\s*let PlacementCapacity::Available\\(weight\\) = self\\.membership\\(\\)\\.placement_capacity\\(&pool, now\\)",
-        "placed creation dispatches only through the reserved pool and name": "self\\.desk\\.reserve_birth\\(&pool, db, &record, now\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|reserved\\| reserved\\.owned_by\\(&owner\\) && reserved\\.request == fingerprint\\s*&& reserved\\.stale_work_bound_micros == request\\.stale_work_bound_micros\\)[\\s\\S]*?let pool = reserved\\.pool\\.clone\\(\\);[\\s\\S]*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Create \\{\\s+founder: FounderProvision::Reserved\\(reserved\\),\\s+name: request\\.name, pool,",
+        "placed creation dispatches only through the reserved pool and name": "self\\.desk\\.reserve_birth\\(&pool, db, &record\\)\\.await\\?;[\\s\\S]*?\\.filter\\(\\|reserved\\| reserved\\.owned_by\\(&owner\\) && reserved\\.request == fingerprint\\s*&& reserved\\.stale_work_bound_micros == request\\.stale_work_bound_micros\\)[\\s\\S]*?let pool = reserved\\.pool\\.clone\\(\\);[\\s\\S]*?records\\.reserve_create_name\\(cell, &pool, request\\.name\\.as_str\\(\\), db\\)\\.await\\?;[\\s\\S]*?LifecycleRequest::Create \\{\\s+founder: FounderProvision::Reserved\\(reserved\\),\\s+name: request\\.name, pool,",
         "fork route publication is authorized at its chosen destination": "let disposition = records\\.fork_disposition\\(&reservation, db\\)\\.await\\?;[\\s\\S]*?=> binding\\.name == name,[\\s\\S]*?\\|\\| records\\.birth_pool\\(cell, db\\)\\.await\\?\\.as_ref\\(\\) != Some\\(&pool\\)"
       }
     },

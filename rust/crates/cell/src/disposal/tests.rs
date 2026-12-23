@@ -114,6 +114,36 @@ async fn keys(store: &RegisterStore) -> BTreeSet<String> {
     store.list_all("").await.unwrap().into_iter().collect()
 }
 
+/// The attempt that armed the unbound timer can still write the birth root, after the disposal swept it.
+#[tokio::test]
+async fn a_disposal_that_clears_an_unbound_timer_arms_the_late_birth_timer_first() {
+    let scope = CellLogs::scope();
+    let (cell, pool) = (Cell::new(scope.cell.as_str()), Pool::new(scope.pool.name.as_str()));
+    let registers = DueStore::new(RegisterStore::in_memory().space().clone());
+    let cell_fixture = HostedCell::reclaiming_in(Arc::new(|| Timestamp(0)), registers.directory().shared().clone());
+    let logs = cell_fixture.logs();
+    let log = PoolLog::new(Arc::new(logs.handle(1)), logs.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, scope)
+        .with_own_keepers(logs.own_keepers());
+    let runner = DisposalRunner::new(rtdb_effects::system::wall(), cell, pool.clone(), registers.clone(), log, Arc::new(TestDatabases::of(&cell_fixture)));
+    let timers = registers.timers();
+    for (id, attempted) in [(1, true), (2, false)] {
+        let db = Db(Uuid::from_u128(id));
+        cell_fixture.create(db.0).await;
+        if attempted {
+            timers.arm_named(&DueMarker::of_db(pool.clone(), 50, DueKind::Unbound, db), "node", Some("50000")).await.unwrap();
+        }
+        let drop = rtdb_cell_records::records::DropRecord { unreadable_by_micros: 10, origin: Default::default(), holds: rtdb_cell_records::records::DropHolds::Unbound };
+        registers.control_records().record_drop(&pool, db, &drop).await.unwrap();
+        logs.set_time(rtdb_cell_due::due_runner::drop_deadline_retained_through(&drop) + 60_000_000);
+        let ended = logs.end(db.0).await.unwrap();
+        // A repeat finds no unbound timer and arms nothing more.
+        for _ in 0..2 { runner.dispose_until(ended).await.unwrap(); }
+        let left = timers.markers_of(&pool, &db.to_string()).await.unwrap();
+        assert!(left.iter().all(|marker| marker.kind != DueKind::Unbound));
+        assert_eq!(left.iter().filter(|marker| marker.kind == DueKind::LateBirth).count(), usize::from(attempted));
+    }
+}
+
 #[tokio::test]
 async fn disposal_drains_each_database_register_after_the_last_reader_releases() {
     let scope = CellLogs::scope();

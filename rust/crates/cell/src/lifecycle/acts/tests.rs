@@ -24,6 +24,8 @@ struct TerminalCasGate {
 #[derive(Default)]
 struct Trace {
     standing_refusal: Mutex<Option<Anomaly>>,
+    /// The bound of a birth attempt has passed.
+    outlived: Mutex<bool>,
     /// A restore that another caller left pending. It hides the head until an act settles it.
     pending_restore: Mutex<bool>,
     /// The keepers of the pending restore's own segment, when they are lost. No act but a declared loss ends it then.
@@ -101,6 +103,11 @@ impl Trace {
 
 #[async_trait]
 impl HeadAuthority for Trace {
+    async fn birth_outlived(&self) -> Anomaly {
+        if !*self.outlived.lock() { std::future::pending::<()>().await; }
+        Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "The attempt outlived its bound")
+    }
+
     async fn read_standing(&self, _db: Db) -> Result<(u64, u64, Standing)> {
         if let Some(error) = self.standing_refusal.lock().clone() { return Err(error); }
         self.require_visible_head()?;
@@ -890,6 +897,25 @@ async fn a_hosted_create_with_no_committed_founder_cannot_birth_a_database() {
     }
     assert!(trace.events.lock().is_empty());
     assert!(records.named(&acts.cell, db).await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn an_attempt_past_its_bound_writes_neither_a_birth_nor_its_record() {
+    let (trace, acts, records, _) = harness((0, 0, Standing::default()));
+    let db = Db(Uuid::from_u128(21));
+    records.create_founder_authority(&acts.cell, db, &acts.pool, rtdb_tx::founder_authority::StaleWorkBound::Undeclared, &founder_control().await).await.unwrap();
+    let create = || LifecycleAct::Create {
+        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
+        name: name("orders"), db, window: Duration::from_secs(60), class: DatabaseClass::Data,
+        census: CensusRegister::ungrouped(), custody_edep: None, access: test_birth_access(&acts.cell, "alice"), claim: IdClaim::First,
+    };
+    *trace.outlived.lock() = true;
+    assert_eq!(acts.act(create()).await.unwrap_err().code, rtdb_cell_records::errors::ACT_OUTCOME);
+    assert!(trace.births.lock().is_empty());
+    assert!(records.named(&acts.cell, db).await.unwrap().is_none());
+    *trace.outlived.lock() = false;
+    acts.act(create()).await.unwrap();
+    assert!(records.named(&acts.cell, db).await.unwrap().is_some());
 }
 
 #[tokio::test]
