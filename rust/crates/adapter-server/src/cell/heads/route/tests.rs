@@ -1571,11 +1571,11 @@ fn verified_end(signed: &[u8], db: Uuid, birth_key: &[u8]) -> EndStatedByPool {
     use rtdb_adapter_api::evidence::{database_end::{AskedDatabase, verify_end_stated_by_pool}, observation::Asked};
     use rtdb_trust::capability::PoolSigner;
 
-    let (signer, control) = (PoolSigner::new(1, &[1; 32]).slot(), PoolSigner::new(1, &[9; 32]).slot());
+    let signer = PoolSigner::new(1, &[1; 32]).slot();
     let asked = Asked {
         challenge: [5; 32], now: Timestamp(rtdb_effects::system::wall().now().as_micros()), max_age_micros: 60_000_000, max_ahead_micros: 60_000_000,
     };
-    verify_end_stated_by_pool(signed, "cell", "pool", &signer, control.key(), AskedDatabase { database: db, birth_key }, &asked).unwrap()
+    verify_end_stated_by_pool(signed, "cell", "pool", &signer, AskedDatabase { database: db, birth_key }, &asked).unwrap()
 }
 
 #[tokio::test]

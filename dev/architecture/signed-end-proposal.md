@@ -65,6 +65,7 @@ A field that is not known is said as absent. The drop of a fork that was discard
 - RTDB never signs "unknown", "not found" or "not yet". A caller that gets no statement knows nothing, and deletes nothing.
 - Only a cause that `rtdb_cell_records::told_end` gives is signed, so a name or a missing record is never signed as a drop.
 - A request without a challenge is refused. The caller judges challenge and age as it does for a signed head (`Asked::judge`).
+- A caller that keeps a statement keeps the key and version of its signer with it, and checks it again with `verify_kept_end_statement`. That judges neither challenge nor age, and its result says so.
 - An End is final, so an old statement stays true. The challenge shows that this signer answered this caller now, which matters when a key has leaked.
 
 The statement stops a changed answer, an answer about another database or another birth of the id, an old answer that is sent again, and a dispute about what RTDB said.

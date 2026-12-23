@@ -856,13 +856,15 @@ rule ARegionalHeadAnswersItsRequest {
 rule AStatedEndIsNoPermissionToDelete {
     -- A signed end says what one pool states of how a database ended. It has a signing domain of its own, so no other seal of the pool reads as an end.
     -- It names the cell, the pool that answered, the version of its signer, the database, a digest of the birth key, the kind of the end, the version and position of the End, and the request that it answers.
-    -- The verifier takes the trusted key of the pool, the challenge, the limits of time, the database and its birth key, and it refuses the key of the control process.
+    -- The verifier takes the trusted key of the pool, the challenge, the limits of time, the database and its birth key.
+    -- A statement that was kept is verified again without the challenge and the limits of time.
+    -- That shows that a holder of the key signed it, and neither when nor that the key is still the key of the pool.
     -- A leaked key, a node that reads wrongly or a wrong decision can still sign a false end.
     -- So whoever deletes data on it also reads the End on the head itself, at the version and position that the statement names, and asks no pool and no node for that.
     when: DatabaseEndJudged(stated, asked, own_look)
 
     ensures:
-        stated.accepted implies stated.challenge == asked.challenge and stated.database == asked.database and stated.birth == asked.birth and stated.key != control.key
+        stated.accepted implies stated.challenge == asked.challenge and stated.database == asked.database and stated.birth == asked.birth
         asker.deletes implies stated.accepted and own_look.ended and own_look.version == stated.version and own_look.position == stated.position
 }
 

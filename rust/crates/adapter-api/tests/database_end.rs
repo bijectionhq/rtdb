@@ -1,9 +1,9 @@
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use rtdb_adapter_api::evidence::{
-    database_end::{AskedDatabase, EndStatedByPool, SharedCut, StatedCause, birth_key_digest, sign_database_end, verify_end_stated_by_pool},
+    database_end::{AskedDatabase, EndStatedByPool, SharedCut, StatedCause, birth_key_digest, sign_database_end, verify_end_stated_by_pool, verify_kept_end_statement},
     observation::Asked,
 };
-use rtdb_crypto::{PublicKey, signed::{Signable, Signed, SigningDomain}};
+use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::timestamp::Timestamp;
 use serde_json::Value;
@@ -63,11 +63,10 @@ fn asked(stated: &EndStatedByPool) -> Asked {
 #[test]
 fn the_statements_of_an_end_match_the_published_vectors() {
     let (signer, statements) = published();
-    let control = PoolSigner::new(1, &[9; 32]).slot();
     for Published { stated, birth_key, signed, .. } in statements {
         assert_eq!(sign_database_end(stated.clone(), &signer).unwrap(), signed, "{stated:?}");
         let about = AskedDatabase { database: stated.database, birth_key: &birth_key };
-        let verified = verify_end_stated_by_pool(&signed, "cell", "pool", &signer.slot(), control.key(), about, &asked(&stated)).unwrap();
+        let verified = verify_end_stated_by_pool(&signed, "cell", "pool", &signer.slot(), about, &asked(&stated)).unwrap();
         assert_eq!(verified, stated);
     }
 }
@@ -77,20 +76,23 @@ fn a_statement_counts_only_for_its_signer_its_database_and_its_request() {
     const SEED: [u8; 32] = [7; 32];
     let (signer, statements) = published();
     let Published { stated, birth_key, signed, .. } = &statements[0];
-    let (slot, control) = (signer.slot(), PoolSigner::new(1, &[9; 32]).slot());
+    let slot = signer.slot();
     let about = AskedDatabase { database: stated.database, birth_key };
     let judge = asked(stated);
-    let from = |cell: &str, pool: &str, slot: &PoolSignerSlot, control: &PublicKey| verify_end_stated_by_pool(signed, cell, pool, slot, control, about, &judge).is_ok();
-    assert!(from("cell", "pool", &slot, control.key()));
-    assert!(!from("other", "pool", &slot, control.key()), "another cell");
-    assert!(!from("cell", "other", &slot, control.key()), "another pool");
-    assert!(!from("cell", "pool", &PoolSigner::new(3, &[8; 32]).slot(), control.key()), "another key");
-    assert!(from("cell", "pool", &PoolSigner::new(3, &SEED).slot(), control.key()), "the signer of the vectors");
-    assert!(!from("cell", "pool", &PoolSigner::new(4, &SEED).slot(), control.key()), "another version of the key");
-    assert!(!from("cell", "pool", &slot, slot.key()), "the key of the control process");
+    let from = |cell: &str, pool: &str, slot: &PoolSignerSlot| {
+        let fresh = verify_end_stated_by_pool(signed, cell, pool, slot, about, &judge).is_ok();
+        assert_eq!(verify_kept_end_statement(signed, cell, pool, slot, about).is_ok(), fresh);
+        fresh
+    };
+    assert!(from("cell", "pool", &slot));
+    assert!(!from("other", "pool", &slot), "another cell");
+    assert!(!from("cell", "other", &slot), "another pool");
+    assert!(!from("cell", "pool", &PoolSigner::new(3, &[8; 32]).slot()), "another key");
+    assert!(from("cell", "pool", &PoolSigner::new(3, &SEED).slot()), "the signer of the vectors");
+    assert!(!from("cell", "pool", &PoolSigner::new(4, &SEED).slot()), "another version of the key");
 
     let answers = |bytes: &[u8], about, judge: Asked| {
-        verify_end_stated_by_pool(bytes, "cell", "pool", &slot, control.key(), about, &judge).is_ok()
+        verify_end_stated_by_pool(bytes, "cell", "pool", &slot, about, &judge).is_ok()
     };
     assert!(!answers(signed, AskedDatabase { database: Uuid::from_u128(77), ..about }, judge), "another database");
     assert!(!answers(signed, AskedDatabase { birth_key: b"another birth", ..about }, judge), "another birth of the id");
@@ -122,6 +124,25 @@ fn no_other_seal_of_the_pool_reads_as_an_end() {
     let Published { stated, birth_key, payload, .. } = &statements[0];
     let foreign = Signed::sign(&Foreign(payload.clone()), &signer).unwrap().into_bytes();
     let about = AskedDatabase { database: stated.database, birth_key };
-    let control = PoolSigner::new(1, &[9; 32]).slot();
-    assert!(verify_end_stated_by_pool(&foreign, "cell", "pool", &signer.slot(), control.key(), about, &asked(stated)).is_err());
+    assert!(verify_end_stated_by_pool(&foreign, "cell", "pool", &signer.slot(), about, &asked(stated)).is_err());
+}
+
+#[test]
+fn a_kept_statement_holds_at_any_age_for_the_birth_and_the_key_it_was_kept_with() {
+    let (signer, statements) = published();
+    let slot = signer.slot();
+    for Published { stated, birth_key, signed, .. } in &statements {
+        let about = AskedDatabase { database: stated.database, birth_key };
+        let late = Asked { now: Timestamp(stated.observed_at.0 + 60 * 86_400_000_000), ..asked(stated) };
+        assert!(verify_end_stated_by_pool(signed, "cell", "pool", &slot, about, &late).is_err());
+        let kept = |bytes: &[u8], about: AskedDatabase<'_>| verify_kept_end_statement(bytes, "cell", "pool", &slot, about);
+        assert_eq!(kept(signed, about).unwrap().stated_then, *stated);
+        assert!(kept(signed, AskedDatabase { database: Uuid::from_u128(77), ..about }).is_err(), "another database");
+        assert!(kept(signed, AskedDatabase { birth_key: b"another birth", ..about }).is_err(), "another birth of the id");
+        for at in 0..signed.len() {
+            let mut changed = signed.clone();
+            changed[at] ^= 1;
+            assert!(kept(&changed, about).is_err(), "byte {at} is not covered");
+        }
+    }
 }

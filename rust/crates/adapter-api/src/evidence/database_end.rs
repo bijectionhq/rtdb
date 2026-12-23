@@ -4,7 +4,7 @@
 //! can leak, a node can read wrongly, and the decision can be wrong. Whoever deletes data because a database ended also reads
 //! the End on the head of the database, with credentials of its own and without asking any pool or node.
 
-use rtdb_crypto::{PublicKey, signed::{Signable, Signed, SigningDomain}};
+use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
 use rtdb_value::{
     error::{Anomaly, Code, IncorrectKind, Kind, Result},
@@ -183,9 +183,35 @@ pub struct AskedDatabase<'a> {
 /// The result says what `pool` states. It does not permit a deletion: the End on the head of the database is still to be read,
 /// at the version and position that the statement names, by a way that asks no pool and no node.
 pub fn verify_end_stated_by_pool(
-    signed: &[u8], cell: &str, pool: &str, slot: &PoolSignerSlot, control: &PublicKey, about: AskedDatabase<'_>, asked: &Asked,
+    signed: &[u8], cell: &str, pool: &str, slot: &PoolSignerSlot, about: AskedDatabase<'_>, asked: &Asked,
 ) -> Result<EndStatedByPool> {
-    if slot.key() == control { return Err(invalid("The key of the control process signs no end of a database")); }
+    let stated = stated_about(signed, cell, pool, slot, about)?;
+    asked.judge(Some(&stated.challenge), Some(stated.observed_at)).map_err(not_current)?;
+    Ok(stated)
+}
+
+/// A kept statement whose signature and subject hold. It shows that a holder of the key signed `stated_then`, and no more.
+///
+/// It does not show that the statement answered a request of whoever holds it now, nor when it was signed: its time is the
+/// word of the signer, and a key that leaked later can sign an earlier time. It does not show that the key is still the
+/// key of the pool. And like a fresh statement it does not permit a deletion.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeptEndStatement {
+    pub stated_then: EndStatedByPool,
+}
+
+/// Verifies a statement that the caller kept, however old it is. `slot` is the key and version that the caller kept with it,
+/// because the pool changes its key and `Cell/GrantRoots` tells only the present one.
+///
+/// The first check of an answer is [`verify_end_stated_by_pool`], which also judges its challenge and its age.
+pub fn verify_kept_end_statement(
+    signed: &[u8], cell: &str, pool: &str, slot: &PoolSignerSlot, about: AskedDatabase<'_>,
+) -> Result<KeptEndStatement> {
+    Ok(KeptEndStatement { stated_then: stated_about(signed, cell, pool, slot, about)? })
+}
+
+/// What the signer of `slot` stated for `cell` and `pool` about this birth of the database, at any time.
+fn stated_about(signed: &[u8], cell: &str, pool: &str, slot: &PoolSignerSlot, about: AskedDatabase<'_>) -> Result<EndStatedByPool> {
     let DatabaseEnd { signer_version, stated } = Signed::<DatabaseEnd>::from_bytes(signed)?.verify(slot.key())?;
     if stated.cell != cell || stated.pool != pool || signer_version != slot.version() {
         return Err(invalid("The statement names another cell, pool or version of the signer"));
@@ -193,7 +219,6 @@ pub fn verify_end_stated_by_pool(
     if stated.database != about.database || stated.birth_key_digest != birth_key_digest(about.database, about.birth_key) {
         return Err(invalid("The statement is about another database or another birth of it"));
     }
-    asked.judge(Some(&stated.challenge), Some(stated.observed_at)).map_err(not_current)?;
     Ok(stated)
 }
 
