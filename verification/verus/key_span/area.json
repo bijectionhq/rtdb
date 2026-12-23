@@ -1,0 +1,84 @@
+{
+  "summary": "Which keys a range [lo, hi) holds, for every index, read set and witness. An empty end is unbounded, equal bounds hold nothing, and a walk that stops at the first key past the end has met every key of the range.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/footprint.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/feed.rs",
+    "rust/crates/index/src/section.rs",
+    "rust/crates/index-witness/src/footprint.rs",
+    "rust/crates/typed-memory/src/memory/source.rs",
+    "rust/crates/typed-memory/src/memory.rs",
+    "rust/crates/typed-memory/src/memory/predecessor.rs",
+    "rust/crates/typed/src/reservation.rs",
+    "rust/crates/typed/src/seek.rs",
+    "rust/crates/typed/src/count_contributors.rs",
+    "rust/crates/typed/src/summary_witness.rs",
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/typed/src/read/held.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::span::KeySpan::new": "rust/crates/value/src/index_key/span.rs",
+    "proof::span::KeySpan::of": "rust/crates/value/src/index_key/span.rs",
+    "proof::span::KeySpan::holds": "rust/crates/value/src/index_key/span.rs",
+    "proof::span::KeySpan::reaches": "rust/crates/value/src/index_key/span.rs",
+    "proof::span::KeySpan::is_open": "rust/crates/value/src/index_key/span.rs",
+    "proof::laws::a_closed_range_holds_nothing": "verification/verus/key_span/laws.rs",
+    "proof::laws::a_walk_stops_past_the_last_key": "verification/verus/key_span/laws.rs"
+  },
+  "controls": {
+    "an_empty_end_holds_nothing": {
+      "defect": "A range without an end is taken to end at the empty key, below every key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "find": "        self.hi.len() == 0 || matches!(lex_native::compare(key, self.hi), Ordering::Less)\n",
+          "replace": "        matches!(lex_native::compare(key, self.hi), Ordering::Less)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_holds_its_end": {
+      "defect": "The end counts as a key of the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "find": "matches!(lex_native::compare(key, self.hi), Ordering::Less)",
+          "replace": "!matches!(lex_native::compare(key, self.hi), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_leaves_its_start_out": {
+      "defect": "The start does not count as a key of the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "find": "!matches!(lex_native::compare(key, self.lo), Ordering::Less)",
+          "replace": "matches!(lex_native::compare(key, self.lo), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/index_key/span.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

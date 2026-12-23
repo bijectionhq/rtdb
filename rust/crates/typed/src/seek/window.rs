@@ -231,6 +231,8 @@ pub(super) fn under(prefix: &[u8], range: &KeyRange) -> KeyRange {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::index_key::KeySpan;
+
     use super::*;
 
     fn stored(value: Scalar<'_>) -> Vec<u8> {
@@ -239,8 +241,6 @@ mod tests {
         key.extend_from_slice(b"any id");
         key
     }
-
-    fn holds((lo, hi): &KeyRange, key: &[u8]) -> bool { key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice()) }
 
     #[test]
     fn a_window_holds_the_values_that_satisfy_every_comparison() {
@@ -258,9 +258,9 @@ mod tests {
         for (terms, kept) in cases {
             let cuts = terms.iter().any(|(relation, _)| *relation != NotEq);
             let window = of(&terms.iter().map(|(relation, value)| (*relation, Scalar::Int64(*value))).collect::<Vec<_>>());
-            let held: Vec<i64> = (1..=5).filter(|value| holds(&window, &stored(Scalar::Int64(*value)))).collect();
+            let held: Vec<i64> = (1..=5).filter(|value| KeySpan::of(&window).holds(&stored(Scalar::Int64(*value)))).collect();
             assert_eq!(held, kept, "{terms:?}");
-            assert_eq!(holds(&window, &stored(Scalar::Null)), !cuts, "{terms:?}");
+            assert_eq!(KeySpan::of(&window).holds(&stored(Scalar::Null)), !cuts, "{terms:?}");
         }
     }
 

@@ -8,7 +8,7 @@
 
 use std::borrow::Cow;
 
-/// A key range `[lo, hi)`; an empty `hi` is unbounded.
+/// A key range `[lo, hi)`; an empty `hi` is unbounded. [`KeySpan`] says which keys it holds.
 pub type KeyRange = (Vec<u8>, Vec<u8>);
 
 /// One column value an index reads from a row version, borrowed from whichever row representation holds it.
@@ -48,12 +48,14 @@ mod field;
 mod order;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod ordered;
+mod span;
 pub use bound::successor;
 pub use comparison::{Comparison, compared_range};
 pub use cut::{RangeCut, lower_cut, upper_cut};
 pub use field::{Scalar, append_scalar, ordered_instant, signed_order, split_instant};
 pub use order::compare_scalars;
 pub use ordered::{ordered_bytes, ordered_place};
+pub use span::KeySpan;
 
 #[inline]
 fn find_zero(bytes: &[u8]) -> Option<usize> {

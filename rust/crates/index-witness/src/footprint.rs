@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtdb_text::score::stability::{TextStability, TextStatistics};
-use rtdb_value::index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place};
+use rtdb_value::index_key::{KeyRange, KeySpan, ordered_place, prefix_range, split_ordered_place};
 use serde::{Deserialize, Serialize};
 
 use rtdb_index::section::{Sign, SignedEntry};
@@ -40,10 +40,10 @@ impl Footprint {
 
     pub(crate) fn contains_candidate(&self, key: &[u8]) -> bool { contains(&self.candidates, key) }
 
-    pub fn ranges_in<'a>(&'a self, (lo, hi): &'a KeyRange) -> impl Iterator<Item = &'a KeyRange> + 'a {
+    pub fn ranges_in<'a>(&'a self, range: &'a KeyRange) -> impl Iterator<Item = &'a KeyRange> + 'a {
         let overlaps = move |ranges: &'a [KeyRange]| {
-            let start = ranges.partition_point(|(_, end)| !end.is_empty() && end <= lo);
-            ranges.iter().skip(start).take_while(move |(start, _)| hi.is_empty() || start < hi)
+            let start = ranges.partition_point(|(start, end)| !KeySpan::new(start, end).reaches(&range.0));
+            ranges.iter().skip(start).take_while(move |(start, _)| KeySpan::of(range).reaches(start))
         };
         overlaps(&self.candidates).chain(self.text.iter().flat_map(move |text| overlaps(&text.documents)))
     }
@@ -168,7 +168,7 @@ fn union(mut ranges: Vec<KeyRange>) -> Vec<KeyRange> {
 
 fn contains(ranges: &[KeyRange], key: &[u8]) -> bool {
     let at = ranges.partition_point(|(lo, _)| lo.as_slice() <= key);
-    at.checked_sub(1).and_then(|last| ranges.get(last)).is_some_and(|(_, hi)| hi.is_empty() || key < hi.as_slice())
+    at.checked_sub(1).and_then(|last| ranges.get(last)).is_some_and(|range| KeySpan::of(range).reaches(key))
 }
 
 #[cfg(test)]

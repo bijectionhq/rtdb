@@ -9,7 +9,7 @@ use bincode::Options;
 use rtdb_index::section::{IndexDelta, SectionKey, Sign, SignedEntry};
 use rtdb_index_witness::{footprint::{Effect, Use}, witness::{DerivedFootprint, PlaceCensusRangePremise}};
 use serde::{Deserialize, Serialize};
-use rtdb_value::{error::{ReservationStock, ReservationStockExhaustion}, hash::Digest, id::TableRef, index_key::{KeyRange, prefix_range}, timestamp::Timestamp};
+use rtdb_value::{error::{ReservationStock, ReservationStockExhaustion}, hash::Digest, id::TableRef, index_key::{KeyRange, KeySpan, prefix_range}, timestamp::Timestamp};
 
 use crate::{filter::Predicate, model::TableName, submit::TableChanges, summary_witness::SummaryWitness};
 
@@ -244,10 +244,9 @@ impl OccupancyProbe<'_> {
 }
 
 fn census_probes<'a>(page: &'a PlaceCensusRangePremise, delta: &'a IndexDelta) -> impl Iterator<Item = OccupancyProbe<'a>> {
-    let (lower, upper) = &page.range;
+    let range = KeySpan::of(&page.range);
     delta.get(&page.census.section).into_iter().flatten().filter_map(move |entry| {
-        (entry.sign == Sign::Plus && entry.at >= page.census.generation
-            && &entry.key >= lower && (upper.is_empty() || &entry.key < upper))
+        (entry.sign == Sign::Plus && entry.at >= page.census.generation && range.holds(&entry.key))
             .then_some(OccupancyProbe { table: &page.census.section.table, generation: page.census.generation, key: &entry.key })
     })
 }

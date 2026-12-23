@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use rtdb_index::{ranked_sections::RankedSectionsAtPlace, section::{IndexRead, SectionKey}};
 use rtdb_value::{
     error::{Anomaly, Result},
-    index_key::{KeyRange, ordered_place, prefix_range, split_ordered_place},
+    index_key::{KeyRange, KeySpan, ordered_place, prefix_range, split_ordered_place},
 };
 
 use super::{OwnerSectionSource, RankedPageSource, ReadSections, SectionSource};
@@ -39,10 +39,11 @@ pub(crate) fn windows(ranges: &[KeyRange], reach: Reach) -> Vec<KeyRange> {
         };
         let joins = |(window, at): &(KeyRange, Option<Vec<u8>>)| match reach {
             Reach::Enclosing => true,
-            Reach::Places => *at == place || overlaps(window, lo),
-            Reach::Ranges => overlaps(window, lo),
+            Reach::Places => *at == place || KeySpan::of(window).reaches(lo),
+            Reach::Ranges => KeySpan::of(window).reaches(lo),
         };
         match windows.last_mut() {
+            // A range that begins inside the last window widens it.
             Some(last) if joins(last) => {
                 if !last.0.1.is_empty() && (hi.is_empty() || hi > &last.0.1) { last.0.1.clone_from(hi); }
             }
@@ -51,9 +52,6 @@ pub(crate) fn windows(ranges: &[KeyRange], reach: Reach) -> Vec<KeyRange> {
     }
     windows.into_iter().map(|(window, _)| window).collect()
 }
-
-/// Whether a range starting at `lo` begins inside `window`.
-fn overlaps((_, hi): &KeyRange, lo: &[u8]) -> bool { hi.is_empty() || lo < hi.as_slice() }
 
 fn contains((lo, hi): &KeyRange, range: &KeyRange) -> bool {
     lo <= &range.0 && (hi.is_empty() || (!range.1.is_empty() && range.1 <= *hi))

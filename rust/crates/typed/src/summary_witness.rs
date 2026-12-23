@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_index::{section::{ContributorDigest, SignedEntry, WideSummary}, total::Overflow};
 use rtdb_index_witness::{footprint::Effect, witness::{SummaryMatch, TotalWitness}};
-use rtdb_value::{error::{Anomaly, Result}, index_key::{KeyRange, ordered_field, skip_ordered_field, skip_ordered_place, successor}};
+use rtdb_value::{error::{Anomaly, Result}, index_key::{KeyRange, KeySpan, ordered_field, skip_ordered_field, skip_ordered_place, successor}};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -74,7 +74,7 @@ impl MinimumWitness {
         let mut end = successor(&start);
         if !hi.is_empty() && (end.is_empty() || hi < &end) { end.clone_from(hi); }
         if lo > &start { start.clone_from(lo); }
-        Ok((end.is_empty() || start < end).then_some((start, end)))
+        Ok(KeySpan::new(&start, &end).is_open().then_some((start, end)))
     }
 
     fn changed<'a>(&self, entries: impl Iterator<Item = &'a SignedEntry>) -> bool {

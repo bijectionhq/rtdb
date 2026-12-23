@@ -4016,6 +4016,13 @@ verification/verus/ranked_prior/area.json	-	verus	keep	r-w1-core	RANKED-PRIOR-1:
 verification/verus/ranked_prior/area.json	ranked_prior	verus	keep	r-w1-core	RANKED-PRIOR-1: a ranked watch knows a prior row only from the one image of its own address, and a touch at a covered place always asks for a refill	design	active
 verification/verus/ranked_prior/proof.rs	-	verus	keep	r-w1-core	RANKED-PRIOR-1: a ranked watch knows a prior row only from the one image of its own address, and a touch at a covered place always asks for a refill	design	active
 verification/verus/ranked_prior/proof.rs	ranked_prior	verus	keep	r-w1-core	RANKED-PRIOR-1: a ranked watch knows a prior row only from the one image of its own address, and a touch at a covered place always asks for a refill	design	active
+rust/crates/value/src/index_key/span.rs	key_span	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	design	active
+verification/verus/key_span/area.json	-	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	design	active
+verification/verus/key_span/area.json	key_span	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	design	active
+verification/verus/key_span/laws.rs	-	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	design	active
+verification/verus/key_span/laws.rs	key_span	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	design	active
+verification/verus/key_span/proof.rs	-	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	design	active
+verification/verus/key_span/proof.rs	key_span	verus	keep	r-w1-core	the keys that a half-open range holds (RTDB.Query.Relational bytesBefore, through lex.rs)	design	active
 rust/crates/tx/src/transact/fence_premise.rs	fence_premise	verus	keep	r-w1-core	RTDB.Env fence premise: what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/fence_premise/area.json	-	verus	keep	r-w1-core	RTDB.Env fence premise: what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/fence_premise/area.json	fence_premise	verus	keep	r-w1-core	RTDB.Env fence premise: what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active

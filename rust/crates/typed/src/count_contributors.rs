@@ -3,7 +3,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, num::NonZeroUsize};
 
 use rtdb_index::{projection::VersionId, read_token::{AnswerReadToken, TokenPayload}};
-use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::TableRef, labels::{ReaderScope, RowAccess}};
+use rtdb_value::{coord::{Cut, TimedCut}, error::Result, id::TableRef, index_key::KeySpan, labels::{ReaderScope, RowAccess}};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -107,7 +107,7 @@ fn place_ranges(places: &BTreeSet<Vec<u8>>, start: Option<&[u8]>) -> Vec<RowRang
         let (mut lower, upper) = seek::place_rows(place);
         if let Some(start) = start && lower.as_slice() < start { start.clone_into(&mut lower); }
         RowRange { place: Some(place.clone()), keys: (lower, upper), reverse: false }
-    }).filter(|range| range.keys.1.is_empty() || range.keys.0 < range.keys.1).collect();
+    }).filter(|range| KeySpan::of(&range.keys).is_open()).collect();
     ranges.sort_unstable_by(|left, right| left.keys.0.cmp(&right.keys.0));
     ranges
 }
@@ -249,7 +249,7 @@ pub async fn page<S: SectionSource>(
                 for range in &mut ranges {
                     if range.keys.0 < resume { range.keys.0.clone_from(&resume); }
                 }
-                ranges.retain(|range| range.keys.1.is_empty() || range.keys.0 < range.keys.1);
+                ranges.retain(|range| KeySpan::of(&range.keys).is_open());
             }
         }
         selected.extend(staged.into_iter().map(|row| (row, None)));

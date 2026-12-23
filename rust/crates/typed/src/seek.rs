@@ -34,7 +34,7 @@
 use std::collections::BTreeSet;
 
 use rtdb_value::index_key::{
-    KeyRange, Scalar, ordered_bytes, ordered_field, ordered_place, skip_ordered_place, split_instant,
+    KeyRange, KeySpan, Scalar, ordered_bytes, ordered_field, ordered_place, skip_ordered_place, split_instant,
     split_ordered_place, successor,
 };
 use rtdb_value::place::{family_of, row_key, split_key};
@@ -525,8 +525,7 @@ impl OrderedWindow {
     }
 
     pub(crate) fn admits_row(&self, columns: &[String], row: &super::model::Row) -> bool {
-        ordered_row_key(columns, row).is_some_and(|key| self.ranges(&row.place)
-            .any(|(lo, hi)| key >= lo && (hi.is_empty() || key < hi)))
+        ordered_row_key(columns, row).is_some_and(|key| self.ranges(&row.place).any(|range| KeySpan::of(&range).holds(&key)))
     }
 
     pub fn is_restricted(&self) -> bool {
@@ -883,7 +882,7 @@ pub fn predicate_seeks(def: &TableDef, predicate: &Predicate) -> Vec<ReadSeek> {
 mod tests {
     use super::*;
 
-    fn within((lo, hi): &KeyRange, key: &[u8]) -> bool { key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice()) }
+    fn within(range: &KeyRange, key: &[u8]) -> bool { KeySpan::of(range).holds(key) }
 
     #[test]
     fn a_family_range_holds_its_root_and_members_and_no_other_place() {

@@ -507,7 +507,7 @@ impl<'a> Reader<'a> {
             for (&(lo, hi), entries) in bounds.iter().zip(&mut nominations) {
                 if entries.contains_key(&iid) { continue; }
                 let key = match bytes {
-                    Some(key) if key >= lo && (hi.is_empty() || key < hi) => key,
+                    Some(key) if rtdb_value::index_key::KeySpan::new(lo, hi).holds(key) => key,
                     Some(_) => continue,
                     None if lo.is_empty() && hi.is_empty() => &iid.0,
                     None => return Err(unordered_id(table)),

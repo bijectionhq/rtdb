@@ -379,7 +379,7 @@ mod tests {
     fn a_condition_on_an_id_keeps_exactly_the_keys_that_meet_it() {
         let keys: [&[u8]; 6] = [b"a", b"ab", b"ab\0", b"abc", b"ac", b"b"];
         let kept = |range: &(Vec<u8>, Vec<u8>)| keys.iter().copied()
-            .filter(|key| *key >= range.0.as_slice() && (range.1.is_empty() || *key < range.1.as_slice()))
+            .filter(|key| rtdb_value::index_key::KeySpan::of(range).holds(key))
             .collect::<Vec<_>>();
         let whole = || (Vec::new(), Vec::new());
         let cases: [(KeyIs, fn(&[u8]) -> bool); 5] = [

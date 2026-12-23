@@ -399,7 +399,7 @@ mod tests {
     fn has_new_in(postings: &[SignedEntry]) -> impl FnOnce(&KeyRange, u64, u64) -> Result<bool> + '_ {
         move |range, generation, since| {
             let mut frontier = Frontier::for_guard();
-            let inside = postings.iter().filter(|entry| entry.key >= range.0 && (range.1.is_empty() || entry.key < range.1));
+            let inside = postings.iter().filter(|entry| rtdb_value::index_key::KeySpan::of(range).holds(&entry.key));
             frontier.offer_run(inside.map(Ok), generation)?;
             frontier.has_new(since)
         }

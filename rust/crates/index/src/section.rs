@@ -17,7 +17,7 @@ use std::{
 
 use arrow_buffer::i256;
 use rtdb_value::algebra::cut;
-use rtdb_value::index_key::{KeyRange, skip_ordered_place};
+use rtdb_value::index_key::{KeyRange, KeySpan, skip_ordered_place};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
 use sha2::{Digest, Sha256};
 
@@ -263,8 +263,6 @@ impl EraseMask {
     pub fn is_empty(&self) -> bool { self.erased.is_empty() }
 }
 
-fn within((lo, hi): &KeyRange, key: &[u8]) -> bool { key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice()) }
-
 #[derive(Debug)]
 struct SectionData {
     entries: Vec<SignedEntry>,
@@ -337,10 +335,10 @@ impl HeadSection {
     pub fn entries(&self) -> impl Iterator<Item = &SignedEntry> { self.entries.values() }
 
     /// The entries whose keys lie in `range`, in key order.
-    pub fn entries_in<'a>(&'a self, (lo, hi): &'a KeyRange) -> impl Iterator<Item = &'a SignedEntry> {
-        let start = (lo.clone(), VersionId { iid: [0; 16], system_from: i64::MIN, version: 0, ordinal: 0 }, 0, Sign::Minus);
+    pub fn entries_in<'a>(&'a self, range: &'a KeyRange) -> impl Iterator<Item = &'a SignedEntry> {
+        let start = (range.0.clone(), VersionId { iid: [0; 16], system_from: i64::MIN, version: 0, ordinal: 0 }, 0, Sign::Minus);
         self.entries.range(start..)
-            .take_while(|((key, ..), _)| hi.is_empty() || key.as_slice() < hi.as_slice())
+            .take_while(move |((key, ..), _)| KeySpan::of(range).reaches(key))
             .map(|(_, entry)| entry)
     }
 
@@ -576,7 +574,7 @@ impl Section {
                 return Err(corrupt("An index section's entries are out of order"));
             }
             last = Some((version, at, sign));
-            let selected = range.is_none_or(|bounds| within(bounds, &key));
+            let selected = range.is_none_or(|bounds| KeySpan::of(bounds).holds(&key));
             let payload = block.read(continuing, &mut rest, selected, &mut charge)?;
             let rows = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
             let length = i64::from_be_bytes(take_entry::<8>(&mut rest)?);
@@ -605,7 +603,7 @@ impl Section {
         let held = self.entries();
         let first = held.partition_point(|entry| entry.key.as_slice() < range.0.as_slice());
         let (_, from) = held.split_at(first);
-        let length = from.partition_point(|entry| within(range, &entry.key));
+        let length = from.partition_point(|entry| KeySpan::of(range).holds(&entry.key));
         let start = self.window.start + first;
         start..start + length
     }

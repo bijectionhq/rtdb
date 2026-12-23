@@ -148,8 +148,8 @@ impl<'a> PredecessorView<'a> {
         if !requested.is_empty() {
             for (table, data) in &db.state.tables {
                 let keys: BTreeSet<_> = requested.iter().flat_map(|unit| {
-                    let (lo, hi) = rtdb_typed::seek::unit_entries(unit);
-                    data.unit_keys.range(lo..).take_while(move |entry| hi.is_empty() || entry.as_slice() < hi.as_slice())
+                    let range = rtdb_typed::seek::unit_entries(unit);
+                    data.unit_keys.range(range.0.clone()..).take_while(move |entry| rtdb_value::index_key::KeySpan::of(&range).reaches(entry))
                         .filter_map(|entry| rtdb_typed::seek::unit_row(entry))
                 }).collect();
                 for (key, events) in probed_rows(&data.rows, &keys) {
@@ -258,8 +258,8 @@ impl<'a> PredecessorView<'a> {
                 let seen_places = noted_places.entry(&predicate.table).or_default();
                 for place in places {
                     if !seen_places.insert(place.to_vec()) { continue; }
-                    let (lo, hi) = rtdb_typed::seek::place_rows(place);
-                    for (_, events) in data.rows.range::<Vec<u8>, _>(lo..).take_while(|(key, _)| hi.is_empty() || key.as_slice() < hi.as_slice()) {
+                    let range = rtdb_typed::seek::place_rows(place);
+                    for (_, events) in data.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_value::index_key::KeySpan::of(&range).reaches(key)) {
                         record_events(&predicate.table, data, events);
                     }
                 }

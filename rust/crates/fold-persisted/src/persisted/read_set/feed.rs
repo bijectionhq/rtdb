@@ -278,7 +278,7 @@ fn selection(iids: &[Iid]) -> EventSelection<'_> {
 
 pub(super) fn contains(intervals: &[(&[u8], &[u8])], key: &[u8]) -> bool {
     let end = intervals.partition_point(|&(lo, _)| lo <= key);
-    intervals.split_at(end).0.last().is_some_and(|&(_, hi)| hi.is_empty() || key < hi)
+    intervals.split_at(end).0.last().is_some_and(|&(lo, hi)| rtdb_value::index_key::KeySpan::new(lo, hi).reaches(key))
 }
 
 fn merge_intervals(intervals: &mut Vec<(&[u8], &[u8])>) {

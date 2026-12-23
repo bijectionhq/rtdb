@@ -5,7 +5,7 @@ use rtdb_value::{
     coord::{TimedCut, Version},
     error::{Anomaly, BusyKind, Kind, NotFoundKind, Result},
     id::TableRef,
-    index_key::KeyRange,
+    index_key::{KeyRange, KeySpan},
     labels::{ReaderScope, RowAccess},
     timestamp::Timestamp,
     unit_digest::UnitDigest,
@@ -115,10 +115,6 @@ impl ReadSections for HeldSections {
     fn read(&self) -> IndexRead<'_> { IndexRead::new(&self.sections, self.cut, &self.mask) }
 }
 
-fn inside((lo, hi): &KeyRange, key: &[u8]) -> bool {
-    key >= lo.as_slice() && (hi.is_empty() || key < hi.as_slice())
-}
-
 impl OwnerSectionSource for MemorySections<'_> {
     type Budget = Budget;
     type Sections = HeldSections;
@@ -216,7 +212,7 @@ impl SectionSource for MemorySections<'_> {
                 (at == place.as_slice()).then(|| rtdb_typed::seek::expires_key(at, *expires, id))
             })
             .filter(|key| key >= &range.0)
-            .take_while(|key| inside(range, key));
+            .take_while(|key| KeySpan::of(range).holds(key));
         let mut entries = Vec::new();
         for key in found.by_ref().take(wanted.get()) {
             budget.charge(key.len() as u64)?;
@@ -234,7 +230,7 @@ impl SectionSource for MemorySections<'_> {
             KeyIndex::Places => {
                 for range in &ranges {
                     for (entry, _) in table.place_directory.range::<_, Vec<u8>>(&range.0..)
-                        .take_while(|(key, _)| inside(range, key))
+                        .take_while(|(key, _)| KeySpan::of(range).holds(key))
                     {
                         entries.insert(entry.clone());
                         if wanted.is_some_and(|wanted| entries.len() >= wanted) {
@@ -246,7 +242,7 @@ impl SectionSource for MemorySections<'_> {
             KeyIndex::Units => {
                 for range in &ranges {
                     entries.extend(table.unit_keys.range(range.0.clone()..)
-                        .take_while(|key| inside(range, key)).take(wanted.unwrap_or(usize::MAX)).cloned());
+                        .take_while(|key| KeySpan::of(range).holds(key)).take(wanted.unwrap_or(usize::MAX)).cloned());
                 }
             }
         }
@@ -263,7 +259,7 @@ impl SectionSource for MemorySections<'_> {
         let mut entries = Vec::with_capacity(ranges.len());
         for range in ranges {
             let mut rows = Vec::new();
-            for (_, history) in table.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| inside(&range, key)) {
+            for (_, history) in table.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| KeySpan::of(&range).holds(key)) {
                 for (valid, event) in visible_slices_of(history) {
                     if let Some(row) = self.admit_row(table, event, valid, live_at, budget)? {
                         rows.push((event.version, row));

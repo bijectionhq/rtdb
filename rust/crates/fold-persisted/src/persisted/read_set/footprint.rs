@@ -123,7 +123,7 @@ impl ReadFootprint {
 
     /// Whether the write may have changed which rows of `table` a key range `[lo, hi)` holds, or any of `held`.
     pub(super) fn meets_range(&self, table: &TableRef, lo: &[u8], hi: &[u8], held: &[(Vec<u8>, Vec<StoredEvent>)]) -> bool {
-        let within = |key: &[u8]| key >= lo && (hi.is_empty() || key < hi);
+        let within = |key: &[u8]| rtdb_value::index_key::KeySpan::new(lo, hi).holds(key);
         self.meets(table, |touch| {
             let named = touch.rows.values().any(|key| key.as_deref().is_some_and(within))
                 || held.iter().any(|(_, events)| events.iter().any(|event| touch.rows.contains_key(&event.iid)));
@@ -593,7 +593,7 @@ pub(super) fn bring_forward_range(
             seek.nominee(table, id, event.iid)?.map(|(key, _)| EntityId::from_handle_bytes(&key).map(id_bytes)).transpose()?
         } else {
             match index_key(id) {
-                Some(key) if key >= lo && (hi.is_empty() || key < hi) => Some(key.to_vec()),
+                Some(key) if rtdb_value::index_key::KeySpan::new(lo, hi).holds(key) => Some(key.to_vec()),
                 Some(_) => None,
                 None if lo.is_empty() && hi.is_empty() => Some(event.iid.0.to_vec()),
                 None => return Err(unordered_id(table)),

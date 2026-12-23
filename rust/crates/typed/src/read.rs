@@ -28,7 +28,7 @@ use rtdb_value::{
     coord::{TimedCut as Cut, Version},
     error::{Anomaly, Result},
     id::TableRef,
-    index_key::{KeyRange, split_ordered_place_cow, successor},
+    index_key::{KeyRange, KeySpan, split_ordered_place_cow, successor},
     labels::{ReaderScope, RowAccess},
     place::{family_of, row_key, split_key},
 };
@@ -2347,7 +2347,7 @@ fn aggregate_ranges(
         };
         ranges.retain_mut(|(lo, hi)| {
             if lo.as_slice() < next.as_slice() { lo.clone_from(next); }
-            hi.is_empty() || lo.as_slice() < hi.as_slice()
+            KeySpan::new(lo, hi).is_open()
         });
     }
     Ok(ranges)
@@ -2522,7 +2522,7 @@ fn aggregate_page(
             if !through.is_empty() && (hi.is_empty() || hi.as_slice() > through.as_slice()) {
                 hi.clone_from(&through);
             }
-            hi.is_empty() || lo.as_slice() < hi.as_slice()
+            KeySpan::new(lo, hi).is_open()
         });
     }
     let residual = if plan.predicate_in_ranges { None } else { query.predicate.row_filter().cloned() };

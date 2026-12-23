@@ -2219,8 +2219,8 @@ impl Table {
             predicate.places.iter().map(Vec::as_slice).collect()
         };
         for place in places {
-            let (lo, hi) = rtdb_typed::seek::place_rows(place);
-            for (_, events) in self.rows.range::<Vec<u8>, _>(lo..).take_while(|(key, _)| hi.is_empty() || key.as_slice() < hi.as_slice()) {
+            let range = rtdb_typed::seek::place_rows(place);
+            for (_, events) in self.rows.range::<Vec<u8>, _>(&range.0..).take_while(|(key, _)| rtdb_value::index_key::KeySpan::of(&range).reaches(key)) {
                 visit(events);
             }
         }
