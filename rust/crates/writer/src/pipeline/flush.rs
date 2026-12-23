@@ -3337,33 +3337,27 @@ pub(super) mod publication_tests {
     async fn a_filtered_fork_holds_the_archived_versions_it_selects_and_no_other() {
         use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::{filtered_fork_rows, history::ForkFrom, whole_rows_at_cut}};
         use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
-        use rtdb_tx::transact::RowEffect;
-        use rtdb_value::{id::EntityId, place::{Selector, row_key}};
-        use crate::test_support::CHILD;
+        use rtdb_value::place::Selector;
+        use crate::test_support::{CHILD, typed_docs::{apply, define, put, table}};
 
         const DAY: i64 = 86_400_000_000;
-        let at_place = |key: u8, place: &[u8], text: &str| {
-            let mut write = put(key, 1, text);
-            let RowEffect::Put { rows, .. } = &mut write.then.rows[0] else { unreachable!() };
-            rows[0].id = EntityId::Binary(row_key(place, &[1]));
-            write
-        };
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut parent = cell.writer(DATABASE, 1).await;
         parent.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
         cell.at(10 * DAY);
-        parent.apply_transaction(&at_place(1, b"left", "first")).await.unwrap();
-        parent.apply_transaction(&at_place(2, b"right", "first")).await.unwrap();
+        apply(&mut parent, DATABASE, 6, define()).await;
+        apply(&mut parent, DATABASE, 1, put(b"left", 1, "first", None)).await;
+        apply(&mut parent, DATABASE, 2, put(b"right", 1, "first", None)).await;
         cell.at(11 * DAY);
-        parent.apply_transaction(&at_place(3, b"left", "second")).await.unwrap();
-        parent.apply_transaction(&at_place(4, b"right", "second")).await.unwrap();
+        apply(&mut parent, DATABASE, 3, put(b"left", 1, "second", None)).await;
+        apply(&mut parent, DATABASE, 4, put(b"right", 1, "second", None)).await;
         parent.flush_writer().flush().await.unwrap().unwrap();
         cell.at(40 * DAY);
-        parent.apply_transaction(&at_place(5, b"right", "fresh")).await.unwrap();
+        apply(&mut parent, DATABASE, 5, put(b"right", 1, "fresh", None)).await;
         cell.at(40 * DAY + 120_000_000);
         parent.flush_writer().flush().await.unwrap().unwrap();
-        archive_aged_runs(&cell, &mut parent).await;
+        archive_aged_runs_of(&cell, &mut parent, &table()).await;
         let cut = parent.head().cut();
         parent.flush_writer().park().await.unwrap();
 

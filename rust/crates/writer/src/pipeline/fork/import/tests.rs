@@ -929,26 +929,18 @@ async fn a_replacement_imported_into_a_partner_domain_reads_equal_the_image_and_
 async fn a_filtered_fork_of_an_imported_parent_is_born_at_the_version_of_its_root() {
     use rtdb_fold_persisted::{durable_roots::put_birth_root, persisted::history::ForkFrom};
     use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
-    use rtdb_value::place::{Selector, row_key};
-    use crate::test_support::CHILD;
+    use rtdb_value::place::Selector;
+    use crate::test_support::{CHILD, typed_docs::{self, apply, define, erase, table}};
 
-    let stored = |id: u8| row_key(b"left", &[id]);
-    let keyed = |key: u8, id: u8| GuardedWrite {
-        then: Effects::from(RowEffect::Put {
-            table: docs(),
-            rows: vec![Row {
-                id: EntityId::Binary(stored(id)), valid: None,
-                cells: StructFields::from([("text".into(), TxCell::Value(Value::Utf8("kept".into())))]),
-            }],
-            if_absent: false,
-        }),
-        ..put(key, 0, "")
-    };
+    const UNIT: &[u8] = b"unit/erased";
+    let kept = |id: u8| typed_docs::put(b"left", id, "kept", None);
     let source_cell = Cell::new();
     source_cell.create(DATABASE).await;
     let mut writer = source_cell.writer(DATABASE, 1).await;
-    for key in 1..=40 {
-        writer.apply_transaction(&keyed(key, key)).await.unwrap();
+    apply(&mut writer, DATABASE, 100, define()).await;
+    apply(&mut writer, DATABASE, 1, typed_docs::put(b"left", 1, "erased", Some(UNIT))).await;
+    for id in 2..=40 {
+        apply(&mut writer, DATABASE, id, kept(id)).await;
     }
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
     let image = certified(&source_cell, committed_cut(&source_cell).await).await;
@@ -957,16 +949,16 @@ async fn a_filtered_fork_of_an_imported_parent_is_born_at_the_version_of_its_roo
     let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
     cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
     let mut parent = cell.writer(REPLACEMENT, 1).await;
-    let erase = RowEffect::Erase { table: docs(), ids: vec![EntityId::Binary(stored(1))], permit_digest: None };
-    parent.apply_transaction(&GuardedWrite { then: Effects::from(erase), ..put(41, 0, "") }).await.unwrap();
-    let erased = parent.head().catalog().last_erase(&docs()).expect("the erase is recorded on the table");
-    let last = parent.apply_transaction(&keyed(42, 42)).await.unwrap();
+    cell.reach(parent.head().cut().system_time.0.max(0) + 1);
+    apply(&mut parent, REPLACEMENT, 41, erase(UNIT)).await;
+    let erased = parent.head().catalog().last_erase(&table()).expect("the erase is recorded on the table");
+    let last = apply(&mut parent, REPLACEMENT, 42, kept(42)).await;
     let cut = TimedCut { basis: last.basis, system_time: last.system_time };
     parent.flush_writer().park().await.unwrap();
 
     let mut parked = cell.storage.reader_state(REPLACEMENT).await.unwrap();
     let origin = parked.forks().cold_fork_point(CHILD, ForkFrom::Position(cut.basis.position())).await.unwrap();
-    let filter = ForkFilter::new(vec![ForkFilterEntry::new(docs(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
+    let filter = ForkFilter::new(vec![ForkFilterEntry::new(table(), Selector::Family(b"left".to_vec()), None).unwrap()]).unwrap();
     let birth = parked.forks()
         .filtered_birth(CHILD, &origin, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, &filter, cut, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
     let ColdRoot::Fork(fork) = birth.decode().unwrap() else { panic!("a fork birth") };
@@ -976,15 +968,15 @@ async fn a_filtered_fork_of_an_imported_parent_is_born_at_the_version_of_its_roo
     cell.logs.observer(CHILD).adopt_fork(birth.root.clone(), birth.basis.clone()).await.unwrap();
 
     let child = cell.reader(CHILD).await;
-    assert_eq!(child.head().catalog().last_erase(&docs()), None);
-    let rows = rows_at(&child, docs(), child.head().cut()).await;
+    assert_eq!(child.head().catalog().last_erase(&table()), None);
+    let rows = rows_at(&child, table(), child.head().cut()).await;
     assert_eq!(rows.len(), 40, "every row but the erased one");
     let first = rtdb_value::coord::Version(fork.frontier.0 + 1);
     assert_eq!(child.head().meta.index().addresses_signed_from(), Some(first), "its line goes on from the version of its root");
     let mut seated = cell.writer(CHILD, 1).await;
-    let own = seated.apply_transaction(&keyed(43, 43)).await.unwrap();
+    let own = apply(&mut seated, CHILD, 43, kept(43)).await;
     assert!(own.basis.version() >= first, "no version of the child names a row of its parent");
-    assert_eq!(rows_at(&seated, docs(), seated.head().cut()).await.len(), 41);
+    assert_eq!(rows_at(&seated, table(), seated.head().cut()).await.len(), 41);
 }
 
 struct SealAdmission;
