@@ -1087,6 +1087,8 @@ invariant ALapsedTurnEndsExpiredWithNoEffect {
 -- A frontend whose handle outlives the session (a Flight lease, an ffi handle) holds no session once it is closed and refuses calls on that handle as closed.
 -- An FFI database handle reports listeners while its node is open and refuses listener queries after the database is closed.
 -- A reading transaction whose access is not declared has its access fixed by its first statement: a read pins it, a write makes it writing.
+-- Once a client saw rows inside a transaction, every later read of it answers at the basis of those rows or is refused, and its commit is judged at that basis.
+-- A commit that meets a conflict is resolved again only while its client saw no rows inside the transaction.
 -- A writing transaction alone carries a client retry key, declared before its first statement.
 -- A writing transaction's commit is sent to the writer under its client key, a bounded retry identity; a keyless commit is sent under a session key minted for that commit call, whose horizon is the commit start plus its resubmission budget, and which never leaves the call.
 -- A session commit is decided in the ledger slot a Native keyed write uses: its key's kind-tagged ledger key under the same horizon (SubmissionKey::ledger_key), in its principal's receipt namespace, the one Native Transact uses, at Home.

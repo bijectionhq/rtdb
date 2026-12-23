@@ -3,7 +3,7 @@ use std::future::Future;
 use rtdb_tx::{resolution::ReturnedRows, values::TxOp};
 use rtdb_value::error::Result;
 
-use crate::{QueryCapture, capture::HeldTransactionRead, node_runtime::Database, connection::{FirstAttempt, PlacedWrite, ClaimedWrite}, session::QueryBasis};
+use crate::{QueryCapture, capture::HeldTransactionRead, node_runtime::Database, connection::{FirstAttempt, PlacedWrite, ClaimedWrite}, session::QueryBasis, txn::basis::settled};
 
 /// The staged write of a session and whether the client has read from it.
 pub struct OpenWrite {
@@ -19,6 +19,9 @@ impl OpenWrite {
 
     /// Whether this write opened against a quorum-confirmed linearizable read.
     pub fn is_confirmed(&self) -> bool { self.staged.is_confirmed() }
+
+    /// Whether the transaction commits at the basis it has.
+    pub(crate) fn is_settled(&self) -> bool { settled(self.staged.is_confirmed(), self.read) }
 
     /// The transaction's first resolution carries whether its client has already read from it.
     pub async fn resolve_first<Resolve>(self, resolve: impl FnOnce(PlacedWrite) -> Resolve) -> Result<FirstAttempt>

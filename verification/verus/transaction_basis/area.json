@@ -1,0 +1,131 @@
+{
+  "summary": "The basis of a session's transaction. Once a client saw rows inside a transaction, every later read answers at the basis of those rows or is refused, whatever statements lie between, and the commit is judged at that basis and not resolved again. An unconfirmed basis is replaced before a client sees a row, an error or an empty commit of it. That the shell acts on each answer as the model in laws.rs does is read, not proved.",
+  "caller_sources": [
+    "rust/crates/session/src/txn/basis.rs",
+    "rust/crates/session/src/session/state.rs",
+    "rust/crates/session/src/connection/placed_write.rs",
+    "rust/crates/session/src/connection/open_write.rs",
+    "rust/crates/session/src/connection/write_retry.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::basis::read_at": "rust/crates/session/src/txn/basis.rs",
+    "proof::basis::confirm": "rust/crates/session/src/txn/basis.rs",
+    "proof::basis::stage": "rust/crates/session/src/txn/basis.rs",
+    "proof::basis::settled": "rust/crates/session/src/txn/basis.rs",
+    "proof::basis::judged_at": "rust/crates/session/src/txn/basis.rs",
+    "proof::basis::resolves_again": "rust/crates/session/src/txn/basis.rs",
+    "proof::laws::a_statement_keeps_the_basis_that_was_shown": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::a_failed_transaction_stays_failed": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::every_read_answers_at_the_basis_that_was_shown": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::an_answered_read_in_a_transaction_shows_its_basis": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::a_shown_basis_judges_the_commit": "verification/verus/transaction_basis/laws.rs",
+    "proof::laws::an_unconfirmed_answer_is_not_given": "verification/verus/transaction_basis/laws.rs"
+  },
+  "controls": {
+    "a_second_read_takes_a_fresh_basis": {
+      "defect": "Two reads of one transaction see different snapshots.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "        Stands::Pinned => ReadAt::Kept,\n        Stands::Unopened | Stands::Staged { .. } => ReadAt::Staged,\n        Stands::Undeclared | Stands::Declared => ReadAt::Fixed,\n        Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },\n    }\n}\n\n/// What",
+          "replace": "        Stands::Pinned => ReadAt::Fixed,\n        Stands::Unopened | Stands::Staged { .. } => ReadAt::Staged,\n        Stands::Undeclared | Stands::Declared => ReadAt::Fixed,\n        Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },\n    }\n}\n\n/// What"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "read_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_of_an_unconfirmed_basis_are_shown": {
+      "defect": "A client reads rows that miss a commit it was told of.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "        Stands::Staged { confirmed: false } => Confirm::Reopen,\n        _ => Confirm::Stands,\n    }\n}\n\n/// Whether a transaction takes a write.",
+          "replace": "        Stands::Staged { confirmed: false } => Confirm::Stands,\n        _ => Confirm::Stands,\n    }\n}\n\n/// Whether a transaction takes a write."
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "confirm",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_only_transaction_writes": {
+      "defect": "A pinned read turns into a write at another basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,\n    }\n}\n\n/// Whether a basis",
+          "replace": "        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::Begins,\n    }\n}\n\n/// Whether a basis"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "stage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shown_basis_is_not_final": {
+      "defect": "A commit after a read is judged at another basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "-> bool { confirmed || shown }",
+          "replace": "-> bool { confirmed && shown }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unconfirmed_empty_commit_is_final": {
+      "defect": "A commit that found nothing to do rests on a stale basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "        (false, Found::Nothing | Found::Failed) => JudgedAt::Fresh,",
+          "replace": "        (false, Found::Failed) => JudgedAt::Fresh,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "judged_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_conflict_after_a_read_resolves_again": {
+      "defect": "Writes that a client chose from rows it read land over newer rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "find": "-> bool { !shown }",
+          "replace": "-> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/basis.rs",
+          "function": "resolves_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, basis::{Confirm, ReadAt, Stage, Stands, confirm, read_at, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle};
 use crate::sql_preparation::{SqlPreparation, SqlPreparationImage, SqlPreparedBody};
@@ -192,6 +192,18 @@ impl TxnState {
             Self::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.await_floor.as_deref(),
             Self::Reading(ReadTxn { pin: ReadPin::Pinned { await_floor, .. }, .. }) => await_floor.as_deref(),
             _ => None,
+        }
+    }
+    /// How far the transaction has fixed the basis of its statements.
+    fn stands(&self) -> Stands {
+        match self {
+            Self::Idle => Stands::Idle,
+            Self::Reading(ReadTxn { pin: ReadPin::Undeclared, .. }) => Stands::Undeclared,
+            Self::Reading(ReadTxn { pin: ReadPin::Declared(_), .. }) => Stands::Declared,
+            Self::Reading(ReadTxn { pin: ReadPin::Pinned { .. }, .. }) => Stands::Pinned,
+            Self::Writing(WriteTxn { open: None, .. }) => Stands::Unopened,
+            Self::Writing(WriteTxn { open: Some(open), .. }) => Stands::Staged { confirmed: open.is_confirmed() },
+            Self::Failed(_) => Stands::Failed,
         }
     }
     /// Whether the transaction's characteristics may still change: before its first statement.
@@ -647,14 +659,15 @@ impl SessionState {
     pub async fn read_basis(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
         self.revalidate().await?;
         self.require_usable_transaction()?;
-        if self.is_read_write() { return self.read_in_transaction().await; }
+        let at = read_at(self.txn.stands(), self.auto_commit);
+        if at == ReadAt::Staged { return self.read_in_transaction().await; }
         if let TxnState::Reading(ReadTxn { pin: ReadPin::Pinned { basis, .. }, zones }) = &self.txn {
             let mut basis = basis.basis.clone(); basis.timezone = zones.timezone.to_string(); return Ok(basis);
         }
         let options = match &self.txn { TxnState::Reading(ReadTxn { pin: ReadPin::Declared(options), .. }) => options.clone(), _ => ReadOptions::default() };
         let judgement = HeldJudgement::new(self.service.monotonic());
         let basis = self.pin(&options).await?;
-        if self.txn.is_open() || !self.auto_commit {
+        if at == ReadAt::Fixed {
             let retained = RetainedBasis::copy(&basis, judgement, self.service.memory())?;
             if !self.txn.is_open() {
                 self.txn = TxnState::reading(ReadPin::Pinned { basis: retained, await_floor: None }, self.session_zones()?);
@@ -686,8 +699,8 @@ impl SessionState {
         } else {
             self.revalidate().await?;
             self.require_usable_transaction()?;
-            if matches!(&self.txn, TxnState::Writing(WriteTxn { open: Some(_), .. })) {
-                self.ensure_writing_linearizable().await?;
+            if matches!(self.txn.stands(), Stands::Staged { .. }) {
+                self.confirm_writing().await?;
                 if let TxnState::Writing(WriteTxn { open: Some(open), .. }) = &self.txn {
                     return open.prepare_basis(self.effective_timezone().to_owned(), self.effective_read_floor());
                 }
@@ -783,14 +796,13 @@ impl SessionState {
     async fn stage_operation(
         &mut self, operation: SessionWrites<TxOp>, returning: bool,
     ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
-        let undeclared = match &self.txn {
-            TxnState::Idle => Some(self.session_zones()?),
-            TxnState::Reading(ReadTxn { pin: ReadPin::Undeclared, zones }) => Some(zones.clone()),
-            _ => None,
-        };
-        if let Some(zones) = undeclared { self.txn = TxnState::writing(zones); }
-        if !matches!(&self.txn, TxnState::Writing(_)) {
-            return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction"));
+        match stage(self.txn.stands()) {
+            Stage::Begins => {
+                let zones = match self.txn.zones() { Some(zones) => zones.clone(), None => self.session_zones()? };
+                self.txn = TxnState::writing(zones);
+            }
+            Stage::Continues => {}
+            Stage::ReadOnly => return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction")),
         }
         if let Err(error) = self.service.admit_staged_erasure(self.database(), &operation, &self.cancellation).await {
             self.txn.fail();
@@ -798,9 +810,9 @@ impl SessionState {
         }
         let memory = Arc::clone(self.service.memory());
         if returning {
-            self.open_writing(WriteReadMode::Linearizable).await?;
-            if let Err(error) = self.ensure_writing_linearizable().await {
-                self.txn.fail();
+            let reopens = confirm(self.txn.stands()) == Confirm::Reopen;
+            if let Err(error) = self.confirm_writing().await {
+                if reopens { self.txn.fail(); }
                 return Err(error);
             }
         } else {
@@ -820,7 +832,7 @@ impl SessionState {
         let needs_linearizable_retry = !returning
             && applied.is_err()
             && !self.cancellation.is_cancelled()
-            && matches!(&self.txn, TxnState::Writing(WriteTxn { open: Some(open), .. }) if !open.is_confirmed());
+            && confirm(self.txn.stands()) == Confirm::Reopen;
         if needs_linearizable_retry {
             applied = match self.reopen_writing_linearizable().await {
                 Ok(()) => match &mut self.txn {
@@ -856,13 +868,13 @@ impl SessionState {
         if let TxnState::Writing(tx) = &mut self.txn { tx.open = Some(opened); }
         Ok(())
     }
-    /// Upgrades an optimistically opened read-write transaction to a linearizable read before exposing rows or
-    /// returning a resolution error.
-    async fn ensure_writing_linearizable(&mut self) -> Result<()> {
-        if matches!(&self.txn, TxnState::Writing(WriteTxn { open: Some(open), .. }) if !open.is_confirmed()) {
-            self.reopen_writing_linearizable().await?;
+    /// Puts a read-write transaction at a confirmed basis before it exposes rows or returns a resolution error.
+    async fn confirm_writing(&mut self) -> Result<()> {
+        match confirm(self.txn.stands()) {
+            Confirm::Open => self.open_writing(WriteReadMode::Linearizable).await,
+            Confirm::Reopen => self.reopen_writing_linearizable().await,
+            Confirm::Stands => Ok(()),
         }
-        Ok(())
     }
     async fn reopen_writing_linearizable(&mut self) -> Result<()> {
         let (options, ops) = match &self.txn {
@@ -891,8 +903,7 @@ impl SessionState {
     }
     /// A read inside a read-write transaction, at the snapshot its first statement read with its writes so far.
     async fn read_in_transaction(&mut self) -> Result<QueryBasis<QueryCapture<Database>>> {
-        self.open_writing(WriteReadMode::Linearizable).await?;
-        self.ensure_writing_linearizable().await?;
+        self.confirm_writing().await?;
         let TxnState::Writing(tx) = &mut self.txn else {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_STATE, "A transaction read has no open transaction"));
         };

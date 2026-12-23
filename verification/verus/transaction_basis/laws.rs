@@ -1,0 +1,173 @@
+// One basis for all that a client saw of a transaction, and for its commit (`rtdb_session::txn::basis`).
+//
+// `Txn` is a session's transaction as its shell keeps it. `read` and `write` do with it what the shell does on each answer
+// of the production functions. A basis is a number, and the environment gives every fresh one.
+use crate::basis::*;
+use vstd::prelude::*;
+
+verus! {
+
+pub(crate) struct Txn {
+    pub stands: Stands,
+    /// The basis that the transaction holds, where it holds one.
+    pub at: int,
+    /// Whether a client saw rows of it.
+    pub shown: bool,
+}
+
+/// A client saw rows only of a basis that is pinned or confirmed.
+pub(crate) open spec fn holds(txn: Txn) -> bool {
+    txn.shown ==> txn.stands is Pinned || txn.stands == (Stands::Staged { confirmed: true })
+}
+
+pub(crate) open spec fn confirmed(txn: Txn, fresh: int) -> Txn {
+    match confirms(txn.stands) {
+        Confirm::Open | Confirm::Reopen => Txn { stands: Stands::Staged { confirmed: true }, at: fresh, ..txn },
+        Confirm::Stands => txn,
+    }
+}
+
+/// A read, and the basis it answers at.
+pub(crate) open spec fn read(txn: Txn, auto_commit: bool, fresh: int) -> (Txn, Option<int>) {
+    match reads_at(txn.stands, auto_commit) {
+        ReadAt::Refused => (txn, None),
+        ReadAt::Kept => (Txn { shown: true, ..txn }, Some(txn.at)),
+        ReadAt::Fixed => (Txn { stands: Stands::Pinned, at: fresh, shown: true }, Some(fresh)),
+        ReadAt::Once => (txn, Some(fresh)),
+        ReadAt::Staged => {
+            let next = confirmed(txn, fresh);
+            (Txn { shown: true, ..next }, Some(next.at))
+        }
+    }
+}
+
+pub(crate) struct Write {
+    /// The client asks for the written rows.
+    pub returning: bool,
+    /// The optimistic basis, and whether it was found confirmed.
+    pub optimistic: int,
+    pub found_confirmed: bool,
+    /// The confirmed basis, if one is taken.
+    pub fresh: int,
+    /// Whether the write fails at the first basis, and again at a confirmed one.
+    pub fails: bool,
+    pub fails_again: bool,
+}
+
+pub(crate) open spec fn write(txn: Txn, w: Write) -> Txn {
+    let begun = match stages(txn.stands) {
+        Stage::Begins => Txn { stands: Stands::Unopened, at: 0, shown: false },
+        _ => txn,
+    };
+    if stages(txn.stands) is ReadOnly {
+        txn
+    } else if w.returning {
+        let next = confirmed(begun, w.fresh);
+        if w.fails { Txn { stands: Stands::Failed, ..next } } else { Txn { shown: true, ..next } }
+    } else {
+        let open = if begun.stands is Unopened {
+            Txn { stands: Stands::Staged { confirmed: w.found_confirmed }, at: w.optimistic, ..begun }
+        } else {
+            begun
+        };
+        if !w.fails {
+            open
+        } else if confirms(open.stands) is Reopen && !w.fails_again {
+            confirmed(open, w.fresh)
+        } else {
+            Txn { stands: Stands::Failed, ..open }
+        }
+    }
+}
+
+pub(crate) enum Statement {
+    Read { fresh: int },
+    Write { write: Write },
+}
+
+pub(crate) open spec fn after(txn: Txn, auto_commit: bool, statement: Statement) -> Txn {
+    match statement {
+        Statement::Read { fresh } => read(txn, auto_commit, fresh).0,
+        Statement::Write { write: w } => write(txn, w),
+    }
+}
+
+pub(crate) open spec fn run(txn: Txn, auto_commit: bool, statements: Seq<Statement>) -> Txn
+    decreases statements.len(),
+{
+    if statements.len() == 0 {
+        txn
+    } else {
+        after(run(txn, auto_commit, statements.drop_last()), auto_commit, statements.last())
+    }
+}
+
+/// One statement keeps the basis that a client saw, unless the transaction fails and is lost.
+proof fn a_statement_keeps_the_basis_that_was_shown(txn: Txn, auto_commit: bool, statement: Statement)
+    requires holds(txn),
+    ensures
+        ({
+            let next = after(txn, auto_commit, statement);
+            next.stands is Failed || holds(next) && (txn.shown ==> next.shown && next.at == txn.at)
+        }),
+{
+}
+
+/// A failed transaction answers no read and takes no write.
+proof fn a_failed_transaction_stays_failed(txn: Txn, auto_commit: bool, statement: Statement)
+    requires txn.stands is Failed,
+    ensures after(txn, auto_commit, statement) == txn,
+{
+}
+
+/// After a client saw rows, whatever statements follow, the next read answers at the basis of those rows or is refused.
+proof fn every_read_answers_at_the_basis_that_was_shown(txn: Txn, auto_commit: bool, statements: Seq<Statement>, fresh: int)
+    requires holds(txn), txn.shown,
+    ensures
+        ({
+            let last = run(txn, auto_commit, statements);
+            last.stands is Failed || holds(last) && last.shown && last.at == txn.at
+        }),
+        read(run(txn, auto_commit, statements), auto_commit, fresh).1 matches Some(at) ==> at == txn.at,
+    decreases statements.len(),
+{
+    if statements.len() > 0 {
+        let before = run(txn, auto_commit, statements.drop_last());
+        every_read_answers_at_the_basis_that_was_shown(txn, auto_commit, statements.drop_last(), fresh);
+        if before.stands is Failed {
+            a_failed_transaction_stays_failed(before, auto_commit, statements.last());
+        } else {
+            a_statement_keeps_the_basis_that_was_shown(before, auto_commit, statements.last());
+        }
+    }
+}
+
+/// The first read of an open transaction shows it, so the law above holds from there on.
+proof fn an_answered_read_in_a_transaction_shows_its_basis(txn: Txn, auto_commit: bool, fresh: int)
+    requires !(txn.stands is Idle),
+    ensures
+        ({
+            let (next, answer) = read(txn, auto_commit, fresh);
+            answer matches Some(at) ==> next.shown && holds(next) && next.at == at
+        }),
+{
+}
+
+/// The commit of a transaction that a client read is judged at the basis that was shown, whatever its resolution came to,
+/// and a conflict does not resolve it again.
+fn a_shown_basis_judges_the_commit(basis_confirmed: bool, found: Found) {
+    let at = judged_at(settled(basis_confirmed, true), found);
+    assert(at is Kept);
+    let again = resolves_again(true);
+    assert(!again);
+}
+
+/// No answer rests on an unconfirmed basis alone: a commit that appends nothing or fails there is resolved again.
+fn an_unconfirmed_answer_is_not_given() {
+    let nothing = judged_at(settled(false, false), Found::Nothing);
+    assert(nothing is Fresh);
+    let failed = judged_at(settled(false, false), Found::Failed);
+    assert(failed is Fresh);
+}
+
+}

@@ -18,7 +18,7 @@ use crate::txn::Submitting;
 use crate::session::QueryBasis;
 use crate::node_runtime::Database;
 use crate::serving::Attachment;
-use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead};
+use crate::{QueryCapture, TransactionCapture, capture::HeldTransactionRead, txn::basis::{Found, JudgedAt, judged_at, settled}};
 
 /// How a session write opens its resolution read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,14 +119,14 @@ pub async fn submit_placed_write(
     let mut force_linearizable = open.is_some();
     let first = match open {
         Some(open) => {
-            let confirmed = open.is_confirmed();
+            let settled = open.is_settled();
             let resolved = open.resolve_first(|staged| async move {
                 if !staged.attachment.upgrade().is_some_and(|attachment| Arc::ptr_eq(&attachment, database)) {
                     return Err(Anomaly::from_code(crate::errors::TRANSACTION_ATTACHMENT, "The database was attached again during the transaction"));
                 }
                 finish(database.as_ref(), staged.staged, cancellation).await
             }).await;
-            admit_first_attempt(resolved, confirmed, cancellation)?
+            admit_first_attempt(resolved, settled, cancellation)?
         }
         None => {
             force_linearizable = false;
@@ -138,24 +138,18 @@ pub async fn submit_placed_write(
 }
 
 fn admit_first_attempt(
-    resolved: Result<FirstAttempt>, confirmed: bool, cancellation: &CancellationToken,
+    resolved: Result<FirstAttempt>, settled: bool, cancellation: &CancellationToken,
 ) -> Result<FirstAttempt> {
-    match resolved {
-        Ok(FirstAttempt::Unread(resolved) | FirstAttempt::Read(resolved)) if !confirmed && resolved.ops.is_empty() => {
-            // Empty effects take the validation (non-append) path on the writer; confirm linearizability first.
-            Ok(FirstAttempt::None)
-        }
-        Ok(first) => Ok(first),
-        Err(error)
-            if !confirmed
-                && !cancellation.is_cancelled()
-                && error.code != crate::errors::TRANSACTION_ATTACHMENT
-                && error.code != rtdb_database::errors::REQUEST_CANCELLED =>
-        {
-            // Re-resolve at a linearizable read before returning a resolution error from an unconfirmed head.
-            Ok(FirstAttempt::None)
-        }
-        Err(error) => Err(error),
+    let found = match &resolved {
+        Ok(FirstAttempt::Unread(resolved) | FirstAttempt::Read(resolved)) if resolved.ops.is_empty() => Found::Nothing,
+        Ok(_) => Found::Writes,
+        Err(error) if cancellation.is_cancelled() || error.code == crate::errors::TRANSACTION_ATTACHMENT
+            || error.code == rtdb_database::errors::REQUEST_CANCELLED => Found::Stopped,
+        Err(_) => Found::Failed,
+    };
+    match judged_at(settled, found) {
+        JudgedAt::Kept => resolved,
+        JudgedAt::Fresh => Ok(FirstAttempt::None),
     }
 }
 
@@ -175,11 +169,13 @@ where
     *force_linearizable = true;
     if !must_confirm {
         let (confirmed, outcome) = optimistic().await?;
-        match outcome {
-            Ok(claimed) if confirmed || !claimed.ops.is_empty() => return Ok(claimed),
-            Err(error) if confirmed || cancellation.is_cancelled() => return Err(error),
-            Ok(_) | Err(_) => {}
-        }
+        let found = match &outcome {
+            Ok(claimed) if claimed.ops.is_empty() => Found::Nothing,
+            Ok(_) => Found::Writes,
+            Err(_) if cancellation.is_cancelled() => Found::Stopped,
+            Err(_) => Found::Failed,
+        };
+        if judged_at(settled(confirmed, false), found) == JudgedAt::Kept { return outcome; }
     }
     linearizable().await
 }

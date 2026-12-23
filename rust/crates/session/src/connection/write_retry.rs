@@ -197,7 +197,7 @@ async fn decide(
         match outcome? {
             None => return Ok((key, Decided::TakenKey(anchor))),
             Some(receipt) if matches!(receipt.outcome, Outcome::Otherwise { .. }) => {
-                if read { return Err(conflicts.refuse()); }
+                if !crate::txn::basis::resolves_again(read) { return Err(conflicts.refuse()); }
             }
             Some(receipt) => return Ok((key, Decided::Receipt(receipt))),
         }

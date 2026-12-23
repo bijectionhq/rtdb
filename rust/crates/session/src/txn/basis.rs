@@ -1,0 +1,183 @@
+//! The basis that each statement of a session's transaction reads at, and the basis that its commit is judged at.
+//!
+//! Once a client saw rows inside a transaction, every later read answers at the basis of those rows and the commit is
+//! judged at that basis. `verification/verus/transaction_basis` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// How far a session's transaction has fixed its basis.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Stands {
+    Idle,
+    /// Open, and its first statement fixes its access.
+    Undeclared,
+    /// Declared read-only, before its first read.
+    Declared,
+    /// Reading at the basis of its first read.
+    Pinned,
+    /// Read-write, before its first statement.
+    Unopened,
+    /// Read-write, with its writes staged over a basis. An unconfirmed basis may miss a commit of another writer.
+    Staged { confirmed: bool },
+    Failed,
+}
+
+/// Where a read answers from.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum ReadAt {
+    Refused,
+    /// The basis that the transaction keeps.
+    Kept,
+    /// A fresh basis, which the transaction keeps from here on.
+    Fixed,
+    /// A fresh basis for this statement alone.
+    Once,
+    /// The staged write, once [`confirm`] is done.
+    Staged,
+}
+
+/// What a write transaction does before a client sees a row of it.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Confirm {
+    /// Opens at a confirmed basis.
+    Open,
+    /// Stages its writes again at a confirmed basis.
+    Reopen,
+    /// Goes on at the basis it has.
+    Stands,
+}
+
+/// Whether a transaction takes a write.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Stage {
+    /// The write makes it a read-write transaction.
+    Begins,
+    Continues,
+    ReadOnly,
+}
+
+/// What a transaction's own resolution of its writes came to.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Found {
+    Writes,
+    /// No write, so the writer appends nothing that would confirm the basis.
+    Nothing,
+    Failed,
+    /// It ended for a reason that another basis does not cure.
+    Stopped,
+}
+
+/// The basis at which writes are judged.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum JudgedAt {
+    /// The basis that the writes were resolved at.
+    Kept,
+    /// A fresh one, at which the writes are resolved again.
+    Fresh,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub(crate) open spec fn reads_at(stands: Stands, auto_commit: bool) -> ReadAt {
+    match stands {
+        Stands::Failed => ReadAt::Refused,
+        Stands::Pinned => ReadAt::Kept,
+        Stands::Unopened | Stands::Staged { .. } => ReadAt::Staged,
+        Stands::Undeclared | Stands::Declared => ReadAt::Fixed,
+        Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },
+    }
+}
+
+pub(crate) open spec fn confirms(stands: Stands) -> Confirm {
+    match stands {
+        Stands::Unopened => Confirm::Open,
+        Stands::Staged { confirmed: false } => Confirm::Reopen,
+        _ => Confirm::Stands,
+    }
+}
+
+pub(crate) open spec fn stages(stands: Stands) -> Stage {
+    match stands {
+        Stands::Idle | Stands::Undeclared => Stage::Begins,
+        Stands::Unopened | Stands::Staged { .. } => Stage::Continues,
+        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,
+    }
+}
+
+pub(crate) open spec fn judged(settled: bool, found: Found) -> JudgedAt {
+    if !settled && (found is Nothing || found is Failed) { JudgedAt::Fresh } else { JudgedAt::Kept }
+}
+
+} // verus!
+
+/// Where a read answers from. Outside a transaction only a session without auto-commit keeps the basis.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == reads_at(stands, auto_commit)))]
+pub(crate) fn read_at(stands: Stands, auto_commit: bool) -> ReadAt {
+    match stands {
+        Stands::Failed => ReadAt::Refused,
+        Stands::Pinned => ReadAt::Kept,
+        Stands::Unopened | Stands::Staged { .. } => ReadAt::Staged,
+        Stands::Undeclared | Stands::Declared => ReadAt::Fixed,
+        Stands::Idle => if auto_commit { ReadAt::Once } else { ReadAt::Fixed },
+    }
+}
+
+/// What a write transaction does before a client sees a row of it, or an error that its basis caused.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == confirms(stands)))]
+pub(crate) fn confirm(stands: Stands) -> Confirm {
+    match stands {
+        Stands::Unopened => Confirm::Open,
+        Stands::Staged { confirmed: false } => Confirm::Reopen,
+        _ => Confirm::Stands,
+    }
+}
+
+/// Whether a transaction takes a write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stages(stands)))]
+pub(crate) fn stage(stands: Stands) -> Stage {
+    match stands {
+        Stands::Idle | Stands::Undeclared => Stage::Begins,
+        Stands::Unopened | Stands::Staged { .. } => Stage::Continues,
+        Stands::Declared | Stands::Pinned | Stands::Failed => Stage::ReadOnly,
+    }
+}
+
+/// Whether a basis is final for its transaction: it is confirmed, or a client saw rows of it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (confirmed || shown)))]
+pub(crate) fn settled(confirmed: bool, shown: bool) -> bool { confirmed || shown }
+
+/// The basis at which the first attempt of a commit is judged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == judged(settled, found)))]
+pub(crate) fn judged_at(settled: bool, found: Found) -> JudgedAt {
+    match (settled, found) {
+        (false, Found::Nothing | Found::Failed) => JudgedAt::Fresh,
+        _ => JudgedAt::Kept,
+    }
+}
+
+/// Whether the writes of a commit that met a conflict may be resolved again. After a client saw rows only the client can
+/// tell whether its writes still hold.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !shown))]
+pub(crate) fn resolves_again(shown: bool) -> bool { !shown }
+
+#[cfg(test)]
+#[test]
+fn a_basis_that_a_client_saw_is_never_replaced() {
+    assert_eq!(read_at(Stands::Pinned, true), ReadAt::Kept);
+    assert_eq!(confirm(Stands::Staged { confirmed: true }), Confirm::Stands);
+    assert_eq!(confirm(Stands::Staged { confirmed: false }), Confirm::Reopen);
+    for found in [Found::Writes, Found::Nothing, Found::Failed, Found::Stopped] {
+        assert_eq!(judged_at(settled(false, true), found), JudgedAt::Kept);
+    }
+    assert!(!resolves_again(true));
+}
