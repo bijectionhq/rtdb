@@ -39,6 +39,9 @@ use crate::{
     transact::require_main_source,
 };
 
+mod page_cut;
+use page_cut::{PageCut, page_cut};
+
 fn decode_query_arguments(bytes: Buffer, memory: &Arc<MemoryBudget>) -> ValueResult<ArgumentBatch> {
     let stream = rtdb_format::ipc::OwnedStream::read_buffer(bytes, memory)?;
     let [batch] = stream.pages() else {
@@ -150,11 +153,8 @@ impl NativeService {
             loop {
                 service.check_target_attachment(&call, &target)?;
                 let encode = |batch: &FundedBatch| -> Result<_, Status> {
-                    let rows = batch.num_rows() as u64;
-                    let discard = rows.min(skip);
+                    let PageCut { discard, take, more } = page_cut(batch.num_rows() as u64, skip, remaining);
                     skip -= discard;
-                    let rows = rows - discard;
-                    let take = rows.min(remaining);
                     remaining -= take;
                     sent += take;
                     let data = if take == 0 { Vec::new() } else {
@@ -163,7 +163,7 @@ impl NativeService {
                         encoder.declared_batch(&declared, &memory).map_err(status::map_status)?
                             .into_iter().map(|frame| query_ipc(frame, &memory)).collect::<Result<Vec<_>, Status>>()?
                     };
-                    Ok((data, rows > take))
+                    Ok((data, more))
                 };
                 let encoded = match first.take() {
                     Some(batch) => {

@@ -244,6 +244,7 @@ message Cell {
     sint64 tx_time_offset_micros = 4;
   }
 }
+// An absent lower bound is the beginning of time and an absent upper bound is the end of time.
 message Interval {
   optional sint64 from_micros = 1;
   optional sint64 to_micros = 2;
@@ -252,6 +253,8 @@ message Interval {
 }
 message Row {
   reserved 2, 3;
+  // A Put that names neither _valid_from nor _valid_to holds from the transaction time on.
+  // A Put that names only _valid_to holds from the beginning of time, unlike an INSERT in SQL.
   map<string, Cell> cells = 1;
 }
 message Put { reserved 1; reserved "branch"; string table = 2; repeated Row rows = 3; bool if_absent = 4; }

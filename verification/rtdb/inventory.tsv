@@ -4001,6 +4001,13 @@ verification/verus/fence_premise/area.json	-	verus	keep	r-w1-core	RTDB.Env fence
 verification/verus/fence_premise/area.json	fence_premise	verus	keep	r-w1-core	RTDB.Env fence premise: what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/fence_premise/proof.rs	-	verus	keep	r-w1-core	RTDB.Env fence premise: what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
 verification/verus/fence_premise/proof.rs	fence_premise	verus	keep	r-w1-core	RTDB.Env fence premise: what a fence write needs before the ordered decision folds it [spec/transaction.allium; rtdb-tx]	design	active
+rust/crates/native-api/src/grpc/query/page_cut.rs	native_page_cut	verus	keep	r-w1-core	Pages of a native query join without a gap or a repeated row.	design	active
+verification/verus/native_page_cut/area.json	-	verus	keep	r-w1-core	Pages of a native query join without a gap or a repeated row.	design	active
+verification/verus/native_page_cut/area.json	native_page_cut	verus	keep	r-w1-core	Pages of a native query join without a gap or a repeated row.	design	active
+verification/verus/native_page_cut/laws.rs	-	verus	keep	r-w1-core	Pages of a native query join without a gap or a repeated row.	design	active
+verification/verus/native_page_cut/laws.rs	native_page_cut	verus	keep	r-w1-core	Pages of a native query join without a gap or a repeated row.	design	active
+verification/verus/native_page_cut/proof.rs	-	verus	keep	r-w1-core	Pages of a native query join without a gap or a repeated row.	design	active
+verification/verus/native_page_cut/proof.rs	native_page_cut	verus	keep	r-w1-core	Pages of a native query join without a gap or a repeated row.	design	active
 rust/crates/session/src/txn/basis.rs	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active
 verification/verus/transaction_basis/area.json	-	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active
 verification/verus/transaction_basis/area.json	transaction_basis	verus	keep	r-w1-core	Once a client saw rows of a session's transaction, every later read and its commit keep that basis.	design	active

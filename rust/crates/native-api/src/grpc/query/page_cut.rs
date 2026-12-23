@@ -1,0 +1,43 @@
+//! Which rows of a batch a page of a native query sends.
+//!
+//! `verification/verus/native_page_cut` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What a page takes of one batch.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct PageCut {
+    /// The rows at the front that earlier pages sent.
+    pub(super) discard: u64,
+    /// The rows after them that this page sends.
+    pub(super) take: u64,
+    /// Whether the batch holds a row after those, which ends the page with a continuation.
+    pub(super) more: bool,
+}
+
+/// Cuts a batch of `rows` for a page that has `skip` rows still to pass over and room for `remaining`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.discard == if rows <= skip { rows } else { skip },
+        out.take == if rows - out.discard <= remaining { rows - out.discard } else { remaining as int },
+        out.more == (out.discard + out.take < rows),
+))]
+pub(super) fn page_cut(rows: u64, skip: u64, remaining: u64) -> PageCut {
+    let discard = if rows <= skip { rows } else { skip };
+    let left = rows - discard;
+    let take = if left <= remaining { left } else { remaining };
+    PageCut { discard, take, more: take < left }
+}
+
+#[cfg(test)]
+#[test]
+fn a_page_ends_with_a_continuation_only_before_another_row() {
+    assert_eq!(page_cut(10, 3, 4), PageCut { discard: 3, take: 4, more: true });
+    assert_eq!(page_cut(10, 3, 7), PageCut { discard: 3, take: 7, more: false });
+    assert_eq!(page_cut(10, 12, 4), PageCut { discard: 10, take: 0, more: false });
+    assert_eq!(page_cut(1, 0, 0), PageCut { discard: 0, take: 0, more: true });
+}

@@ -1,0 +1,67 @@
+{
+  "summary": "A page of a native query sends the rows from its offset up to its limit, however the answer is cut into batches. It ends with a continuation exactly when a row follows, and the next page starts at that row.",
+  "caller_sources": [
+    "rust/crates/native-api/src/grpc/query/page_cut.rs",
+    "rust/crates/native-api/src/grpc/query.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_cut::page_cut": "rust/crates/native-api/src/grpc/query/page_cut.rs",
+    "proof::laws::a_batch_continues_the_page": "verification/verus/native_page_cut/laws.rs"
+  },
+  "controls": {
+    "the_last_page_names_another": {
+      "defect": "A page that ends with the answer promises another page.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",
+          "find": "more: take < left }",
+          "replace": "more: take <= left }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",
+          "function": "page_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_batch_is_sent_past_the_limit": {
+      "defect": "The next page repeats the rows past the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",
+          "find": "if left <= remaining { left } else { remaining }",
+          "replace": "if left <= remaining { left } else { left }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",
+          "function": "page_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_page_is_sent_again": {
+      "defect": "A page sends rows that the page before it sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",
+          "find": "let discard = if rows <= skip { rows } else { skip };",
+          "replace": "let discard = if rows <= skip { rows } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/grpc/query/page_cut.rs",
+          "function": "page_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
