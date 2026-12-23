@@ -143,6 +143,10 @@ LEMMAS = (
     "rust/crates/value/src/lex.rs",
     "rust/crates/value/src/framing.rs",
     "rust/crates/value/src/big_endian.rs",
+    "rust/crates/value/src/word_bits.rs",
+    "rust/crates/value/src/limbs.rs",
+    "rust/crates/value/src/tens.rs",
+    "rust/crates/format/src/field.rs",
     "verification/rtdb/link/Bridge.lean",
 )
 
