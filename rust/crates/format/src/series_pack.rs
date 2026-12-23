@@ -5,9 +5,11 @@ use sha2::{Digest, Sha256};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod bit_lanes;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod page_codes;
 use bit_lanes::{Carry, eight};
+pub(crate) use page_codes::{ROWS, above, code_rows, raised, rows_of, width_of};
 
-pub(crate) const ROWS: usize = 128;
 /// The bytes of the digest that close a stream.
 const CHECK: usize = 8;
 

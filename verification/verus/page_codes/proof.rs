@@ -1,0 +1,17 @@
+#![feature(proc_macro_hygiene)]
+
+// The mounted source names the crate that owns the number codec.
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/format/src/series_pack/page_codes.rs"]
+mod page_codes;
+
+#[path = "../../../rust/crates/format/src/series_pack/bit_lanes.rs"]
+mod bit_lanes;
+
+#[path = "../../../rust/crates/value/src/varint.rs"]
+pub mod varint;
+
+mod laws;
+
+fn main() {}

@@ -1,7 +1,7 @@
 //! ALP decimal frames with bit-exact exceptions and independent XOR or raw pages.
 use crate::{
     float_xor,
-    series_pack::{Packed, ROWS, open, pack, read, seal, take},
+    series_pack::{Packed, ROWS, above, open, pack, raised, read, seal, take, width_of},
     timeseries::invalid,
 };
 use rtdb_value::error::Result;
@@ -89,11 +89,11 @@ fn decimal(page: &[f64]) -> Vec<u8> {
             exceptions.extend_from_slice(&v.to_bits().to_le_bytes());
         }
     }
-    let width = (64 - hi.abs_diff(lo).leading_zeros()) as u8;
+    let width = width_of(hi.abs_diff(lo));
     let mut out = vec![scale.e, scale.f, width, (exceptions.len() / 10) as u8];
     out.extend_from_slice(&lo.to_le_bytes());
     // An exception keeps its place with a zero code.
-    let codes = ints.into_iter().map(|q| q.map_or(0, |q| q.wrapping_sub(lo) as u64));
+    let codes = ints.into_iter().map(|q| q.map_or(0, |q| above(lo, q)));
     pack(&mut out, codes, width);
     out.extend(exceptions);
     out
@@ -298,8 +298,7 @@ fn scan(
                 Packed::parse(&mut page, n, width)?.unpack(&mut codes);
                 let mut ints = [0; ROWS];
                 for (int, &code) in ints.iter_mut().zip(&codes).take(hi).skip(lo) {
-                    *int = base
-                        .checked_add_unsigned(code)
+                    *int = raised(base, code)
                         .ok_or_else(|| invalid("Decimal frame overflow"))?;
                 }
                 let mut next = lo;

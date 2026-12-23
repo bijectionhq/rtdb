@@ -1,7 +1,7 @@
 //! Restartable delta-of-delta pages. Differences live in Z/(2^64), so
 //! even a jump between signed extrema is reversible at full width.
 use crate::{
-    series_pack::{Packed, ROWS, open, pack, read, seal, take},
+    series_pack::{Packed, ROWS, code_rows, open, pack, read, rows_of, seal, take},
     time_rows::rows_within,
     timeseries::invalid,
 };
@@ -21,18 +21,7 @@ impl DodBlock {
         let mut data = Vec::new();
         for page in timestamps.chunks(ROWS) {
             let Some(&first) = page.first() else { continue };
-            let delta = page.get(1).copied().unwrap_or(first).wrapping_sub(first);
-            let mut prev = delta;
-            let mut codes = [0; ROWS];
-            let mut high = 0u64;
-            for (slot, (row, next)) in codes.iter_mut().zip(page.iter().zip(page.iter().skip(1)).skip(1)) {
-                let d = next.wrapping_sub(*row);
-                let dd = d.wrapping_sub(prev);
-                *slot = ((dd << 1) ^ (dd >> 63)) as u64;
-                high |= *slot;
-                prev = d;
-            }
-            let width = (64 - high.leading_zeros()) as u8;
+            let (delta, codes, width) = code_rows(page);
             out.extend_from_slice(&first.to_le_bytes());
             out.extend_from_slice(&page.iter().copied().fold(first, i64::max).to_le_bytes());
             // Pages are byte aligned, so offsets use byte units.
@@ -81,7 +70,7 @@ pub(crate) fn scan(
         let first = i64::from_le_bytes(read(&mut h)?);
         let max = i64::from_le_bytes(read(&mut h)?);
         let offset = u64::from_le_bytes(read(&mut h)?);
-        let mut delta = i64::from_le_bytes(read(&mut h)?);
+        let delta = i64::from_le_bytes(read(&mut h)?);
         let [width] = read::<1>(&mut h)?;
         if first > max
             || offset != (length - input.len()) as u64
@@ -110,14 +99,7 @@ pub(crate) fn scan(
         }
         let mut codes = [0; ROWS];
         packed.unpack(&mut codes);
-        let mut page = [first; ROWS];
-        let mut value = first;
-        // The second row follows by the delta of the header. Each later row has a code.
-        for (row, z) in page.iter_mut().take(n).skip(1).zip(std::iter::once(0).chain(codes)) {
-            delta = delta.wrapping_add(((z >> 1) as i64) ^ -((z & 1) as i64));
-            value = value.wrapping_add(delta);
-            *row = value;
-        }
+        let page = rows_of(first, delta, &codes, n);
         let page = page.get(..n).ok_or_else(|| invalid("Timestamp extent or bounds mismatch"))?;
         if page.iter().max() != Some(&max) || (order == 1 && !page.is_sorted()) {
             return Err(invalid("Timestamp page disagrees with directory"));

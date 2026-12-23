@@ -1,0 +1,110 @@
+{
+  "summary": "A page of a timestamp stream reads back as the rows that it was made of, jumps between the ends of i64 included; an integer of a decimal page reads back from its distance above the least one; and the stored width holds every code.",
+  "caller_sources": [
+    "rust/crates/format/src/dod.rs",
+    "rust/crates/format/src/alp.rs",
+    "rust/crates/format/src/series_pack.rs",
+    "rust/crates/format/src/series_pack/bit_lanes.rs",
+    "rust/crates/value/src/varint.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_codes::width_of": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::page_codes::code_rows": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::page_codes::rows_of": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::page_codes::above": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::page_codes::raised": "rust/crates/format/src/series_pack/page_codes.rs",
+    "proof::laws::a_page_has_one_reading": "verification/verus/page_codes/laws.rs",
+    "proof::laws::a_page_reads_back": "verification/verus/page_codes/laws.rs",
+    "proof::laws::a_frame_reads_back": "verification/verus/page_codes/laws.rs"
+  },
+  "controls": {
+    "a_width_is_one_short": {
+      "defect": "The highest bit of the largest code is not stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "let width = 64 - high.leading_zeros();",
+          "replace": "let width = 64 - high.leading_zeros();\n    let width = if width > 0 { width - 1 } else { 0 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "function": "width_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_largest_code_is_missed": {
+      "defect": "The width is that of the last code, so a larger one loses its high bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "if code > high { high = code; }",
+          "replace": "high = code;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "function": "code_rows",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_first_step_stays": {
+      "defect": "Each step is compared with the first one and not with the one before.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "        before = step;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "function": "code_rows",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_code_moves_the_row": {
+      "defect": "A code is added to the row and the step stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "step = step.wrapping_add(varint::unzigzag(codes[at - 2]));\n        let row = rows[at - 1].wrapping_add(step);",
+          "replace": "let row = rows[at - 1].wrapping_add(varint::unzigzag(codes[at - 2]));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "function": "rows_of",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_frame_wraps": {
+      "defect": "A distance that leads past the greatest value reads as a small one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "find": "if value > i64::MAX as i128 { return None; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/series_pack/page_codes.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
