@@ -338,26 +338,29 @@ pub(crate) fn derive_write(
         let mut rows: BTreeMap<Iid, Vec<Asserted<Image>>> = BTreeMap::new();
         let mut scheduled = BTreeSet::new();
         let mut labels = BTreeMap::new();
+        let mut occupied = Vec::new();
         let view = batch.view();
         for row in 0..batch.len() {
             let event = view.borrow_event(row)?;
             let header = event.header();
             if header.op == EventOp::Put {
-                delta.get_mut(&occupancy).expect("occupancy section was inserted")
-                    .push(columnar_occupancy(defined, &event, Some(at))?);
+                occupied.push(columnar_occupancy(defined, &event, Some(at))?);
             }
             if !derives_images { continue; }
-            if let std::collections::btree_map::Entry::Vacant(entry) = rows.entry(header.iid) {
-                let history = histories.history(table, header.iid)?;
-                if epoch_eligible {
-                    labels.extend(history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)));
+            let held = match rows.entry(header.iid) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    let history = histories.history(table, header.iid)?;
+                    if epoch_eligible {
+                        labels.extend(history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)));
+                    }
+                    let held = asserted(defined, table, generation, history, erasures)?;
+                    if track_expiry {
+                        scheduled.extend(expiry_deadlines(table, &held));
+                    }
+                    entry.insert(held)
                 }
-                let held = asserted(defined, table, generation, history, erasures)?;
-                if track_expiry {
-                    scheduled.extend(expiry_deadlines(table, &held));
-                }
-                entry.insert(held);
-            }
+            };
             let put = if header.op == EventOp::Put {
                 let image = columnar_image(defined, &event)?;
                 if epoch_eligible {
@@ -373,9 +376,9 @@ pub(crate) fn derive_write(
                 EventOp::Erase => (i64::MIN, i64::MAX),
                 _ => (header.valid_time.lower().0, header.valid_time.upper().0),
             };
-            rtdb_index::derive::derive_event(rows.get_mut(&header.iid).expect("row history was inserted"),
-                span, put, Some((at, time)), &indexes, &mut delta);
+            rtdb_index::derive::derive_event(held, span, put, Some((at, time)), &indexes, &mut delta);
         }
+        delta.entry(occupancy).or_default().extend(occupied);
         if track_expiry && let Some(changes) = automatic_expiries.as_deref_mut() {
             let remaining: BTreeSet<_> = rows.values().flat_map(|held| expiry_deadlines(table, held)).collect();
             changes.extend(scheduled.difference(&remaining).cloned().map(|deadline| (deadline, false)));
@@ -396,7 +399,8 @@ pub(crate) fn derive_write(
                     }
                     continue;
                 }
-                for (place, changes) in text_source_deltas(at, time, &delta[&target.key], &labels, snapshot, &target.key)? {
+                let entries = delta.get(&target.key).ok_or_else(crate::errors::invalid_record)?;
+                for (place, changes) in text_source_deltas(at, time, entries, &labels, snapshot, &target.key)? {
                     if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
                     // The same-cut changes of a place this decision erases at join its correction, at a shared place too.
                     if let TextPublication::Author { erases, .. } = &mut text_publication
@@ -638,7 +642,7 @@ fn live_event_refs(live: &rtdb_fold_persisted::live::LiveTable) -> impl Iterator
 /// The newest retained put of each registry row defines the typed table at this cut.
 pub fn registry_definitions<'a>(events: impl IntoIterator<Item = &'a StoredEvent>) -> Result<BTreeMap<TableName, Defined>> {
     registry_from_events(events.into_iter().map(Ok), |event| event.header(), |event| {
-        let StoredOperation::Put(stored) = &event.operation else { unreachable!("the registry opens only puts"); };
+        let StoredOperation::Put(stored) = &event.operation else { return Err(crate::errors::invalid_record()) };
         cells::decode_definition(stored)
     })
 }

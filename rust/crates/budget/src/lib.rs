@@ -1,6 +1,7 @@
 //! Memory admission, allocation scopes, funded credit and weight-budgeted caches.
 #![deny(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub mod allocation;
 pub mod arena;

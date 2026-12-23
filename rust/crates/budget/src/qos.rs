@@ -129,6 +129,20 @@ struct TenantRecord {
     throttled: u64,
 }
 
+impl TenantRecord {
+    fn new(qos: TenantQos) -> Self {
+        Self {
+            registration: Arc::new(Registration),
+            qos,
+            usage: ResourceDemand::default(),
+            deficit: 0.0,
+            queued: 0,
+            admitted: 0,
+            throttled: 0,
+        }
+    }
+}
+
 /// Pure, deterministic multi-resource DRF + Deficit Round-Robin QoS governor.
 #[derive(Clone, Debug)]
 pub struct QosGovernor {
@@ -167,17 +181,19 @@ impl QosGovernor {
             }
             None => {
                 self.total_weight = self.total_weight.saturating_add(u64::from(qos.weight));
-                self.tenants.insert(tenant, TenantRecord {
-                    registration: Arc::new(Registration),
-                    qos,
-                    usage: ResourceDemand::default(),
-                    deficit: 0.0,
-                    queued: 0,
-                    admitted: 0,
-                    throttled: 0,
-                });
+                self.tenants.insert(tenant, TenantRecord::new(qos));
             }
         }
+    }
+
+    /// The tenant's record, registered with the default QoS if it has none.
+    fn registered(&mut self, tenant: DatabaseId) -> &mut TenantRecord {
+        let total_weight = &mut self.total_weight;
+        self.tenants.entry(tenant).or_insert_with(|| {
+            let qos = TenantQos::default().normalized();
+            *total_weight = total_weight.saturating_add(u64::from(qos.weight));
+            TenantRecord::new(qos)
+        })
     }
 
     /// Cleanly deregisters `tenant` (e.g. on park/evict), releasing its tracked resources and removing it from DRR.
@@ -206,9 +222,9 @@ impl QosGovernor {
         w / sum
     }
 
-    /// Effective fair-share fraction for `entry`: `max(normalized_weight, min_share)` capped at `1.0`.
-    fn fair_fraction(&self, entry: &TenantRecord) -> f64 {
-        self.normalized_weight(entry.qos.weight).max(entry.qos.min_share).min(1.0)
+    /// Effective fair-share fraction under `qos`: `max(normalized_weight, min_share)` capped at `1.0`.
+    fn fair_fraction(&self, qos: TenantQos) -> f64 {
+        self.normalized_weight(qos.weight).max(qos.min_share).min(1.0)
     }
 
     /// Protected fraction for sibling `other` under contention:
@@ -217,9 +233,9 @@ impl QosGovernor {
     ///   so active siblings can elastically burst into idle headroom!
     fn protected_sibling_fraction(&self, other: &TenantRecord) -> f64 {
         if other.usage.is_zero() && other.queued == 0 {
-            other.qos.min_share.min(self.fair_fraction(other))
+            other.qos.min_share.min(self.fair_fraction(other.qos))
         } else {
-            self.fair_fraction(other)
+            self.fair_fraction(other.qos)
         }
     }
 
@@ -227,9 +243,7 @@ impl QosGovernor {
     /// Under contention, refuses over-share tenants with a typed `Anomaly` overload before starving
     /// any under-share tenant.
     pub fn admit(&mut self, tenant: DatabaseId, demand: ResourceDemand) -> Result<()> {
-        if !self.tenants.contains_key(&tenant) {
-            self.register(tenant, TenantQos::default());
-        }
+        let TenantRecord { qos, usage, .. } = *self.registered(tenant);
         if demand.is_zero() {
             return Ok(());
         }
@@ -254,9 +268,8 @@ impl QosGovernor {
             ));
         }
 
-        let entry = &self.tenants[&tenant];
-        let max_burst = entry.qos.max_burst;
-        let next_usage = entry.usage.saturating_add(demand);
+        let max_burst = qos.max_burst;
+        let next_usage = usage.saturating_add(demand);
         let next_dom = self.dominant_share(next_usage);
         if next_dom > max_burst + 1e-12 {
             self.record_throttle(tenant);
@@ -268,7 +281,7 @@ impl QosGovernor {
             ));
         }
 
-        let fair_frac = self.fair_fraction(entry);
+        let fair_frac = self.fair_fraction(qos);
         if let Some(overload) = self.check_fair_share_contention(tenant, demand, next_usage, fair_frac) {
             self.record_throttle(tenant);
             return Err(Anomaly::overloaded(
@@ -279,7 +292,7 @@ impl QosGovernor {
             ));
         }
 
-        let entry = self.tenants.get_mut(&tenant).expect("tenant registered");
+        let entry = self.registered(tenant);
         entry.usage = next_usage;
         entry.admitted = entry.admitted.saturating_add(1);
         self.total_usage = used.saturating_add(demand);
@@ -346,10 +359,7 @@ impl QosGovernor {
 
     /// Enqueues one unit of pending work for `tenant` in the DRF/DRR fair scheduler.
     pub fn enqueue(&mut self, tenant: DatabaseId) {
-        if !self.tenants.contains_key(&tenant) {
-            self.register(tenant, TenantQos::default());
-        }
-        let entry = self.tenants.get_mut(&tenant).expect("tenant registered");
+        let entry = self.registered(tenant);
         let newly_queued = entry.queued == 0;
         entry.queued = entry.queued.saturating_add(1);
         if newly_queued {
@@ -357,8 +367,7 @@ impl QosGovernor {
         }
     }
 
-    fn weighted_dominant_share(&self, tenant: DatabaseId) -> f64 {
-        let entry = &self.tenants[&tenant];
+    fn weighted_dominant_share(&self, entry: &TenantRecord) -> f64 {
         self.dominant_share(entry.usage) / self.normalized_weight(entry.qos.weight)
     }
 
@@ -369,26 +378,29 @@ impl QosGovernor {
             return None;
         }
         let cost = cost.max(0.01);
+        // A tenant leaves the ring when it is deregistered, so each queued tenant has a record.
         let minimum = self.drr_ring.iter()
-            .map(|&id| self.weighted_dominant_share(id))
+            .filter_map(|id| self.tenants.get(id))
+            .map(|entry| self.weighted_dominant_share(entry))
             .reduce(f64::min)?;
-        let eligible = |gov: &Self, id| gov.weighted_dominant_share(id) <= minimum + 1e-9;
+        let eligible = |gov: &Self, entry: &TenantRecord| gov.weighted_dominant_share(entry) <= minimum + 1e-9;
 
         // Advance all tied tenants by the same number of whole rounds.
         // Spend outstanding credit first, even when a sibling has a higher share.
-        let (index, rounds) = self.drr_ring.iter().copied().enumerate()
-            .filter(|&(_, id)| eligible(self, id))
-            .map(|(index, id)| {
-                let entry = &self.tenants[&id];
+        let (index, rounds) = self.drr_ring.iter().enumerate()
+            .filter_map(|(index, id)| Some((index, self.tenants.get(id)?)))
+            .filter(|&(_, entry)| eligible(self, entry))
+            .map(|(index, entry)| {
                 let quantum = self.drr_quantum * f64::from(entry.qos.weight);
                 let missing = (cost - entry.deficit - 1e-12).max(0.0);
                 (index, (missing / quantum).ceil())
             })
             .min_by(|a, b| a.1.total_cmp(&b.1))?;
         if rounds > 0.0 {
-            for &id in &self.drr_ring {
-                if eligible(self, id) {
-                    let entry = self.tenants.get_mut(&id).expect("queued tenant registered");
+            for id in &self.drr_ring {
+                if self.tenants.get(id).is_some_and(|entry| eligible(self, entry))
+                    && let Some(entry) = self.tenants.get_mut(id)
+                {
                     let quantum = self.drr_quantum * f64::from(entry.qos.weight);
                     entry.deficit = (entry.deficit + rounds * quantum).min(f64::MAX);
                 }
@@ -396,7 +408,7 @@ impl QosGovernor {
         }
 
         let tenant = self.drr_ring.remove(index)?;
-        let entry = self.tenants.get_mut(&tenant).expect("queued tenant registered");
+        let entry = self.tenants.get_mut(&tenant)?;
         entry.queued -= 1;
         if entry.queued == 0 {
             entry.deficit = 0.0;
@@ -469,7 +481,7 @@ impl SharedQosGovernor {
     pub fn admit_lease(self: &Arc<Self>, tenant: DatabaseId, demand: ResourceDemand) -> Result<QosLease> {
         let mut governor = self.inner.lock().unwrap_or_else(|p| p.into_inner());
         governor.admit(tenant, demand)?;
-        let registration = Arc::clone(&governor.tenants[&tenant].registration);
+        let registration = Arc::clone(&governor.registered(tenant).registration);
         Ok(QosLease { governor: Arc::clone(self), registration, tenant, demand })
     }
 

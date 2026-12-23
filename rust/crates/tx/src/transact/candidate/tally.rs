@@ -116,7 +116,7 @@ impl Candidate<'_> {
             if history.is_empty() { continue; }
             let mut segments = Vec::new();
             for (from, to, version) in visible_segments(&history, span) {
-                let cells = version.cells.as_ref().expect("a visible segment is a put");
+                let Some(cells) = &version.cells else { return Err(crate::errors::invalid_record()) };
                 let (_, size) = rtdb_fold_persisted::census::measure(table, Some(definition), cells.clone())?;
                 segments.push((Interval::new(from, to)?, size.index_bytes));
             }

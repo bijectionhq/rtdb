@@ -123,7 +123,10 @@ impl IntentDigest {
         if let Some(rows) = documents.submitted_rows() { return self.rows(verb, table, valid_from, valid_to, rows); }
         self.put(&(verb, table, valid_from, valid_to, documents.row_count()))?;
         // One row is read at a time, so the digest holds no more than one decoded document.
-        (0..documents.row_count()).try_for_each(|row| self.put(&documents.document_at(row, memory)?.rows()[0]))
+        (0..documents.row_count()).try_for_each(|row| match documents.document_at(row, memory)?.rows() {
+            [document] => self.put(document),
+            _ => Err(Anomaly::from_code(crate::errors::WRITE_INTENT_DIGEST, "One Arrow row reads back as one document")),
+        })
     }
 }
 
@@ -147,7 +150,7 @@ impl ReturnedRows {
     }
 
     pub fn push(&mut self, batch: FundedBatch) -> Result<()> {
-        let reservation = Arc::get_mut(&mut self.reservation).expect("the response owns its reservation");
+        let reservation = Arc::get_mut(&mut self.reservation).ok_or_else(crate::overflow)?;
         reservation.grow_to(reservation.bytes().saturating_add(2 * size_of::<FundedBatch>()))?;
         self.batches.push(batch);
         Ok(())

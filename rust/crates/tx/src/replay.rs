@@ -48,17 +48,22 @@ use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_r
 mod anchor;
 mod batch;
 mod birth;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod chain;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod checkpoint;
+#[allow(clippy::indexing_slicing, clippy::expect_used, reason = "Verus proves that nothing here panics.")]
 mod charges;
 mod control_order;
 mod cut;
 mod decided;
 mod evidence;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod frame_index;
 mod quiet;
 mod roots;
 mod rows_below;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod staged;
 mod standing;
 mod visit;
@@ -467,7 +472,7 @@ impl CheckedEntry {
             if !matches!(entry.record, Record::Beacon) {
                 return Err(invalid("A trust-only batch requires the database's ordered log"));
             }
-            if cell.is_some_and(|cell| edit.rows()[0].cell() != cell) {
+            if cell.is_some_and(|cell| edit.rows().first().is_none_or(|row| row.cell() != cell)) {
                 return Err(invalid("A trust-only batch names another cell"));
             }
         }
@@ -1733,6 +1738,8 @@ impl Committed {
             return Ok(false);
         }
         let catalog = self.transactions.head().catalog();
+        let already_applied = || matches!(catalog.step(version, event),
+            Err(CatalogRefusal(BoundedCatalogDecision::Table(rtdb_catalog::Decision::AlreadyApplied))));
         Ok(match event {
             CatalogEvent::Removed(names) => !catalog.names_any_life(names)
                 .map_err(|refusal| Anomaly::from_code(crate::errors::REPLAY_REMOVED, format!("The catalog refused a removal: {:?}", refusal.0)))?,
@@ -1743,21 +1750,21 @@ impl Committed {
                 tables.iter().all(|dropped| registry.table_of(dropped.oid).and_then(|table| registry.metadata(table))
                     .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= at)))
             }
-            CatalogEvent::Publish(record) if record.cold_replacement().is_some() => {
-                let cold = record.cold_replacement().expect("checked above");
-                catalog.retired_at(record, version) && self.transactions.head().cold_archive(&cold.table)
-                    .is_some_and(|archive| archive.manifests.contains(&cold.summary))
+            CatalogEvent::Publish(record) => {
+                if let Some(cold) = record.cold_replacement() {
+                    catalog.retired_at(record, version) && self.transactions.head().cold_archive(&cold.table)
+                        .is_some_and(|archive| archive.manifests.contains(&cold.summary))
+                } else if let Some(successor) = record.cold_successor() {
+                    // The root's archive holds the successor in place of the manifest it replaced.
+                    self.transactions.head().holds_cold_successor(successor)
+                } else if record.publication().outputs.is_empty() && !record.publication().inputs.is_empty() {
+                    // A rewrite that kept no row names no output to know it by, so its inputs say when they were retired.
+                    catalog.retired_at(record, version)
+                } else {
+                    already_applied()
+                }
             }
-            // The root's archive holds the successor in place of the manifest it replaced.
-            CatalogEvent::Publish(record) if record.cold_successor().is_some() => {
-                self.transactions.head().holds_cold_successor(record.cold_successor().expect("checked above"))
-            }
-            // A rewrite that kept no row names no output to know it by, so its inputs say when they were retired.
-            CatalogEvent::Publish(record) if record.publication().outputs.is_empty() && !record.publication().inputs.is_empty() => {
-                catalog.retired_at(record, version)
-            }
-            _ => matches!(catalog.step(version, event),
-                Err(CatalogRefusal(BoundedCatalogDecision::Table(rtdb_catalog::Decision::AlreadyApplied)))),
+            _ => already_applied(),
         })
     }
 

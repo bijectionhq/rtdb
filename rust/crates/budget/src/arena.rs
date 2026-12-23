@@ -151,18 +151,16 @@ impl FundedArena {
         }
         let requested = layout.size().checked_add(layout.align()).ok_or_else(arena_overflow)?;
         let desired_cap = state.next_chunk_bytes.max(requested);
-        let chunk = match Chunk::new(desired_cap, layout.align(), self.alloc.clone()) {
+        let mut chunk = match Chunk::new(desired_cap, layout.align(), self.alloc.clone()) {
             Ok(chunk) => chunk,
             Err(_) if desired_cap > requested => Chunk::new(requested, layout.align(), self.alloc.clone())?,
             Err(error) => return Err(error),
         };
         let cap = chunk.layout.size();
+        let ptr = chunk.try_alloc(layout).ok_or_else(arena_overflow)?;
         try_push(&mut state.chunks, chunk)?;
         state.chunk_bytes = state.chunk_bytes.saturating_add(cap);
         state.next_chunk_bytes = state.next_chunk_bytes.saturating_mul(2).min(64 * 1024);
-        let ptr = state.chunks.last_mut().expect("chunk was just pushed")
-            .try_alloc(layout)
-            .ok_or_else(arena_overflow)?;
         state.allocated_bytes = state.allocated_bytes.saturating_add(layout.size());
         Ok(ptr)
     }

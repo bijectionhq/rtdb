@@ -1812,7 +1812,7 @@ class HistoryShellTests(ShellCase):
              "if !rtdb_fold_persisted::catalog::drops_only_dead(head.catalog(), &head.meta, &publication, self.compaction_horizon()) {",
              "if false {"),
             ("fold-subfolds", "a folded rewrite without outputs is known by its retired inputs",
-             "                catalog.retired_at(record, version)\n            }", "                false\n            }"),
+             "                    catalog.retired_at(record, version)\n                } else {", "                    false\n                } else {"),
             ("fold-subfolds", "a rewrite leaves out the rows a drop hides only below what the head and the horizon give",
              "is_some_and(|dead| below <= dead)", "is_some()"),
             ("fold-subfolds", "a job leaves out the rows of a dropped table only below what the head hides at the planning horizon",

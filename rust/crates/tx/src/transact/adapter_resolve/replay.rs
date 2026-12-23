@@ -506,7 +506,7 @@ fn check_condition_adds(
 fn check_sweep(entries: &[adapter::ExpiryEntry], writes: &[adapter::Write]) -> Result<()> {
     let mut pending = writes.iter().peekable();
     for group in entries.chunk_by(|a, b| a.table == b.table && a.key == b.key) {
-        let first = &group[0];
+        let [first, ..] = group else { continue };
         let delete = pending.next_if(|write| matches!(write,
             adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }
                 if table == &first.table && key == &first.key && units.is_empty())).is_some();

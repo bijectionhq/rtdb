@@ -29,7 +29,7 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "replay installs an untimed trust-only batch at its own position": "if let Some\\(EntryBatch::Trust\\(edit\\)\\) = &batch \\{\\s*if !matches!\\(entry\\.record, Record::Beacon\\) \\{\\s*return Err\\(invalid\\([^;]+;\\s*\\}\\s*if cell\\.is_some_and\\(\\|cell\\| edit\\.rows\\(\\)\\[0\\]\\.cell\\(\\) != cell\\) \\{\\s*return Err\\(invalid\\([^;]+;\\s*\\}\\s*\\}[\\s\\S]*?Some\\(EntryBatch::Trust\\(edit\\)\\) => \\{\\s*if !self\\.rooted\\(frame_version\\) \\{\\s*self\\.transactions\\.fold_control\\(\\|head\\| head\\.with_trust_revocations\\(&edit, frame_version\\)\\)\\?;"
+        "replay installs an untimed trust-only batch at its own position": "if let Some\\(EntryBatch::Trust\\(edit\\)\\) = &batch \\{\\s*if !matches!\\(entry\\.record, Record::Beacon\\) \\{\\s*return Err\\(invalid\\([^;]+;\\s*\\}\\s*if cell\\.is_some_and\\(\\|cell\\| edit\\.rows\\(\\)\\.first\\(\\)\\.is_none_or\\(\\|row\\| row\\.cell\\(\\) != cell\\)\\) \\{\\s*return Err\\(invalid\\([^;]+;\\s*\\}\\s*\\}[\\s\\S]*?Some\\(EntryBatch::Trust\\(edit\\)\\) => \\{\\s*if !self\\.rooted\\(frame_version\\) \\{\\s*self\\.transactions\\.fold_control\\(\\|head\\| head\\.with_trust_revocations\\(&edit, frame_version\\)\\)\\?;"
       }
     },
     {

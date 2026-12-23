@@ -27,7 +27,9 @@ impl PublicationId {
     }
 }
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod address;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod gathered;
 pub use address::{PartCell, PartKey, directory_end, parse_entry};
 

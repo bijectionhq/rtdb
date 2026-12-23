@@ -59,6 +59,7 @@ pub enum RouterMaintenance {
 /// The generation and projection whose exact cohort the owner will hold at activation.
 pub struct CalibrationTarget {
     router: CommittedRouter,
+    activated_at: rtdb_value::coord::Version,
     source: CalibrationSource,
     column: String,
 }
@@ -111,7 +112,7 @@ fn sql_vectors<'a>(head: &HeadState) -> Result<Vec<VectorProjection<'a>>> {
 
 impl CalibrationTarget {
     pub fn activation(&self) -> rtdb_value::coord::Version {
-        self.router.activation().expect("only active generations can be calibrated")
+        self.activated_at
     }
 
     /// The scope of the generation it calibrates.
@@ -251,7 +252,7 @@ pub async fn plan_router_maintenance_for(
             SampleImage::Sql => CalibrationSource::Sql(sql),
         };
         return Ok(Some(RouterMaintenance::Calibrate(CalibrationTarget {
-            router: router.clone(), source, column: projection.column.clone(),
+            router: router.clone(), activated_at, source, column: projection.column.clone(),
         })));
     }
     if let Some(change) = activation(head, &projections, &routers, owns).await? {
@@ -324,14 +325,11 @@ pub async fn plan_router_maintenance_for(
             if needs_model {
                 population.add(first, SAMPLE_LIMIT, &mut sample_memory)?;
             }
-            while entries
-                .peek()
-                .is_some_and(|entry| matches!(entry, Ok((place, _)) if place == &scope.place))
-            {
+            while let Some(entry) = entries.next_if(|entry| matches!(entry, Ok((place, _)) if place == &scope.place)) {
                 if cancelled() {
                     return Ok(None);
                 }
-                let (_, version) = entries.next().expect("peeked place")?;
+                let (_, version) = entry?;
                 if needs_model {
                     population.add(version, SAMPLE_LIMIT, &mut sample_memory)?;
                 }

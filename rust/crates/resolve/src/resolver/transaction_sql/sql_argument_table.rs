@@ -142,7 +142,7 @@ impl TransactionSql<'_, '_> {
                 element: element.clone(),
             },
         )?);
-        let plan = bind_argument_table(input, &source, &element)?;
+        let Some(plan) = bind_argument_table(input, &source, &element)? else { return Ok(ArgumentTable::Unsupported); };
         let plan = Arc::new(
             plan.project(
                 input
@@ -252,7 +252,8 @@ fn row_local_max_column(input: &Relation) -> Option<u32> {
     })
 }
 
-fn bind_argument_table(input: &Relation, source: &Arc<Relation>, element: &Field) -> Result<Arc<Relation>> {
+/// `input` over the argument table `source`, or `None` where `input` is no row-local plan.
+fn bind_argument_table(input: &Relation, source: &Arc<Relation>, element: &Field) -> Result<Option<Arc<Relation>>> {
     let bind = |mut expr: Expr| {
         expr.rewrite(&mut |expr| {
             if let Expr::Parameter { index, .. } = expr {
@@ -271,35 +272,41 @@ fn bind_argument_table(input: &Relation, source: &Arc<Relation>, element: &Field
         field: expr.field.clone(),
         expr: bind(expr.expr.clone()),
     };
-    Ok(Arc::new(match input.node() {
-        RelationNode::Values { rows } => Arc::clone(source).extend(
-            input
-                .schema()
-                .fields()
-                .iter()
-                .zip(&rows[0])
-                .map(|(field, expr)| NamedExpr {
-                    field: field.clone(),
-                    expr: bind(expr.clone()),
-                })
-                .collect(),
-        )?,
+    Ok(Some(Arc::new(match input.node() {
+        RelationNode::Values { rows } => {
+            let [row] = rows.as_slice() else { return Ok(None) };
+            Arc::clone(source).extend(
+                input
+                    .schema()
+                    .fields()
+                    .iter()
+                    .zip(row)
+                    .map(|(field, expr)| NamedExpr {
+                        field: field.clone(),
+                        expr: bind(expr.clone()),
+                    })
+                    .collect(),
+            )?
+        }
         RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
             let mut expressions = expressions.iter().map(named).collect::<Vec<_>>();
             expressions.push(NamedExpr {
                 field: element.clone(),
                 expr: element.expression(),
             });
-            bind_argument_table(input, source, element)?.project(expressions)?
+            let Some(bound) = bind_argument_table(input, source, element)? else { return Ok(None) };
+            bound.project(expressions)?
         }
         RelationNode::Extend { input, expressions } => {
-            bind_argument_table(input, source, element)?.extend(expressions.iter().map(named).collect())?
+            let Some(bound) = bind_argument_table(input, source, element)? else { return Ok(None) };
+            bound.extend(expressions.iter().map(named).collect())?
         }
         RelationNode::Filter { input, predicate } => {
-            bind_argument_table(input, source, element)?.filter(bind(predicate.clone()))?
+            let Some(bound) = bind_argument_table(input, source, element)? else { return Ok(None) };
+            bound.filter(bind(predicate.clone()))?
         }
-        _ => unreachable!("The argument table requires a row-local plan"),
-    }))
+        _ => return Ok(None),
+    })))
 }
 
 #[cfg(test)]

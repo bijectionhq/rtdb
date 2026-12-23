@@ -42,7 +42,7 @@ pub(in crate::transact) fn check(view: &View<'_>, decided: &Decided, time: Times
     }))?;
     let coverage: BTreeMap<_, _> = answers.into_iter().collect();
     for (preparation, targets) in &pending {
-        if targets.iter().any(|target| !preparation.allows_activation(coverage[&target.key].counts())) {
+        if targets.iter().any(|target| coverage.get(&target.key).is_none_or(|held| !preparation.allows_activation(held.counts()))) {
             return Err(Anomaly::from_code(crate::errors::SQL_INDEX_BUILDING, "The SQL index needs a live matching stage and complete owner coverage"));
         }
     }

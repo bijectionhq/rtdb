@@ -137,24 +137,26 @@ impl<'t, 'a> TransactionSql<'t, 'a> {
             Some(query) => execute_prepared(&input, query, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
             None => execute(input, context, arguments, syntax, self.reads.claim_reads.as_deref()).await?,
         };
-        if kind == RowKind::Patch {
-            return Box::pin(self.patch_sql_documents(&table.table, cursor)).await;
-        }
+        // A put has no tombstone.
+        let tombstone = match kind {
+            RowKind::Patch => return Box::pin(self.patch_sql_documents(&table.table, cursor)).await,
+            RowKind::Put { .. } => None,
+            RowKind::Delete => Some(Tombstone::Delete),
+            RowKind::Erase => Some(Tombstone::Erase),
+        };
         let memory = &self.reads.context.memory;
         let mut returned = returned;
         while let Some(batch) = cursor.next_batch().await? {
             let projected = split.as_ref().map(|(columns, _)| batch.project(columns)).transpose()?;
             let mutation = projected.as_ref().unwrap_or(&batch);
-            match kind {
-                RowKind::Put { .. } => {
+            match tombstone {
+                None => {
                     let rows = self.writes.row_iids(&table.table);
                     mutation_encoding::stage_put(&mut self.writes.buffer, &table.table, &rows, mutation, read_at, memory)?;
                 }
-                RowKind::Delete | RowKind::Erase => {
-                    let tombstone = if kind == RowKind::Delete { Tombstone::Delete } else { Tombstone::Erase };
+                Some(tombstone) => {
                     mutation_encoding::stage_tombstones(&mut self.writes.buffer, &table.table, mutation.as_record_batch(), tombstone, memory)?;
                 }
-                RowKind::Patch => unreachable!("patch is executed before staging a batch"),
             }
             if let Some((_, columns)) = &split
                 && let Some(returned) = returned.as_deref_mut()

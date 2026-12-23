@@ -172,8 +172,8 @@ pub(crate) fn adapter_refusal_of(refusal: proto::AdapterRefusal) -> Result<Refus
         },
         Kind::CapacityExceeded(capacity) => {
             let disclosure = match capacity.full {
-                Some(full) if capacity.contributing_mutation_indices.windows(2).all(|pair| pair[0] < pair[1])
-                    && capacity.contributing_condition_add_indices.windows(2).all(|pair| pair[0] < pair[1]) => Some(CapacityDisclosure {
+                Some(full) if capacity.contributing_mutation_indices.is_sorted_by(|left, right| left < right)
+                    && capacity.contributing_condition_add_indices.is_sorted_by(|left, right| left < right) => Some(CapacityDisclosure {
                         table: table_name_of(capacity.table)?,
                         index: required(capacity.index, "a refused bound's index")?,
                         scope: capacity.scope.into_iter().map(|value| typed::value_of(Some(value))).collect::<Result<_>>()?,

@@ -22,7 +22,8 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
     pub fn get_mut<Q: ?Sized + Eq + Hash>(&mut self, key: &Q) -> Option<&mut V>
     where K: Borrow<Q> {
         let (value, age, _) = self.entries.get_mut(key)?;
-        let key = self.order.remove(age).expect("a cached entry has a recency key");
+        // An entry always has its recency key. Without one, a miss is still a right answer.
+        let key = self.order.remove(age)?;
         self.next += 1;
         *age = self.next;
         self.order.insert(*age, key);
@@ -34,9 +35,9 @@ impl<K: Clone + Eq + Hash, V> Lru<K, V> {
         let weight = weight.max(1);
         if weight > self.capacity { return; }
         while self.used > self.capacity - weight {
-            let (_, oldest) = self.order.pop_first().expect("used capacity belongs to an entry");
-            let (_, _, weight) = self.entries.remove(&oldest).expect("the recency key has an entry");
-            self.used -= weight;
+            // Used capacity always belongs to an entry. Without one to evict, the value stays out of the cache.
+            let Some((_, oldest)) = self.order.pop_first() else { return; };
+            if let Some((_, _, weight)) = self.entries.remove(&oldest) { self.used -= weight; }
         }
         self.next += 1;
         self.order.insert(self.next, key.clone());

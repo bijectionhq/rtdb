@@ -133,7 +133,7 @@ fn indexed_guard_basis(
             std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
             std::collections::btree_map::Entry::Vacant(slot) => {
                 let mut visible = Vec::new();
-                for (id, events) in histories[&key] {
+                for (id, events) in histories.get(&key).copied().ok_or_else(invalid_record)? {
                     // A registry row on a cell another owner holds is that owner's to replay: never dropped, never counted twice.
                     if owns.is_some_and(|owns| !owns(&table, registry.place.as_slice(), Some(id.as_slice()))) { continue; }
                     let history = unmasked_generation(view, &table, generation, events);

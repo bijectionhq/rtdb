@@ -280,9 +280,11 @@ impl rtdb_typed::judge::StoredRows for BoundRows {
 fn settle_ended(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ended: &[(TableName, typed::Row)], at: Timestamp,
 ) -> Result<Vec<adapter::Write>> {
+    let ended = ended.iter().map(|(table, row)| Ok((definitions.get(table).ok_or_else(invalid_record)?, row)))
+        .collect::<Result<Vec<_>>>()?;
     let mut stored = BoundRows { rows: BTreeMap::new(), at };
     loop {
-        match rtdb_typed::judge::settle_erased(&stored, ended.iter().map(|(table, row)| (&definitions[table], row))) {
+        match rtdb_typed::judge::settle_erased(&stored, ended.iter().copied()) {
             Ok(writes) => return Ok(writes),
             Err(Refusal::BoundUnread { keys }) => super::predecessor::read_bound_rows(view, definitions, keys, &mut stored.rows)?,
             Err(_) => return Err(invalid_record()),

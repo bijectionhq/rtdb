@@ -261,7 +261,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 .filter(|key| predecessor.definitions.contains_key(&key.0) && !predecessor.rows.contains_key(key))
                 .collect();
             let read_erased = all_read(missing_erased.into_iter().map(|key| {
-                let def = &predecessor.definitions[&key.0];
+                let def = predecessor.definitions.get(&key.0).ok_or_else(invalid_record)?;
                 let rows = entity_rows(view, def, &key.1)?;
                 Ok((key, rows))
             }))?;
@@ -393,7 +393,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             .filter(|key| !self.rows.contains_key(key) && self.definitions.contains_key(&key.0))
             .collect();
         let loaded_rows = all_read(missing_ids.into_iter().map(|(table, id)| {
-            let def = &self.definitions[&table];
+            let def = self.definitions.get(&table).ok_or_else(invalid_record)?;
             let rows = entity_rows(view, def, &id)?;
             let expiry = if let Some(time) = assigned
                 && rtdb_typed::index_projection::expiry_fold_projections(def, time.0).next().is_some()
@@ -626,7 +626,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
             let samples = block.samples().map_err(|_| Refusal::EvidenceUnavailable)?;
             let start = samples.partition_point(|sample| sample.at_micros < first);
             let end = samples.partition_point(|sample| sample.at_micros <= last);
-            for (i, sample) in samples[..end].iter().enumerate().skip(start) {
+            for (i, sample) in samples.iter().enumerate().take(end).skip(start) {
                 if !block.retractions.is_retracted_at(i as u32, cut) && !admits(sample) {
                     return Err(Refusal::ProtectedRowUnreadable);
                 }

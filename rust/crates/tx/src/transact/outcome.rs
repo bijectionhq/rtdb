@@ -68,11 +68,11 @@ impl TransactionRecord {
         let dated_units = message.dated_units.into_iter()
             .map(|unit| dated_work::unit_from_message(unit, &receipt)).collect::<Result<_>>()?;
         // One encoding per set: strictly ascending, so every replica's receipt row and fold digest agree.
-        if !message.receipt_units.windows(2).all(|pair| pair[0] < pair[1]) {
+        if !message.receipt_units.is_sorted_by(|left, right| left < right) {
             return Err(invalid_record());
         }
         let receipt_units = message.receipt_units.into_iter().collect();
-        if !message.ended_labels.windows(2).all(|pair| pair[0] < pair[1]) {
+        if !message.ended_labels.is_sorted_by(|left, right| left < right) {
             return Err(invalid_record());
         }
         let ended_labels = message.ended_labels.into_iter().collect();
@@ -113,7 +113,7 @@ fn held_losses_message(ordinal: u32, losses: &HeldLosses) -> proto::HeldErasureL
 
 /// One encoding per map, as for the units: strictly ascending operations, each with its losses in their one form.
 fn held_losses_of(messages: Vec<proto::HeldErasureLosses>) -> Result<BTreeMap<u32, HeldLosses>> {
-    if !messages.windows(2).all(|pair| pair[0].ordinal < pair[1].ordinal) { return Err(invalid_record()); }
+    if !messages.is_sorted_by(|left, right| left.ordinal < right.ordinal) { return Err(invalid_record()); }
     messages.into_iter().map(|message| {
         let record = LossRecord {
             counted: message.counted, omitted: message.omitted,

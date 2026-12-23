@@ -38,6 +38,7 @@ use sha2::{Digest, Sha256};
 
 mod adapter_resolve;
 mod ended_labels;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod erasure_ids;
 pub use adapter_resolve::erasure::retained_hold_versions;
 pub mod answer_replay;
@@ -49,13 +50,18 @@ pub use rtdb_index_witness::footprint::Use;
 mod candidate;
 mod cut_step;
 mod fences;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod failed_guards;
 mod keyed_row;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod answer;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod answer_writer;
 mod opened;
 mod outcome;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod recorded;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod refusal_label;
 mod stated;
 pub(crate) mod decide;
@@ -411,7 +417,7 @@ impl ResolvedTransact {
             }
             _ => return None,
         };
-        if db_writer::application_event_table(&self.effects[0]).is_none() || db_writer::typed_data_table(table) {
+        if self.effects.first().is_none_or(|effect| db_writer::application_event_table(effect).is_none()) || db_writer::typed_data_table(table) {
             return None;
         }
         let guards_ok = request.guards.iter().all(|guard| {
@@ -431,29 +437,41 @@ impl ResolvedTransact {
         self.census_moment = census_moment;
     }
 
+    /// `None` where `valid_times` does not name a time for each effect: the record is then half rebound, and its caller
+    /// drops it and decides the request afresh.
+    #[must_use]
     fn rebind_order(
         &mut self, cut: Cut, now: Timestamp, census_moment: Timestamp,
         valid_times: Option<&[Interval]>,
-    ) {
+    ) -> Option<()> {
         self.bind_order(cut, now, census_moment);
         let basis_value = matches!(self.effects.first(), Some(Effect::Put { .. }))
             .then(|| Value::Binary(cut.basis.to_bytes().to_vec()));
-        for (index, effect) in self.effects.iter_mut().enumerate() {
+        let mut valid_times = valid_times.map(|times| times.iter());
+        for effect in &mut self.effects {
+            let updated = match &mut valid_times {
+                Some(times) => Some(*times.next()?),
+                None => None,
+            };
             match effect {
                 Effect::Put { valid, cells, .. } => {
-                    if let Some(updated) = valid_times { *valid = updated[index]; }
+                    if let Some(updated) = updated { *valid = updated; }
                     if let Some(value) = basis_value.as_ref() {
                         cells.insert(SystemColumn::WrittenBasis.name().into(), value.clone());
                     }
                 }
                 Effect::Delete { valid, .. } => {
-                    if let Some(updated) = valid_times { *valid = updated[index]; }
+                    if let Some(updated) = updated { *valid = updated; }
                 }
                 _ => {}
             }
         }
+        Some(())
     }
 
+    /// `None` where a `$changes` key holds no position at its offset: the record is then half rebound, and its caller
+    /// drops it and decides the request afresh.
+    #[must_use]
     #[allow(clippy::too_many_arguments)]
     fn rebind_adapter_order(
         &mut self,
@@ -464,7 +482,7 @@ impl ResolvedTransact {
         from_commit: Interval,
         changes_effect_offsets: &[(usize, usize)],
         index_effect_indices: &[usize],
-    ) {
+    ) -> Option<()> {
         let digest = rtdb_typed::submit::batch_digest(&encoded_frame);
         self.bind_order(cut, now, census_moment);
         if let Some(rtdb_typed::submit::Evidence::Applied { batch_digest, head, .. }) = &mut self.receipt.adapter {
@@ -491,10 +509,11 @@ impl ResolvedTransact {
             if let Some(Effect::Put { valid, cells, .. }) = self.effects.get_mut(index) {
                 *valid = from_commit;
                 if let Some(Value::Binary(bytes)) = cells.get_mut("_id") {
-                    bytes[pos_offset..pos_offset + 8].copy_from_slice(&new_pos_bytes);
+                    *bytes.get_mut(pos_offset..)?.first_chunk_mut::<8>()? = new_pos_bytes;
                 }
             }
         }
+        Some(())
     }
 
     /// The ordered admission uses the request key, writer clock and canonical fingerprint.

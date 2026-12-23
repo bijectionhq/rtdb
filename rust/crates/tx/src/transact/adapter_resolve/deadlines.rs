@@ -41,9 +41,10 @@ pub(super) fn held_deadlines(view: &View<'_>, table: &TableRef, key: Option<&[u8
     let snapshot = view.head.snapshot();
     for sought in seeks(view, &folded, deadline_ranges(snapshot.lineage_keys(), snapshot.placement(table), table, key))? {
         for (_, events) in sought {
-            let Some(StoredOperation::Put(cells)) = events.first().map(|event| &event.operation) else { continue };
+            let Some(event) = events.first() else { continue };
+            let StoredOperation::Put(cells) = &event.operation else { continue };
             let Some(rtdb_value::value::Value::Binary(bytes)) = cells.get(ROW_DEADLINE_VALUE_COLUMN) else { continue };
-            entries.push((SlotWrite::from(events[0].header()), decode_folded_row_deadline(bytes)?));
+            entries.push((SlotWrite::from(event.header()), decode_folded_row_deadline(bytes)?));
         }
     }
     let mut rows = all_read(live_folded_slots(entries).into_iter().map(|(row, slots)| Ok((row_key(view, &row)?, slots))))?;

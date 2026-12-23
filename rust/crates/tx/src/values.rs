@@ -232,7 +232,7 @@ impl ArgumentChunk {
 
     fn row(&self, index: usize, memory: &Arc<MemoryBudget>) -> Result<ArgumentRow<'_>> {
         match self {
-            Self::Rows { rows, .. } => Ok(ArgumentRow::borrowed(&rows[index])),
+            Self::Rows { rows, .. } => Ok(ArgumentRow::borrowed(rows.get(index).ok_or_else(crate::overflow)?)),
             Self::Arrow { batch, types, .. } => {
                 let batch = batch.as_record_batch();
                 let schema = batch.schema_ref();
@@ -297,7 +297,7 @@ impl ArrowArgumentTypes {
         let invalid_layout = || Anomaly::from_code(crate::errors::ARGUMENT_SCHEMA, "Arrow argument columns must match their schema");
         if schema.fields().len() != columns.len() { return Err(invalid_layout()); }
         Self::translate(schema, memory, |index, field, logical| {
-            let column = columns[index].as_ref();
+            let column = columns.get(index).ok_or_else(invalid_layout)?.as_ref();
             if field.data_type() != column.data_type() { return Err(invalid_layout()); }
             rtdb_columnar::validate_readable_column(field, column, logical, memory)
         })
@@ -436,7 +436,7 @@ impl SqlArguments {
         let types = self.types();
         self.chunks.iter().flat_map(move |(start, chunk)| (0..chunk.len()).map(move |row| {
             let (bound, source) = match chunk.as_ref() {
-                ArgumentChunk::Rows { rows, .. } => (BoundArgumentRow::Values { values: &rows[row], types: Some(types) }, None),
+                ArgumentChunk::Rows { rows, .. } => (BoundArgumentRow::Values { values: rows.get(row).ok_or_else(crate::overflow)?, types: Some(types) }, None),
                 ArgumentChunk::Arrow { batch, types: physical_types, .. } => {
                     let page = batch.as_record_batch();
                     for ((field, column), ty) in page.schema_ref().fields().iter().zip(page.columns()).zip(physical_types.iter()) {

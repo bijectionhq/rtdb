@@ -113,7 +113,8 @@ pub(crate) fn derive_write<'a>(
                     publish_sql_edit(meta, &target.key, place, visibility_column, edit.clone())?;
                 }
             }
-            let mut places = sql_source_deltas(at, time, &table_delta[&target.key], &labels, snapshot, &target.key)?;
+            let table_entries = table_delta.get(&target.key).ok_or_else(crate::errors::invalid_record)?;
+            let mut places = sql_source_deltas(at, time, table_entries, &labels, snapshot, &target.key)?;
             if class.is_home() { places.entry(HOME.to_vec()).or_default(); }
             let mut work = Vec::new();
             for (place, changes) in places {
@@ -145,11 +146,14 @@ pub(crate) fn derive_write<'a>(
             }
             let mut rebuilt = PlaceSourceDeltas::new();
             if work.iter().any(|(_, _, previous, due)| previous.is_none() || !due.is_empty()) {
-                if rows.is_none() { rows = Some(rows_after_write(table, snapshot, histories, &events)?); }
+                let corpus = match &rows {
+                    Some(corpus) => corpus,
+                    None => &*rows.insert(rows_after_write(table, snapshot, histories, &events)?),
+                };
                 let due_places = work.iter().filter(|(_, _, previous, due)| previous.is_none() || !due.is_empty())
                     .map(|(place, ..)| place.as_slice()).collect();
                 rebuilt = rebuild_partitions(
-                    target, class, rows.as_ref().expect("loaded the owner corpus").values(),
+                    target, class, corpus.values(),
                     snapshot, visibility.as_ref(), at, time, &due_places,
                 )?;
             }

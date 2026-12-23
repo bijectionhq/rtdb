@@ -120,7 +120,7 @@
         "rust/crates/tx/src/transact/decide/sql_indexes.rs"
       ],
       "require": {
-        "SQL activation checks complete coverage and a matching lease on populated generations": "let preparation = if staged \\{\\s*Preparation::MatchingLiveStage\\s*\\} else \\{\\s*Preparation::SqlDeclarationWithoutStage\\s*\\};[\\s\\S]*?view\\.reads\\.coverage\\(&key\\.table, key\\.identity, key\\.generation\\)\\?;\\s*Ok\\(\\(key, coverage\\)\\)[\\s\\S]*?!preparation\\.allows_activation\\(coverage\\[&target\\.key\\]\\.counts\\(\\)\\)",
+        "SQL activation checks complete coverage and a matching lease on populated generations": "let preparation = if staged \\{\\s*Preparation::MatchingLiveStage\\s*\\} else \\{\\s*Preparation::SqlDeclarationWithoutStage\\s*\\};[\\s\\S]*?view\\.reads\\.coverage\\(&key\\.table, key\\.identity, key\\.generation\\)\\?;\\s*Ok\\(\\(key, coverage\\)\\)[\\s\\S]*?coverage\\.get\\(&target\\.key\\)\\.is_none_or\\(\\|held\\| !preparation\\.allows_activation\\(held\\.counts\\(\\)\\)\\)",
         "SQL activation matches the exact staged definition at the deciding time": "stage\\.lease\\.valid_at\\(time\\.0\\) && stage\\.declaration\\.same_definition\\(declaration\\)"
       },
       "forbid": {

@@ -178,14 +178,7 @@ impl SplitSubmitFrame {
         let mut order_tail = crate::family::proto::SubmitFrame::default();
         fields.write_head(&mut order_head);
         fields.write_tail(&mut order_tail);
-        let mut out = Vec::with_capacity(
-            self.field1.len() + order_head.encoded_len() + self.middle.len() + order_tail.encoded_len(),
-        );
-        out.extend_from_slice(&self.field1);
-        order_head.encode(&mut out).expect("in-memory Vec encode never fails");
-        out.extend_from_slice(&self.middle);
-        order_tail.encode(&mut out).expect("in-memory Vec encode never fails");
-        out
+        [self.field1.as_slice(), &order_head.encode_to_vec(), &self.middle, &order_tail.encode_to_vec()].concat()
     }
 }
 
@@ -345,7 +338,7 @@ impl PreparedAppend {
         {
             return Ok(None);
         }
-        let Some(batch) = write.tables()[table].batch() else { return Ok(None) };
+        let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { return Ok(None) };
         if batch.is_empty() || batch.len() != tx.effects.len() { return Ok(None); }
         if !batch.put_types().is_empty() {
             let existing = head.snapshot().column_types_for(table, batch.put_types().keys().cloned());
@@ -635,7 +628,7 @@ impl PreparedAppend {
                             else { return Ok(None) };
                         let mut ver_bytes = Vec::with_capacity(rtdb_index::projection::VersionId::ENCODED);
                         entry.version.encode(&mut ver_bytes);
-                        if &entry.key[ver_start..ver_start + rtdb_index::projection::VersionId::ENCODED] != ver_bytes.as_slice() {
+                        if entry.key.get(ver_start..ver_start + rtdb_index::projection::VersionId::ENCODED) != Some(ver_bytes.as_slice()) {
                             return Ok(None);
                         }
                     }
@@ -977,7 +970,7 @@ impl RebindableAppend {
                 let PreparedAppend { judged, sections, looked_up, .. } = prepared;
                 let moved = judged.rebind(|mut record, write| {
                     let TransactionRecord::Tx(tx) = &mut record;
-                    tx.rebind_order(cut, now, census_moment, updated_valids);
+                    if tx.rebind_order(cut, now, census_moment, updated_valids).is_none() { return Ok(None); }
                     let receipt_encoded = StoredReceipt::new(tx, None).encode()?;
                     let is_put = match tx.effects.first() {
                         Some(Effect::Put { .. }) => true,
@@ -1163,10 +1156,12 @@ impl RebindableAppend {
         let moved = judged.rebind(|mut record, write| {
             let TransactionRecord::Tx(tx) = &mut record;
             // Update tx (receipt, adapter_frame, effects, admitted_at, census_moment) first so StoredReceipt encodes the new receipt.
-            tx.rebind_adapter_order(
+            if tx.rebind_adapter_order(
                 cut, now, census_moment, encoded_frame, from_commit,
                 &changes_effect_offsets, &index_effect_indices,
-            );
+            ).is_none() {
+                return Ok(None);
+            }
             let receipt_encoded = StoredReceipt::new(tx, None).encode()?;
             let Some(write) = Arc::unwrap_or_clone(write).rebind_adapter_order(
                 &data_tables,
@@ -1267,7 +1262,8 @@ impl RebindableAppend {
                         let MeasuredCensusKind::ChangesPut { mut key, pos_offset, counter_value, size } = row.kind else {
                             return Ok(None);
                         };
-                        key[pos_offset..pos_offset + 8].copy_from_slice(&new_pos_bytes);
+                        let Some(position) = key.get_mut(pos_offset..).and_then(|tail| tail.first_chunk_mut::<8>()) else { return Ok(None) };
+                        *position = new_pos_bytes;
                         let iid = table_iids.of(&EntityId::Binary(key.clone()));
                         if include_census {
                             let bucket = register.bucket(&table_meta.table, &key);

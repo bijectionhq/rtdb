@@ -81,11 +81,10 @@ impl Follower {
     /// On log regression or writer equivocation, latches the sticky fault.
     pub async fn catch_up_head(&mut self) -> Result<&Committed> {
         self.require_clear()?;
-        if self.db_log.seat().is_none() && self.committed.is_some() {
-            return Ok(self.committed.as_ref().expect("checked above"));
-        }
-        let previous = self.committed.take();
-        let result = Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous).await.map(|(state, _)| state);
+        let result = match self.committed.take() {
+            Some(committed) if self.db_log.seat().is_none() => Ok(committed),
+            previous => Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous).await.map(|(state, _)| state),
+        };
         self.finish_step(result)
     }
 
@@ -152,10 +151,7 @@ impl Follower {
 
     fn finish_step(&mut self, result: std::result::Result<Committed, ReplayError>) -> Result<&Committed> {
         match result {
-            Ok(committed) => {
-                self.committed = Some(committed);
-                Ok(self.committed.as_ref().expect("just installed"))
-            }
+            Ok(committed) => Ok(self.committed.insert(committed)),
             Err(ReplayError::Failed { error, resume }) => {
                 self.committed = resume.map(|boxed| *boxed);
                 if error.is(&rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::Equivocated)) {

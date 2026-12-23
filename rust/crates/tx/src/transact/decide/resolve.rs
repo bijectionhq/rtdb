@@ -22,7 +22,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     let request = tx.request.as_ref().ok_or_else(invalid_record)?;
     let mut resolved = tx.effects.iter().filter(|effect| matches!(effect, Effect::FamilyErase { .. }));
     let Some(Effect::FamilyErase { issuer, position, units, part, .. }) = resolved.next() else { return Err(invalid_record()); };
-    if resolved.next().is_some() || !units.windows(2).all(|pair| pair[0] < pair[1]) {
+    if resolved.next().is_some() || !units.is_sorted_by(|left, right| left < right) {
         return Err(invalid_record());
     }
     let resolution = FamilyResolution::new(tx.receipt.basis.database_id(), rtdb_fold_core::erasure::FamilyErase {

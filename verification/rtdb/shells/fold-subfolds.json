@@ -117,7 +117,7 @@
       ],
       "require": {
         "replay refuses a merge that dropped rows a read before the table's last drop can show": "if !rtdb_fold_persisted::catalog::drops_only_dead\\(head\\.catalog\\(\\), &head\\.meta, &publication, self\\.compaction_horizon\\(\\)\\) \\{\\s*return Err\\(",
-        "a folded rewrite without outputs is known by its retired inputs": "record\\.publication\\(\\)\\.outputs\\.is_empty\\(\\) && !record\\.publication\\(\\)\\.inputs\\.is_empty\\(\\) => \\{\\s*catalog\\.retired_at\\(record, version\\)",
+        "a folded rewrite without outputs is known by its retired inputs": "record\\.publication\\(\\)\\.outputs\\.is_empty\\(\\) && !record\\.publication\\(\\)\\.inputs\\.is_empty\\(\\) \\{\\s*(?://[^\\n]*\\s*)*catalog\\.retired_at\\(record, version\\)",
         "replay refuses a merge that dropped receipts above the retry floor its state folded": "sections::CatalogPublish>\\(\\)\\?\\.0;\\s*(?://[^\\n]*\\n\\s*)*if !rtdb_fold_persisted::catalog::reclaims_below\\(&publication, self\\.transactions\\.head\\(\\)\\.meta\\.effective_retry_floor\\(\\)\\) \\{\\s*return Err\\("
       }
     },

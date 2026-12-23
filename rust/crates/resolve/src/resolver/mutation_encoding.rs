@@ -91,7 +91,7 @@ fn stage_put_with_iids(
     while start < batch.num_rows() {
         let Some((document, _)) = mutation_document(documents.as_ref(), start) else {
             read_header(start)?;
-            return Err(Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Put mutation has no document"));
+            return Err(no_document());
         };
         let end = mutation_document_run(documents.as_ref(), start, document);
         let gathered_end = if end == start + 1 {
@@ -105,7 +105,7 @@ fn stage_put_with_iids(
         }
         for row in start..end {
             let header = read_header(row)?;
-            let (document, index) = mutation_document(documents.as_ref(), row).expect("A document run has a struct at every position");
+            let (document, index) = mutation_document(documents.as_ref(), row).ok_or_else(no_document)?;
             let content = document.slice(index, 1);
             let batch = rtdb_format::batch::funded_put_batch(Arc::new(content), &[header], memory)?;
             buffer.append_batch(table, batch)?;
@@ -216,6 +216,8 @@ fn assemble_mutation_put_batch(
     rtdb_format::batch::owned_put_batch(Arc::new(documents.array().clone()), &headers, None, memory).map(Some)
 }
 
+fn no_document() -> Anomaly { Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Put mutation has no document") }
+
 fn mutation_document(array: &dyn Array, row: usize) -> Option<(&arrow_array::StructArray, usize)> {
     if let Some(document) = array.as_struct_opt() {
         return document.is_valid(row).then_some((document, row));
@@ -251,10 +253,9 @@ impl rtdb_format::event::EncodedEvent for MutationPut<'_> {
         self.document.fields().iter().all(|field| fields.contains_key(field.name()))
     }
     fn put_cell(&self, name: &str, ty: &LogicalType) -> Result<std::borrow::Cow<'_, Value>> {
-        let Some(index) = self.document.fields().iter().position(|field| field.name() == name) else {
+        let Some((index, field)) = self.document.fields().find(name) else {
             return Ok(std::borrow::Cow::Owned(match ty { LogicalType::Nothing => Value::Undefined, _ => Value::Null }));
         };
-        let field = &self.document.fields()[index];
         let value = match rtdb_columnar::from_field(field)? {
             LogicalType::Nothing => Value::Undefined,
             stored => rtdb_columnar::read_value_as(&stored, field, self.document.column(index).as_ref(), self.row)?,
@@ -263,8 +264,8 @@ impl rtdb_format::event::EncodedEvent for MutationPut<'_> {
     }
     fn put_column(&self, name: &str) -> Option<rtdb_format::event::PutColumn<'_>> {
         use rtdb_format::event::PutColumn;
-        Some(match self.document.fields().iter().position(|field| field.name() == name) {
-            Some(index) => PutColumn::Stored(&self.document.fields()[index], self.document.column(index).as_ref(), self.row),
+        Some(match self.document.fields().find(name) {
+            Some((index, field)) => PutColumn::Stored(field, self.document.column(index).as_ref(), self.row),
             None => PutColumn::Absent,
         })
     }
@@ -279,7 +280,8 @@ fn mutation_layout_batch(
     }
 
     let bound = input.len().checked_mul(256).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
-    let mut scratch = memory.reserve(bound)?;
+    let _scratch = memory.reserve(bound)?;
+    let mut layout_charges = Vec::new();
     let mut puts = Vec::with_capacity(input.len());
     let mut layouts = std::collections::BTreeSet::new();
     let mut declared = StructFields::<LogicalType>::new();
@@ -288,11 +290,10 @@ fn mutation_layout_batch(
         let Some((document, row)) = mutation_document(input, position) else { return Ok(None); };
         let header = read_header(position)?;
         if layouts.insert(document.fields()) {
-            let lease = Arc::get_mut(&mut scratch).expect("The put selection owns its layouts");
-            let bytes = document.fields().iter().try_fold(lease.bytes(), |bytes, field| {
+            let bytes = document.fields().iter().try_fold(0usize, |bytes, field| {
                 bytes.checked_add(field.size().checked_mul(16).ok_or_else(overflow)?).ok_or_else(overflow)
             })?;
-            lease.grow_to(bytes)?;
+            layout_charges.push(memory.reserve(bytes)?);
             let fields = document.fields().iter().map(|field| {
                 Ok((field.name().clone(), rtdb_columnar::from_field(field)?))
             }).collect::<Result<StructFields<_>>>()?;
@@ -322,12 +323,11 @@ fn mutation_run_batch(
         let Ok(header) = read_header(row) else { return Ok(None); };
         headers.push(header);
     }
-    let locate = |row| mutation_document(input, row).expect("A document run has a struct at every position");
-    let (_, first) = locate(rows.start);
-    let same_source = rows.clone().all(|row| std::ptr::eq(locate(row).0, document));
+    let locate = |row| mutation_document(input, row).ok_or_else(no_document);
+    let (_, first) = locate(rows.start)?;
+    let same_source = rows.clone().all(|row| locate(row).is_ok_and(|(source, _)| std::ptr::eq(source, document)));
     if rows.clone().enumerate().all(|(position, row)| {
-        let (source, offset) = locate(row);
-        std::ptr::eq(source, document) && offset == first + position
+        locate(row).is_ok_and(|(source, offset)| std::ptr::eq(source, document) && offset == first + position)
     }) {
         return rtdb_format::batch::funded_put_batch(
             Arc::new(document.slice(first, rows.len())), &headers, memory,
@@ -336,11 +336,11 @@ fn mutation_run_batch(
     if same_source {
         let field = arrow_schema::Field::new("doc", document.data_type().clone(), false);
         let bound = rows.clone().try_fold(4096usize, |bytes, row| {
-            rtdb_columnar::estimate_event_copy_cell_bytes(&field, document, locate(row).1)?
+            rtdb_columnar::estimate_event_copy_cell_bytes(&field, document, locate(row)?.1)?
                 .checked_mul(4).and_then(|cell| bytes.checked_add(cell)).ok_or_else(overflow)
         })?;
         let _copy = memory.reserve(bound)?;
-        let picks = rows.map(|row| Some((0, locate(row).1))).collect::<Vec<_>>();
+        let picks = rows.map(|row| Ok(Some((0, locate(row)?.1)))).collect::<Result<Vec<_>>>()?;
         let content = rtdb_columnar::copy_event_cells(&[document], &picks)?;
         return rtdb_format::batch::owned_put_batch(content, &headers, None, memory).map(Some);
     }
@@ -348,13 +348,13 @@ fn mutation_run_batch(
     let credit = Credit::with_chunk(memory, 0);
     let mut selections = try_funded_vec_with_capacity(rows.len(), credit.allocator())?;
     for (position, row) in rows.enumerate() {
-        let (source, offset) = locate(row);
+        let (source, offset) = locate(row)?;
         selections.push((std::ptr::from_ref(source).addr(), position, source as &dyn Array, offset));
     }
     selections.sort_unstable_by_key(|&(address, position, _, _)| (address, position));
     let mut by_first_use = try_funded_vec_with_capacity(selections.len(), credit.allocator())?;
     for group in selections.chunk_by(|left, right| left.0 == right.0) {
-        let (_, first, source, _) = group[0];
+        let &[(_, first, source, _), ..] = group else { continue };
         // A single put of a larger retained array can compact its masked payload cells.
         if source.get_array_memory_size() > 4096 { return Ok(None); }
         by_first_use.push((first, source, group));
@@ -366,7 +366,7 @@ fn mutation_run_batch(
     for (index, (_, source, group)) in by_first_use.iter().enumerate() {
         try_push(&mut sources, *source)?;
         for &(_, row, _, offset) in *group {
-            picks[row] = (index, offset);
+            *picks.get_mut(row).ok_or_else(no_document)? = (index, offset);
         }
     }
     let content = match rtdb_columnar::kernel::interleave_from_arrays(&sources, &picks, memory) {
@@ -403,10 +403,9 @@ fn derive_put_iids(batch: &RecordBatch, iids: &RowIids, memory: &Arc<MemoryBudge
 
 fn put_iid(documents: &dyn Array, iids: &RowIids, row: usize) -> Result<Iid> {
     let (document, offset) = mutation_document(documents, row)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Put mutation has no document"))?;
+        .ok_or_else(no_document)?;
     let read = |name: &str| -> Result<Option<Value>> {
-        let Some(index) = document.fields().iter().position(|field| field.name() == name) else { return Ok(None) };
-        let field = &document.fields()[index];
+        let Some((index, field)) = document.fields().find(name) else { return Ok(None) };
         rtdb_columnar::read_value_as(&rtdb_columnar::from_field(field)?, field, document.column(index).as_ref(), offset).map(Some)
     };
     let id = read("_id")?.ok_or_else(|| Anomaly::invalid_entity_id("A put document has no _id"))?;

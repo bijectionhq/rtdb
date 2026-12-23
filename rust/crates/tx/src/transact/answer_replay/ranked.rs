@@ -96,7 +96,7 @@ impl<'a> RankedPageSource for SignedRanks<'a> {
             for (id, history) in rows.seek(&table, &lo, &hi)? {
                 for (event, row) in cells::visible_versions(def, id, history.iter().take(slices), admitted)? {
                     if !row.live_at(self.clock.0) { continue; }
-                    let StoredOperation::Put(stored) = &event.operation else { unreachable!("visible versions hold puts"); };
+                    let StoredOperation::Put(stored) = &event.operation else { return Err(crate::errors::invalid_record()) };
                     let position = cells::written_position(stored).or_else(|| event.position.and_then(|at| u64::try_from(at.transaction.0).ok()))
                         .ok_or_else(crate::errors::invalid_record)?;
                     budget.0.charge(row.charged_bytes() as u64)?;

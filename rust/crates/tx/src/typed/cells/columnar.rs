@@ -82,7 +82,7 @@ fn value(ty: &ColumnType, cell: ArrowCell<'_>) -> Result<Value> {
         ColumnType::Decimal { .. } => {
             let (params, bytes) = cell.decimal_coefficient()?.filter(|(params, _)| params.bit_width == 128)
                 .ok_or_else(mismatch)?;
-            decimal_value(ty, params.scale, i128::from_be_bytes(*bytes.last_chunk::<16>().expect("a 32-byte coefficient")))?
+            decimal_value(ty, params.scale, i128::from_be_bytes(*bytes.last_chunk::<16>().ok_or_else(mismatch)?))?
         }
         ColumnType::Utf8 => Value::Utf8(cell.utf8().ok_or_else(mismatch)?.to_owned()),
         ColumnType::Binary => Value::Binary(cell.binary().ok_or_else(mismatch)?.to_vec()),

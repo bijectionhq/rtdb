@@ -65,6 +65,7 @@ impl FamilyResolution {
     pub fn retry(&self) -> (TxKey, [u8; 32]) {
         let mut payload = [b"family-erase\0".as_slice(), &self.member, &self.erase.issuer, &self.erase.position.to_be_bytes()].concat();
         if self.part != 0 { payload.extend(self.part.to_be_bytes()); }
+        #[allow(clippy::expect_used, reason = "The payload is 53 or 61 bytes and starts with text. A perpetual key takes 16 to 63 bytes that are not all zero.")]
         let key = rtdb_value::retry_identity::RetryIdentity::perpetual(payload)
             .expect("family-erase key has at most 61 non-zero bytes");
         let mut digest = Sha256::new();

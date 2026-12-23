@@ -66,7 +66,7 @@ fn argument_vector(chunk: &ArgumentChunk, position: usize, target: &Field, ty: &
             let batch = batch.as_record_batch();
             let field = batch.schema_ref().field(position);
             let array = batch.column(position);
-            let source = &types[position];
+            let source = types.get(position).ok_or_else(crate::overflow)?;
             // A decoded row already has the writer's masked bytes, which are included in the source digest.
             if *source_layout == SourceArgumentLayout::CanonicalRow
                 && source == ty && field.data_type() == target.data_type() {
@@ -122,8 +122,9 @@ fn argument_vector(chunk: &ArgumentChunk, position: usize, target: &Field, ty: &
             Ok((output, Some(scratch)))
         }
         ArgumentChunk::Rows { rows, .. } => {
+            let cell = |row: usize| rows.get(row).and_then(|row| row.get(position)).ok_or_else(crate::overflow);
             let (output, scratch) = copy_evaluated_cells(ty, rows.len(), memory,
-                |row| rows[row][position].retained_bytes(), |row| Ok(rows[row][position].clone()))?;
+                |row| cell(row)?.retained_bytes(), |row| cell(row).cloned())?;
             Ok((output, Some(scratch)))
         }
     }
@@ -211,7 +212,7 @@ fn valid_argument_union_cell(field: &Field, array: &dyn Array, row: usize) -> bo
         DataType::Union(fields, UnionMode::Dense) => {
             let union = array.as_union();
             let tag = union.type_id(row);
-            let (_, field) = fields.iter().find(|(id, _)| *id == tag).expect("Arrow union tags identify a leg");
+            let Some((_, field)) = fields.iter().find(|(id, _)| *id == tag) else { return false };
             if field.data_type() == &DataType::Null { return field.is_nullable(); }
             let child = union.child(tag);
             let offset = union.value_offset(row);
@@ -222,8 +223,9 @@ fn valid_argument_union_cell(field: &Field, array: &dyn Array, row: usize) -> bo
             .all(|(field, child)| valid_argument_union_cell(field, child.as_ref(), row)),
         DataType::List(field) => {
             let list = array.as_list::<i32>();
-            let offsets = list.value_offsets();
-            (offsets[row]..offsets[row + 1]).all(|index| valid_argument_union_cell(field, list.values().as_ref(), index as usize))
+            list.value_offsets().get(row..).and_then(|offsets| offsets.first_chunk::<2>()).is_some_and(|&[from, to]| {
+                (from..to).all(|index| valid_argument_union_cell(field, list.values().as_ref(), index as usize))
+            })
         }
         DataType::FixedSizeList(field, size) => {
             let list = array.as_fixed_size_list();

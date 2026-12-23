@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 mod canonical;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod placed;
 mod recorded;
 pub use canonical::CanonicalRequest;
@@ -36,7 +37,7 @@ use crate::valid_time::{ValidTime, ValidTimeBound};
 /// `request`'s message: everything but what its canonical bytes leave out (its anchor, which precedes the message,
 /// and the fingerprint and memory a session attaches).
 pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
-    let require = if request.require.windows(2).all(|pair| pair[0] < pair[1]) {
+    let require = if request.require.is_sorted_by(|left, right| left < right) {
         request.require.clone()
     } else {
         request.require.iter().collect::<BTreeSet<_>>().into_iter().cloned().collect()

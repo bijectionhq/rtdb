@@ -9,6 +9,7 @@ use rtdb_value::unit_digest::UnitDigest;
 
 use rtdb_typed::judge::judge_step::ReceiptStep;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod body;
 mod query;
 mod retained;

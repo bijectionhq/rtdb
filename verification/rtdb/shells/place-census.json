@@ -21,7 +21,7 @@
         "rust/crates/tx/src/typed/derive.rs"
       ],
       "require": {
-        "every retained put contributes even when its table declares no indexes (R77)": "(?s)let occupancy = occupancy::key\\(table\\.clone\\(\\)\\);.*?let derives_images = !indexes\\.is_empty\\(\\) \\|\\| track_expiry;.*?if header\\.op == EventOp::Put \\{.*?delta\\.get_mut\\(&occupancy\\).*?\\.push\\(columnar_occupancy\\(defined, &event, Some\\(at\\)\\)\\?\\);\\s*}\\s*if !derives_images \\{ continue; \\}",
+        "every retained put contributes even when its table declares no indexes (R77)": "(?s)let occupancy = occupancy::key\\(table\\.clone\\(\\)\\);.*?let derives_images = !indexes\\.is_empty\\(\\) \\|\\| track_expiry;.*?if header\\.op == EventOp::Put \\{.*?occupied\\.push\\(columnar_occupancy\\(defined, &event, Some\\(at\\)\\)\\?\\);\\s*}\\s*if !derives_images \\{ continue; \\}.*?delta\\.entry\\(occupancy\\)\\.or_default\\(\\)\\.extend\\(occupied\\);",
         "a filtered fork derives occupancy from all retained birth versions (R77)": "(?s)pub fn derive_fork_rows.*?derive_fork_events\\(defined, generation, cut_time, live_event_refs\\(live\\)\\).*?let postings = events\\.iter\\(\\)\\.filter\\(\\|event\\| event\\.header\\(\\)\\.op == EventOp::Put\\)\\s*\\.map\\(\\|event\\| columnar_occupancy\\(defined, event, None\\)\\).*?sections\\.insert\\(occupancy::key\\(defined\\.def\\.table\\.table_ref\\(\\)\\), postings\\);"
       }
     },

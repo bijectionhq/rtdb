@@ -247,14 +247,14 @@ impl SubmitFrame {
                     .collect::<std::collections::BTreeSet<_>>();
                 if writes.is_empty() && adds.iter().any(|add| add.effective_delta != 0)
                     || !fit_denials.is_empty() && branch != rtdb_typed::submit::Branch::Alternative
-                    || adds.windows(2).any(|adds| adds[0].mutation_ordinal >= adds[1].mutation_ordinal)
-                    || erasures.windows(2).any(|ids| ids[0] >= ids[1])
+                    || !adds.is_sorted_by(|left, right| left.mutation_ordinal < right.mutation_ordinal)
+                    || !erasures.is_sorted_by(|left, right| left < right)
                     || !condition_adds.is_empty() && (branch != rtdb_typed::submit::Branch::Primary || writes.is_empty())
                     || condition_adds.iter().enumerate().any(|(index, add)| add.mutation_ordinal as usize != index)
-                    || row_deadlines.windows(2).any(|edits| edits[0].mutation_ordinal >= edits[1].mutation_ordinal)
+                    || !row_deadlines.is_sorted_by(|left, right| left.mutation_ordinal < right.mutation_ordinal)
                     || row_deadlines.iter().any(|edit| edit.armed.is_some_and(|armed| armed.event_id.is_nil()))
                     || !cancelled.is_empty() && writes.is_empty()
-                    || cancelled.windows(2).any(|ended| ended[0].mutation_ordinal > ended[1].mutation_ordinal)
+                    || !cancelled.is_sorted_by(|left, right| left.mutation_ordinal <= right.mutation_ordinal)
                     || addresses.len() != cancelled.len()
                     || cancelled.iter().any(|ended| ended.armed.event_id.is_nil()
                         || !rtdb_history::row_deadline::valid_time(ended.armed.at_micros))
@@ -287,7 +287,7 @@ impl SubmitFrame {
         let fences = frame.fences.map(|fences| fences.states.into_iter().map(crate::family::fences::state_of)
             .collect::<Result<Vec<_>>>()).transpose()?;
         if fences.as_ref().is_some_and(|states| !matches!(outcome, BatchOutcome::Writes { .. })
-            || states.windows(2).any(|pair| pair[0].fence >= pair[1].fence))
+            || !states.is_sorted_by(|left, right| left.fence < right.fence))
         {
             return Err(invalid_frame());
         }

@@ -1953,8 +1953,10 @@ class TransactionShellTests(ShellCase):
              "pub fn complete(self) -> bool { self.owners > 0 && self.missing == 0 }",
              ("pub fn complete(self) -> bool { self.missing == 0 }", "pub fn complete(self) -> bool { self.held > 0 }")),
             ("SQL activation checks complete coverage and a matching lease on populated generations",
-             "!preparation.allows_activation(coverage[&target.key].counts())",
-             ("!coverage[&target.key].complete()", "!staged && coverage[&target.key].held != 0")),
+             "coverage.get(&target.key).is_none_or(|held| !preparation.allows_activation(held.counts()))",
+             ("coverage.get(&target.key).is_none_or(|held| !held.complete())",
+              "coverage.get(&target.key).is_some_and(|held| !preparation.allows_activation(held.counts()))",
+              "coverage.get(&target.key).is_none_or(|held| !staged && held.held != 0)")),
             ("the shared activation rule checks coverage and the dialect's preparation requirement",
              "coverage.complete() && match self",
              ("match self",)),
@@ -3052,7 +3054,7 @@ class TransactionShellTests(ShellCase):
              "checked_add(&def, add, mutation)?;\n                let current = with_row_key(&add.place, &add.id, |key| overlay",
              "\n                let current = with_row_key(&add.place, &add.id, |key| overlay"),
             ("a decoded frame keeps ordered results",
-             "\n                    || adds.windows(2).any(|adds| adds[0].mutation_ordinal >= adds[1].mutation_ordinal)", ""),
+             "\n                    || !adds.is_sorted_by(|left, right| left.mutation_ordinal < right.mutation_ordinal)", ""),
             ("replay returns the committed frame's recorded results",
              "adds: adds.clone(), row_deadlines: row_deadlines.clone(),",
              "adds: Vec::new(), row_deadlines: row_deadlines.clone(),"),
@@ -3354,11 +3356,12 @@ class TransactionShellTests(ShellCase):
             self.check_rejected_replacements("text-statistics-epoch", law, original, mutants)
 
     def test_sql_activation_uses_guarded_coverage_and_preparation(self):
-        guarded = "!preparation.allows_activation(coverage[&target.key].counts())"
+        guarded = "coverage.get(&target.key).is_none_or(|held| !preparation.allows_activation(held.counts()))"
         self.check_rejected_replacements(
             "section-coverage", "SQL activation checks complete coverage and a matching lease on populated generations",
             guarded,
-            ("!staged && coverage[&target.key].held != 0", "!coverage[&target.key].complete()"),
+            ("coverage.get(&target.key).is_none_or(|held| !staged && held.held != 0)",
+             "coverage.get(&target.key).is_none_or(|held| !held.complete())"),
         )
         self.check_forbidden_replacements(
             "section-coverage", "covered placed SQL declarations activate through the same decision as home (wave 46 I5/I9)",

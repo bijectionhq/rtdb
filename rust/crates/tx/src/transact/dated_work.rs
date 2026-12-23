@@ -69,7 +69,7 @@ impl ResolvedTransact {
         if matches!(self.receipt.outcome, Outcome::Refused { .. })
             || self.receipt.basis.position() == 0 || self.receipt.basis.database_id() == [0; 16]
             || first.founder().0 == [0; 16] || self.receipt.system_time == Timestamp::MIN
-            || !admissions.windows(2).all(|pair| pair[0].unit() < pair[1].unit())
+            || !admissions.is_sorted_by(|left, right| left.unit() < right.unit())
         {
             return Err(invalid_record());
         }

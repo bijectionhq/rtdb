@@ -1723,7 +1723,7 @@ fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
                     owner, expires_at_micros, seed: stage.seed,
                 })
             }).collect::<Result<Vec<_>>>()?;
-            if staged.iter().enumerate().any(|(at, stage)| staged[..at].iter().any(|earlier| earlier.index.name == stage.index.name)) {
+            if staged.iter().map(|stage| &stage.index.name).collect::<BTreeSet<_>>().len() != staged.len() {
                 return Err(invalid("A tx outcome record stages one index twice"));
             }
             let mut bounds = BTreeMap::new();
@@ -1894,7 +1894,7 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
         },
         Kind::EndExpiries(ended) => {
             // The instants travel ascending and distinct, at least one.
-            if ended.expiries.is_empty() || ended.expiries.windows(2).any(|pair| pair[0] >= pair[1]) {
+            if ended.expiries.is_empty() || !ended.expiries.is_sorted_by(|left, right| left < right) {
                 return Err(invalid("A write's ended expiries are ascending, distinct and present"));
             }
             Write::EndExpiries {

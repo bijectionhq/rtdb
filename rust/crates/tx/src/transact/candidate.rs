@@ -28,15 +28,16 @@ struct LocalVersion {
 }
 
 impl LocalVersion {
-    fn materialize(&self, candidate: &Candidate<'_>) -> Version {
-        let cells = self.put.map(|ordinal| {
-            let Effect::Put { cells, .. } = &candidate.effects[ordinal] else { unreachable!("a local put names its effect"); };
-            cells.clone()
-        });
-        Version {
+    /// A local put that names no put effect fails the decision: read as a delete, it would hide a row.
+    fn materialize(&self, candidate: &Candidate<'_>) -> Result<Version> {
+        let cells = self.put.map(|ordinal| match candidate.effects.get(ordinal) {
+            Some(Effect::Put { cells, .. }) => Ok(cells.clone()),
+            _ => Err(crate::errors::invalid_record()),
+        }).transpose()?;
+        Ok(Version {
             system_from: candidate.cut.system_time, position: Some(candidate.cut.basis.position()),
             valid: self.valid, cells,
-        }
+        })
     }
 }
 
@@ -91,7 +92,8 @@ impl Rows for Candidate<'_> {
         let own = self.own.get(table).and_then(|rows| rows.get(id));
         let prior = if own.is_some_and(|own| own.erased) { Vec::new() } else { self.view.reads.history(table, id)? };
         let history = match own {
-            Some(own) => own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior).collect(),
+            Some(own) => own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior.into_iter().map(Ok))
+                .collect::<Result<Vec<_>>>()?,
             None => prior,
         };
         Ok(current_generation(&self.meta, table, history))
@@ -105,7 +107,7 @@ impl Rows for Candidate<'_> {
         if let Some(version) = own.into_iter().flat_map(|own| own.versions.iter().rev())
             .find(|version| version.valid.contains(at) && (version.put.is_none() || self.cut.basis.position() >= generation))
         {
-            return Ok(version.put.map(|_| version.materialize(self)));
+            return version.put.map(|_| version.materialize(self)).transpose();
         }
         Ok(Version::visible_event(prior, generation, at))
     }
@@ -114,7 +116,9 @@ impl Rows for Candidate<'_> {
         let mut entities: BTreeMap<EntityId, Vec<Version>> = self.view.reads.table(table)?.into_iter().collect();
         for (id, own) in self.own.get(table).into_iter().flatten() {
             let prior = entities.remove(id).filter(|_| !own.erased).unwrap_or_default();
-            entities.insert(id.clone(), own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior).collect());
+            let history = own.versions.iter().rev().map(|version| version.materialize(self)).chain(prior.into_iter().map(Ok))
+                .collect::<Result<Vec<_>>>()?;
+            entities.insert(id.clone(), history);
         }
         Ok(entities.into_iter()
             .map(|(id, history)| (id, current_generation(&self.meta, table, history)))
@@ -1040,8 +1044,10 @@ fn visible_segments(history: &[Version], within: Interval) -> impl Iterator<Item
         while let Some((from, starts, index)) = edges.next() {
             if starts { active.insert(index); } else { active.remove(&index); }
             let &(to, _, _) = edges.peek()?;
-            if from < to && let Some(&first) = active.first() && history[first].cells.is_some() {
-                return Some((from, to, &history[first]));
+            if from < to && let Some(&first) = active.first()
+                && let Some(version) = history.get(first) && version.cells.is_some()
+            {
+                return Some((from, to, version));
             }
         }
         None

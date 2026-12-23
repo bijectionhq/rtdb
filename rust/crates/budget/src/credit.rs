@@ -29,6 +29,7 @@ impl<T> FrozenVec<T> {
 #[allow(unsafe_code)]
 pub fn freeze_funded_vec<T>(values: FundedVec<T>) -> FrozenVec<T> {
     let bytes = values.capacity() * std::mem::size_of::<T>();
+    #[allow(clippy::expect_used, reason = "The vector holds its allocator's credit, so that credit is shared and has charged these bytes. A frozen vector without its charge would hide memory from the budget.")]
     let reservation = values.allocator().credit().clone().into_or_split_reservation(bytes)
         .expect("A funded vector's allocation is charged to its allocator");
     let (ptr, len, capacity, allocator) = values.into_raw_parts_with_alloc();

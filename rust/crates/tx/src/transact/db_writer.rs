@@ -587,9 +587,9 @@ impl ReceiptKeys {
     pub(crate) fn bind(keys: &DeclaredReactionKeys, mut definitions: BTreeMap<TableName, Defined>) -> Result<Self> {
         let bound = keys.bind(|table| definitions.get(table).map(|defined| &defined.def))?;
         Ok(Self(bound.into_iter().map(|(table, keys)| {
-            let definition = definitions.remove(&table).expect("a bound column has its definition");
-            (table.table_ref(), ReceiptKeyDefinition { definition, keys })
-        }).collect()))
+            let definition = definitions.remove(&table).ok_or_else(crate::errors::invalid_record)?;
+            Ok((table.table_ref(), ReceiptKeyDefinition { definition, keys }))
+        }).collect::<Result<_>>()?))
     }
 }
 
