@@ -870,6 +870,97 @@ async fn a_fork_whose_evidence_is_gone_records_the_mask_and_tells_an_operator_on
     }
 }
 
+/// Builds and applies the compactions that the root of `writer` offers, until it offers none, and answers how many applied.
+async fn compact_until_done(cell: &Cell, database: Uuid, writer: &mut WriterCore) -> usize {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    let mut applied = 0;
+    for _ in 0..8 {
+        let requests = cell.jobs.compaction_requests(database, writer.flush_read().job_root().unwrap()).await.unwrap();
+        if requests.is_empty() { return applied; }
+        for request in requests {
+            let Some(built) = cell.jobs.build(&request, &cancellation).await.unwrap() else { continue };
+            let decision = writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
+            applied += usize::from(decision == Some(rtdb_catalog::Decision::Applied));
+        }
+    }
+    panic!("the root offers compactions without end");
+}
+
+/// index.allium `KeptTotalsOfAFork`. A compaction of a capped fork rewrites the inherited file and takes the images of the erased
+/// rows out. Behind the record of the mask it changes no total. Ahead of it the counts are lost, and an operator is told once.
+/// (Unrun.)
+#[tokio::test(start_paused = true)]
+async fn a_compaction_of_a_fork_loses_the_counts_of_erased_rows_only_ahead_of_the_mask_record() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    for (ahead_of_the_mask, totals, incidents) in [(false, [1, 1, 2], 0), (true, [0; 3], 1)] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut parent = cell.writer(DATABASE, 1).await;
+        let epoch = parent.writes().adapter_writer().await.unwrap().epoch;
+        cell.at(1_000);
+        let definition = kept_total_rows(&cell, &mut parent, epoch).await;
+        let cut = parent.head().cut().basis.position();
+        cell.at(1_500);
+        let later = submission(&cell, &parent, 2, vec![], vec![expiring_put(b"another", b"later", 90_000)]);
+        submit(&mut parent, epoch, later).await;
+        let (mut child, _) = forked_writer(&cell, &mut parent, CHILD, ForkFrom::Position(cut)).await;
+        end_idle_hold(&child).await;
+        cell.at(2_000);
+        let erase = submission(&cell, &parent, 42, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut parent, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+
+        child.erasure_work().hold_family_closure().await.unwrap();
+        if !ahead_of_the_mask { assert!(child.apply_lineage_masks().await.unwrap()); }
+        child.forks().retained_root(None).await.unwrap();
+        assert!(compact_until_done(&cell, CHILD, &mut child).await > 0, "ahead of the mask: {ahead_of_the_mask}");
+        assert_eq!(child.apply_lineage_masks().await.unwrap(), ahead_of_the_mask);
+        assert_eq!(kept_totals(&child.head(), &definition), totals, "ahead of the mask: {ahead_of_the_mask}");
+        assert_eq!(kept_totals(&cell.reader(CHILD).await.head(), &definition), totals, "ahead of the mask: {ahead_of_the_mask}");
+        assert_eq!(cell.incidents.count(crate::incidents::KEPT_COUNT_LOST_TOTAL), incidents, "ahead of the mask: {ahead_of_the_mask}");
+    }
+}
+
+/// index.allium `KeptTotalsOfAFork`. The root erases, and the middle database has not recorded the mask when its own fork is cut.
+/// A fork of the head inherits the census and settles the rows. One of an earlier cut begins with a census that leaves them
+/// out, so its totals stay below those of the middle database. (Unrun.)
+#[tokio::test(start_paused = true)]
+async fn a_capped_fork_of_a_database_that_has_not_settled_its_ancestors_erase_counts_too_low() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    for (capped, totals) in [(false, [1, 1, 2]), (true, [0; 3])] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut root = cell.writer(DATABASE, 1).await;
+        let root_epoch = root.writes().adapter_writer().await.unwrap().epoch;
+        cell.at(1_000);
+        let definition = kept_total_rows(&cell, &mut root, root_epoch).await;
+        let (mut middle, epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+        cell.at(1_500);
+        let own = submission(&cell, &middle, 2, vec![], vec![expiring_put(b"another", b"own", 90_000)]);
+        submit(&mut middle, epoch, own).await;
+        let cut = middle.head().cut().basis.position();
+        cell.at(1_600);
+        let later = submission(&cell, &middle, 3, vec![], vec![expiring_put(b"another", b"later", 90_000)]);
+        submit(&mut middle, epoch, later).await;
+        end_idle_hold(&middle).await;
+        cell.at(2_000);
+        let erase = submission(&cell, &root, 42, vec![], vec![erase_unit(UNIT)]);
+        assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+
+        fork_database(&cell, &mut middle, OTHER, if capped { ForkFrom::Position(cut) } else { ForkFrom::Head }).await;
+        assert_eq!(kept_totals(&middle.head(), &definition), [0; 3], "the middle database has not settled the erase");
+        let mut fork = cell.writer(OTHER, 1).await;
+        fork.writes().adapter_writer().await.unwrap();
+        while fork.apply_lineage_masks().await.unwrap() {}
+        assert_eq!(kept_totals(&fork.head(), &definition), totals, "capped: {capped}");
+        assert!(middle.apply_lineage_masks().await.unwrap());
+        assert_eq!(kept_totals(&middle.head(), &definition), [1, 1, 2], "capped: {capped}");
+    }
+}
+
 #[tokio::test]
 async fn row_expiry_deadlines_follow_the_exact_keeper_append() {
     use rtdb_row_deadlines::RowDeadlineIndex;
