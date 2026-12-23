@@ -461,6 +461,10 @@ Put a `CASE` around a call whose argument can be outside, and look for NaN and i
 * `LTRIM`, `RTRIM` and `BTRIM` with one argument strip spaces alone, as `TRIM` does, and stripped tabs and line ends too.
 Name the characters to keep the old answer for them, as in `BTRIM(v, E' \t\r\n')`.
 Look for keys and texts that a statement cleaned with one of these.
+* `ROUND` of a `DOUBLE` or a `REAL` without a number of digits takes a half to the even number: `ROUND(2.5)` is `2`, and was `3`. `ROUND(3.5)` stays `4`.
+A number with a point is a `DOUBLE`. For a half away from zero write `ROUND(v, 0)`, or cast to a `DECIMAL`; both answer as before.
+`ROUND('Infinity'::DOUBLE, NULL)` is null, and was infinity. The number of digits is now computed for an infinity too, so an error in it is told.
+Compute again: a column that a statement filled from a `ROUND` with one argument over a `DOUBLE`.
 * `OVERLAY` refuses a start below one with `rtdb.lang/negative-substring-length`, and took it as one.
 A negative length repeats characters: `OVERLAY('abcdef' PLACING 'X' FROM 4 FOR -2)` is `abcXbcdef`, and was `abcXdef`.
 * `EXTRACT(TIMEZONE_HOUR ...)` and `EXTRACT(TIMEZONE_MINUTE ...)` of a date or a local timestamp are refused with the code of an unknown field, and were `0`.

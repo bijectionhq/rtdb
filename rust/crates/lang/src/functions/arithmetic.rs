@@ -513,6 +513,17 @@ fn round_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalCo
     float_math_column(args, len, ty, ctx, f64::round, eval_round)
 }
 
+fn sql_round_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<ChargedColumn> {
+    if let [value, scale] = args
+        && let (Some(value), Some(scale)) = (NumericInput::new(*value), SignedInput::new(*scale))
+    {
+        return primitive_column::<Float64Type>(len, ctx, |row| {
+            Ok(value.get(row).zip(scale.get(row)).map(|(value, scale)| round_places(value, i128::from(scale))))
+        });
+    }
+    float_math_column(args, len, ty, ctx, f64::round_ties_even, eval_sql_round)
+}
+
 fn unary_f64(args: &[Value], op: fn(f64) -> f64) -> Result<Value> {
     let [a] = args else {
         return Err(type_mismatch("Math function expects 1 argument"));
@@ -555,6 +566,27 @@ fn round_scaled(value: f64, scale: i128) -> f64 {
             .and_then(|whole| format!("{whole}e-{scale}").parse::<f64>().ok())
             .map_or(value, |rounded| rounded.copysign(value)),
         _ => value,
+    }
+}
+
+/// `value` rounded to `scale` places, a half away from zero. A NaN and an infinity stay as they are.
+fn round_places(value: f64, scale: i128) -> f64 {
+    if value.is_finite() { round_scaled(value, scale) } else { value }
+}
+
+/// `ROUND` of SQL: a whole number takes a half to the even one, and a null scale gives null for every value.
+fn eval_sql_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    match args {
+        [_] => unary_f64(args, f64::round_ties_even),
+        [value, scale] => {
+            if is_null(value) || is_null(scale) {
+                return Ok(Value::Null);
+            }
+            let value = number(value).ok_or_else(|| type_mismatch("ROUND requires numeric operand"))?;
+            let scale = integer(scale).ok_or_else(|| type_mismatch("ROUND scale must be integer"))?;
+            Ok(Value::F64(round_places(value, scale)))
+        }
+        _ => Err(type_mismatch("ROUND expects 1 or 2 arguments")),
     }
 }
 
@@ -787,6 +819,18 @@ fn arithmetic_def(id: ScalarId, overloads: Vec<ComputeOverload>) -> FunctionDef 
     FunctionDef { id, names: Nameable::SyntaxOnly, body: Body::Compute(overloads) }
 }
 
+fn round_def(id: ScalarId, names: Nameable, kernel: Kernel) -> FunctionDef {
+    let overload = |params| ComputeOverload { params, result: f64_rule(), kernel, volatility: Volatility::Immutable };
+    FunctionDef {
+        id,
+        names,
+        body: Body::Compute(vec![
+            overload(Params::fixed([TypePattern::Numeric])),
+            overload(Params::fixed([TypePattern::Numeric, TypePattern::Int])),
+        ]),
+    }
+}
+
 pub fn defs() -> Vec<FunctionDef> {
     vec![
         {
@@ -898,24 +942,8 @@ pub fn defs() -> Vec<FunctionDef> {
         },
         unary_math_def(ScalarId::Ceil, Nameable::with_aliases("ceil", &["ceiling"]), Kernel::column(ceil_column, eval_ceil)),
         unary_math_def(ScalarId::Floor, Nameable::named("floor"), Kernel::column(floor_column, eval_floor)),
-        FunctionDef {
-            id: ScalarId::Round,
-            names: Nameable::named("round"),
-            body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Numeric]),
-                    result: f64_rule(),
-                    kernel: Kernel::column(round_column, eval_round),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Numeric, TypePattern::Int]),
-                    result: f64_rule(),
-                    kernel: Kernel::column(round_column, eval_round),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
-        },
+        round_def(ScalarId::Round, Nameable::named("round"), Kernel::column(round_column, eval_round)),
+        round_def(ScalarId::SqlRound, Nameable::SyntaxOnly, Kernel::column(sql_round_column, eval_sql_round)),
         FunctionDef {
             id: ScalarId::Power,
             names: Nameable::with_aliases("power", &["pow"]),

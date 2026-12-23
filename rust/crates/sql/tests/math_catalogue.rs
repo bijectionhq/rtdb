@@ -56,6 +56,14 @@ async fn sql_registered_math_calls_reach_the_numeric_core() {
     ] {
         assert_eq!(query(&format!("SELECT ROUND(CAST('{value:e}' AS DOUBLE PRECISION),{scale})")).await.unwrap(), [vec![V::F64(rounded)]], "{value:e} at {scale}");
     }
+    for (value, whole) in [("2.5", 2.0), ("3.5", 4.0), ("-2.5", -2.0), ("0.5", 0.0), ("2.6", 3.0), ("Infinity", f64::INFINITY)] {
+        assert_eq!(query(&format!("SELECT ROUND('{value}'::DOUBLE)")).await.unwrap(), [vec![V::F64(whole)]], "{value}");
+    }
+    assert_eq!(query("SELECT ROUND(v) AS whole, ROUND(v, 0) AS zero, ROUND(v, n) AS places FROM (VALUES (2.5, 0), (4.5, NULL), ('Infinity'::DOUBLE, NULL), ('Infinity'::DOUBLE, -400)) AS t(v, n)").await.unwrap(), [
+        vec![V::F64(2.0), V::F64(3.0), V::F64(3.0)], vec![V::F64(4.0), V::F64(5.0), V::Null],
+        vec![V::F64(f64::INFINITY), V::F64(f64::INFINITY), V::Null], vec![V::F64(f64::INFINITY); 3],
+    ]);
+    assert_eq!(query("SELECT ROUND('Infinity'::DOUBLE, NULL), ROUND('2.5'::DECIMAL(3, 1)) = 3").await.unwrap(), [vec![V::Null, V::Bool(true)]]);
     assert_eq!(query("SELECT MOD(1,0)").await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
     // The remainder keeps the dividend's sign: SQL's MOD, the remainder of the quotient truncated toward zero.
     assert_eq!(query("SELECT MOD(-5.5,3.0) AS negative, MOD(5.5,-3.0) AS positive").await.unwrap(),

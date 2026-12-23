@@ -201,8 +201,8 @@ These statements answer, and the answer is another one than in PostgreSQL.
 | `ARRAY_LENGTH` and `ARRAY_UPPER` of an empty array | 0 | NULL
 | `ARRAY_LOWER` of an empty array | 1 | NULL
 | `TRIM_ARRAY` with a negative count | a longer array, whose added elements are NULL | refused
-| `ROUND` of a `DOUBLE` that ends in a half | away from zero: 2.5 gives 3 | to the even digit: 2.5 gives 2
-| `ROUND('Infinity'::DOUBLE, NULL)` | infinity | NULL
+| `ROUND(2.5)`. A number with a point is a `DOUBLE`, and a `DOUBLE` goes to the even number | 2 | 3, because the number is a `NUMERIC`
+| `ROUND` of a `DOUBLE` to a number of digits | a half goes away from zero, as for a `DECIMAL` | refused
 | A cast to `TIMESTAMP(n)` or `TIME(n)` | cuts the digits after `n` off | rounds to `n` digits
 | `+`, `-`, `*` and `/` on finite floating values, with a result outside the range | an infinity | refused
 | A finite floating value as text | without an exponent: `100000000000000000000` | `1e+20`

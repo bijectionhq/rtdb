@@ -1403,6 +1403,7 @@ fn sql_rule(id: B) -> B {
         B::Tan => B::SqlTan,
         B::Asin => B::SqlAsin,
         B::Acos => B::SqlAcos,
+        B::Round => B::SqlRound,
         B::Replace => B::SqlReplace,
         B::DateBin => B::SqlDateBin,
         B::Format => B::SqlFormat,

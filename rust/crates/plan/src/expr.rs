@@ -92,7 +92,7 @@ impl Expr {
         let arg_types: Vec<LogicalType> = args.iter().map(Self::data_type).collect();
         match catalog.select_scalar(id, &arg_types)? {
             Selected::Compute { dispatch, result_type } => {
-                if id == ScalarId::Round && result_type != LogicalType::Null
+                if matches!(id, ScalarId::Round | ScalarId::SqlRound) && result_type != LogicalType::Null
                     && let Some(source) = arg_types.first()
                     && let Some(target) = Self::decimal_round_target(&args, source)?
                 {
