@@ -1,0 +1,104 @@
+{
+  "summary": "Which row changes the frame of a typed record may hold: a change to a row that a client may write needs an operation that names it, the judge's own changes stay in the ledgers of the bounds and in the unit bindings, a page of the writer only removes, and each change that admission clears replays.",
+  "caller_sources": [
+    "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::licence::licensed": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+    "proof::laws::an_admitted_put_replays": "verification/verus/write_licence/laws.rs",
+    "proof::laws::an_admitted_removal_replays": "verification/verus/write_licence/laws.rs",
+    "proof::laws::a_client_s_row_changes_only_by_name": "verification/verus/write_licence/laws.rs",
+    "proof::laws::the_judge_s_own_change_stays_in_its_own_tables": "verification/verus/write_licence/laws.rs",
+    "proof::laws::a_page_only_removes": "verification/verus/write_licence/laws.rs"
+  },
+  "controls": {
+    "an_unnamed_put_replays": {
+      "defect": "A put that no operation names is accepted at every table.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Change::Put => named || bounds || bindings,",
+          "replace": "Change::Put => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_erase_replays": {
+      "defect": "An erase or a drop that no operation asks for is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "Change::Erase | Change::Drop | Change::RemoveInterval => named,",
+          "replace": "Change::Erase | Change::Drop | Change::RemoveInterval => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unnamed_removal_replays": {
+      "defect": "A removal without a unit is accepted at every table.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "named || (bounds && bare),",
+          "replace": "named || bare,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_puts_a_row": {
+      "defect": "A page of the expiry sweep may put a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "By::Sweep => match change { Change::RemoveAlways |",
+          "replace": "By::Sweep => match change { Change::Put | Change::RemoveAlways |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reclamation_removes_any_row": {
+      "defect": "A page that reclaims bounds removes rows of other tables.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "find": "By::Reclaim => bounds && bare",
+          "replace": "By::Reclaim => bare"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/licence.rs",
+          "function": "licensed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

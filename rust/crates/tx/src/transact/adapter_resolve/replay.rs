@@ -4,8 +4,47 @@ use rtdb_value::{coord::HOME_OWNER, id::{Iid, PlacementClass}};
 use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_value::retry_identity::same_slot;
 use super::*;
+use super::licence::{By, Change, licensed};
 
 use crate::transact::erasure_ids as erasures;
+
+fn owner_of(table: &TableName) -> rtdb_typed::client_write::gate::Owner {
+    rtdb_typed::client_write::owner(&table.schema, &table.name)
+}
+
+/// What the operations of an applied arm ask for.
+struct Asked<'a> {
+    ops: &'a [adapter::Mutation],
+    rows: BTreeSet<(TableName, Vec<u8>)>,
+    dropped: BTreeSet<&'a TableName>,
+    holds: bool,
+}
+
+impl<'a> Asked<'a> {
+    fn by(ops: &'a [adapter::Mutation], adds: &[adapter::BoundedAdd]) -> Self {
+        Self {
+            ops, rows: adapter::row_addresses(ops, adds),
+            dropped: ops.iter().filter_map(|op| match op { adapter::Mutation::DropTable { table, .. } => Some(table), _ => None }).collect(),
+            holds: ops.iter().any(|op| matches!(op, adapter::Mutation::Erase(erase) if erase.hold.is_some())),
+        }
+    }
+
+    fn drops(&self, table: &TableName) -> bool { self.dropped.contains(table) }
+
+    /// Whether an operation names the row, drops its table, or erases under a hold that keeps copies.
+    fn puts(&self, table: &TableName, key: Vec<u8>) -> bool {
+        self.drops(table) || (self.holds && table.is_legal_hold()) || self.rows.contains(&(table.clone(), key))
+    }
+
+    fn deletes(&self, table: &TableName, key: &[u8], units: &BTreeSet<Vec<u8>>) -> bool {
+        self.ops.iter().any(|op| matches!(op, adapter::Mutation::Delete { table: target, place, id, units: carried }
+            if target == table && rtdb_value::place::row_key(place, id) == key && carried == units))
+    }
+
+    fn erases(&self, permit: &[u8; 32], units: &BTreeSet<Vec<u8>>) -> bool {
+        self.ops.iter().any(|op| matches!(op, adapter::Mutation::Erase(erase) if erase.permit == *permit && units.is_subset(&erase.units)))
+    }
+}
 
 /// The checks a follower makes of an adapter record against the submit frame it carries, with no prior rows: the
 /// frame decodes and binds the request, the receipt is the frame's, and a whole record repeats every lowered storage definition and row effect in order.
@@ -149,43 +188,42 @@ pub(in crate::transact) fn check_record(
                     }
                 }
             }
+            let by = if page.is_some() { By::Sweep } else if reclaimed.is_some() { By::Reclaim } else { By::Batch };
+            let asked = Asked::by(ops, adapter.condition_adds());
             for write in writes {
-                let allowed = match (page, write) {
-                    (_, adapter::Write::FoldExpired { table, events, .. }) => {
+                let allowed = match write {
+                    adapter::Write::FoldExpired { table, events, .. } => {
                         !events.is_empty() && events.iter().all(|event| {
                             let row = (table, event.key.clone());
                             let version = VersionAt { system_from: Timestamp(event.version.system_from), version: event.version.version, ordinal: event.version.ordinal };
                             event.deadline <= receipt.system_time.0 && (ended_rows.contains(&row) || erased_versions.contains(&(row, version)))
                         })
                     }
-                    (Some(_), adapter::Write::Delete { .. } | adapter::Write::EndExpiries { .. }) => true,
-                    (None, adapter::Write::EndExpiries { .. }) | (Some(_), _) => false,
-                    // `check_bound_reclaim` found each of them on the page. No operation names a row of the ledger.
-                    (None, adapter::Write::Delete { .. }) if reclaimed.is_some() => true,
-                    (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::All, units }) => {
-                        // The deciding view chooses the all-time span for a non-temporal table.
-                        // Attachment adoption was already checked by check_binding_writes.
-                        (*table == rtdb_typed::erase::binding::attachment_table() && units.is_empty())
-                            || (!rtdb_typed::erase::binding::is_system_table(table)
-                                && ops.iter().any(|op| matches!(op, adapter::Mutation::Delete { table: target, place, id, units: carried }
-                                    if target == table && rtdb_value::place::row_key(place, id) == *key && carried == units)))
+                    adapter::Write::Define { .. } | adapter::Write::SetGlobal { .. } | adapter::Write::InstantSeries(_) => matches!(by, By::Batch),
+                    adapter::Write::Put { table, row } =>
+                        licensed(by, owner_of(table), Change::Put, asked.puts(table, row.key()), row.units.is_empty()),
+                    adapter::Write::Drop(table) => licensed(by, owner_of(table), Change::Drop, asked.drops(table), true),
+                    adapter::Write::Erase { table, permit, units, .. } =>
+                        licensed(by, owner_of(table), Change::Erase, asked.erases(permit, units), units.is_empty()),
+                    adapter::Write::EndExpiries { table, .. } => licensed(by, owner_of(table), Change::EndExpiries, false, true),
+                    adapter::Write::Delete { table, key, valid, units } => {
+                        let (change, named) = match valid {
+                            // The deciding view chooses the all-time span for a table without valid time, and the span from the
+                            // commit for one with it. `check_binding_writes` matches each ended attachment with its adoption.
+                            adapter::DeleteValidTime::All if rtdb_typed::erase::binding::is_system_table(table) =>
+                                (Change::RemoveAlways, *table == rtdb_typed::erase::binding::attachment_table()),
+                            adapter::DeleteValidTime::All => (Change::RemoveAlways, asked.deletes(table, key, units)),
+                            adapter::DeleteValidTime::FromCommit => (Change::RemoveFromCommit, asked.deletes(table, key, units)),
+                            adapter::DeleteValidTime::Interval(valid) => (Change::RemoveInterval, ops.iter().any(|op| match op {
+                                adapter::Mutation::Retract { table: target, place, id, from, to, units: carried } => target == table && carried == units
+                                    && rtdb_value::place::row_key(place, id) == *key
+                                    && adapter::Instant::retract_interval(*from, *to, receipt.system_time)
+                                        .is_some_and(|requested| requested.intersection(*valid) == Some(*valid)),
+                                _ => false,
+                            })),
+                        };
+                        licensed(by, owner_of(table), change, named, units.is_empty())
                     }
-                    (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::Interval(valid), units }) => {
-                        ops.iter().any(|op| match op {
-                            adapter::Mutation::Retract { table: target, place, id, from, to, units: carried } => target == table && carried == units
-                                && rtdb_value::place::row_key(place, id) == *key
-                                && adapter::Instant::retract_interval(*from, *to, receipt.system_time)
-                                    .is_some_and(|requested| requested.intersection(*valid) == Some(*valid)),
-                            _ => false,
-                        })
-                    }
-                    // The deciding view chooses the span from the commit for a valid-time table. A bound block's end is the
-                    // judge's own and carries no unit.
-                    (None, adapter::Write::Delete { table, key, valid: adapter::DeleteValidTime::FromCommit, units }) => {
-                        units.is_empty() || ops.iter().any(|op| matches!(op, adapter::Mutation::Delete { table: target, place, id, units: carried }
-                            if target == table && rtdb_value::place::row_key(place, id) == *key && carried == units))
-                    }
-                    (None, _) => true,
                 };
                 if !allowed { return Err(invalid_record()); }
             }
@@ -624,6 +662,40 @@ mod tests {
         assert!(check_condition_adds(&condition, &results, &writes, Timestamp(12)).is_err());
         assert!(check_condition_adds(&[], &[], &[], Timestamp(11)).is_ok());
         assert!(check_condition_adds(&[], &results, &writes, Timestamp(11)).is_err());
+    }
+
+    #[test]
+    fn a_change_that_no_operation_names_is_refused() {
+        let table = TableName::new("app", "stock").unwrap();
+        let other = TableName::new("app", "orders").unwrap();
+        let held = TableName::new("sys", "held").unwrap();
+        let key = |id: &[u8]| rtdb_value::place::row_key(b"place", id);
+        let none = BTreeSet::new();
+        let erase = |hold| Mutation::Erase(adapter::EraseUnits {
+            units: [b"unit".to_vec()].into(), permit: [7; 32], hold, requested_at: None,
+        });
+        let ops = [
+            Mutation::Delete { table: table.clone(), place: b"place".to_vec(), id: b"one".to_vec(), units: BTreeSet::new() },
+            Mutation::DropTable { table: other.clone(), permit: [7; 32] },
+            erase(None),
+        ];
+        let asked = Asked::by(&ops, &[]);
+        assert!(asked.puts(&table, key(b"one")) && !asked.puts(&table, key(b"two")));
+        assert!(asked.puts(&other, key(b"two")) && !asked.puts(&held, key(b"two")));
+        assert!(asked.deletes(&table, &key(b"one"), &none) && !asked.deletes(&table, &key(b"two"), &none));
+        assert!(asked.drops(&other) && !asked.drops(&table));
+        assert!(asked.erases(&[7; 32], &[b"unit".to_vec()].into()));
+        assert!(!asked.erases(&[8; 32], &[b"unit".to_vec()].into()) && !asked.erases(&[7; 32], &[b"else".to_vec()].into()));
+        let holds = [erase(Some(adapter::Hold { id: vec![1; 16], at: adapter::HoldAt::Source }))];
+        assert!(Asked::by(&holds, &[]).puts(&held, key(b"two")));
+
+        let bounds = rtdb_typed::bound::bounds_table().table;
+        assert!(!licensed(By::Batch, owner_of(&table), Change::Put, false, true));
+        assert!(!licensed(By::Batch, owner_of(&table), Change::RemoveFromCommit, false, true));
+        assert!(licensed(By::Batch, owner_of(&bounds), Change::Put, false, true));
+        assert!(licensed(By::Batch, owner_of(&rtdb_typed::erase::binding::table()), Change::Put, false, true));
+        assert!(licensed(By::Reclaim, owner_of(&bounds), Change::RemoveAlways, false, true));
+        assert!(!licensed(By::Reclaim, owner_of(&table), Change::RemoveAlways, true, true));
     }
 
     #[test]

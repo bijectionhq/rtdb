@@ -56,6 +56,7 @@ fn entity_id(id: &[u8]) -> EntityId {
 
 mod binding;
 mod judgment;
+mod licence;
 mod live_verdict;
 mod lowering;
 mod page_step;

@@ -876,6 +876,7 @@ invariant AnExactTransitionKeepsSpendAndReturnsHeadroom {
 entity TypedRecord {
     -- A recorded typed decision as its writer adopts it or a follower replays it.
     -- Replay compares the record with its frame and judges nothing again, so a rule of the judge that is newer than a record does not refuse it.
+    -- Each put, removal, erase and drop of a record follows from an operation that names it, except the rows that the judge keeps for bounds and unit bindings, and a record that holds another is refused.
     -- A decision passes the same comparison at the head it is made over before it is appended, and one that fails is refused and writes nothing.
     -- The journal of an embedded engine installs a recorded decision in the same way.
     -- A record holds no predicate of a guard, only a commitment to it, so a predicate that admission refuses since changes no replay, and its retry key still answers.

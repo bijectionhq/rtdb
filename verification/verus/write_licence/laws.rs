@@ -1,0 +1,52 @@
+// What a replay accepts, against what admission clears. `rtdb_typed::client_write::gate::may_touch` is the table by which
+// admission judges the operations of a client, and `licensed` the one by which a replay judges the writes of a record.
+use crate::gate::{may_touch, Act, Caller, Owner};
+use crate::licence::{licensed, By, Change};
+use vstd::prelude::*;
+
+verus! {
+
+/// A replay accepts each put that admission clears and an operation names.
+fn an_admitted_put_replays(owner: Owner, bare: bool) {
+    let admitted = may_touch(Caller::Typed, owner, Act::Put);
+    let replayed = licensed(By::Batch, owner, Change::Put, true, bare);
+    assert(admitted ==> replayed);
+}
+
+/// It accepts each removal that admission clears, over every span.
+fn an_admitted_removal_replays(owner: Owner, bare: bool) {
+    let admitted = may_touch(Caller::Typed, owner, Act::Remove);
+    let always = licensed(By::Batch, owner, Change::RemoveAlways, true, bare);
+    let from_commit = licensed(By::Batch, owner, Change::RemoveFromCommit, true, bare);
+    let interval = licensed(By::Batch, owner, Change::RemoveInterval, true, bare);
+    assert(admitted ==> always && from_commit && interval);
+}
+
+/// A row that a client may write never changes in a batch without an operation that names it.
+fn a_client_s_row_changes_only_by_name(owner: Owner, change: Change, bare: bool) {
+    let put = may_touch(Caller::Typed, owner, Act::Put);
+    let remove = may_touch(Caller::Typed, owner, Act::Remove);
+    let unnamed = licensed(By::Batch, owner, change, false, bare);
+    assert(put || remove ==> !unnamed);
+}
+
+/// What the judge writes on its own account lies in tables whose rows no client may put or remove, and names no unit when
+/// it removes.
+fn the_judge_s_own_change_stays_in_its_own_tables(owner: Owner, change: Change, bare: bool) {
+    let put = may_touch(Caller::Typed, owner, Act::Put);
+    let remove = may_touch(Caller::Typed, owner, Act::Remove);
+    let own = licensed(By::Batch, owner, change, false, bare);
+    assert(own ==> !put && !remove && (owner is Bounds || owner is Bindings));
+    assert(own && !(change is Put) ==> bare);
+}
+
+/// A page of the writer puts, erases and drops nothing.
+fn a_page_only_removes(sweeps: bool, owner: Owner, bare: bool) {
+    let by = if sweeps { By::Sweep } else { By::Reclaim };
+    let put = licensed(by, owner, Change::Put, true, bare);
+    let erase = licensed(by, owner, Change::Erase, true, bare);
+    let drop = licensed(by, owner, Change::Drop, true, bare);
+    assert(!put && !erase && !drop);
+}
+
+} // verus!

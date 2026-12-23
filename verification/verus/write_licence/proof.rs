@@ -1,0 +1,12 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_typed;
+#[path = "../../../rust/crates/typed/src/client_write/gate.rs"]
+pub mod gate;
+pub mod client_write { pub use crate::gate; }
+#[path = "../../../rust/crates/tx/src/transact/adapter_resolve/licence.rs"]
+mod licence;
+
+mod laws;
+
+fn main() {}
