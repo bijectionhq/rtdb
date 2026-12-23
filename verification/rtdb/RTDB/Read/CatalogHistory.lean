@@ -626,16 +626,11 @@ theorem held_point_reads {files : List File} {horizon : Int} {events : List Even
   · intro now
     exact ⟨reach e now asked, now.2.1, fun o om same => now.2.2 o (stands o om (same.trans asked)) same⟩
 
-/-- What a scan needs of the order: a version ranks above every event of its entity that starts before it. It says nothing of
-an erase that starts later. One that takes only the commits before a bound ranks below the versions between that bound and
-its own commit, though it starts after them. -/
-def Ordered (erases : Event → Bool) (events : List Event) : Prop :=
-  ∀ a ∈ events, ∀ b ∈ events, erases b = false → a.iid = b.iid → a.start < b.start → a.order < b.order
-
 /-- **A scan of files that hold the history shows what the history shows**, for each row that its filter `wanted` accepts and
 each entity that it `asks` for. `least`, `decides`, `fresh` and `erasing` are `chosen` of `select_step.rs`, over the files that
 may hold an asked entity (`eligible`). A page that starts too late to show anything is read all the same where it may erase a
-match. -/
+match. `ordered` says that a version ranks above every event of its entity that starts before it. It says nothing of an erase that
+starts later: one that takes only the commits before a bound ranks below versions that start before it. -/
 theorem held_scan_reads {files : List File} {horizon : Int} {events : List Event}
     (held : Holds erases horizon events (rowsOf files))
     (records : ∀ f ∈ files, Described events top f ∧ Unmarked erases f) {eligible opened : List File}
@@ -650,7 +645,7 @@ theorem held_scan_reads {files : List File} {horizon : Int} {events : List Event
     (fresh : ¬ stale = true → ∀ f ∈ opened, Shows f lo hi since till ∨ till ≤ f.startFrom)
     (erasing : opened ≠ [] → ∀ f ∈ eligible, (∃ o ∈ f.rows, erases o = true) → till ≤ f.startTo → f ∈ opened)
     (spans : ∀ o ∈ events, erases o = true → o.lo ≤ lo ∧ hi ≤ o.hi)
-    (ordered : Ordered erases events)
+    (ordered : ∀ a ∈ events, ∀ b ∈ events, erases b = false → a.iid = b.iid → a.start < b.start → a.order < b.order)
     (before : cut < top) (admitted : horizon ≤ cut) (valids : lo ≤ valid ∧ valid < hi) (cuts : since ≤ cut ∧ cut < till)
     {e : Event} (want : wanted e) (asked : asks e.iid) :
     Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut := by
@@ -745,7 +740,7 @@ theorem catalog_scan_reads {put : Pages} {horizon : Int} {events : List Event} {
     (fresh : ¬ stale = true → ∀ f ∈ opened, Shows f lo hi since till ∨ till ≤ f.startFrom)
     (erasing : opened ≠ [] → ∀ f ∈ eligible, (∃ o ∈ f.rows, erases o = true) → till ≤ f.startTo → f ∈ opened)
     (spans : ∀ o ∈ events, erases o = true → o.lo ≤ lo ∧ hi ≤ o.hi)
-    (ordered : Ordered erases events)
+    (ordered : ∀ a ∈ events, ∀ b ∈ events, erases b = false → a.iid = b.iid → a.start < b.start → a.order < b.order)
     (before : cut < top) (admitted : horizon ≤ cut) (valids : lo ≤ valid ∧ valid < hi) (cuts : since ≤ cut ∧ cut < till)
     {e : Event} (want : wanted e) (asked : asks e.iid) :
     Current (standing erases (rowsOf opened)) e valid cut ↔ Current (standing erases events) e valid cut :=
@@ -985,7 +980,8 @@ private theorem earlier_frame {frames : List (RTDB.Core.Framed V)}
 theorem served_ordered (iidOf : RTDB.Core.Iid → Nat) (table : RTDB.Core.TableRef) {h : List (Database.Slot V)}
     (rises : (batchFrames h).Pairwise fun a b =>
       StampedHistory.frameTime a < StampedHistory.frameTime b ∧ a.pos < b.pos) (n : Nat) :
-    Ordered (erasesIn iidOf table h) (prefixEvents iidOf table h n) := by
+    ∀ a ∈ prefixEvents iidOf table h n, ∀ b ∈ prefixEvents iidOf table h n, erasesIn iidOf table h b = false →
+      a.iid = b.iid → a.start < b.start → a.order < b.order := by
   have within : ∀ f ∈ batchFrames (h.take n), f ∈ batchFrames h := by
     intro f member
     have parts := batchFrames_append (h.take n) (h.drop n)
@@ -1060,9 +1056,10 @@ def boundedErase : Event := ⟨1, 0, 1000, 30, ⟨3, 0⟩⟩
 def laterVersion : Event := ⟨1, 0, 1000, 20, ⟨4, 0⟩⟩
 
 /-- Control: the version starts first and ranks higher. So an order over every pair of events is false of such a history,
-while `Ordered` holds, and the version stays. -/
+while the premise `ordered` of a scan holds, and the version stays. -/
 theorem a_bounded_erase_breaks_the_whole_order :
-    Ordered (fun e => decide (e = boundedErase)) [laterVersion, boundedErase] ∧
+    (∀ a ∈ [laterVersion, boundedErase], ∀ b ∈ [laterVersion, boundedErase], decide (b = boundedErase) = false →
+        a.iid = b.iid → a.start < b.start → a.order < b.order) ∧
       laterVersion.start < boundedErase.start ∧ ¬ laterVersion.order < boundedErase.order ∧
       ¬ Erased (fun e => decide (e = boundedErase)) [laterVersion, boundedErase] laterVersion := by
   refine ⟨?_, by decide, by decide, ?_⟩
