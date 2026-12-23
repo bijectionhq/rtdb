@@ -165,6 +165,7 @@ import RTDB.Recovery.Readiness
 import RTDB.Recovery.ReclaimedReceipts
 import RTDB.Recovery.RegisterPlacement
 import RTDB.Recovery.Select
+import RTDB.Recovery.StoredRecords
 import RTDB.Recovery.Tail
 import RTDB.Recovery.Trace
 import RTDB.Recovery.TraceLegacy

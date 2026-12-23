@@ -54,6 +54,7 @@ lean_lib RTDB.Recovery where
     .one `RTDB.Recovery.Readiness,
     .one `RTDB.Recovery.ReclaimedReceipts,
     .one `RTDB.Recovery.Select,
+    .one `RTDB.Recovery.StoredRecords,
     .one `RTDB.Recovery.Successor,
     .one `RTDB.Recovery.Tail,
     .one `RTDB.Recovery.Trace,
