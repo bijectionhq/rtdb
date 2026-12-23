@@ -70,6 +70,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [How much memory one SQL transaction may take](transaction-memory-proposal.md) is a proposal, and nothing in it is built.
 [A signed statement of how a database ended](signed-end-proposal.md) is approved, and `Cell/DatabaseEnd` and `rtdb head-look` serve its two halves. Its parts on "disposal settled" and on the digests in heads are proposals.
 [SQL numbers and casts](sql-numbers-proposal.md) records twelve decided rules with their commits. The last three are open to a veto.
+[SQL reads the backfill of a typed column](sql-backfill-proposal.md) is a proposal, and nothing in it is built.
 [Which readers an erase tells](erase-labels-proposal.md) is a proposal, and nothing in it is built.
 [How maintenance counts the rows of a new text index](text-count-build-proposal.md) is a proposal, and only its refusals and the reading of due rows are built.
 [A raised history floor and the cold archive](archive-floor-proposal.md) is a proposal, and only its first rule is built.

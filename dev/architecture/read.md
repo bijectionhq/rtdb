@@ -1740,6 +1740,7 @@ The decoder skips unrelated virtual defaults and reserves selected backfills aga
 An older image reads a selected backfill, while a sparse cell written after the column was added remains null.
 Only typed reads, guards, indexes and this feed read a backfill.
 SQL and the `rtdb.v1` feed give the stored cells, so in both a version older than the column has no value there.
+[A proposal](sql-backfill-proposal.md) says how SQL could read it.
 A full scan still reads every declared field and retained history can be wider than the decoded images.
 While building a hosted page, interests on one admitted touch share each projected slice by original image identity and exact demand.
 The cache lives only for that touch and each interest still matches the original images independently.
