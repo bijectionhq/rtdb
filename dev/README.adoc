@@ -71,6 +71,7 @@ cargo test --locked -p <crate> <test_filter>
 ```
 
 Whole-system and deterministic simulation tests run via `cargo test` in the host crate.
+`python3 -B verification/rtdb/dst_shell_map.py` ranks the unproved code that these simulations do not reach or do not put under fault. See link:../.claude/skills/rtdb-testing/SKILL.md[Testing RTDB].
 The acceptance catalog lists SQL, driver, bitemporal history and recovery cases.
 Each SQL case must contain at least one statement or query that applies to RTDB before the first applicable `halt`.
 For SQL and bitemporal history, launch the PostgreSQL fixture with `--fixture-tls` as CI does.

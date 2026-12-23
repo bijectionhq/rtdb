@@ -28,6 +28,7 @@ LEAN_PINS = {f"verification/rtdb/{name}" for name in ("lean-toolchain", "lakefil
 # Code that runs proofs and judges them or writes their boilerplate, with the self-test that covers it.
 RUNNERS = {
     "verification/rtdb/debt.py": "verification/rtdb/debt_selftest.py",
+    "verification/rtdb/dst_shell_map.py": "verification/rtdb/dst_shell_map_selftest.py",
     "verification/rtdb/gate.py": "verification/rtdb/gate.py --selftest",
     "verification/rtdb/link/run.py": "verification/rtdb/link/run.py --selftest",
     "verification/gen_controls.py": "verification/gen_controls_selftest.py",

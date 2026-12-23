@@ -938,6 +938,7 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Each library was placed by its purpose without an audit of its source.
   Parquet lost its `snap` and `lz4` codecs, because every file RTDB writes is ZSTD or uncompressed, and Arrow's `ffi` is on only for `rtdb-ffi`.
   Both lockfiles resolve with `--locked`. Run the tests of `rtdb-format` and `rtdb-ffi`.
+- **`dst_shell_map.py` ranks the reviewed shells and trusted functions that no simulation reaches or puts under fault, from the harnesses and injectors of `verification/rtdb/dst-shell-map.json`.** It follows calls by name and runs nothing. By reading only: no seed was run to confirm that a fault path of the map is taken, so `mapped` discharges no entry of this file. Owed: `python3 verification/rtdb/check_inventory.py` and `python3 verification/rtdb/verify_changed.py --list`, which names the self-test of the tool, `python3 -B verification/rtdb/dst_shell_map_selftest.py`.
 - feat(verify): rank and drain this ledger (`debt.py`), and record each Lean module that a build reached.
   No line of `debt.py`, `debt_estate.py` or `debt_selftest.py` has run, and nothing was drained.
   Run `python3 -B verification/rtdb/debt_selftest.py`, `python3 verification/rtdb/link/run.py --selftest` (the texts and the key of an area moved into `area_texts` and `area_key`), then `python3 verification/rtdb/debt.py --limit 0` and compare its queue with this file.
