@@ -3973,6 +3973,8 @@ class HistoryShellTests(ShellCase):
              "idle_through.is_some()"),
             ("A timed witness has its own time or a checkpointed Beacon and lies outside undone history",
              "|| home.meta.undone_restore(version.0).is_some()", ""),
+            ("A time witness is sought only within the incarnation of the page",
+             "let marker = home.meta.incarnation_at(version.0);", "let marker = 0;"),
             ("A later grant includes the durable folded HeadWitness",
              "super::clock::grant_predecessor(decision, erased, self.witnessed_lo(), self.last_restore_commit())", "super::clock::grant_predecessor(decision, erased, None, self.last_restore_commit())"),
             ("A later grant includes the durable folded HeadWitness",

@@ -65,7 +65,7 @@ impl HomeArchive {
             Some(SingleLogTimeWitness::Judge)
         } else {
             let checkpoint = self.idle_time_checkpoint().await?;
-            let marker = home.meta.index().last_restore_marker().filter(|marker| *marker <= version.0).unwrap_or(0);
+            let marker = home.meta.incarnation_at(version.0);
             let covered = checkpoint.zip(header.coordinates()?.lsn(version)).is_some_and(|(checkpoint, at)| at <= checkpoint);
             let folded = header.idle_witness().zip(home.meta.witnessed_lo()).is_some_and(|(sealed, folded)| sealed <= folded);
             if folded && version.0 > marker && covered {

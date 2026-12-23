@@ -5961,11 +5961,11 @@ async fn witnessed_write_grant_advances_only_after_position_validation() {
 }
 
 #[tokio::test]
-async fn a_page_between_two_restores_uses_frame_ten_for_owner_time() {
+async fn a_page_between_two_restores_takes_its_time_from_its_own_incarnation() {
     use std::collections::BTreeMap;
     use rtdb_fold_persisted::history::{DbHead, RestoreRecord};
-    use rtdb_history::certificate::{Selection, SingleLogTimeWitness};
-    use rtdb_value::{coord::{Cut, TimedCut}};
+    use rtdb_history::certificate::{ClientState, ReadKind, Selection, SingleLogTimeWitness, verify_single_log_owner_cut};
+    use rtdb_value::coord::{Cut, TimedCut};
     use rtdb_domain::{cell::CellRange};
 
     let cell = Cell::new();
@@ -5976,7 +5976,7 @@ async fn a_page_between_two_restores_uses_frame_ten_for_owner_time() {
     let begin = writer.db_log.head().await.unwrap().0 + 1;
     assert!(begin <= 10);
     for at in begin..=40 {
-        if matches!(at, 10 | 11 | 30 | 31) {
+        if matches!(at, 10 | 11 | 25 | 30 | 31) {
             let receipt = writer.apply_transaction(&put(at as u8, at as i64, "timed commit")).await.unwrap();
             assert_eq!(receipt.basis.position(), at);
             commits.insert(at, receipt.system_time);
@@ -6002,14 +6002,27 @@ async fn a_page_between_two_restores_uses_frame_ten_for_owner_time() {
     let source = cell.storage.archive_source(DATABASE).await.unwrap();
     let archive = cut_evidence::HomeArchive::new(writer.db_log.seat().unwrap().log.clone(), source);
     let selection = Selection { tables: vec![1], windows: vec![CellRange::ALL] };
-    let page = archive.certify(&head, Version(40), Version(20), Version(21), &selection, Some(0), false).await.unwrap();
-    assert_eq!(page.version, Version(21));
-    assert_eq!(page.owner.time, Some(commits[&10]));
-    let Some(SingleLogTimeWitness::OwnerFrame(frame)) = page.witness else {
-        panic!("the untimed frame needs a retained timed witness");
+    let verified = |page: &cut_evidence::CertifiedHomePage, after, incarnation| {
+        let kind = ReadKind::OwnerPage { after, owner: 0, witness: page.witness.clone() };
+        verify_single_log_owner_cut(
+            &page.frame, DATABASE.into_bytes(), page.version.0, &selection, &kind,
+            &mut ClientState { incarnation_lsn: rtdb_value::coord::Lsn(incarnation) }, Some(archive.log().verifier.as_ref()),
+        ).unwrap().owner_page.unwrap().time
     };
-    assert_eq!(frame.open().unwrap().version, 10);
-    assert_ne!(page.owner.time, Some(commits[&11]));
+    let untimed = archive.certify(&head, Version(40), Version(20), Version(21), &selection, Some(0), false).await.unwrap();
+    assert_eq!(untimed.version, Version(21));
+    assert!(untimed.witness.is_none());
+    assert_eq!(untimed.owner.time, None);
+    assert_eq!(verified(&untimed, 20, 20), None);
+
+    let timed = archive.certify(&head, Version(40), Version(21), Version(26), &selection, Some(0), false).await.unwrap();
+    assert_eq!(timed.version, Version(26));
+    let Some(SingleLogTimeWitness::OwnerFrame(frame)) = &timed.witness else {
+        panic!("a timed commit of the same incarnation certifies the page");
+    };
+    assert_eq!(frame.open().unwrap().version, 25);
+    assert_eq!(timed.owner.time, Some(commits[&25]));
+    assert_eq!(verified(&timed, 21, 20), Some(commits[&25]));
 }
 
 #[tokio::test]

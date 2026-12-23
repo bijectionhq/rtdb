@@ -8,7 +8,8 @@
       "require": {
         "An idle time witness comes from a committed checkpointed Beacon": "if !partial && after >= limit && top > after \\{\\s*let checkpoint = self\\.idle_time_checkpoint\\(\\)\\.await\\?;\\s*self\\.latest_home_certificate_frame\\(home, top, limit\\.max\\(after\\)\\.max\\(marker\\), checkpoint\\)\\s*\\.await\\?\\.filter\\(\\|frame\\| frame\\.opening\\.header\\.idle_witness\\(\\)\\.zip\\(home\\.meta\\.witnessed_lo\\(\\)\\)\\s*\\.is_some_and\\(\\|\\(sealed, folded\\)\\| sealed <= folded\\)\\)",
         "A timed witness has its own time or a checkpointed Beacon and lies outside undone history": "let idle = idle_through\\.is_some_and\\(\\|checkpoint\\| at <= checkpoint\\)\\s*&& frame\\.frame\\.opening\\.header\\.idle_witness\\(\\)\\.is_some\\(\\);\\s*if \\(time\\.is_none\\(\\) && !idle\\) \\|\\| home\\.meta\\.undone_restore\\(version\\.0\\)\\.is_some\\(\\) \\{ continue; \\}",
-        "The two-restore regression opens the signed frame ten and the verified time": "a_page_between_two_restores_uses_frame_ten_for_owner_time"
+        "A time witness is sought only within the incarnation of the page": "let marker = home\\.meta\\.incarnation_at\\(version\\.0\\);[\\s\\S]*?self\\.latest_home_certificate_frame\\(home, version, Version\\(marker\\), checkpoint\\)",
+        "The two-restore regression reads an untimed page and a page timed in its own incarnation": "a_page_between_two_restores_takes_its_time_from_its_own_incarnation"
       }
     },
     {
