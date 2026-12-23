@@ -266,6 +266,37 @@ It gives the lease deadline as its date, and not the time at which the record wa
 | exports, dumps, and copies at an external service | no, nobody in RTDB |
 
 The second listing destroys the keys of late uploads and payloads (`CollectionRecords::destroy_late_writes`). No record says that it ran, so whoever signs runs it first.
+
+What closes each part, in four groups:
+
+| How it is closed | What |
+|---|---|
+| by the record `DisposalSettled` | files and pages that a root or a claim named at the last sweep, the database's own prefixes, index sections and router models, log frames and segment keys, held answers, payloads that custody records named at the last sweep, pins on its own history, and the same keys in the recovery region |
+| by waiting | a file that a fork, a restore or a successor still reads: nothing settles before. A declared loss: until the lost log and a legal hold over it are decided |
+| by the record and one more look | copies of deadlines, late uploads and late staged payloads (the second listing), open uploads for the birth of a fork (`images_through`), lost source regions (`LostRegions`), files of ancestors, and patches of other issuers |
+| by nobody | exports, dumps and external services; ciphertext in old versions at the provider or at a keeper that returns, without a key; and an upload that a cut-off writer claims after the second listing |
+
+Kept on purpose: the sealed record of retired key leases, the purge fence, the erase receipts and the entry in the lineage register. None holds the content of a row.
+
+### How sure the wait for the last write is
+
+The wait is the lease deadline, judged by the lower bound that the keepers witness, and then 180 seconds (`REQUEST_IN_FLIGHT`).
+The lease part is certain. The 180 seconds are only likely:
+
+- GCS and Azure end a request after 120 seconds. S3 states no such limit for a whole request.
+- A machine that slept, or a writer that is cut off and does not know it, can begin a flush after the wait. Nothing asks for the lease before a claim under a new keyring.
+- A create is sent again after a pause.
+
+One thing is certain without a clock. A writer first claims its upload, then creates the keyring, and then sends the bytes.
+The second listing destroys the keyring that each claim names, also where that keyring does not exist yet, and a destroyed keyring is never created again.
+So an upload whose claim the listing finds opens nowhere, however late it lands. Only a claim that comes after the listing escapes.
+
+### What would be needed, and is not built
+
+1. A record that the second listing ran and destroyed everything it found. It names the lease deadline that it waited for and the witnessed time at which it ran. A listing that met a damaged key writes none.
+2. A fence against the late claim. The collector writes it for the database before it lists. The writer reads it after its claim and before it creates the keyring, and stops if it stands. Then one of the two always sees the other, and no clock is needed. Staged payloads need the same read after their custody record. It costs one read for each keyring that a writer creates.
+
+Without the second, a signed statement can be wrong about one upload of a writer that slept. An erase is less exposed, because each later erase that counts this member lists again.
 The statement names the four last rows as not covered, so that nobody reads silence as a promise.
 
 It can be asked at any time, also years later, because the settled record is permanent.
