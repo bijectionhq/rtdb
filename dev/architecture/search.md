@@ -102,6 +102,7 @@ An unsharded lineage-mask entry carries its exact source corrections beside the 
 Replay applies those corrections to the current row cut and its retained samples independently of later payload masks.
 Both preparation and replay match an inherited exact mark only within the issuer's common prefix, and compare divergent tied whole-subject marks at the applying version.
 Only checkpoints without complete source histories are retired by a mask carrying corrections.
+The inverse document frequency takes its logarithm from the pinned `libm` crate, since platforms differ in the last bit and cursors and guards compare scores exactly.
 The cursor's text statistics footprint records whether all corpus statistics were exact and whether the partition limit caused the fallback.
 A published corpus combines independent document and length axes with frequent-term epochs and exact rare-term posting counts.
 Changing the corpus can therefore change scores and ordering even when a query's filter returns the same documents.

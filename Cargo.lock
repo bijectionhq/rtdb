@@ -5516,6 +5516,7 @@ dependencies = [
 name = "rtdb-text"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "rtdb-value",
  "rust-stemmers",
  "serde",

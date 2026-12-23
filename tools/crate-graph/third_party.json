@@ -57,7 +57,7 @@
   "chrono": [],
   "crc32fast": [],
   "half": ["columnar", "value"],
-  "libm": ["geometry"],
+  "libm": ["geometry", "text"],
   "num-bigint": ["lang", "pg-codec", "value", "xtql"],
   "num-rational": ["geometry", "value", "xtql"],
   "num-traits": ["geometry", "lang", "pg-codec", "value", "xtql"],

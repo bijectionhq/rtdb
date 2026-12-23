@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import tempfile
 import unittest
@@ -319,6 +320,30 @@ class ReleaseSelectionTests(unittest.TestCase):
             self.assertTrue(commands.volumes)
             self.assertFalse(any(name.startswith("remove-artifact") for name, _ in commands.calls))
 
+
+
+# The Unicode version of the standard library of each Rust version that builds RTDB (`char::UNICODE_VERSION`).
+UNICODE_TABLES = {"1.94.1": (17, 0, 0), "1.100.0": (18, 0, 0)}
+
+
+class ToolchainTests(unittest.TestCase):
+    def test_the_identity_of_a_text_index_tells_the_image_from_the_toolchain(self):
+        def one(path, pattern):
+            found = re.findall(pattern, (release.REPOSITORY / path).read_text())
+            self.assertEqual(len(found), 1, path)
+            return found[0]
+
+        image = one("rust/release/Dockerfile", r'rustc --version \| cut -d \' \' -f 2\)" = ([0-9.]+)')
+        toolchain = one("rust-toolchain.toml", r'(?m)^channel = "([0-9.]+)"$')
+        self.assertEqual(one("rust/release/README.adoc", r"official Rust ([0-9.]+) Bookworm image"), image)
+        for version in (image, toolchain):
+            self.assertIn(version, UNICODE_TABLES, "name the Unicode version of this Rust version")
+        released = one("rust/crates/text/src/lib.rs", r"(?m)^const RELEASED_TABLES: \(u8, u8, u8\) = \((\d+), (\d+), (\d+)\);$")
+        self.assertEqual(tuple(map(int, released)), UNICODE_TABLES[image])
+        if UNICODE_TABLES[toolchain] != UNICODE_TABLES[image]:
+            projection = (release.REPOSITORY / "rust/crates/index/src/projection.rs").read_text()
+            self.assertIn("char::UNICODE_VERSION", projection)
+            self.assertIn("rtdb_text::other_tables(standard)", projection)
 
 
 class NativeImageTests(unittest.TestCase):

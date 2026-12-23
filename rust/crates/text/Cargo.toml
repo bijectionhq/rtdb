@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+libm = "=0.2.16"
 rtdb-value.workspace = true
 rust-stemmers.workspace = true
 serde.workspace = true

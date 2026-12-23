@@ -30,10 +30,11 @@ const LENGTHS: [u32; 256] = [
 ];
 
 /// BM25's inverse document frequency for one corpus term.
+/// Its logarithm is the pinned crate's, because the platform's can differ in the last bit, and nodes compare scores exactly.
 pub fn idf(documents: i128, frequency: i128) -> f64 {
     // Independent axes can make the published N smaller than this term's df.
     let documents = documents.max(frequency);
-    (1.0 + ((documents - frequency) as f64 + 0.5) / (frequency as f64 + 0.5)).ln()
+    libm::log(1.0 + ((documents - frequency) as f64 + 0.5) / (frequency as f64 + 0.5))
 }
 
 /// One term's contribution, with unit normalization when no corpus average is supplied.
@@ -81,6 +82,16 @@ mod tests {
     fn independent_statistics_axes_keep_idf_positive_when_df_exceeds_n() {
         assert_eq!(idf(128, 129), idf(129, 129));
         assert!(idf(128, 129) > 0.0);
+    }
+
+    #[test]
+    fn idf_has_the_same_bits_on_every_platform() {
+        for (documents, frequency, bits) in [
+            (1, 1, 0x3fd2_6962_1134_db92_u64), (3, 1, 0x3fef_62f4_0794_a7ba), (3, 2, 0x3fde_148a_1a27_26ce),
+            (6, 5, 0x3fce_de65_f588_45bc), (73, 7, 0x4002_5034_346a_9c96), (1000, 1, 0x401a_035e_5e18_fee0),
+        ] {
+            assert_eq!(idf(documents, frequency).to_bits(), bits, "idf({documents}, {frequency})");
+        }
     }
 
     #[test]
