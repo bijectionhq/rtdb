@@ -661,15 +661,12 @@ impl IndexHead {
             IndexFamily::HistoryPin(record) => {
                 let position = self.cut.basis.position();
                 let (after, original_at) = (record.after.map(|after| after.0), record.original_at.map(|at| at.0));
-                if original_at.is_some_and(|at| at >= position
-                    || (record.cursor_started.is_none() && after.is_some_and(|cursor| at <= cursor)))
-                {
-                    return Err(invalid("A history pin renewal names an invalid original position"));
-                }
+                let held_from = retention::pin_origin(position, original_at, after, record.cursor_started.is_some())
+                    .map_err(invalid_origin)?;
                 let pin = HistoryPinState {
                     time: Timestamp(record.time),
                     expires: Timestamp(record.expires),
-                    at: Some(original_at.unwrap_or(position)),
+                    at: Some(held_from),
                     after,
                     cursor_started: record.cursor_started.map(Timestamp),
                     class: record.class,
@@ -976,6 +973,8 @@ pub(crate) fn control_section<T: Schema>(record: &T) -> Section {
 }
 
 /// One register's snapshot section, which a restored head requires.
+fn invalid_origin(_: retention::BadOrigin) -> Anomaly { invalid("A history pin renewal names an invalid original position") }
+
 fn snapshot<T: Schema>(snapshots: &Entry) -> Result<T> {
     snapshots.decode_section()?.ok_or_else(|| invalid(format!("The {} snapshot is absent", T::NAME)))
 }

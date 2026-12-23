@@ -2859,7 +2859,7 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             "fold-meta",
             "a HistoryPin section routes only to retention, at the version it was logged at unless it renews an earlier one",
-            "at: Some(original_at.unwrap_or(position))", ("at: Some(position)",),
+            "at: Some(held_from)", ("at: Some(position)",),
         )
 
     def test_fold_meta_witness_expires_pins_at_the_new_bound(self):

@@ -1,4 +1,5 @@
-//! The history floor: what may raise it, which claims a restore ends below it, and when a head compacts to a new one.
+//! The history floor: what may raise it, from which position a pin holds it, which claims a restore ends, and when a head
+//! compacts to a new one.
 
 #![allow(unexpected_cfgs)]
 
@@ -20,8 +21,18 @@ pub struct RaisedFloor {
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct NotRaised;
 
+/// A pin renewal names an original position that no earlier record of the pin can have had.
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct BadOrigin;
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// A pin logged at `position` may say that it holds from `original`: an earlier record of the same line, and above the
+/// feed position `after` that it was taken for. A `cursor` keeps its first position while `after` moves on.
+pub open spec fn origin_fits(position: u64, original: Option<u64>, after: Option<u64>, cursor: bool) -> bool {
+    original matches Some(at) ==> at < position && (!cursor ==> (after matches Some(after) ==> after < at))
+}
 
 /// `next` lies above the floor `held`: at a later position, and at no earlier time.
 pub open spec fn raises(held: Option<RaisedFloor>, next: RaisedFloor) -> bool {
@@ -61,6 +72,24 @@ impl RaisedFloor {
     }
 }
 
+/// The position from which a pin logged at `position` holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Ok <==> origin_fits(position, original, after, cursor),
+    out matches Ok(at) ==> at == (match original { Some(original) => original, None => position }) && at <= position,
+))]
+pub fn pin_origin(position: u64, original: Option<u64>, after: Option<u64>, cursor: bool) -> Result<u64, BadOrigin> {
+    match original {
+        None => Ok(position),
+        Some(at) => {
+            if at >= position { return Err(BadOrigin); }
+            if let Some(after) = after {
+                if !cursor && at <= after { return Err(BadOrigin); }
+            }
+            Ok(at)
+        }
+    }
+}
+
 /// Whether a head whose read floor moves from `held` to `next` compacts its metadata.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == passing(held, next)))]
 pub fn floor_passes(held: Timestamp, next: Timestamp) -> bool { held.0 < next.0 }
@@ -90,6 +119,15 @@ mod tests {
         assert!(pin_stays(None, cap, 5, cap));
         assert!(!pin_stays(None, Timestamp(51), 5, cap));
         assert!(hold_stays(false, 5, 5) && hold_stays(true, 6, 5) && !hold_stays(false, 6, 5));
+    }
+
+    #[test]
+    fn a_renewal_names_an_earlier_position_above_its_feed_position() {
+        assert_eq!(pin_origin(9, None, Some(12), false), Ok(9));
+        assert_eq!(pin_origin(9, Some(5), Some(4), false), Ok(5));
+        assert_eq!(pin_origin(9, Some(5), Some(5), false), Err(BadOrigin));
+        assert_eq!(pin_origin(9, Some(5), Some(7), true), Ok(5), "a cursor moves on from its first position");
+        assert_eq!(pin_origin(9, Some(9), None, true), Err(BadOrigin));
     }
 
     #[test]

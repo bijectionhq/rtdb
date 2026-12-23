@@ -1,4 +1,4 @@
-use crate::floor::{pin_stays, raises, within, RaisedFloor};
+use crate::floor::{origin_fits, pin_origin, pin_stays, raises, within, RaisedFloor};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
 
@@ -15,6 +15,21 @@ pub proof fn a_lower_cap_ends_no_less(after: Option<u64>, time: Timestamp, posit
     requires lower <= position, before.0 <= cap.0, within(after, time, lower, before),
     ensures within(after, time, position, cap),
 {}
+
+/// Renewed any number of times, a cursor's pin holds from its first record on: each renewal names the position before it.
+pub fn a_renewed_cursor_keeps_its_origin(first: u64, second: u64, third: u64, after: Option<u64>) -> (out: bool)
+    requires first < second, second < third,
+    ensures out,
+{
+    assert(origin_fits(second, Some(first), after, true));
+    match pin_origin(second, Some(first), after, true) {
+        Ok(held) => match pin_origin(third, Some(held), after, true) {
+            Ok(held) => held == first,
+            Err(_) => false,
+        },
+        Err(_) => false,
+    }
+}
 
 /// A pin at the cap of a restore stays.
 pub fn a_pin_at_the_cap_stays(position: u64, cap: Timestamp) -> (out: bool)

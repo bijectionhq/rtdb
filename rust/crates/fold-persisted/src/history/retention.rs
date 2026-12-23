@@ -15,7 +15,7 @@ mod floor;
 mod readable_window;
 
 pub use floor::RaisedFloor;
-pub(crate) use floor::floor_passes;
+pub(crate) use floor::{BadOrigin, floor_passes, pin_origin};
 use floor::{NotRaised, hold_stays, pin_stays};
 
 #[derive(Clone, Debug, Default)]

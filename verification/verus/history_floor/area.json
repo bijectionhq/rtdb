@@ -1,8 +1,9 @@
 {
-  "summary": "The history floor of a fold: a raise lies at a later position and no earlier time than the floor in force, raises compose, a restore ends exactly the pins and scoped holds that claim something above its cap, and a head compacts its metadata only when its read floor rises.",
+  "summary": "The history floor of a fold: a raise lies at a later position and no earlier time than the floor in force, raises compose, a restore ends exactly the pins and scoped holds that claim something above its cap, and a head compacts its metadata only when its read floor rises. A pin holds from the position of its first record, which a renewal names below its own and above the feed position it was taken for.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/history/retention.rs",
-    "rust/crates/fold-persisted/src/head.rs"
+    "rust/crates/fold-persisted/src/head.rs",
+    "rust/crates/fold-persisted/src/history.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -14,7 +15,9 @@
     "proof::floor::hold_stays": "rust/crates/fold-persisted/src/history/retention/floor.rs",
     "proof::laws::raises_compose": "verification/verus/history_floor/laws.rs",
     "proof::laws::a_lower_cap_ends_no_less": "verification/verus/history_floor/laws.rs",
-    "proof::laws::a_pin_at_the_cap_stays": "verification/verus/history_floor/laws.rs"
+    "proof::laws::a_pin_at_the_cap_stays": "verification/verus/history_floor/laws.rs",
+    "proof::floor::pin_origin": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+    "proof::laws::a_renewed_cursor_keeps_its_origin": "verification/verus/history_floor/laws.rs"
   },
   "controls": {
     "a_floor_is_raised_to_its_own_position": {
@@ -98,6 +101,23 @@
         {
           "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
           "function": "floor_passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_renewal_names_its_own_position": {
+      "defect": "A renewal names the position that it is logged at.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "find": "if at >= position { return Err(BadOrigin); }",
+          "replace": "if at > position { return Err(BadOrigin); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
+          "function": "pin_origin",
           "category": "postcondition not satisfied"
         }
       ]
