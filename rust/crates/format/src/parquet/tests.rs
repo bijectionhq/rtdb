@@ -7,6 +7,7 @@ use arrow_buffer::Buffer;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_layout::{ChunkOf, PageLayout, Paging};
 use rtdb_value::{
+    decimal_text::DecimalValue,
     id::Iid,
     logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType},
     ordered::StructFields,
@@ -353,6 +354,57 @@ fn polymorphic_unions_intervals_extensions_and_empty_structs_round_trip() {
     let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
     let decoded = reader.read_page(0).unwrap();
     assert_batches_equivalent(&batch, &decoded);
+}
+
+#[test]
+fn a_decimal_of_any_parameters_keeps_its_whole_coefficient() {
+    for (bit_width, digits) in [(32_u16, 9), (64, 18), (128, 38), (256, 76)] {
+        let width = usize::from(bit_width / 8);
+        let mut lowest = vec![0; width];
+        lowest[0] = 0x80;
+        let five = arrow_buffer::i256::from_i128(5).to_be_bytes()[32 - width..].to_vec();
+        for (precision, scale, unscaled) in [
+            (digits, 0, &five),
+            (digits, digits, &five),
+            (2, 1, &five),
+            (1, 0, &five),
+            (2, 3, &five),
+            (digits, -2, &five),
+            (digits, i32::MIN, &five),
+            (digits, i32::MAX, &five),
+            (77, 0, &lowest),
+            (255, 2, &lowest),
+            (256, 0, &lowest),
+            (i32::MAX, -130, &lowest),
+        ] {
+            let ty = LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width });
+            let value = Value::Decimal(
+                DecimalValue::new(unscaled.clone(), precision, scale, bit_width).unwrap(),
+            );
+            let fields = StructFields::from([
+                ("_id".into(), LogicalType::Scalar(ScalarType::I64)),
+                ("amount".into(), ty.clone().maybe()),
+                ("amounts".into(), LogicalType::list(ty)),
+            ]);
+            let events: Vec<_> = [value.clone(), Value::Null]
+                .into_iter()
+                .zip(1_u8..)
+                .map(|(amount, iid)| {
+                    let mut event = put_event(iid, 100, i64::from(iid), "", None);
+                    event.operation = StoredOperation::Put(StructFields::from([
+                        ("_id".into(), Value::I64(i64::from(iid))),
+                        ("amount".into(), amount),
+                        ("amounts".into(), Value::list(vec![value.clone()])),
+                    ]));
+                    event
+                })
+                .collect();
+            let batch = build_event_batch(&events, Some(fields), None).unwrap();
+            let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+            let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
+            assert_batches_equivalent(&batch, &reader.read_page(0).unwrap());
+        }
+    }
 }
 
 struct TrackingReader {

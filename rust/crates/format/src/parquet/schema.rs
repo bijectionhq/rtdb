@@ -9,6 +9,7 @@
 //! Polymorphic user columns (`DataType::Union`) inside `_put` are recursively flattened into nullable
 //! tagged structs `Struct { _tag: Int8, v0, v1, ... }`, `Interval` types are encoded losslessly in
 //! fixed-width primitives/binary, and empty structs carry a single nullable `Null` placeholder leaf.
+//! A decimal that Parquet cannot declare is written as its whole coefficient in fixed-width binary.
 //! The exact logical Arrow schema (including all `rtdb_value::logical::LogicalType` extension metadata)
 //! is persisted under Parquet file key-value metadata `rtdb.logical_schema`.
 
@@ -18,11 +19,16 @@ use arrow_array::{
     Array, ArrayRef, BooleanArray, FixedSizeBinaryArray, FixedSizeListArray, Int8Array, Int32Array,
     IntervalDayTimeArray, IntervalMonthDayNanoArray, IntervalYearMonthArray, ListArray, MapArray,
     NullArray, RecordBatch, RecordBatchOptions, RunArray, StructArray, UnionArray,
+    PrimitiveArray,
     builder::FixedSizeBinaryBuilder,
+    cast::AsArray,
     new_empty_array, new_null_array,
-    types::{Int16Type, Int32Type, Int64Type, IntervalDayTime, IntervalMonthDayNano},
+    types::{
+        ArrowPrimitiveType, Decimal128Type, Decimal256Type, Decimal32Type, Decimal64Type, DecimalType,
+        Int16Type, Int32Type, Int64Type, IntervalDayTime, IntervalMonthDayNano,
+    },
 };
-use arrow_buffer::{NullBuffer, ScalarBuffer};
+use arrow_buffer::{NullBuffer, ScalarBuffer, i256};
 use arrow_schema::{
     DataType, Field, FieldRef, Fields, IntervalUnit, Schema, SchemaRef, UnionFields, UnionMode,
 };
@@ -514,7 +520,69 @@ fn normalize_field(field: &Field) -> Result<Field> {
     }
 }
 
+/// The byte width of a decimal whose parameters Parquet cannot declare, or nothing for any other type.
+///
+/// Parquet takes a scale from zero through the precision, and sizes its column by the precision.
+/// A stored precision of one also stands for a precision that Arrow cannot hold, whose coefficients
+/// need the full width.
+fn undeclared_decimal_width(data_type: &DataType) -> Option<i32> {
+    let (precision, scale, digits, width) = match data_type {
+        DataType::Decimal32(precision, scale) => (*precision, *scale, Decimal32Type::MAX_PRECISION, 4),
+        DataType::Decimal64(precision, scale) => (*precision, *scale, Decimal64Type::MAX_PRECISION, 8),
+        DataType::Decimal128(precision, scale) => (*precision, *scale, Decimal128Type::MAX_PRECISION, 16),
+        DataType::Decimal256(precision, scale) => (*precision, *scale, Decimal256Type::MAX_PRECISION, 32),
+        _ => return None,
+    };
+    let declared = (2..=digits).contains(&precision)
+        && u8::try_from(scale).is_ok_and(|scale| scale <= precision);
+    (!declared).then_some(width)
+}
+
+fn coefficients_to_binary<T: DecimalType, const N: usize>(
+    array: &ArrayRef,
+    bytes: fn(T::Native) -> [u8; N],
+) -> Result<ArrayRef> {
+    let src = array
+        .as_primitive_opt::<T>()
+        .ok_or_else(|| invalid("Decimal column disagrees with its declared width"))?;
+    let raw: Vec<u8> = src.values().iter().flat_map(|value| bytes(*value)).collect();
+    let width = i32::try_from(N).map_err(invalid)?;
+    let out = FixedSizeBinaryArray::try_new(width, raw.into(), src.nulls().cloned()).map_err(invalid)?;
+    Ok(Arc::new(out))
+}
+
+fn binary_to_coefficients<T: DecimalType, const N: usize>(
+    data_type: &DataType,
+    array: &ArrayRef,
+    read: fn([u8; N]) -> T::Native,
+) -> Result<ArrayRef> {
+    // A column of precision one may be stored as a Parquet decimal.
+    if array.data_type() == data_type {
+        return Ok(Arc::clone(array));
+    }
+    let src = array
+        .as_any()
+        .downcast_ref::<FixedSizeBinaryArray>()
+        .ok_or_else(|| invalid("Expected fixed-size binary decimal coefficients"))?;
+    let mut values = Vec::with_capacity(src.len());
+    for row in 0..src.len() {
+        if src.is_null(row) {
+            values.push(<T as ArrowPrimitiveType>::default_value());
+        } else {
+            let coefficient = <[u8; N]>::try_from(src.value(row))
+                .map_err(|_| invalid("Decimal coefficient disagrees with its declared width"))?;
+            values.push(read(coefficient));
+        }
+    }
+    let out = PrimitiveArray::<T>::try_new(ScalarBuffer::from(values), src.nulls().cloned())
+        .map_err(invalid)?;
+    Ok(Arc::new(out.with_data_type(data_type.clone())))
+}
+
 fn logical_field_to_physical(field: &Field) -> Result<Field> {
+    if let Some(width) = undeclared_decimal_width(field.data_type()) {
+        return Ok(field.clone().with_data_type(DataType::FixedSizeBinary(width)));
+    }
     match field.data_type() {
         DataType::Null => Ok(field.clone().with_nullable(true)),
         DataType::RunEndEncoded(_, values) => {
@@ -595,7 +663,7 @@ fn needs_array_transform(data_type: &DataType) -> bool {
             needs_array_transform(child.data_type())
                 || (!child.is_nullable() && child.data_type() == &DataType::Null)
         }
-        _ => false,
+        _ => undeclared_decimal_width(data_type).is_some(),
     }
 }
 
@@ -670,6 +738,10 @@ fn logical_array_to_physical(logical_field: &Field, array: &ArrayRef) -> Result<
         return Ok(Arc::clone(array));
     }
     match logical_field.data_type() {
+        DataType::Decimal32(_, _) => coefficients_to_binary::<Decimal32Type, 4>(array, i32::to_le_bytes),
+        DataType::Decimal64(_, _) => coefficients_to_binary::<Decimal64Type, 8>(array, i64::to_le_bytes),
+        DataType::Decimal128(_, _) => coefficients_to_binary::<Decimal128Type, 16>(array, i128::to_le_bytes),
+        DataType::Decimal256(_, _) => coefficients_to_binary::<Decimal256Type, 32>(array, i256::to_le_bytes),
         DataType::Interval(IntervalUnit::YearMonth) => {
             let src = array
                 .as_any()
@@ -865,6 +937,18 @@ fn physical_array_to_logical(logical_field: &Field, array: &ArrayRef) -> Result<
         return Ok(Arc::clone(array));
     }
     match logical_field.data_type() {
+        data_type @ DataType::Decimal32(_, _) => {
+            binary_to_coefficients::<Decimal32Type, 4>(data_type, array, i32::from_le_bytes)
+        }
+        data_type @ DataType::Decimal64(_, _) => {
+            binary_to_coefficients::<Decimal64Type, 8>(data_type, array, i64::from_le_bytes)
+        }
+        data_type @ DataType::Decimal128(_, _) => {
+            binary_to_coefficients::<Decimal128Type, 16>(data_type, array, i128::from_le_bytes)
+        }
+        data_type @ DataType::Decimal256(_, _) => {
+            binary_to_coefficients::<Decimal256Type, 32>(data_type, array, i256::from_le_bytes)
+        }
         DataType::Interval(IntervalUnit::YearMonth) => {
             let src = array
                 .as_any()
