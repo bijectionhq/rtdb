@@ -116,6 +116,33 @@ pub open spec fn paced(budgets: Budgets) -> bool {
 
 } // verus!
 
+/// What a request does about the order of the queue, before the budgets are looked at.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Turn {
+    /// Its turn, or nobody's.
+    Decide,
+    /// It waits already, and goes on.
+    Wait,
+    Join,
+    /// The queue is full.
+    Refuse,
+}
+
+/// The freed slot is kept for the waiter that it was given to, so a request that asks in between takes a place behind it.
+/// `held_for_another` says that such a waiter still waits and is not this request, `waiting` that this request waits already.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Decide <==> !held_for_another,
+        out is Wait <==> held_for_another && waiting,
+        out is Join <==> held_for_another && !waiting && queued < max_queued,
+))]
+pub fn turn(held_for_another: bool, waiting: bool, queued: usize, max_queued: usize) -> Turn {
+    if !held_for_another { return Turn::Decide; }
+    if waiting { return Turn::Wait; }
+    if queued >= max_queued { Turn::Refuse } else { Turn::Join }
+}
+
 /// Whether the node has the memory and the slot of one more open database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (memory_available > memory_per_open && open < max_open),

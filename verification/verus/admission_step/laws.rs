@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::admission_step::{decide, full, refused_wake, roomy, Activation, Budgets, Decision, ResidencyOverload, Short};
+use crate::admission_step::{decide, full, refused_wake, roomy, turn, Activation, Budgets, Decision, ResidencyOverload, Short, Turn};
 
 verus! {
 
@@ -35,6 +35,20 @@ pub fn an_admitted_wake_keeps_the_slots_within_the_limit(
         assert(held + (if occupied { 0int } else { 1int }) <= max_held);
         assert(waking + 1 <= max_waking);
     }
+}
+
+/// While a slot is kept for a waiter, no other request reaches the budgets that would admit it.
+pub fn a_newcomer_never_passes_the_waiter_whose_turn_it_is(waiting: bool, queued: usize, max_queued: usize) {
+    let next = turn(true, waiting, queued, max_queued);
+    assert(!(next is Decide));
+}
+
+/// A queue within its bound stays there when a request joins it.
+pub fn the_queue_stays_within_its_bound(held_for_another: bool, waiting: bool, queued: usize, max_queued: usize)
+    requires queued <= max_queued,
+{
+    let next = turn(held_for_another, waiting, queued, max_queued);
+    assert(next is Join ==> queued + 1 <= max_queued);
 }
 
 }

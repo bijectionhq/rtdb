@@ -1,5 +1,5 @@
 {
-  "summary": "What a node says to one more activation. A node without the memory or a slot for another open database refuses every activation. A wake refuses once the activations are at the share that wakes may use, where a recovery waits in a bounded queue, and what is admitted has every budget and pace free. A wake begins on a residency only while its database holds a slot or one is free. The function that reads the node's load for eviction uses the same rule of room.",
+  "summary": "What a node says to one more activation. A node without the memory or a slot for another open database refuses every activation. A wake refuses once the activations are at the share that wakes may use, where a recovery waits in a bounded queue, and what is admitted has every budget and pace free. A wake begins on a residency only while its database holds a slot or one is free. The function that reads the node's load for eviction uses the same rule of room. A slot that was given to a waiter stays its own: everybody else waits behind it, within the bound of the queue. That the shell gives it to the next database in turn is read from the source.",
   "caller_sources": [
     "rust/crates/cell/src/agent/admission.rs",
     "rust/crates/cell/src/residency.rs"
@@ -13,7 +13,10 @@
     "proof::admission_step::refused_wake": "rust/crates/cell/src/residency/admission_step.rs",
     "proof::laws::a_recovery_waits_where_a_wake_is_refused": "verification/verus/admission_step/laws.rs",
     "proof::laws::a_wake_is_never_put_before_a_recovery": "verification/verus/admission_step/laws.rs",
-    "proof::laws::an_admitted_wake_keeps_the_slots_within_the_limit": "verification/verus/admission_step/laws.rs"
+    "proof::laws::an_admitted_wake_keeps_the_slots_within_the_limit": "verification/verus/admission_step/laws.rs",
+    "proof::admission_step::turn": "rust/crates/cell/src/residency/admission_step.rs",
+    "proof::laws::a_newcomer_never_passes_the_waiter_whose_turn_it_is": "verification/verus/admission_step/laws.rs",
+    "proof::laws::the_queue_stays_within_its_bound": "verification/verus/admission_step/laws.rs"
   },
   "controls": {
     "a_wake_takes_the_share_of_the_recoveries": {
@@ -80,6 +83,40 @@
         {
           "file": "rust/crates/cell/src/residency/admission_step.rs",
           "function": "refused_wake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_newcomer_takes_the_slot_of_a_waiter": {
+      "defect": "A request that just came takes the slot that was given to a waiter.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "find": "    if !held_for_another { return Turn::Decide; }",
+          "replace": "    if !held_for_another || !waiting { return Turn::Decide; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_queue_grows": {
+      "defect": "A request joins a full queue.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "find": "if queued >= max_queued { Turn::Refuse } else { Turn::Join }",
+          "replace": "if queued > max_queued { Turn::Refuse } else { Turn::Join }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/residency/admission_step.rs",
+          "function": "turn",
           "category": "postcondition not satisfied"
         }
       ]

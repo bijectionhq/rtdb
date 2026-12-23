@@ -20,6 +20,7 @@ use uuid::Uuid;
 use rtdb_value::budget::BoundedVec;
 
 pub use crate::residency::admission_step::{Activation, Budgets, Decision, Pace, Paced, Short, decide};
+use crate::residency::admission_step::{Turn, turn};
 
 /// The node's limits and paces.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -332,20 +333,16 @@ impl Admission {
         let mut state = self.state.lock();
         let state = &mut *state;
         // Respect a pending wakeup grant of the round robin so a timer tick on another waiter cannot steal a sibling DB's slot.
-        if let Some(granted_id) = state.granted_waiter {
-            let is_granted = waiter.as_ref().is_some_and(|(id, _)| *id == granted_id);
-            if !is_granted && state.has_waiter(granted_id) {
-                if waiter.is_none() {
-                    if state.queued >= options.max_queued {
-                        return Decision::Refuse(ResidencyOverload::WakesInFlight);
-                    }
-                    *waiter = Some(state.enqueue_waiter(database));
-                }
+        let mine = waiter.as_ref().map(|(id, _)| *id);
+        let held_for_another = state.granted_waiter.is_some_and(|granted| mine != Some(granted) && state.has_waiter(granted));
+        match turn(held_for_another, mine.is_some(), state.queued, options.max_queued) {
+            Turn::Decide => if state.granted_waiter != mine { state.granted_waiter = None; },
+            Turn::Wait => return Decision::Queue(Short::Activations),
+            Turn::Join => {
+                *waiter = Some(state.enqueue_waiter(database));
                 return Decision::Queue(Short::Activations);
             }
-            if !is_granted {
-                state.granted_waiter = None;
-            }
+            Turn::Refuse => return Decision::Refuse(ResidencyOverload::WakesInFlight),
         }
         let genesis = state.geneses.pace(options.geneses_per_second, now);
         let prefix_bucket = state.prefixes.entry(prefix).or_insert_with(|| Bucket::new(options.prefix_reads_per_second, now));
