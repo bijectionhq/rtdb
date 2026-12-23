@@ -856,13 +856,15 @@ impl ControlPlane {
                     lost.keepers, Vec::new(), lost.terminated, lost.statement, lost.confirmed,
                 )).transpose()?;
                 let db_name = DatabaseName::parse(&name)?;
-                let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Done) };
+                let records = self.registers().control_records();
+                let Some((pool, db)) = records.drop_target(&self.control.cell, &name).await? else { return Ok(Reply::Done) };
                 let holds = rtdb_cell_records::records::DropHolds::ordered(holds, db)?;
                 let scope = match self.desk.read_until(caller, LifecycleReadRequest {
                     name: db_name.clone(), pool: pool.clone(), read: LifecycleRead::Head { db },
                 }, budget).await {
                     Ok(LifecycleReadAnswer::Head(Some(view))) => DropScope::observed(view.version, &view.standing),
-                    Ok(LifecycleReadAnswer::Head(None)) => DropScope::Ordinary,
+                    // An unborn database has nothing to end. The timer of its birth spends the id.
+                    Ok(LifecycleReadAnswer::Head(None)) => return Err(rtdb_cell_records::records::under_way(db)),
                     Ok(other) => return Err(unexpected_read(&other)),
                     // A pending restore hides the head from a read, and only an act ends it. No quarantined head carries one,
                     // and the act compares this scope with the head it finds under its turn.

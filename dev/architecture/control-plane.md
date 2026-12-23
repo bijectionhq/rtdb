@@ -508,6 +508,26 @@ A client re-pins through `rtdb.cell.v1` `Cell.Route`, which any node of any pool
 A capability of any pool of the cell reads it under Read on the database's birth key, a configured principal under Read on its name.
 The surfaces render it typed: `rtdb.data.v1` `Refusal.moved`, `rtdb.error.v1` `ERROR_KIND_ROUTE_MOVED` with `RouteRefusal.moved` (gRPC `NOT_FOUND`, also Flight SQL), and pgwire SQLSTATE `08004` with the pool and generation in ErrorResponse fields `j` and `k`.
 
+### Who ends a state that asks the caller again
+
+A caller is told to ask again only where something ends the state without that caller.
+Every timer below is durable, and any node of the pool can fire it, so a node that dies delays it and does not lose it.
+A pool without a node ends nothing until one comes back.
+
+| State | Answer | Who ends it | After how long |
+| --- | --- | --- | --- |
+| A birth has a record and no head or no name | `rtdb.multi/database-under-way` | The `Unbound` timer ends the database, or binds the name where its caller chose the id. An operator can drop it by name before, once it has a head and its claim of the name stands. | 7 minutes after the last attempt began |
+| An id that its caller chose, unborn | the same, by id | The caller's retry, or the `Unbound` timer | 7 days from the first request, or when the pool closes |
+| A declared genesis database, unborn | the same, by id | The deployment repeats the birth. | As long as it is declared and its pool takes births |
+| A prepared fork | the same, by id | An attach, a discard or the `Fork` timer | The expiry that the preparation names |
+| A fork whose attach stopped | the same | Control finishes the attach (`recover_attaches`). | The next scan, every 5 seconds |
+| A move whose route is not published | `rtdb.multi/move-in-flight` | Control finishes the move (`recover_moves`). | The next scan, every 5 seconds |
+| The successor of a loss that is not sealed | the same as for a birth, by id | The seal accepts it, or the lost head moves past the version that the seal replaces and the `Unbound` timer ends it. | No bound while neither happens. The name still leads to the lost database. |
+| An ended database whose disposal waits | none: it is gone by its End | | A legal hold or an unread log can keep its birth record for ever, and that of a lost database always stays. |
+
+A name that nobody ever claimed is `rtdb.multi/unknown-name` for an operator and gone for a reader.
+Both answers are final.
+
 ### Regional import admission
 
 Control stores the original route reservation in `BornReplacement`.

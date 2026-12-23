@@ -50,9 +50,10 @@ pub enum NamePlace {
     Dropped { db: Db, route: RouteRecord },
     /// The pool of the route says that `Db` left it, and the route does not say so yet.
     Moving(Db),
-    /// The name belongs to `Db` and serves nothing: a birth binds it last, and a disposal takes it early. Only
+    /// The name belongs to `db` and serves nothing: a birth binds it last, and a disposal takes it early. `pool` is where the
+    /// route, or a birth that still claims it, puts `db`. `head` is `Ended` where a record that follows the End says so. Only
     /// [`gone_answer`] tells whether the database is gone.
-    Unserved(Db),
+    Unserved { db: Db, pool: Option<Pool>, head: HeadSeen },
     /// The name belongs to no database.
     Unrouted,
 }
@@ -84,10 +85,12 @@ enum RouteNameBinding {
 
 impl RouteNameBinding {
     /// The database that the name belongs to. The successor of a lost one takes the name with its birth.
-    fn database(&self) -> Option<Db> {
+    /// The pool is the one that a claim reserved.
+    fn belongs(self) -> Option<(Db, Option<Pool>)> {
         match self {
             Self::Vacant { .. } => None,
-            Self::Claiming { database, .. } | Self::Bound { database, .. } | Self::Replacing { successor: database, .. } => Some(*database),
+            Self::Bound { database, .. } => Some((database, None)),
+            Self::Claiming { database, pool, .. } | Self::Replacing { successor: database, pool, .. } => Some((database, Some(pool))),
         }
     }
 }
@@ -338,17 +341,46 @@ impl ControlRecords {
         for _ in 0..2 {
             let Some(route) = self.read_named_route(cell, name).await?.map(|route| route.value) else {
                 let binding = self.route_names().read(&self.route_name_key(cell, name)?).await?;
-                return Ok(binding.and_then(|binding| binding.value.database()).map_or(NamePlace::Unrouted, NamePlace::Unserved));
+                let Some((db, pool)) = binding.and_then(|binding| binding.value.belongs()) else { return Ok(NamePlace::Unrouted) };
+                return self.unserved(cell, db, pool).await;
             };
             match self.name(&route.pool, name).await?.map(|observed| observed.value) {
                 Some(NameRecord::Bound { db, .. }) => return Ok(NamePlace::Bound { db, route }),
                 Some(NameRecord::Dropped { db }) => return Ok(NamePlace::Dropped { db, route }),
                 Some(NameRecord::Moved { db, .. }) => left = Some(db),
-                Some(NameRecord::Retiring { db, .. }) => return Ok(NamePlace::Unserved(db)),
-                None => return Ok(NamePlace::Unserved(route.database)),
+                // A disposal retires the name, and it begins once the End is proven.
+                Some(NameRecord::Retiring { db, .. }) =>
+                    return Ok(NamePlace::Unserved { db, pool: Some(route.pool), head: HeadSeen::Ended }),
+                None => return self.unserved(cell, route.database, Some(route.pool)).await,
             }
         }
         Ok(left.map_or(NamePlace::Unrouted, NamePlace::Moving))
+    }
+
+    /// A database that ended before its name was bound has no `Dropped` name. The record of its drop, of its loss or of its
+    /// disposal tells of the End, which can stand long before the birth record goes.
+    async fn unserved(&self, cell: &Cell, db: Db, pool: Option<Pool>) -> Result<NamePlace> {
+        let dropped = match &pool {
+            Some(pool) => self.dropped(pool, db).await?.is_some(),
+            None => false,
+        };
+        let ended = dropped
+            || self.loss_record(cell, db).await?.is_some_and(|loss| loss.stage == super::LossStage::Decided)
+            self.ended(cell, db).await?.is_some();
+        Ok(NamePlace::Unserved { db, pool, head: if ended { HeadSeen::Ended } else { HeadSeen::Unread } })
+    }
+
+    /// The database that an operator's drop of `name` ends, and its pool. Besides [`Self::bound_database`] this is one whose
+    /// birth stopped after it claimed the name and before it bound it, so that nobody waits for its timer. A fork that is
+    /// being attached and the successor of a loss are finished by their own acts, which a drop would cut in two.
+    pub async fn drop_target(&self, cell: &Cell, name: &str) -> Result<Option<(Pool, Db)>> {
+        if let NamePlace::Unserved { db, pool: Some(pool), head: HeadSeen::Unread } = self.name_place(cell, name).await?
+            && let Some(born) = self.named(cell, db).await?.map(|born| born.value)
+            && born.name.as_deref() == Some(name) && born.succeeds.is_none() && born.fork_reservation_pool.is_none()
+        {
+            return Ok(Some((pool, db)));
+        }
+        self.bound_database(cell, name).await
     }
 
     /// The database that `name` serves and the pool that binds it. `None` once the name's database ended: its name says that
@@ -358,7 +390,7 @@ impl ControlRecords {
         match self.name_place(cell, name).await? {
             NamePlace::Bound { db, route } => Ok(Some((route.pool, db))),
             NamePlace::Dropped { .. } => Ok(None),
-            NamePlace::Unserved(db) => match gone_answer(HeadSeen::Unread, false, self.named(cell, db).await?.is_some()) {
+            NamePlace::Unserved { db, head, .. } => match gone_answer(head, false, self.named(cell, db).await?.is_some()) {
                 GoneAnswer::Gone => Ok(None),
                 GoneAnswer::Moved | GoneAnswer::UnderWay => Err(under_way(db)),
             },
@@ -966,14 +998,31 @@ mod tests {
         let born = super::super::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
         records.create_named(&cell, db, &born).await.unwrap();
         records.claim_route(&cell, "orders", &pool, db, true).await.unwrap();
-        assert_eq!(records.name_place(&cell, "orders").await.unwrap(), NamePlace::Unserved(db), "a birth binds the name last");
+        assert_eq!(records.name_place(&cell, "orders").await.unwrap(), NamePlace::Unserved { db, pool: Some(pool.clone()), head: HeadSeen::Unread },
+            "a birth binds the name last");
         assert_eq!(records.bound_database(&cell, "orders").await.unwrap_err().code, crate::errors::DATABASE_UNDER_WAY);
+        assert_eq!(records.drop_target(&cell, "orders").await.unwrap(), Some((pool.clone(), db)), "an operator ends a birth that stopped");
 
         records.bind_name(&cell, &pool, "orders", db, RouteClaim::Claim).await.unwrap();
         let bound = records.name(&pool, "orders").await.unwrap();
         records.put_name(&pool, "orders", bound.as_ref(), &NameRecord::Retiring { db, route: None }).await.unwrap();
-        assert_eq!(records.bound_database(&cell, "orders").await.unwrap_err().code, crate::errors::DATABASE_UNDER_WAY);
+        assert_eq!(records.bound_database(&cell, "orders").await.unwrap(), None, "only a proven End retires a name");
         records.forget_named(&cell, db).await.unwrap();
         assert_eq!(records.bound_database(&cell, "orders").await.unwrap(), None);
+        assert_eq!(records.bound_database(&cell, "never").await.unwrap_err().code, crate::errors::UNKNOWN_NAME);
+    }
+
+    #[tokio::test]
+    async fn a_birth_that_ended_before_its_name_was_bound_is_gone_while_its_disposal_waits() {
+        let (records, cell, pool) = records();
+        let db = Db(Uuid::from_u128(9));
+        let born = super::super::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
+        records.create_named(&cell, db, &born).await.unwrap();
+        records.claim_route(&cell, "orders", &pool, db, true).await.unwrap();
+        let unbound = super::super::DropRecord::stamp(0, std::time::Duration::from_secs(60),
+            super::super::DropOrigin::default(), super::super::DropHolds::Unbound);
+        records.record_drop(&pool, db, &unbound).await.unwrap();
+        assert_eq!(records.bound_database(&cell, "orders").await.unwrap(), None);
+        assert_eq!(records.drop_target(&cell, "orders").await.unwrap(), None);
     }
 }

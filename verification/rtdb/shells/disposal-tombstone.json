@@ -227,7 +227,7 @@
         "rust/crates/cell/src/control.rs"
       ],
       "require": {
-        "an operator drop checks its hold decision against the bound database": "let Some\\(\\(pool, db\\)\\) = self\\.bound\\(&name\\)\\.await\\? else \\{ return Ok\\(Reply::Done\\) \\};\\s*let holds = rtdb_cell_records::records::DropHolds::ordered\\(holds, db\\)\\?;"
+        "an operator drop checks its hold decision against the bound database": "let Some\\(\\(pool, db\\)\\) = records\\.drop_target\\(&self\\.control\\.cell, &name\\)\\.await\\? else \\{ return Ok\\(Reply::Done\\) \\};\\s*let holds = rtdb_cell_records::records::DropHolds::ordered\\(holds, db\\)\\?;"
       }
     },
     {
@@ -309,7 +309,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "a delete answers gone only without a birth record, and follows the route of the name": "let db = self\\.installed\\(&name, holds\\.dropped\\)\\.await\\?;[\\s\\S]*?NamePlace::Bound \\{ db, route \\} \\| NamePlace::Dropped \\{ db, route \\} if route\\.pool == self\\.pool => Ok\\(db\\),[\\s\\S]*?NamePlace::Moving\\(_\\) => Err\\(unavailable\\(\\)\\),\\s*NamePlace::Unserved\\(db\\) => Err\\(self\\.unserved\\(db, \\|_\\| true\\)\\.await\\),[\\s\\S]*?match gone_answer\\(HeadSeen::Unread, false, stands\\) \\{\\s*GoneAnswer::Gone => gone\\(GoneCause::Unspecified\\),\\s*GoneAnswer::Moved \\| GoneAnswer::UnderWay => unavailable\\(\\),"
+        "a delete answers gone only without a birth record, and follows the route of the name": "let db = self\\.installed\\(&name, holds\\.dropped\\)\\.await\\?;[\\s\\S]*?NamePlace::Bound \\{ db, route \\} \\| NamePlace::Dropped \\{ db, route \\} if route\\.pool == self\\.pool => Ok\\(db\\),[\\s\\S]*?NamePlace::Moving\\(_\\) => Err\\(unavailable\\(\\)\\),\\s*NamePlace::Unserved \\{ db, head, \\.\\. \\} => Err\\(self\\.unserved\\(db, head, \\|_\\| true\\)\\.await\\),[\\s\\S]*?match gone_answer\\(head, false, stands\\) \\{\\s*GoneAnswer::Gone => gone\\(GoneCause::Unspecified\\),\\s*GoneAnswer::Moved \\| GoneAnswer::UnderWay => unavailable\\(\\),"
       }
     }
   ]

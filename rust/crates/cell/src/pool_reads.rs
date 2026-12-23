@@ -95,17 +95,20 @@ impl PoolReads {
     async fn left(&self, name: &str) -> Result<Option<Db>> {
         if named_id(name).is_some() { return Ok(None); }
         Ok(match self.registers.control_records().name_place(&self.cell, name).await? {
-            NamePlace::Bound { db, .. } | NamePlace::Moving(db) | NamePlace::Unserved(db) => Some(db),
+            NamePlace::Bound { db, .. } | NamePlace::Moving(db) | NamePlace::Unserved { db, .. } => Some(db),
             NamePlace::Dropped { .. } | NamePlace::Unrouted => None,
         })
     }
 
     /// The refusal of a request for `db`, which this pool does not serve. The route is read before the birth record, which a
-    /// disposal deletes last.
+    /// disposal deletes last. The head is read too: the birth record of a lost database never goes, and that of a dropped one
+    /// stays as long as its disposal waits.
     async fn unserved(
         &self, db: Db, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
         capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>,
     ) -> Result<Anomaly> {
+        use logkeeper_contract::{Head, Refusal};
+
         let records = self.registers.control_records();
         let route = records.read_route(&self.cell, db).await?.map(|route| route.value).filter(|route| route.pool != self.pool);
         let Some(binding) = records.binding(&self.cell, db).await? else { return Ok(not_bound()) };
@@ -115,7 +118,14 @@ impl PoolReads {
         {
             return Ok(not_bound());
         }
-        Ok(match (gone_answer(HeadSeen::Unread, route.is_some(), true), route) {
+        let head = match self.log.database(db.0).head().await {
+            Ok(head) if matches!(head.value, Head::End { .. }) => HeadSeen::Ended,
+            Ok(_) => HeadSeen::Live,
+            Err(Refusal::NotFound) => HeadSeen::Absent,
+            Err(Refusal::RetiredUnborn { .. }) => HeadSeen::Ended,
+            Err(error) => return Err(log_error(error)),
+        };
+        Ok(match (gone_answer(head, route.is_some(), true), route) {
             (GoneAnswer::Gone, _) => not_bound(),
             (GoneAnswer::Moved, Some(route)) if capability.is_none_or(|capability| reaches_pool(capability, &route.pool)) =>
                 Anomaly::moved(route.pool.as_str(), route.generation.0),

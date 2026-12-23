@@ -270,19 +270,45 @@ impl HeadAccess {
         Ok(statuses)
     }
 
+    /// `told` with the End of `db`, where only its head tells of it. A birth record can stand long after the End, so a caller
+    /// who is told to ask again learns from the head that the wait has an end.
+    async fn judged<T>(
+        &self, db: Db, told: std::result::Result<T, BindingRefusal>,
+    ) -> Result<std::result::Result<T, BindingRefusal>> {
+        if !matches!(told, Err(BindingRefusal::Gone(NameGone::UnderWay))) { return Ok(told); }
+        let records = self.registers.control_records();
+        let Some(birth) = records.named(&self.cell, db).await?.map(|birth| birth.value) else {
+            return Ok(Err(BindingRefusal::Gone(NameGone::Unknown)));
+        };
+        let pool = match records.read_route(&self.cell, db).await? {
+            Some(route) => Some(route.value.pool),
+            None => birth.fork_reservation_pool.or(birth.provisioned.map(|reserved| reserved.pool)),
+        };
+        let Some(pool) = pool else { return Ok(told) };
+        match self.logs.of(&pool).await?.database(db.0).head().await {
+            Ok(head) if matches!(head.value, Head::End { .. }) =>
+                Ok(Err(BindingRefusal::Gone(head_evidence::ended(&records, &self.cell, db, &head.value).await?))),
+            Err(Refusal::RetiredUnborn { .. }) => Ok(Err(BindingRefusal::Gone(NameGone::Unknown))),
+            Ok(_) | Err(Refusal::NotFound) => Ok(told),
+            Err(error) => Err(keeper_refusal(error)),
+        }
+    }
+
     pub async fn binding(
         &self, database: Uuid, user: Option<rtdb_domain::tenant::TenantMember<'_>>, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
     ) -> Result<std::result::Result<Binding, BindingRefusal>> {
-        Ok(head_evidence::binding(self.registers.directory(), &self.cell, Db(database), user, may_read).await?.map(Binding::from))
+        let told = head_evidence::binding(self.registers.directory(), &self.cell, Db(database), user, may_read).await?;
+        Ok(self.judged(Db(database), told).await?.map(Binding::from))
     }
 
     /// The published logical database of an owner feed, with its route generation from the same directory read.
     pub async fn owner_feed_binding(
         &self, database: Uuid, user: Option<rtdb_domain::tenant::TenantMember<'_>>, name: Option<&str>,
     ) -> Result<std::result::Result<(Binding, rtdb_cell_records::records::RouteGeneration), BindingRefusal>> {
-        Ok(head_evidence::binding(self.registers.directory(), &self.cell, Db(database), user, |bound| {
+        let told = head_evidence::binding(self.registers.directory(), &self.cell, Db(database), user, |bound| {
             Ok(bound.is_some_and(|bound| name.is_none_or(|name| bound == name)))
-        }).await?.map(|binding| {
+        }).await?;
+        Ok(self.judged(Db(database), told).await?.map(|binding| {
             let generation = binding.route_generation;
             (Binding::from(binding), generation)
         }))
@@ -333,7 +359,8 @@ impl HeadAccess {
         &self, database: Uuid, admits: impl FnOnce(&AttachmentAccess) -> bool, may_read: impl FnOnce(Option<&str>) -> Result<bool>,
         covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
     ) -> Result<std::result::Result<(Vec<u8>, DatabaseRoute), BindingRefusal>> {
-        Ok(head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), admits, may_read, covers).await?.map(|binding| {
+        let told = head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), admits, may_read, covers).await?;
+        Ok(self.judged(Db(database), told).await?.map(|binding| {
             let birth_key = rtdb_log::feed_key::at_birth(&binding.feed_key, database);
             (birth_key, DatabaseRoute { pool: binding.pool, generation: binding.route_generation })
         }))
@@ -385,7 +412,8 @@ impl HeadAccess {
                 database, name: named.name, pool: terminal.value.pool.to_string(), feed_key: named.feed_key,
             }));
         }
-        Ok(head_evidence::routed_binding(&records, &self.cell, db, named, |_, _| Ok(true)).await?.map(Binding::from))
+        let told = head_evidence::routed_binding(&records, &self.cell, db, named, |_, _| Ok(true)).await?;
+        Ok(self.judged(db, told).await?.map(Binding::from))
     }
 
     /// Confirms that `database` is terminally sealed with a retained closing root and an active

@@ -127,7 +127,8 @@ impl HeadAccess {
     pub async fn footprint_binding(
         &self, database: Uuid, covers: impl FnOnce(&Pool, &[u8]) -> Result<bool>,
     ) -> Result<std::result::Result<head_evidence::Binding, BindingRefusal>> {
-        head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), |_| true, |_| Ok(true), covers).await
+        let told = head_evidence::binding_for(self.registers.directory(), &self.cell, Db(database), |_| true, |_| Ok(true), covers).await?;
+        self.judged(Db(database), told).await
     }
 
     pub async fn retained_footprint(

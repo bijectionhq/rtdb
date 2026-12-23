@@ -184,19 +184,19 @@ impl LifecycleApi {
             NamePlace::Bound { db, route } | NamePlace::Dropped { db, route } if route.pool == self.pool => Ok(db),
             NamePlace::Bound { route, .. } | NamePlace::Dropped { route, .. } => Err(crate::cell::heads::moved(route.pool, route.generation)),
             NamePlace::Moving(_) => Err(unavailable()),
-            NamePlace::Unserved(db) => Err(self.unserved(db, |_| true).await),
-            NamePlace::Unrouted => Err(self.unserved(asked, |birth| birth.name.as_deref() == Some(name.as_str())).await),
+            NamePlace::Unserved { db, head, .. } => Err(self.unserved(db, head, |_| true).await),
+            NamePlace::Unrouted => Err(self.unserved(asked, HeadSeen::Unread, |birth| birth.name.as_deref() == Some(name.as_str())).await),
         }
     }
 
-    /// The answer about a database that no head or name shows, by the rule of the cell ([`gone_answer`]). `tells` says whether
+    /// The answer about a database that no name serves, by the rule of the cell ([`gone_answer`]). `tells` says whether
     /// the caller may learn from the birth record that it stands. To anybody else it is absent.
-    async fn unserved(&self, db: Db, tells: impl FnOnce(&NamedRecord) -> bool) -> Reason {
+    async fn unserved(&self, db: Db, head: HeadSeen, tells: impl FnOnce(&NamedRecord) -> bool) -> Reason {
         let stands = match self.desk.records().binding(self.desk.cell(), db).await {
             Ok(binding) => binding.is_some_and(|binding| tells(&binding.birth)),
             Err(error) => return refusal(&error),
         };
-        match gone_answer(HeadSeen::Unread, false, stands) {
+        match gone_answer(head, false, stands) {
             GoneAnswer::Gone => gone(GoneCause::Unspecified),
             GoneAnswer::Moved | GoneAnswer::UnderWay => unavailable(),
         }

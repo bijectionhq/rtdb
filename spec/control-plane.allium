@@ -1465,6 +1465,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- A name that is moving, retiring or not bound yet answers Unavailable while the birth record of its database stands, because a birth binds its name last and a disposal deletes that record last. Gone is answered only without that record.
 -- A suspension read, a fork list and a terminal replay that find no head answer by the birth record in the same way.
 -- One rule decides this at every door. A database is gone by its End, or without a birth record and a live head. A route to another pool answers Moved, and every other state asks the caller to try again.
+-- The End is read from the head, or from the record of a drop, a loss or a disposal, so a birth record that a waiting disposal keeps never makes an ended database retryable.
+-- An operator's drop also ends a database whose birth claimed the name and stopped before it bound it.
 -- An operator's act by name and a pool's read by name answer by that rule. A caller whom the birth or the capability does not admit gets the answer of an unknown name.
 -- A refusal for a writer epoch that a resume retired carries the scope in force, because the database lives. A Resume that selects a retired epoch is refused as a standing conflict.
 -- A read of a suspension whose epoch a resume retired answers Gone with the current scope of the database, which lives.

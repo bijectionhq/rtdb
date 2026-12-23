@@ -1082,7 +1082,7 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
 }
 
 #[tokio::test]
-async fn a_delete_answers_gone_only_once_no_record_of_the_installation_stands() {
+async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_installation() {
     use rtdb_cell_records::records::{HoldDecision, NameRecord, NamedRecord, RouteClaim};
 
     let (api, dispatcher, records) = api_harness();
@@ -1111,7 +1111,7 @@ async fn a_delete_answers_gone_only_once_no_record_of_the_installation_stands() 
     records.bind_name(&cell, &here, "retiring", id(2), RouteClaim::Claim).await.unwrap();
     let bound = records.name(&here, "retiring").await.unwrap();
     records.put_name(&here, "retiring", bound.as_ref(), &NameRecord::Retiring { db: id(2), route: None }).await.unwrap();
-    assert_eq!(delete("retiring", id(2)).await, retry, "its disposal is under way");
+    assert_eq!(delete("retiring", id(2)).await, absent, "only a proven End retires a name");
     records.forget_named(&cell, id(2)).await.unwrap();
     assert_eq!(delete("retiring", id(2)).await, absent);
 
