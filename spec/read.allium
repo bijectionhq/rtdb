@@ -1262,6 +1262,9 @@ entity SealedSnapshotRead {
 -- A commit that writes one row twice over the same valid time has two events, and the second replaces the image of the first.
 -- The order within a commit is the ordinal of the stored event, which the event's receipt states before its digest, so the digest never decides between two writes.
 -- From the history floor on, no flush, merge, whole fork, import or offload to cold files leaves out, joins or reorders these events (`RTDB.Read.FeedLog`).
+-- What a selection is told of an event is a function of what a reader of every row is told of it, at the same position, unless the event replaced an expired or an erased image (`RTDB.Read.FeedTold.a_selection_narrows_the_whole_page`).
+-- A page of every row shows no expired image, but a selection that held it gets a delete, so there the stored event decides and not the page.
+-- An event over valid time is told exactly if it changes something for the interest at one of the instants that it covers.
 -- A reader who applies every page from the start holds at each key the selected row of the table at the last version that it read (`RTDB.Read.FeedCopy`).
 -- An erase makes one exception: a page can hide an erased image without naming its key, and the marker of the erase, which names the key or its range, comes at the version of the erase.
 -- An erase that names a row leaves its marker at the version of the ledger entry that hides the row, whatever path it came by: by row, by exact version, by range or table, or while the database is suspended (`RTDB.Read.ErasedCopy`).

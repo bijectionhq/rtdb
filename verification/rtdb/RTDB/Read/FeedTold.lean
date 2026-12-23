@@ -16,9 +16,15 @@ admits. `Event.masked` says that an erase hides the image which the event replac
 * `a_moved_answer_is_told`: events that move the answer at a key tell something, whether a row or a definition moves it.
 * `fed`: so each commit that moves an answer has a group in the page, and `a_served_page_is_fed` says it of `changes`.
 * `sizes`: the images of the groups count the selected rows from one commit to the next.
+* `a_selection_narrows_the_whole_page`: where no replaced image is masked or expired, what a selection is told is a
+  function of what a reader of every row is told, event by event and in the same order.
+* `an_event_is_told_iff_some_instant_is`: over valid time an event is told exactly if it is told at one of the instants
+  that it covers.
 
 What does not hold, each with an example.
 
+* `the_whole_page_does_not_give_a_selection`: a page of every row shows no image that expired, and says only that there
+  was one. A selection is told of its end if it held that image, so the page of every row does not decide it.
 * `a_group_can_change_nothing`: a put that writes the same row again is a group. A group says that its commit wrote
   something here, not that an answer moved.
 * `an_expired_row_is_not_counted` and `a_masked_row_is_not_counted`: a put can replace a row whose image the page does
@@ -446,6 +452,132 @@ theorem sizes_at {S : V → Bool} {whole : Bool} {keys : List K} (distinct : key
   rw [rows_step sorted first]
   exact sizes distinct (own log c) (rowsAt log (c - 1)) clear
 
+/-! ## A selection of the whole page -/
+
+/-- What a selection is told, made from what a reader of every row is told. -/
+def narrow (S : V → Bool) (whole : Bool) : Told V → Told V
+  | .put v before =>
+    if S v then .put v (before.filter S) else if before.any S then .gone (before.filter S) else .nothing
+  | .gone before => if before.any S || whole then .gone (before.filter S) else .nothing
+  | other => other
+
+omit [DecidableEq K] in
+theorem a_selection_narrows_the_whole_event {S : V → Bool} {whole : Bool} {e : Event K V} {held : Option V}
+    (clear : e.masked = false) (live : ∀ v, e.live v = true) :
+    told S whole e held = narrow S whole (told (fun _ => true) true e held) := by
+  obtain ⟨key, after, masked, alive⟩ := e
+  change masked = false at clear
+  have lives : alive = fun _ => true := funext live
+  subst clear
+  subst lives
+  cases after with
+  | none =>
+    cases held with
+    | none => cases whole <;> rfl
+    | some v => cases admits : S v <;> cases whole <;> simp [told, leaving, shown, readable, narrow, admits]
+  | some w =>
+    cases held with
+    | none => cases entering : S w <;> cases whole <;> simp [told, leaving, shown, readable, narrow, entering]
+    | some v =>
+      cases entering : S w <;> cases admits : S v <;> cases whole <;>
+        simp [told, leaving, shown, readable, narrow, entering, admits]
+
+theorem a_selection_narrows_the_whole_page {S : V → Bool} {whole : Bool} :
+    ∀ (events : List (Event K V)) (held : K → Option V),
+    (∀ e, e ∈ events → e.masked = false ∧ ∀ v, e.live v = true) →
+    tells S whole held events = (tells (fun _ => true) true held events).map (narrow S whole)
+  | [], _, _ => rfl
+  | e :: rest, held, clear => by
+    obtain ⟨unmasked, live⟩ := clear e List.mem_cons_self
+    rw [tells, tells, List.map_cons, ← a_selection_narrows_the_whole_event unmasked live,
+      a_selection_narrows_the_whole_page rest (set held e) fun x there => clear x (List.mem_cons_of_mem _ there)]
+
+/-! ## An event over valid time -/
+
+/-- The replaced images of an event, one for each instant that it covers, where the feed can still read them. -/
+def seen (e : Event K V) (before : List V) : List V := if e.masked then [] else before
+
+def leavingOver (S : V → Bool) (whole : Bool) (e : Event K V) (before : List V) : Told V :=
+  if (seen e before).any S then .gone ((seen e before).filter fun v => S v && e.live v)
+  else if e.masked && whole then .hidden
+  else if e.after.isNone && whole then .gone []
+  else .nothing
+
+/-- `told` for an event that replaces an image at each of several instants. -/
+def toldOver (S : V → Bool) (whole : Bool) (e : Event K V) (before : List V) : Told V :=
+  match e.after with
+  | some v =>
+    if S v && e.live v then .put v ((seen e before).filter fun v => S v && e.live v) else leavingOver S whole e before
+  | none => leavingOver S whole e before
+
+omit [DecidableEq K] in
+theorem leaving_speaks {S : V → Bool} {whole : Bool} {e : Event K V} {held : Option V} :
+    (leaving S whole e held).speaks =
+      ((readable e held).any S || ((e.masked && whole) || (e.after.isNone && whole))) := by
+  unfold leaving
+  cases (readable e held).any S <;> cases (e.masked && whole) <;> cases (e.after.isNone && whole) <;> rfl
+
+omit [DecidableEq K] in
+theorem leaving_over_speaks {S : V → Bool} {whole : Bool} {e : Event K V} {before : List V} :
+    (leavingOver S whole e before).speaks =
+      ((seen e before).any S || ((e.masked && whole) || (e.after.isNone && whole))) := by
+  unfold leavingOver
+  cases (seen e before).any S <;> cases (e.masked && whole) <;> cases (e.after.isNone && whole) <;> rfl
+
+omit [DecidableEq K] in
+theorem ended_iff_at_some_instant {I : Type} {S : V → Bool} {whole : Bool} {e : Event K V} {instants : List I}
+    (held : I → Option V) (covers : instants ≠ []) :
+    (leavingOver S whole e (instants.filterMap held)).speaks = true ↔
+      ∃ i, i ∈ instants ∧ (leaving S whole e (held i)).speaks = true := by
+  obtain ⟨first, mem⟩ := List.exists_mem_of_ne_nil _ covers
+  simp only [leaving_over_speaks, leaving_speaks, Bool.or_eq_true]
+  constructor
+  · intro said
+    rcases said with some_ | always
+    · have unmasked : e.masked = false := by
+        cases masked : e.masked with
+        | false => rfl
+        | true => simp [seen, masked] at some_
+      have all : seen e (instants.filterMap held) = instants.filterMap held := by simp [seen, unmasked]
+      rw [all] at some_
+      obtain ⟨v, inside, selected⟩ := List.any_eq_true.1 some_
+      obtain ⟨i, at_, gives⟩ := List.mem_filterMap.1 inside
+      have one : readable e (held i) = some v := by simp [readable, unmasked, gives]
+      exact ⟨i, at_, Or.inl (by rw [one]; exact selected)⟩
+    · exact ⟨first, mem, Or.inr always⟩
+  · intro said
+    obtain ⟨i, at_, some_ | always⟩ := said
+    · have unmasked : e.masked = false := by
+        cases masked : e.masked with
+        | false => rfl
+        | true => simp [readable, masked] at some_
+      have all : seen e (instants.filterMap held) = instants.filterMap held := by simp [seen, unmasked]
+      have one : readable e (held i) = held i := by simp [readable, unmasked]
+      rw [one] at some_
+      obtain ⟨v, gives, selects⟩ := any_held some_
+      exact Or.inl (by rw [all]; exact List.any_eq_true.2 ⟨v, List.mem_filterMap.2 ⟨i, at_, gives⟩, selects⟩)
+    · exact Or.inr always
+
+omit [DecidableEq K] in
+/-- An event of a table with valid time replaces the image of each instant that it covers. A reader is told of it exactly
+if a reader of one of those instants is, so a page that a copy of each instant can use gives no event less. -/
+theorem an_event_is_told_iff_some_instant_is {I : Type} {S : V → Bool} {whole : Bool} {e : Event K V}
+    {instants : List I} (held : I → Option V) (covers : instants ≠ []) :
+    (toldOver S whole e (instants.filterMap held)).speaks = true ↔
+      ∃ i, i ∈ instants ∧ (told S whole e (held i)).speaks = true := by
+  have ended := ended_iff_at_some_instant (S := S) (whole := whole) (e := e) held covers
+  obtain ⟨first, mem⟩ := List.exists_mem_of_ne_nil _ covers
+  cases after : e.after with
+  | none => simpa only [toldOver, told, after] using ended
+  | some v =>
+    by_cases enters : (S v && e.live v) = true
+    · constructor
+      · intro _
+        exact ⟨first, mem, by simp only [told, after, enters, ite_true, Told.speaks]⟩
+      · intro _
+        simp only [toldOver, after, enters, ite_true, Told.speaks]
+    · simpa only [toldOver, told, after, enters, ite_false] using ended
+
 /-- Control: a definition hides the only row, and no event of a row says so. -/
 theorem a_silent_definition_moves_an_answer :
     (View.after ⟨fun _ => some 1, fun _ => true, true⟩ [.define ⟨fun _ => some 1, fun _ => false, false⟩] :
@@ -468,6 +600,14 @@ theorem a_group_can_change_nothing :
 theorem an_expired_row_is_not_counted :
     told (fun _ => true) true (write false fun v => v == 1) (some 0) = .put 1 [] ∧
       step 1 (told (fun _ => true) true (write false fun v => v == 1) (some 0)) = 2 := ⟨rfl, rfl⟩
+
+/-- Rows `0` and `2` have expired and `1` replaces either. The page of every row is the same, and the selection of row `0`
+alone is told of its end in one case and of nothing in the other. -/
+theorem the_whole_page_does_not_give_a_selection :
+    told (fun _ => true) true (write false fun v => v == 1) (some 0) =
+        told (fun _ => true) true (write false fun v => v == 1) (some 2) ∧
+      told (fun v => v == 0) true (write false fun v => v == 1) (some 0) = .gone [] ∧
+      told (fun v => v == 0) true (write false fun v => v == 1) (some 2) = .nothing := ⟨rfl, rfl, rfl⟩
 
 theorem a_masked_row_is_not_counted :
     told (fun _ => true) true (write true fun _ => true) (some 0) = .put 1 [] ∧
