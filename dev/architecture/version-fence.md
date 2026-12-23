@@ -34,6 +34,7 @@ The shell `format-tags` binds each reader below to its tag.
 
 A fork upload token is kept in the `fork-staging` register, so an attempt that was staged before the tags cannot be drained.
 Only tests were found to call the codec of a scan fragment.
+The other node evaluates its predicates, so once a host sends fragments, a change of what a predicate answers takes a new tag.
 The names of an annex control record and a progress record digest the tag with the body.
 The layout of a scan position is Logkeeper's, and RTDB writes and checks it only through Logkeeper's functions.
 A retirement directory in the earlier layout is replaced on the next turn.

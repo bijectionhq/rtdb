@@ -380,6 +380,10 @@ fn bool_nonnull() -> ResultRule {
 }
 
 fn binary_pred_def(id: ScalarId, names: Nameable, result: ResultRule, kernel: Kernel) -> FunctionDef {
+    pred_def(id, names, result, kernel, Volatility::Immutable)
+}
+
+fn pred_def(id: ScalarId, names: Nameable, result: ResultRule, kernel: Kernel, volatility: Volatility) -> FunctionDef {
     FunctionDef {
         id,
         names,
@@ -387,7 +391,7 @@ fn binary_pred_def(id: ScalarId, names: Nameable, result: ResultRule, kernel: Ke
             params: Params::fixed([TypePattern::Any, TypePattern::Any]),
             result,
             kernel,
-            volatility: Volatility::Immutable,
+            volatility,
         }]),
     }
 }
@@ -405,8 +409,9 @@ fn unary_pred_def(id: ScalarId, names: Nameable, result: ResultRule, kernel: Ker
     }
 }
 
+/// A comparison operator places a date and a local timestamp beside an instant in the session zone.
 fn ordered_pred_def(id: ScalarId, batch: ColumnFn, row: RowFn) -> FunctionDef {
-    binary_pred_def(id, Nameable::SyntaxOnly, bool_nullable(), Kernel::column(batch, row))
+    pred_def(id, Nameable::SyntaxOnly, bool_nullable(), Kernel::column(batch, row), Volatility::Stable)
 }
 
 pub fn defs() -> Vec<FunctionDef> {

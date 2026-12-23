@@ -180,6 +180,21 @@ mod tests {
     }
 
     #[test]
+    fn a_comparison_waits_for_the_session_that_runs_it() {
+        let catalog = FunctionCatalog::builtins();
+        let effects = DeterministicEffects::new(Seed(14), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let midnight = Value::Timestamp { value: 0, unit: rtdb_value::logical::TimeUnit::Second, timezone: Some("UTC".into()) };
+        for op in [BinaryOp::Eq, BinaryOp::NotEq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq,
+            BinaryOp::IsDistinctFrom, BinaryOp::IsNotDistinctFrom] {
+            let expr = Expr::binary(op, Expr::Literal(Value::DateDay(0)), Expr::Literal(midnight.clone()));
+            assert_eq!(fold_unconditional_immutable(&expr, &catalog, &ctx).unwrap(), expr);
+        }
+    }
+
+    #[test]
     fn unconditional_immutable_div_zero_fails_at_bind_fold() {
         let catalog = FunctionCatalog::builtins();
         let det = DeterministicEffects::new(Seed(2), FaultPlan::empty()).unwrap();

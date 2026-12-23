@@ -8,7 +8,7 @@
 //!   NO fold is made or attempted; constant subtrees there remain lazy run constants in
 //!   [`crate::program::Program`].
 //! - A failed fold in an unconditional position is a bind error — there is zero catch-and-discard.
-//! - `Stable` and `Volatile` expressions NEVER fold at bind, keeping prepared plans
+//! - `Stable` and `Volatile` expressions and comparisons in the session zone NEVER fold at bind, keeping prepared plans
 //!   zone-independent.
 
 use rtdb_lang::{EvalContext, FunctionCatalog, Selected, Volatility};
@@ -67,7 +67,7 @@ fn fold_node(
             if unconditional && matches!((&left, &right), (Expr::Literal(_), Expr::Literal(_))) {
                 let scalar = binary_op_to_scalar(*op);
                 let arg_types = [left.data_type(), right.data_type()];
-                if let Some(id) = scalar
+                if let Some(id) = scalar.filter(|id| !id.compares_in_session_zone())
                     && let Ok(Selected::Compute { dispatch, .. }) = catalog.select_scalar(id, &arg_types)
                     && dispatch.volatility() == Volatility::Immutable
                 {
@@ -95,6 +95,7 @@ fn fold_node(
             if unconditional
                 && folded_args.iter().all(|a| matches!(a, Expr::Literal(_)))
                 && dispatch.volatility() == Volatility::Immutable
+                && !dispatch.scalar_id().compares_in_session_zone()
             {
                 let rebuilt = Expr::Call {
                     dispatch: dispatch.clone(),
