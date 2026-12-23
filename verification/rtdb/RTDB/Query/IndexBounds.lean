@@ -10,7 +10,9 @@ set_option autoImplicit false
   `compareLex` of such keys is one too and an `ORDER BY` list needs no proof of its own.
 * An index scan may nominate more rows than its predicate admits, never fewer (`Covers`). Rechecking the predicate over
   the nominations then gives the answer (`recheck`, `nominated`), and a page may be skipped when none of its rows is
-  admitted (`skipped_pages`). A comparison's own range is one such scan (`claim_covers`).
+  admitted (`skipped_pages`). A comparison's own range is one such scan (`claim_covers`). An ordered scan may read that
+  range alone and still place every admitted row (`a_range_ranks_every_admitted_row`); a range narrower than the
+  comparison loses rows (`a_narrower_range_loses_a_row`). Rust `OrderedClaimProvider` gives an ordered claim this range.
 * A sort by a total order turns equal bags into equal sequences (`sort_same`). An index scan already in that order
   replaces the sort, under a `LIMIT` too (`ordered_index_page`).
 * A sorted run whose cutoff row precedes the order bound of the unread input holds the page (`cutoff_page`). The
@@ -139,6 +141,27 @@ theorem claim_covers {κ : Type} (cmp : κ → κ → Ordering) (op : RangeCompa
     rw [v] at h
     rw [answers k]
     exact h
+
+/-- An ordered index with several entries of one row reads only the range of one conjunct and places the row by its least
+entry there (`least`). A row version that the whole predicate admits is then in the range, and its row is placed no
+later than that version's own key, so an early stop cannot pass it over. -/
+theorem a_range_ranks_every_admitted_row {κ ι : Type} (cmp : κ → κ → Ordering) (op : RangeComparison) (bound : κ)
+    (value : Row → Option κ) (iid : Row → ι) (inRange : Option κ → Bool)
+    (answers : ∀ v, inRange (some v) = op.toComparison.holds (cmp v bound)) (q : Row → Truth) (rows : List Row)
+    (first : ι → κ)
+    (least : ∀ e ∈ rows, inRange (value e) = true → ∀ k, value e = some k → (cmp (first (iid e)) k).isLE = true)
+    (r : Row) (mem : r ∈ rows)
+    (h : admits (conj (compared cmp op.toComparison (value r) (some bound)) (q r)) = true) :
+    inRange (value r) = true ∧ ∀ k, value r = some k → (cmp (first (iid r)) k).isLE = true := by
+  have held : inRange (value r) = true :=
+    covers_conjunct q (claim_covers cmp op bound value inRange answers) r h
+  exact ⟨held, least r mem held⟩
+
+/-- A range narrower than its predicate, `>` for `>=`, loses the row at the bound. -/
+theorem a_narrower_range_loses_a_row :
+    RangeComparison.gt.toComparison.holds (compare 5 5) = false ∧
+      admits (compared (fun a b : Nat => compare a b) .ge (some 5) (some 5)) = true := by
+  decide
 
 /-- Rechecking a covering scan's rows is the selection. -/
 theorem recheck {keep : Row → Bool} {p : Row → Truth} (covers : Covers keep p) (rows : List Row) :
@@ -428,6 +451,8 @@ end Sorting
 
 #print axioms sorted_trans
 #print axioms claim_covers
+#print axioms a_range_ranks_every_admitted_row
+#print axioms a_narrower_range_loses_a_row
 #print axioms recheck
 #print axioms nominated
 #print axioms skipped_pages
