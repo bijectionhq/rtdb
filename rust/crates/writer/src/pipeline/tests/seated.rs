@@ -4214,12 +4214,20 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     let (parent, _) = fork_parent(&born.value);
     let child = handle.sibling(CHILD);
     let (won, writer) = seal_hot(&child, born.version).await;
+    let first = writer.segment().clone();
     cell.lose(&crate::pipeline::test_support::root_object_key_at(cell.store.as_ref(), DATABASE, parent.through).await).await;
 
     let mut woken = cell.storage.writer_state(CHILD).await.unwrap();
-    let refused = woken.seat_lifecycle().open_writer(Won { log: child, writer, version: won.version, root: cold, tail: Vec::new() })
+    let refused = woken.seat_lifecycle().open_writer(Won { log: child.clone(), writer, version: won.version, root: cold.clone(), tail: Vec::new() })
         .await.unwrap_err();
     assert_eq!(refused.category(), rtdb_value::error::AnomalyCategory::NotFound, "{refused:?}");
+
+    // The refused writer sealed its segment first, so the next one finds it as its tail.
+    let (won, writer) = seal_hot(&child, won.version).await;
+    let mut next = cell.storage.writer_state(CHILD).await.unwrap();
+    let refused = next.seat_lifecycle().open_writer(Won { log: child, writer, version: won.version, root: cold, tail: vec![first] })
+        .await.unwrap_err();
+    assert_eq!(refused.category(), rtdb_value::error::AnomalyCategory::NotFound, "a second open checks the same basis: {refused:?}");
 }
 
 #[tokio::test]

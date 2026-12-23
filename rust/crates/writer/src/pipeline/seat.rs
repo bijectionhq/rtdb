@@ -529,12 +529,10 @@ impl WriterCore {
     }
 
     /// Rebuild the skipped prefix from checkpoint evidence. The suffix was
-    /// already folded by catch_up, including coverage with a lost reply.
-    fn restore_root_history(&mut self, image: &ColdImage) -> Result<()> {
+    /// already folded by catch_up, including coverage with a lost reply. The seal stands for `image` only if the log woke
+    /// from that very image (`Opening::parked`).
+    fn restore_root_history(&mut self, image: &ColdImage, woken: bool) -> Result<()> {
         let database = self.options.database;
-        let stand = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
-        let woken = stand.tail.iter().chain(std::iter::once(&stand.segment))
-            .any(|segment| crate::recovery::names(&segment.genesis.predecessor, image) == Some(true));
         let state = self.seat.phase.ready_mut().ok_or_else(rtdb_log::no_writer)?;
         if woken && let RootBasis::Checkpoint(seal) = &image.basis {
             let root = image.parked_publication(database)?;
@@ -897,10 +895,9 @@ impl SeatLifecycle<'_> {
                 segment.genesis.predecessor,
                 Predecessor::Empty | Predecessor::Checkpoint(_) | Predecessor::Root { .. }
             );
-        let named = match &segment.genesis.predecessor {
-            Predecessor::Root { basis, .. } if empty_tail && start.parked() => Some(basis.clone()),
-            _ => None,
-        };
+        // Also when an earlier writer sealed the woken segment: its own open can have been refused by this check.
+        let woken = start.parked();
+        let named = woken && matches!(oldest.genesis.predecessor, Predecessor::Root { .. });
         if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
             self.read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         }
@@ -1035,8 +1032,8 @@ impl SeatLifecycle<'_> {
         let state = state.with_frame_facts(self.database.db_log.facts());
         self.database.install_committed(state, observed).await?;
         if ledgers_preloaded { self.database.erasure().report_ledger_growth(0); }
-        if let Some(basis) = &named {
-            self.check_root_basis(cold, basis).await?;
+        if named {
+            self.check_root_basis(cold, &root.basis).await?;
         }
         if opening.is_none() && let ColdRoot::Root(root) = cold {
             opening = Some(WriterOpening::Checkpoint {
@@ -1064,7 +1061,7 @@ impl SeatLifecycle<'_> {
             return Err(rtdb_log::no_writer());
         }
         self.database.owe_erases_over_replayed_files()?;
-        self.database.restore_root_history(&root)?;
+        self.database.restore_root_history(&root, woken)?;
         self.database.resume_root_observations().await?;
         self.database.replace_passed_root(opened)?;
         let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
