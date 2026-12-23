@@ -969,11 +969,11 @@ impl MeasureFold {
     }
 }
 
-/// Keep `value` if it beats the extremum so far. Both are held while the new one is copied.
+/// Keep the canonical form of `value` if it beats the extremum so far. Both are held while the new one is copied.
 fn take_extremum(best: &mut Option<Value>, value: &Value, minimum: bool, budget: &mut impl Admission) -> error::Result<()> {
     if !extremum::replaces(best.as_ref().map(|best| tuple_expr::compare_values(value, best).into()), minimum) { return Ok(()); }
     budget.charge(value.heap_bytes() as u64)?;
-    if let Some(prior) = best.replace(value.clone()) { budget.release(prior.heap_bytes() as u64); }
+    if let Some(prior) = best.replace(value.clone().canonical()) { budget.release(prior.heap_bytes() as u64); }
     Ok(())
 }
 

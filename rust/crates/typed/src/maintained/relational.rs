@@ -478,7 +478,7 @@ fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell
         },
         RelationMeasure::Min(expr) | RelationMeasure::Max(expr) => {
             let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
-            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(RelationValue(value))) }
+            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(RelationValue::canonical(value))) }
         },
     }
 }
@@ -1877,6 +1877,42 @@ mod tests {
                 maintained.page(&order, None, 1024).unwrap().groups,
                 snapshot_chain(&orders, &customers, &regions, c_mode, r_mode, matching.clone(), &order),
             );
+        }
+    }
+
+    #[test]
+    fn an_extremum_shows_one_nan_whichever_row_came_first() {
+        use crate::{query::{AggregateFold, LiveRows, Measure}, workspace::Workspace};
+
+        let nan = |bits| row(&[("x", Value::Float64(F64(f64::from_bits(bits))))]);
+        let rows = [nan(0x7ff8_0000_0000_0001), nan(0xfff8_0000_0000_0002)];
+        let bits = |groups: Vec<Group>| -> Vec<u64> {
+            groups[0].measures.iter().map(|measure| match measure {
+                Value::Float64(value) => value.0.to_bits(),
+                other => panic!("a float extremum, not {other:?}"),
+            }).collect()
+        };
+        for order in [[0, 1], [1, 0]] {
+            let measures = [Measure::Min("x".into()), Measure::Max("x".into())];
+            let mut fold = AggregateFold::new(&[], &measures);
+            let mut maintained = MaintainedRelation::new(RelationSpec {
+                steps: vec![],
+                matching: TuplePredicate::All(vec![]),
+                group_by: vec![],
+                measures: vec![RelationMeasure::Min(col_expr(0, "x")), RelationMeasure::Max(col_expr(0, "x"))],
+                empty_global: false,
+                group_limit: 1,
+                distinct_limit: 4,
+                max_bytes: OPERATOR_STATE_BYTES,
+            }).unwrap();
+            for at in order {
+                fold.push_repeated(&rows[at], LiveRows::new(1).unwrap(), &mut Workspace::default()).unwrap();
+                let mut batch = RelationBatch::new();
+                batch.change(0, rows[at].clone(), 1).unwrap();
+                maintained.apply_batch(batch).unwrap();
+            }
+            assert_eq!(bits(fold.finish()), [f64::NAN.to_bits(); 2]);
+            assert_eq!(bits(maintained.snapshot_groups().unwrap()), [f64::NAN.to_bits(); 2]);
         }
     }
 
