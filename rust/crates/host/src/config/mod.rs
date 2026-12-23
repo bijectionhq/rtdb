@@ -25,12 +25,14 @@ impl Default for PgwireSettings { fn default() -> Self { Self { connections: 42 
 
 /// The gRPC services' settings: `paging.pageTokenTtl` bounds the continuation tokens they issue, Native and Flight SQL
 /// alike, and `flightSql` mounts Flight SQL beside `rtdb.v1`, `rtdb.data.v1`, `rtdb.cell.v1` and `rtdb.admin.v1` unless
-/// it is null. The engine binds no socket: a node's client front, its peer relay, the cell ingress and a local
-/// deployment's loopback listener hand the services their connections.
+/// it is null. `typedReadTimeout` ends one read of `rtdb.data.v1`. The engine binds no socket: a node's client front, its
+/// peer relay, the cell ingress and a local deployment's loopback listener hand the services their connections.
 #[derive(Clone, Debug)]
-pub struct GrpcSettings { pub page_token_ttl: Duration, pub flight_sql: Option<FlightSettings> }
+pub struct GrpcSettings { pub page_token_ttl: Duration, pub typed_read_time: Duration, pub flight_sql: Option<FlightSettings> }
+/// How long one read of `rtdb.data.v1` may take where the configuration does not say.
+const TYPED_READ_SECONDS: u64 = 300;
 impl Default for GrpcSettings {
-    fn default() -> Self { Self { page_token_ttl: Duration::from_secs(900), flight_sql: Some(FlightSettings::default()) } }
+    fn default() -> Self { Self { page_token_ttl: Duration::from_secs(900), typed_read_time: Duration::from_secs(TYPED_READ_SECONDS), flight_sql: Some(FlightSettings::default()) } }
 }
 /// `flightSql`: the session leases of the Flight SQL service.
 #[derive(Clone, Debug)]
@@ -325,7 +327,8 @@ impl NodeConfiguration {
             }
         } else {
             let pgwire = Some(fields.take("pgwire").map(pgwire).transpose()?.unwrap_or_default());
-            let grpc = Some(grpc(fields.take("paging"), fields.take("flightSql"))?);
+            let typed_read_time = duration(&mut fields, "typedReadTimeout", TYPED_READ_SECONDS)?;
+            let grpc = Some(grpc(fields.take("paging"), fields.take("flightSql"), typed_read_time)?);
             let analytical = analytical(fields.take_nullable("analytical"))?;
             let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_lang::normalize_timezone).transpose()?;
             let statement_timeout = fields.string("statementTimeout")?.as_deref().map(parse_duration).transpose()?.filter(|timeout| !timeout.is_zero());
@@ -430,7 +433,8 @@ fn pgwire(value: Yaml) -> Result<PgwireSettings> {
     Ok(PgwireSettings { connections })
 }
 /// Decodes the gRPC services' paging and their optional Flight SQL service, which `flightSql: null` unmounts.
-fn grpc(paging: Option<Yaml>, flight_sql: Option<Yaml>) -> Result<GrpcSettings> {
+fn grpc(paging: Option<Yaml>, flight_sql: Option<Yaml>, typed_read_time: Duration) -> Result<GrpcSettings> {
+    if typed_read_time.is_zero() { return Err(invalid("typedReadTimeout must be positive")); }
     let flight_sql = match flight_sql {
         None => Some(FlightSettings::default()),
         Some(Yaml::Null) => None,
@@ -442,7 +446,7 @@ fn grpc(paging: Option<Yaml>, flight_sql: Option<Yaml>) -> Result<GrpcSettings> 
         return Err(invalid("paging.pageTokenTtl must be positive"));
     }
     fields.finish()?;
-    Ok(GrpcSettings { page_token_ttl, flight_sql })
+    Ok(GrpcSettings { page_token_ttl, typed_read_time, flight_sql })
 }
 fn flight(value: Yaml) -> Result<FlightSettings> {
     let mut fields = YamlFields::new(value, "flightSql")?;

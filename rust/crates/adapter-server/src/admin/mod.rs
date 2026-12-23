@@ -25,7 +25,7 @@ use rtdb_domain::tenant::TenantSelector;
 use crate::admin::installation::{InstallationAdminAction, InstallationAdminAuthority, database_id};
 use crate::cell::lifecycle::InstallationLifecycle;
 use rtdb_grpc::admission::{Admitted, AdmittedRoutes, Route};
-use rtdb_value::{ending::WriteState, error::Anomaly};
+use rtdb_value::ending::{Stop, WriteState};
 use rtdb_wire::admin::v1 as proto;
 use rtdb_adapter_api::admin_paths;
 use tonic::{
@@ -127,7 +127,7 @@ impl AdmittedRoutes for AdminService {
 
     fn write_state(path: &str) -> WriteState { write_of(path) }
 
-    fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
+    fn stopped(stop: Stop, write: WriteState) -> Status { status_from_anomaly(rtdb_grpc::status::stopped(stop, write), RefusalEffect::NotApplied) }
     /// No SQL statement runs here, so only the time that the caller gives limits a call.
     fn statement_time(&self, _: &str) -> Option<std::time::Duration> { None }
 }

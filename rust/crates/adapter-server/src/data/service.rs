@@ -74,7 +74,7 @@ use rtdb_database::feeds::{AdapterReadDelivery, AdapterReadGrant};
 use rtdb_database::serving::{ServingAttachment, ServingCatalog, check_attachment};
 use logkeeper_contract::effects::{Monotonic, RelayAnchor, Tick, WallClock};
 use rtdb_typed::read::ReadReport;
-use rtdb_value::{coord::{Cut, DatabaseId}, ending::WriteState, error::Anomaly, labels::{DecisionVisibility, ReaderScope}};
+use rtdb_value::{coord::{Cut, DatabaseId}, ending::{Stop, WriteState}, error::Anomaly, labels::{DecisionVisibility, ReaderScope}};
 use rtdb_value::cell::Cell;
 use rtdb_adapter_api::pool_relay::{FAMILY_RELAY_FEATURE, OWNER_RELAY_FEATURE};
 use tonic::{
@@ -135,6 +135,8 @@ struct Inner {
     chains: Option<ChainAdmission>,
     /// Lane-isolated scan/read concurrency gate preserving interactive headroom under bulk/background saturation.
     scan_admission: Arc<LaneConcurrencyGate>,
+    /// How long one read may take. It bounds a read whose caller states no deadline, or a later one.
+    read_time: Duration,
 }
 
 /// The passive tonic service of `rtdb.data.v1.Data`. The listener serves it only behind its admission
@@ -150,6 +152,7 @@ impl DataService {
         wall: Arc<dyn WallClock>,
         routes: DataRoutes,
         chains: Option<ChainAdmission>,
+        read_time: Duration,
     ) -> Self {
         Self::with_scan_admission(
             catalog,
@@ -158,6 +161,7 @@ impl DataService {
             routes,
             chains,
             LaneConcurrencyGate::with_total(DEFAULT_DATA_SCAN_CONCURRENCY),
+            read_time,
         )
     }
 
@@ -168,6 +172,7 @@ impl DataService {
         routes: DataRoutes,
         chains: Option<ChainAdmission>,
         scan_admission: Arc<LaneConcurrencyGate>,
+        read_time: Duration,
     ) -> Self {
         let family_subjects = match (&routes, &chains) {
             (DataRoutes::Pool(pool), Some(chains)) => Some(FamilySubjects {
@@ -179,7 +184,7 @@ impl DataService {
             }),
             _ => None,
         };
-        Self(Arc::new(Inner { catalog, monotonic, wall, routes, chains, family_subjects, scan_admission }))
+        Self(Arc::new(Inner { catalog, monotonic, wall, routes, chains, family_subjects, scan_admission, read_time }))
     }
 
     pub fn scan_admission(&self) -> &Arc<LaneConcurrencyGate> {
@@ -221,9 +226,22 @@ impl AdmittedRoutes for DataService {
 
     fn write_state(path: &str) -> WriteState { write_of(path) }
 
-    fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
-    /// No SQL statement runs here, so only the time that the caller gives limits a call.
-    fn statement_time(&self, _: &str) -> Option<std::time::Duration> { None }
+    fn stopped(stop: Stop, write: WriteState) -> Status {
+        match stop {
+            Stop::StatementTime => read_time_status(RefusalEffect::NotApplied),
+            Stop::CallDeadline | Stop::Cancel | Stop::NodeStop =>
+                status_from_anomaly(rtdb_grpc::status::stopped(stop, write), RefusalEffect::NotApplied),
+        }
+    }
+
+    /// The read time of the node ends each call that reads rows and answers. A caller may state no deadline, and what such a
+    /// call holds, its memory, its cut and its place among the reads, is held until it ends. A family scan has its own limit.
+    /// A feed and a watch wait for what is not written yet, and the time of a write is its caller's.
+    fn statement_time(&self, path: &str) -> Option<Duration> {
+        matches!(path, data_paths::READ | data_paths::PLAN_JOIN_ORDER | data_paths::SEALED_READ | data_paths::FAMILY_MEMBER_PAGE
+            | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::OWNER_COUNTER_PAGE | data_paths::READ_GLOBAL_GENERATIONS
+            | data_paths::LOOKUP_REACTION_LANE | data_paths::LOOKUP_REACTION_LAYOUT).then_some(self.0.read_time)
+    }
 }
 
 /// A typed read or a join plan, as far as it decides where it runs.
@@ -278,7 +296,24 @@ pub(crate) fn deadline_exceeded_status(effect: RefusalEffect) -> Status {
     )
 }
 
-/// Runs `work` until the call is cancelled or its incoming `grpc-timeout` deadline expires.
+const READ_TIME_CODE: rtdb_value::error::Code = rtdb_value::error::Code::new(
+    "rtdb.adapter/read-time",
+    rtdb_value::error::Kind::Interrupted(rtdb_value::error::InterruptedKind::DeadlineExceeded),
+);
+
+fn read_time_status(effect: RefusalEffect) -> Status {
+    status_from_anomaly(
+        Anomaly::from_code(READ_TIME_CODE, "The read took longer than this node allows (typedReadTimeout). Read less at a time"),
+        effect,
+    )
+}
+
+/// The status of `admitted` at its deadline.
+fn over_status(admitted: &Admitted, effect: RefusalEffect) -> Status {
+    if admitted.ends_by_node_time() { read_time_status(effect) } else { deadline_exceeded_status(effect) }
+}
+
+/// Runs `work` until the call is cancelled or its deadline comes.
 async fn run_until<T>(
     admitted: &Admitted,
     monotonic: &dyn Monotonic,
@@ -293,12 +328,12 @@ async fn run_until<T>(
         return Err(cancelled_status(effect));
     }
     if monotonic.now() >= cutoff {
-        return Err(deadline_exceeded_status(effect));
+        return Err(over_status(admitted, effect));
     }
     tokio::select! {
         biased;
         _ = admitted.cancellation().cancelled() => Err(cancelled_status(effect)),
-        _ = monotonic.sleep_until(cutoff) => Err(deadline_exceeded_status(effect)),
+        _ = monotonic.sleep_until(cutoff) => Err(over_status(admitted, effect)),
         output = work => Ok(output),
     }
 }
@@ -800,7 +835,7 @@ impl DataService {
             if let Some(cutoff) = deadline
                 && self.0.monotonic.now() >= cutoff
             {
-                return Err(deadline_exceeded_status(RefusalEffect::NotApplied));
+                return Err(over_status(admitted, RefusalEffect::NotApplied));
             }
             Some(self.0.scan_admission.try_acquire(lane).map_err(pre)?)
         } else {
@@ -3046,6 +3081,7 @@ mod tests {
             rtdb_effects::system::wall(),
             DataRoutes::Catalog,
             None,
+            Duration::from_secs(300),
         );
         let authenticator = Authenticator::open(
             AuthConfig::UserList {
@@ -3372,6 +3408,7 @@ mod tests {
             rtdb_effects::system::wall(),
             DataRoutes::Catalog,
             None,
+            Duration::from_secs(300),
         );
         let authenticator = Authenticator::open(
             AuthConfig::UserList {
@@ -3655,6 +3692,7 @@ mod tests {
             rtdb_effects::system::wall(),
             DataRoutes::Catalog,
             None,
+            Duration::from_secs(300),
         );
         let authenticator = Authenticator::open(
             AuthConfig::UserList {
@@ -4045,6 +4083,7 @@ mod tests {
             rtdb_effects::system::wall(),
             DataRoutes::Catalog,
             None,
+            Duration::from_secs(300),
         );
         let authenticator = Authenticator::open(
             AuthConfig::UserList {
@@ -4480,7 +4519,10 @@ mod tests {
     async fn admitted_root() -> Admitted { admitted_for(None).await }
 
     /// The same admission, for a call that names `timeout`.
-    async fn admitted_for(timeout: Option<&str>) -> Admitted {
+    async fn admitted_for(timeout: Option<&str>) -> Admitted { admitted_under(timeout, None).await }
+
+    /// A call whose caller states `timeout`, at a node that gives it `read_time`.
+    async fn admitted_under(timeout: Option<&str>, read_time: Option<Duration>) -> Admitted {
         use rtdb_auth::{AuthConfig, Authenticator};
         use rtdb_crypto::ConnectionProof;
         use rtdb_grpc::{admission::{AdmissionLayer, Route}, origin::RequestOrigin};
@@ -4504,12 +4546,12 @@ mod tests {
         });
 
         #[derive(Clone)]
-        struct CaptureAdmitted(Arc<Mutex<Option<Admitted>>>);
+        struct CaptureAdmitted(Arc<Mutex<Option<Admitted>>>, Option<Duration>);
         impl NamedService for CaptureAdmitted { const NAME: &'static str = data_paths::SERVICE; }
         impl AdmittedRoutes for CaptureAdmitted {
             fn route(_path: &str) -> Option<Route> { Some(Route::Read) }
             fn write_state(path: &str) -> WriteState { write_of(path) }
-            fn statement_time(&self, _: &str) -> Option<std::time::Duration> { None }
+            fn statement_time(&self, _: &str) -> Option<Duration> { self.1 }
         }
         impl tower::Service<http::Request<Body>> for CaptureAdmitted {
             type Response = http::Response<Body>;
@@ -4525,9 +4567,26 @@ mod tests {
         }
 
         let slot = Arc::new(Mutex::new(None));
-        let mut svc = layer.admit(CaptureAdmitted(Arc::clone(&slot)));
+        let mut svc = layer.admit(CaptureAdmitted(Arc::clone(&slot), read_time));
         let _ = svc.call(req).await.unwrap();
         slot.lock().unwrap().take().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_read_without_a_deadline_ends_at_the_read_time_of_the_node_and_says_so() {
+        let clock = rtdb_effects::system::monotonic();
+        let node = Some(Duration::from_millis(50));
+        for (timeout, read_time, ended) in [
+            (None, node, read_time_status(RefusalEffect::NotApplied)),
+            (Some("1H"), node, read_time_status(RefusalEffect::NotApplied)),
+            (Some("50m"), Some(Duration::from_secs(300)), deadline_exceeded_status(RefusalEffect::NotApplied)),
+        ] {
+            let admitted = admitted_under(timeout, read_time).await;
+            let status = run_until(&admitted, clock.as_ref(), admitted.deadline(), std::future::pending::<()>(), RefusalEffect::NotApplied).await.unwrap_err();
+            assert_eq!((status.code(), status.message()), (ended.code(), ended.message()), "{timeout:?}");
+        }
+        let outer = <DataService as AdmittedRoutes>::stopped(Stop::StatementTime, WriteState::Reads);
+        assert_eq!(outer.message(), read_time_status(RefusalEffect::NotApplied).message());
     }
 
     #[tokio::test]
@@ -4545,7 +4604,14 @@ mod tests {
             DataRoutes::Catalog,
             None,
             LaneConcurrencyGate::new(LaneConcurrencyLimits::new(4, 2, 2, 1)),
+            Duration::from_secs(300),
         );
+        for path in [data_paths::READ, data_paths::PLAN_JOIN_ORDER, data_paths::SEALED_READ] {
+            assert_eq!(service.statement_time(path), Some(Duration::from_secs(300)), "{path}");
+        }
+        for path in [data_paths::CHANGES, data_paths::SEALED_CHANGES, data_paths::SUBSCRIBE_GLOBAL_CHANGES, data_paths::WATCH_INDEX_COVERAGE, data_paths::SUBMIT] {
+            assert_eq!(service.statement_time(path), None, "{path}");
+        }
 
         // An expired call is refused before it acquires any scan permit.
         let expired = admitted_for(Some("500m")).await;

@@ -7657,3 +7657,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   `cargo test --locked -p rtdb-typed tuple_expr`. The index tables of TRACE.md are owed.
 - test(verification), 2026-12-23: the shell rule `history-window-policy` binds `HistoryPolicy::check` and its callers to the verified bounds.
   Not run: `shell_gate.py`, `test_history_window_policy`. The index tables of SHELL-LAWS.md are owed.
+- **A typed read ends at the read time of the node (2026-12-23, unverified).** `typedReadTimeout` (five minutes, never zero) reaches `DataService` through `GrpcSettings.typed_read_time`, and `Admitted::ends_by_node_time` tells the handler which limit came.
+  Owes a build of `rtdb-grpc`, `rtdb-adapter-server` and `rtdb-host` with its tests, `cargo test --locked -p rtdb-grpc --lib admission`, `cargo test --locked -p rtdb-adapter-server --lib data::service`, and `cargo test --locked -p rtdb-host --test config`.

@@ -264,6 +264,9 @@
 -- The listener's admission reads that deadline once for every admitted Data, Cell, installation and native call, counts it from the arrival of the request head, and refuses a call whose deadline cannot be read or has already passed before the call reaches its service.
 -- The `statementTimeout` of the node ends each native Query and Transact and each Flight SQL statement in the same way, counted from the arrival of the request head and through the last row of the answer; the shorter of it and the call's own deadline ends the call.
 -- A watch, a change feed, the lookup of a receipt, a login and every typed Data call run no statement, and that time never ends them.
+-- The `typedReadTimeout` of the node ends each typed Data call that reads rows and answers: a Read, a join plan, a sealed read, a family member page, a placement and its census, a page of owner counters, the global generations and the lookups of a reaction. The default is five minutes and it cannot be switched off, because such a call holds memory, its cut and a scan permit until it ends, and its caller may state no deadline.
+-- It counts like the statement time, from the arrival of the request head through the last page of the answer, and the shorter of it and the call's own deadline ends the call. The refusal has the code `rtdb.adapter/read-time`, `DEADLINE_EXCEEDED` and `NOT_APPLIED`.
+-- A family scan ends after its own time. A typed feed, a watch of the index coverage and a typed write have no limit of the node.
 -- An answer that always has its next part ready ends there as well.
 -- The admission ends such a call at its deadline: it drops the handler or the rest of the answer stream, and the work the call started elsewhere is cancelled with it.
 -- A call that ends at its deadline answers DEADLINE_EXCEEDED with its typed error, before the transport can answer a bare CANCELLED.

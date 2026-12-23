@@ -1397,6 +1397,7 @@ impl SimGrpcServer {
             Arc::clone(&clock) as Arc<dyn WallClock>,
             rtdb_adapter_server::data::service::DataRoutes::Catalog,
             admission.chains().cloned(),
+            Duration::from_secs(300),
         );
         let mut router = rtdb_grpc::router::GrpcPathRouter::new(Arc::clone(&monotonic));
         router.register_admitted(admission.admit(data));

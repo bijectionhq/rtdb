@@ -27,7 +27,7 @@ use rtdb_grpc::{
     admission::{Admitted, AdmittedRoutes, PublicCall, Route},
     origin::RequestOrigin,
 };
-use rtdb_value::{ending::WriteState, error::Anomaly};
+use rtdb_value::ending::{Stop, WriteState};
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
@@ -151,7 +151,7 @@ impl AdmittedRoutes for CellService {
 
     fn write_state(path: &str) -> WriteState { write_of(path) }
 
-    fn stopped(error: Anomaly) -> Status { status_from_anomaly(error, RefusalEffect::NotApplied) }
+    fn stopped(stop: Stop, write: WriteState) -> Status { status_from_anomaly(rtdb_grpc::status::stopped(stop, write), RefusalEffect::NotApplied) }
     /// No SQL statement runs here, so only the time that the caller gives limits a call.
     fn statement_time(&self, _: &str) -> Option<std::time::Duration> { None }
 }

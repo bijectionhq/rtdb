@@ -14,7 +14,7 @@ use std::{convert::Infallible, pin::Pin, sync::Arc, task::{Context, Poll}, time:
 use rtdb_auth::{Authenticator, Principal, TrustRootLookup};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, shares::{Share, Shares}};
 use logkeeper_contract::effects::{Monotonic, Tick, WallClock};
-use rtdb_value::{ending::WriteState, error::{Anomaly, Overload}};
+use rtdb_value::{ending::{Stop, WriteState}, error::{Anomaly, Overload}};
 use rtdb_wire::grpc::anomaly;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio_util::sync::CancellationToken;
@@ -76,9 +76,9 @@ pub trait AdmittedRoutes {
     /// statement, such as a watch or a feed.
     fn statement_time(&self, path: &str) -> Option<Duration>;
 
-    /// The status of a call that was stopped with `error`, which says what its write may have done.
-    fn stopped(error: Anomaly) -> Status {
-        anomaly(error)
+    /// The status of a call that `stop` ended while its write stood at `write`.
+    fn stopped(stop: Stop, write: WriteState) -> Status {
+        anomaly(stopped(stop, write))
     }
 }
 
@@ -91,8 +91,8 @@ pub struct Admitted {
     routed_delivery: bool,
     memory: Arc<MemoryBudget>,
     scope: Arc<CallScope>,
-    /// When the caller stops waiting.
-    deadline: Option<Tick>,
+    /// When the call ends, and what ends it.
+    end: Option<deadline::CallEnd>,
     /// The caller's place among its own calls; a watch session has none.
     _share: Option<Arc<ActorShare>>,
 }
@@ -129,10 +129,15 @@ impl Admitted {
         self.routed_delivery
     }
 
-    /// When the caller stops waiting for the call, as its `grpc-timeout` states. The admission ends the call then; a
-    /// handler reads it to answer more exactly, and to hand the rest of the time on.
+    /// When the call ends: at the `grpc-timeout` that its caller states, or once the time that this node gives it has run
+    /// out. The admission ends the call then; a handler reads it to answer more exactly, and to hand the rest of the time on.
     pub fn deadline(&self) -> Option<Tick> {
-        self.deadline
+        self.end.map(|end| end.at)
+    }
+
+    /// Whether [`Self::deadline`] is the time that this node gives the call, and not the one that its caller states.
+    pub fn ends_by_node_time(&self) -> bool {
+        self.end.is_some_and(|end| matches!(end.stop, Stop::StatementTime))
     }
 
     /// The memory scope the call charges: the node's, or the bounded watch scope for a watch session.
@@ -350,7 +355,7 @@ impl AdmissionLayer {
         };
         let scope = scope(permit);
         let routed_delivery = delivery_route.is_some_and(|value| value == "forward" || value == ISOLATED_WATCH_FORWARD);
-        Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), scope, deadline: None, _share: share }))
+        Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), scope, end: None, _share: share }))
     }
 }
 
@@ -409,7 +414,7 @@ where
             };
             let served = match admitted {
                 Ok(Entered::Caller(mut admitted)) => {
-                    admitted.deadline = end.map(|end| end.at);
+                    admitted.end = end;
                     let memory = RequestMemory::admitted(admitted.memory());
                     request.extensions_mut().insert(admitted);
                     inner.call(memory.meter(request, route == Route::Watch))
@@ -421,7 +426,7 @@ where
                 Err(status) => return refused(status),
             };
             let Some(end) = end else { return served.await };
-            let expired = S::stopped(stopped(end.stop, S::write_state(&path)));
+            let expired = S::stopped(end.stop, S::write_state(&path));
             deadline::within(clock, end.at, expired, served).await
         })
     }

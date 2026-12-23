@@ -577,6 +577,14 @@ The shorter of it and the `grpc-timeout` of the call ends the call with `DEADLIN
 A `SET statement_timeout` in a Flight SQL session changes only the limit of its commits.
 * Watches, change feeds, typed Data calls and the C ABI have no such limit.
 
+=== A typed read ends after five minutes
+
+A read of `rtdb.data.v1` whose caller stated no `grpc-timeout` could run and hold memory without end.
+The node now ends it after `typedReadTimeout`, by default `PT5M`, counted up to the last page of the answer.
+It answers `DEADLINE_EXCEEDED` with the code `rtdb.adapter/read-time`, and a shorter `grpc-timeout` counts as before.
+Raise the setting before the upgrade where longer reads must go on. It cannot be zero.
+Change feeds, watches and writes are not concerned.
+
 === A key without a receipt says `MAY_HAVE_APPLIED`
 
 A write whose reply was lost can still be on its way when a client asks for its key.

@@ -380,7 +380,7 @@ impl ServerDriver {
             let data = rtdb_adapter_server::data::service::DataService::new(node.serving_catalog(), node.monotonic(), Arc::clone(node.clock()), match pool_data {
                 Some(pool) => rtdb_adapter_server::data::service::DataRoutes::Pool(pool),
                 None => rtdb_adapter_server::data::service::DataRoutes::Catalog,
-            }, admission.chains().cloned());
+            }, admission.chains().cloned(), settings.typed_read_time);
             let cell = rtdb_adapter_server::cell::service::CellService::new(
                 rtdb_adapter_server::cell::service::CellRoutes {
                     lifecycle: config.adapter_lifecycle.clone(), heads: config.adapter_heads.clone(), control_lifecycle,

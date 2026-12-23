@@ -1753,7 +1753,7 @@ The `flightListen` key, the Terraform Flight toggle and the separate listener ar
 
 Process configuration owns every socket: `process.node.{peer, clientPort}`, `process.worker.peer`, `process.follower.peer`, `process.control.{peer, operator}`, `process.ingress.listen` and an optional `probe` per process.
 A `Deployment::Local` node names its developer listener in `process.node.local: {pgwire, grpc}`, loopback addresses only, and announces what it bound as `localPgwire` and `localGrpc` in its ready receipt.
-Engine configuration owns service settings only: `pgwire: {maxConnections}`, `flightSql: {…timeouts}` (absent mounts Flight SQL with its default timeouts, null unmounts it), `paging: {pageTokenTtl}`.
+Engine configuration owns service settings only: `pgwire: {maxConnections}`, `flightSql: {…timeouts}` (absent mounts Flight SQL with its default timeouts, null unmounts it), `paging: {pageTokenTtl}`, `typedReadTimeout`.
 The engine binds no socket: its pgwire and gRPC services take connections from the client front, the peer relay, the cell ingress and the local listener.
 The retired engine keys include `server`, `grpc`, `healthz` and the listener fields `host`, `port`, `readOnlyPort` and `ssl`.
 
