@@ -43,10 +43,10 @@ impl BoundHeads {
     pub(super) async fn sealed_read_release(&self, id: uuid::Uuid) -> Reply<AnswerRelease> {
         if self.principal.capability().is_some() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            return watch.release_sealed_page(&self.heads, &self.principal, id).await.map_err(|error| refusal(&error));
+            return watch.release_sealed_page(&self.heads, &self.principal, id, Duration::ZERO).await.map_err(|error| refusal(&error));
         }
         let (_, _, name) = self.configured_sealed_binding(id).await?;
-        self.principal.configured_read(&name).map(ConfiguredRead::into_answer_release).map_err(|error| refusal(&error))
+        self.renewed().await?.principal().configured_read(&name).map(ConfiguredRead::into_answer_release).map_err(|error| refusal(&error))
     }
 
     /// The proof of the audience, the pool and the published name of the sealed database `id` that the configured caller may read.

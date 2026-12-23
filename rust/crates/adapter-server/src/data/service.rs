@@ -59,6 +59,7 @@ use crate::protocol::{
     DecodedSubmit, ReadStream, RefusalEffect, Verb, effect_for,
     change_feed::{FeedFrame, pin_asked},
     release::{UnaryAnswer, released_reply},
+    renewed::Renewed,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
         cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, read_status, status_from_anomaly,
@@ -1082,6 +1083,13 @@ impl DataService {
             .map_err(|error| status_from_anomaly(error, effect))
     }
 
+    /// Refuses an answer that is ready once the caller's account or chain no longer holds. A chain says nothing of the
+    /// account behind it, so the account is asked for on its own.
+    async fn check_account(&self, admitted: &Admitted, effect: RefusalEffect) -> Result<(), Status> {
+        run(admitted, Renewed::once(admitted.principal(), self.0.wall.now()), effect).await?
+            .map(drop).map_err(|error| status_from_anomaly(error, effect))
+    }
+
     fn check_read(&self, admitted: &Admitted, database: &Reading) -> Result<(), Status> {
         match database.catalog() {
             Some(database) => self.check(admitted, database, RefusalEffect::NotApplied),
@@ -2022,6 +2030,7 @@ impl DataService {
                 };
                 if let Some(decided) = progress {
                     service.check(&admitted, &database, RefusalEffect::MayHaveApplied)?;
+                    service.check_account(&admitted, RefusalEffect::MayHaveApplied).await?;
                     yield progress_reply(decided);
                 }
                 let submitted = match result {
@@ -2029,6 +2038,7 @@ impl DataService {
                     None => submitted.await,
                 }??;
                 service.check(&admitted, &database, RefusalEffect::MayHaveApplied)?;
+                service.check_account(&admitted, RefusalEffect::MayHaveApplied).await?;
                 yield submitted.reply;
                 next = submitted.next;
             }

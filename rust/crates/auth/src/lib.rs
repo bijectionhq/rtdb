@@ -8,6 +8,8 @@ mod oidc;
 mod password;
 pub mod chain;
 pub mod errors;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_issuer;
 
 use std::collections::BTreeMap;
 use std::net::IpAddr;

@@ -209,17 +209,19 @@ impl PoolWatch {
         Ok(Bytes::from(ticket.into_bytes()))
     }
 
+    /// Mints the release of one directory page under the caller's `renewed` chain.
     pub(super) fn release_directory(
-        &self, node: &NodeHeads, capability: &AdmittedCapability, page: DirectoryRead<'_>,
+        &self, node: &NodeHeads, renewed: Renewed<'_>, page: DirectoryRead<'_>,
     ) -> Reply<AnswerRelease> {
+        let capability = renewed.capability().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
         let (sampled, now) = (self.monotonic.now(), self.wall.now());
         capability.authorize_directory_page(node.access.cell(), page, now)
             .and_then(|permit| permit.into_answer_release(sampled, now))
             .map_err(|error| refusal(&error))
     }
 
-    fn release_feed(&self, node: &NodeHeads, capability: &AdmittedCapability, ranges: &[KeyRange]) -> Reply<AnswerRelease> {
-        self.release_directory(node, capability, DirectoryRead::Feed { pool: &self.pool, ranges })
+    fn release_feed(&self, node: &NodeHeads, renewed: Renewed<'_>, ranges: &[KeyRange]) -> Reply<AnswerRelease> {
+        self.release_directory(node, renewed, DirectoryRead::Feed { pool: &self.pool, ranges })
     }
 
     pub(super) async fn position(
@@ -229,7 +231,7 @@ impl PoolWatch {
         request: DecodedFeedPosition,
     ) -> Reply<(proto::PoolWatchPosition, AnswerRelease)> {
         let target_ranges = key_ranges(&request.intervals)?;
-        let capability = self.admit(node, principal, request.pool.as_str(), AccessTarget::Feed(&target_ranges))?;
+        self.admit(node, principal, request.pool.as_str(), AccessTarget::Feed(&target_ranges))?;
         let feed = node
             .access
             .pool_feed(&self.pool)
@@ -245,7 +247,7 @@ impl PoolWatch {
             root_set_version: self.roots.versions().cell,
             feed_position: encoded.into(),
         };
-        let release = self.release_feed(node, &capability, &target_ranges)?;
+        let release = self.release_feed(node, node.renewed(principal).await?, &target_ranges)?;
         Ok((position, release))
     }
 
@@ -280,9 +282,9 @@ impl PoolWatch {
         if !request.follow.is_empty() { return Err(Reason::InvalidRequest(Empty {})); }
         let cursors = database_cursors(request.databases);
         let ranges = key_ranges(&request.feed.intervals)?;
-        let capability = principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
+        if !principal.is_capability() { return Err(Reason::Forbidden(Empty {})); }
         let read = self.poll_interval(node, principal, request.feed, None, &cursors, request.owner_counters).await?;
-        let release = self.release_feed(node, capability, &ranges)?;
+        let release = self.release_feed(node, node.renewed(principal).await?, &ranges)?;
         Ok((read.closure.over(read.page), release))
     }
 
@@ -359,7 +361,7 @@ impl PoolWatch {
             position: Some(position),
         };
         changes.check_transport(prost::encoding::message::encoded_len(1, &reply))?;
-        let release = self.release_feed(node, &capability, &target_ranges)?;
+        let release = self.release_feed(node, node.renewed(principal).await?, &target_ranges)?;
         Ok((reply, release))
     }
 

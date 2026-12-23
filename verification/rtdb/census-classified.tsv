@@ -67,7 +67,6 @@ rust/crates/adapter-server/src/cell/heads/route.rs	swap_fence_lineage	shell	pass
 rust/crates/adapter-server/src/cell/heads/route/footprint.rs	footprint_right	shell	footprint_grant decides; open callees: footprint_grant (this file)
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	moved	shell	puts each value in the field that names it
 rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs	named_pin	shell	reads the keeper's witness and passes it to named_feed_hold and live_hold; open callees: live_hold (adapter-server/src/protocol/pages.rs), named_feed_hold (database/src/read_capture.rs)
-rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	release_directory	shell	authorize_directory_page decides; open callees: authorize_directory_page (trust/src/authorization.rs), cell (adapter-server/src/data/adapter/publication.rs)
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	release_feed	shell	passes the call on with its own arguments
 rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs	wire_horizons	shell	puts each value in the field that names it; open callees: claim (adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs)
 rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs	member_birth_key	shell	passes the call on with its own arguments; open callees: admitted_birth_feed_key (cell/src/head_access.rs), tenant_member (adapter-server/src/data/service/family_subjects.rs)

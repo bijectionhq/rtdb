@@ -3,10 +3,11 @@
 //! Each authorized database is answered from one head register observation. Parked evidence
 //! matches the cut of that observation.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use futures::{StreamExt, stream};
+use logkeeper_contract::effects::WallTime;
 use logkeeper_contract::Refusal;
 use crate::protocol::proto::{self, Empty, head_evidence::Head as Kind, refusal::{GoneCause, Reason}};
 use crate::protocol::{Outcome as Reply, gone, seal_evidence::seal_evidence};
@@ -24,6 +25,7 @@ use rtdb_value::timestamp::Timestamp;
 
 use crate::protocol::lifecycle::refusal;
 use crate::protocol::release::UnaryAnswer;
+use crate::protocol::renewed::Renewed;
 use rtdb_auth::AnswerRelease;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_domain::names::RootId;
@@ -173,7 +175,7 @@ impl NodeHeads {
             let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
             seal_regional_head(&mut reply, observation, &signer)
                 .map_err(|error| refusal(&error))?;
-            let release = watch.release_sealed_page(self, principal, db).await.map_err(|error| refusal(&error))?;
+            let release = watch.release_sealed_page(self, principal, db, Duration::ZERO).await.map_err(|error| refusal(&error))?;
             return Ok((reply, release));
         }
         let binding = if let Some(name) = name {
@@ -205,7 +207,7 @@ impl NodeHeads {
             let generation = (u128::from(birth.get()) << 64) | u128::from(marker);
             reply.incarnation_generation = Some(Bytes::copy_from_slice(&generation.to_be_bytes()));
         }
-        let release = configured_whole_release(principal, name.or(published.as_deref()))?;
+        let release = configured_whole_release(self.renewed(principal).await?, name.or(published.as_deref()))?;
         Ok((reply, release))
     }
 
@@ -255,6 +257,12 @@ impl NodeHeads {
         }
     }
 
+    /// The rights that `principal` has now. A node without a pool feed has no clock for a chain, and admits none.
+    async fn renewed<'a>(&self, principal: &'a Principal) -> Reply<Renewed<'a>> {
+        let now = self.pool_watch.as_ref().map_or(WallTime::from_micros(i64::MAX), |watch| watch.wall.now());
+        Renewed::once(principal, now).await.map_err(|error| refusal(&error))
+    }
+
     async fn resolve_database(&self, principal: &Principal, db: uuid::Uuid) -> Result<Reply<Binding>> {
         Ok(self.access.binding(db, principal.tenant_member(), |name| {
             authorize_whole_name(principal, name, Right::Read)
@@ -265,9 +273,9 @@ impl NodeHeads {
     }
 }
 
-fn configured_whole_release(principal: &Principal, name: Option<&str>) -> Reply<AnswerRelease> {
+fn configured_whole_release(renewed: Renewed<'_>, name: Option<&str>) -> Reply<AnswerRelease> {
     let name = name.ok_or(Reason::Unauthorized(Default::default()))?;
-    let read = principal.configured_read(name).map_err(|error| refusal(&error))?;
+    let read = renewed.principal().configured_read(name).map_err(|error| refusal(&error))?;
     rtdb_auth::require_unrestricted_read(read.reader_scope()).map_err(|error| refusal(&error))?;
     Ok(read.into_answer_release())
 }
@@ -328,22 +336,24 @@ impl BoundHeads {
     ) -> Result<(Vec<rtdb_cell_records::fences::FenceEnrollmentStatus>, AnswerRelease)> {
         let actor = self.fence_actor()?;
         let entries = self.heads.access.fence_enrollments(self.fence_namespace(lineage)?, after, limit).await?;
-        self.principal.revalidate(rtdb_value::timestamp::Timestamp(wall.now().as_micros())).await?;
         let realm = rtdb_domain::names::CellName::try_from(self.heads.access.cell().to_owned())?;
-        let permit = self.principal.fence_enrollment_read(&realm, actor.digest())?;
+        let permit = Renewed::once(&self.principal, wall.now()).await?.principal().fence_enrollment_read(&realm, actor.digest())?;
         let release = permit.into_answer_release(monotonic.now(), wall.now())?;
         Ok((entries, release))
     }
+
+    /// The rights that the bound principal has now, for one release.
+    async fn renewed(&self) -> Reply<Renewed<'_>> { self.heads.renewed(&self.principal).await }
 
     async fn directory_release(&self, db: uuid::Uuid, pool: &str) -> Reply<AnswerRelease> {
         if self.principal.is_capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
             if pool != watch.serving_pool() { return Err(Reason::Unavailable(Empty {})); }
-            return watch.release_sealed_page(&self.heads, &self.principal, db).await.map_err(|error| refusal(&error));
+            return watch.release_sealed_page(&self.heads, &self.principal, db, Duration::ZERO).await.map_err(|error| refusal(&error));
         }
         let current = self.heads.resolve_database(&self.principal, db).await.map_err(|error| refusal(&error))??;
         if current.pool != pool { return Err(Reason::Unavailable(Empty {})); }
-        configured_whole_release(&self.principal, current.name.as_deref())
+        configured_whole_release(self.renewed().await?, current.name.as_deref())
     }
 
     async fn fork_filter_pool(&self, id: uuid::Uuid) -> Reply<(ForkOpening, String)> {
@@ -505,7 +515,7 @@ impl BoundHeads {
             let pool = rtdb_domain::names::PoolName::try_from(route.pool.as_str().to_owned())
                 .map_err(|_| Reason::Unauthorized(Default::default()))?;
             self.heads.access.confirm_database_route(db, &route).await.map_err(|error| refusal(&error))?.map_err(super::name_gone)?;
-            let release = watch.release_directory(&self.heads, capability, DirectoryRead::Route {
+            let release = watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route {
                 pool: &pool, id: database.0, birth_key: &birth_key,
             })?;
             (route, release)

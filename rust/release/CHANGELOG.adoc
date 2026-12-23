@@ -114,6 +114,18 @@ Until the last Control process is replaced, the caller of a birth that ended unb
 A client of an earlier build reads `ERROR_KIND_CONFLICT_BIRTH_ENDED_UNBORN` as an internal fault, and the refusal `birth_ended_unborn` as a refusal without a reason.
 It does not retry either.
 
+=== A watch ends when the account behind it is withdrawn
+
+A watch session, a head read, a reply to a write and a page of a publication now ask for the OIDC account behind the caller again once the answer is ready, as data reads did before.
+Until now a watch went on under its capability chain alone after the issuer had withdrawn the account.
+
+* The last page leaves at most `maxProofAgeSeconds` and 30 seconds after the withdrawal. The setting has no default, and up to 24 hours can be set.
+* A withdrawn account ends the watch with `Forbidden`.
+* If the issuer gives no answer, a watch sends no page and asks once a second for up to two minutes. Then it ends with `Unavailable`. Other calls are refused as unavailable at once.
+* After an issuer gave no answer, RTDB asks it again for the same login only a second later.
+* A write whose reply is refused in this way says `MAY_HAVE_APPLIED`. Repeat it under its key.
+* A caller with a chain and no account notices no change.
+
 === A refused lifecycle order says that nothing happened only where RTDB knows it
 
 Drop, Fork, DiscardFork, Restore, SealTerminal, Suspend, Resume, RetirePool, CreateInstallation and DeleteInstallation now follow the rule of Create and Attach, and the rule covers every reason.

@@ -272,8 +272,8 @@ impl BoundHeads {
                 .await.map_err(|error| refusal(&error))?.ok_or(Reason::Forbidden(Empty {}))?;
             births.push((*database.as_bytes(), key));
         }
-        let (watch, capability) = self.admit_deadline_discovery(pool)?;
-        watch.release_directory(&self.heads, capability, DirectoryRead::Deadlines { pool: pool.as_str(), births: &births })
+        let (watch, _) = self.admit_deadline_discovery(pool)?;
+        watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Deadlines { pool: pool.as_str(), births: &births })
     }
 
     /// One page of the pool's armed row deadlines, selected by due time, table, row-key prefix and purpose.

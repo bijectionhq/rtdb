@@ -2,6 +2,7 @@ use vstd::prelude::*;
 
 use crate::authority_step::{attributed, change, describes, guard, lineage_swap, part_guards, reads_every_place, renews, submits, Guard, Held};
 use crate::lapse_step::micros_until_lapse;
+use crate::renewal_step::{after_asking, AfterAsking};
 
 verus! {
 
@@ -73,6 +74,26 @@ pub fn a_renewal_gains_nothing(same_epoch: bool, same_caller: bool, read_every: 
 {
     let out = renews(same_epoch, same_caller, read_every, reads_every);
     assert(!out);
+}
+
+/// No page leaves for a caller whose account does not hold, however long it has waited and whoever was silent.
+pub fn no_page_leaves_without_the_right_of_now(error: u64, unjudged: bool, waited_us: u64, patience_us: u64) {
+    let out = after_asking(Err::<(), u64>(error), unjudged, waited_us, patience_us);
+    assert(!(out is Release));
+}
+
+/// A withdrawn account ends the answer at once, with the reason that the asking gave.
+pub fn a_withdrawn_right_ends_at_once(error: u64, waited_us: u64, patience_us: u64) {
+    let out = after_asking(Err::<(), u64>(error), false, waited_us, patience_us);
+    assert(out == AfterAsking::<u64>::End(error));
+}
+
+/// A silent provider holds a page back no longer than its caller's patience.
+pub fn a_silent_provider_is_waited_for_no_longer_than_patience(error: u64, waited_us: u64, patience_us: u64)
+    requires waited_us >= patience_us,
+{
+    let out = after_asking(Err::<(), u64>(error), true, waited_us, patience_us);
+    assert(out is End);
 }
 
 /// A client learns of a tag that cannot be recorded.

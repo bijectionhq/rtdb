@@ -13,22 +13,23 @@ use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, 
 #[derive(Clone, Copy)]
 enum FootprintGrant<'a> {
     Capability { capability: &'a AdmittedCapability, watch: &'a PoolWatch },
-    Configured(&'a Principal),
+    Configured,
 }
 
 impl FootprintGrant<'_> {
-    fn release(self, binding: &Binding) -> Reply<AnswerRelease> {
+    fn release(self, renewed: Renewed<'_>, binding: &Binding) -> Reply<AnswerRelease> {
         match self {
-            Self::Capability { capability, watch } => {
+            Self::Capability { watch, .. } => {
+                let capability = renewed.capability().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
                 let key = rtdb_log::feed_key::at_birth(&binding.feed_key, binding.database.uuid());
                 let (sampled, now) = (watch.monotonic.now(), watch.wall.now());
                 capability.authorize_footprint(&binding.pool, *binding.database.uuid().as_bytes(), &key, now)
                     .and_then(|permit| permit.into_answer_release(sampled, now))
                     .map_err(|error| refusal(&error))
             }
-            Self::Configured(principal) => {
+            Self::Configured => {
                 let name = binding.name.as_deref().ok_or_else(|| Reason::Unauthorized(Default::default()))?;
-                principal.configured_footprint(name).map(ConfiguredFootprint::into_answer_release)
+                renewed.principal().configured_footprint(name).map(ConfiguredFootprint::into_answer_release)
                     .map_err(|error| refusal(&error))
             }
         }
@@ -83,7 +84,7 @@ impl BoundHeads {
             if !self.principal.reads_some_footprint().map_err(|error| refusal(&error))? {
                 return Err(Reason::Unauthorized(Default::default()));
             }
-            return Ok(FootprintGrant::Configured(&self.principal));
+            return Ok(FootprintGrant::Configured);
         };
         let node = &self.heads;
         if capability.cell().as_str() != node.access.cell()
@@ -103,7 +104,7 @@ impl BoundHeads {
                 RootRef::Operator(root) if self.heads.census_client_roots.contains(root) => Reach::CensusClient,
                 RootRef::Operator(_) | RootRef::PoolSigner { .. } => Reach::Audience,
             },
-            FootprintGrant::Configured(_) => Reach::Audience,
+            FootprintGrant::Configured => Reach::Audience,
         }
     }
 
@@ -157,7 +158,7 @@ impl BoundHeads {
         let Binding { pool, database, .. } = &binding;
         let node = &self.heads;
         let footprint = node.access.retained_footprint(pool, *database, node.footprint_inventory.as_ref()).await;
-        let release = grant.release(&binding)?;
+        let release = grant.release(self.renewed().await?, &binding)?;
         let footprint = footprint.map_err(|error| refusal(&error))?;
         let (bound, reason) = match footprint.bytes {
             FootprintBound::Exact(size) => (Bound::Exact(size), BoundReason::Unspecified),
@@ -188,7 +189,7 @@ impl BoundHeads {
         let database_id = Bytes::copy_from_slice(&database.0);
         let Binding { pool, database, .. } = &binding;
         let read = self.heads.floors_at(pool, *database, &database_id).await;
-        let release = grant.release(&binding)?;
+        let release = grant.release(self.renewed().await?, &binding)?;
         let mut floors = read?;
         FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?.seal(&mut floors)?;
         Ok((floors, release))
@@ -200,7 +201,7 @@ impl BoundHeads {
         let grant = self.footprint_grant()?;
         let database = uuid::Uuid::from_slice(database_id).map_err(|_| Reason::InvalidRequest(Empty {}))?;
         let binding = self.footprint_access(database, grant, Reach::Audience).await?;
-        let release = grant.release(&binding)?;
+        let release = grant.release(self.renewed().await?, &binding)?;
         Ok((FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?, release))
     }
 
@@ -210,7 +211,7 @@ impl BoundHeads {
         let database_id = Bytes::copy_from_slice(&database.0);
         let Binding { pool, database, .. } = &binding;
         let retained = self.heads.retained_floor_at(pool, *database, &database_id).await;
-        let release = grant.release(&binding)?;
+        let release = grant.release(self.renewed().await?, &binding)?;
         let mut retained = retained?;
         FloorsSealer::of(grant, self.heads.pool_watch.as_ref())?.seal_retained(&mut retained)?;
         Ok((retained, release))
@@ -247,7 +248,7 @@ impl BoundHeads {
         let Binding { pool, database, .. } = &binding;
         let node = &self.heads;
         let result = node.access.logical_census(pool, *database, query.expected_head_version.get(), node.footprint_inventory.as_ref()).await;
-        let release = grant.release(&binding)?;
+        let release = grant.release(self.renewed().await?, &binding)?;
         let cut_message = |cut: rtdb_value::coord::TerminalCut| proto::Cut {
             database_id: database_id.clone(), position: cut.position, time_micros: cut.time_micros,
         };

@@ -71,10 +71,12 @@ async fn a_watch_page_waiting_past_its_signed_expiry_cannot_enter_the_session() 
     let principal = issue(Coverage::KeyRanges { ranges: ranges.clone() }, RightSet::only(Right::Read).with(Right::ReadProtected));
     let watch = fixture.heads.pool_watch.as_ref().unwrap();
     let capability = principal.capability().unwrap();
-    let deadline = |births| watch.release_directory(&fixture.heads, capability, DirectoryRead::Deadlines { pool: "pool", births });
-    assert!(deadline(&[]).is_ok());
-    assert!(deadline(&[([1; 16], vec![1]), ([2; 16], vec![3])]).is_err());
-    let release = watch.release_directory(&fixture.heads, capability, DirectoryRead::Feed { pool: "pool", ranges: &ranges }).unwrap();
+    let renewed = || fixture.heads.renewed(&principal);
+    for (births, admitted) in [(vec![], true), (vec![([1; 16], vec![1]), ([2; 16], vec![3])], false)] {
+        let page = DirectoryRead::Deadlines { pool: "pool", births: &births };
+        assert_eq!(watch.release_directory(&fixture.heads, renewed().await.unwrap(), page).is_ok(), admitted);
+    }
+    let release = watch.release_directory(&fixture.heads, renewed().await.unwrap(), DirectoryRead::Feed { pool: "pool", ranges: &ranges }).unwrap();
     let expired = rtdb_effects::manual::FixedWall::at_micros(capability.expires_at().as_micros());
     let frame = WatchFrame::Page(Cleared::fixture(proto::PoolWatchPage::default()), release);
     assert!(watch_reply(1, frame, Arc::clone(&watch.monotonic), Arc::clone(&expired)).is_err());
@@ -702,6 +704,13 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
 
 /// A reader the pool's signer admits on `db` alone.
 async fn database_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db) -> Arc<Principal> {
+    database_reader_as(fixture, store, db, rtdb_auth::ChainBearer::KeyOnly).await
+}
+
+/// [`database_reader`] with `bearer` behind its chain.
+async fn database_reader_as(
+    fixture: &Fixture, store: rtdb_blob::RegisterSpace, db: Db, bearer: rtdb_auth::ChainBearer,
+) -> Arc<Principal> {
     use rtdb_domain::names::{CellName, PoolName};
 
     let signer = rtdb_trust::capability::PoolSigner::new(1, &[1; 32]);
@@ -723,7 +732,7 @@ async fn database_reader(fixture: &Fixture, store: rtdb_blob::RegisterSpace, db:
     auth.admit_capability_chain(
         &chain.encode_cbor(),
         rtdb_crypto::ConnectionProof::Keyed([7; 32]),
-        rtdb_auth::ChainBearer::KeyOnly,
+        bearer,
         &watch.roots,
         watch.wall.now(),
     ).unwrap()
@@ -758,6 +767,37 @@ async fn a_subscription_reports_a_commit_made_between_its_starting_cut_and_its_f
     let mut caught_up = backend.subscribe(subscribe_after(db, 1, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
     for quiet in [&mut subscription, &mut resumed, &mut caught_up] {
         assert!(tokio::time::timeout(std::time::Duration::from_millis(200), quiet.next()).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn an_account_withdrawn_during_a_subscription_gets_no_further_page() {
+    use rtdb_auth::test_issuer::{IssuerAnswer, TestIssuer};
+
+    for (then, released) in [(IssuerAnswer::Vouches, true), (IssuerAnswer::Refuses, false)] {
+        let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+        let source = Arc::new(EmptyAdvanceSource::default());
+        let fixture = Fixture::with_advance_source(DueStore::new(store.clone()), None, source);
+        let db = fixture.create("orders", 29).await;
+        let writer = fixture.log.seal(logkeeper_contract::SealEnvelope::new(&address(db), logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }))
+            .await.unwrap().into_parts().1.unwrap();
+        writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
+        let age = Duration::from_secs(1);
+        let (issuer, account) = TestIssuer::login(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), age).await;
+        let bearer = rtdb_auth::ChainBearer::Account(account.proved_account().unwrap());
+        let backend = Arc::clone(&fixture.heads).bind(database_reader_as(&fixture, store, db, bearer).await, None);
+        let mut subscription = backend.subscribe(subscribe_after(db, 0, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
+
+        issuer.answers(IssuerAnswer::Silent);
+        tokio::time::sleep(age + Duration::from_millis(100)).await;
+        assert!(tokio::time::timeout(Duration::from_millis(500), subscription.next()).await.is_err(), "the ready page stays here");
+        issuer.answers(then);
+        let told = tokio::time::timeout(Duration::from_secs(10), subscription.next()).await.unwrap().unwrap();
+        if released {
+            assert!(matches!(told.unwrap().0.event, Some(proto::subscription_event::Event::Changed(_))));
+        } else {
+            assert_eq!(told.err(), Some(Reason::Forbidden(Empty {})));
+        }
     }
 }
 

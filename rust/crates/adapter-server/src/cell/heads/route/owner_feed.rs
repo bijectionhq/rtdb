@@ -89,9 +89,9 @@ impl OwnerAuthority {
     }
 
     /// Mints the release of one owner feed page under the reader's current authority, as [`Self::admit_reader`] admits it.
-    fn release_reader(&self, principal: &Principal, owner_pool: &str, sampled: Tick, now: WallTime) -> Reply<AnswerRelease> {
-        let Some(capability) = principal.capability() else {
-            let read = principal.configured_read(self.name()?).map_err(|error| refusal(&error))?;
+    fn release_reader(&self, renewed: Renewed<'_>, owner_pool: &str, sampled: Tick, now: WallTime) -> Reply<AnswerRelease> {
+        let Some(capability) = renewed.capability() else {
+            let read = renewed.principal().configured_read(self.name()?).map_err(|error| refusal(&error))?;
             crate::protocol::change_feed::require_feed_visibility(read.reader_scope())?;
             return Ok(read.into_answer_release());
         };
@@ -292,7 +292,8 @@ impl OwnerFeedPort {
     /// Checks the interest's authority after the snapshot a page answers from, and mints the release of that page.
     async fn release_interest(&self, principal: &Principal) -> Reply<AnswerRelease> {
         let binding = self.current_binding(principal).await?;
-        binding.release_reader(principal, &self.local_pool, self.monotonic.now(), self.wall.now())
+        let renewed = Renewed::once(principal, self.wall.now()).await.map_err(|error| refusal(&error))?;
+        binding.release_reader(renewed, &self.local_pool, self.monotonic.now(), self.wall.now())
     }
 
     async fn current_binding(&self, principal: &Principal) -> Reply<OwnerAuthority> {

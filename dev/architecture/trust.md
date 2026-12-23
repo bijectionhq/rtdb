@@ -66,6 +66,16 @@ The verified signed issuance time also bounds proof age.
 The same token cannot renew beyond its existing cutoff.
 Verified login results keep their renewable proof through configured admission, capability admission and watch subscription renewal.
 A capability that carries an OIDC account revalidates the account proof as well as the chain.
+A head read, a page of a watch, a reply to a write and a page of a publication ask for the account again once the answer is ready, as a data read does.
+`protocol::renewed::Renewed` is the only way to a release of the directory, of a feed and of a sealed page, and one release spends it.
+RTDB hears of an account that its provider withdrew only when it renews the proof, so the last page leaves at most `maxProofAgeSeconds` and 30 seconds after the withdrawal.
+The 30 seconds are the window of an answer that was already released.
+The setting has no default and takes 1 to 86400 seconds, so up to 24 hours can be set.
+All that came from one login shares its proof: many subscriptions make one request to the provider, and a refusal of that proof says nothing of a later login.
+A refused renewal ends the answer at once.
+A provider that gives no answer is not a withdrawal: a read is refused as unavailable, and a watch keeps its page back and asks once a second for up to two minutes, then ends as unavailable.
+No page leaves in that time on any path, a retry or a new connection included.
+A chain without an account behind it depends on its own expiry and on the roots alone.
 Trust owns the byte encoding of receipt namespaces.
 Authentication supplies the configured identity or the verified capability and keeps the namespace stable for retained receipts.
 A `!UserList` account is `rtdb_auth::LocalAccount { password, incarnation }`; a proved local `AccountIdentity` carries its incarnation, and `receipt_namespace::Owner::LocalAccount` encodes name and incarnation, so a reassigned name is another key space while a password change is not.

@@ -39,7 +39,7 @@ impl BoundHeads {
         };
         let pool = rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
             .map_err(|_| Reason::Unauthorized(Default::default()))?;
-        let release = watch.release_directory(&self.heads, capability, DirectoryRead::Route { pool: &pool, id: database.0, birth_key: &birth_key })?;
+        let release = watch.release_directory(&self.heads, self.renewed().await?, DirectoryRead::Route { pool: &pool, id: database.0, birth_key: &birth_key })?;
         Ok((state, release))
     }
 }

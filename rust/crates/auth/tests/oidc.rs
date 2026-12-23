@@ -307,6 +307,41 @@ async fn simultaneous_revalidations_refresh_once_at_exact_expiry() {
 }
 
 #[tokio::test]
+async fn a_refused_renewal_answers_all_that_waited_for_it_and_no_later_login() {
+    let (auth, script, clock) = setup(
+        vec![
+            (200, json!({"access_token":"access-0", "refresh_token":"refresh-0", "expires_in":1})),
+            (200, json!({"sub":"subject", "aud":"rtdb"})),
+            (400, json!({"error":"invalid_grant"})),
+            (200, json!({"access_token":"access-1", "refresh_token":"refresh-1", "expires_in":3600})),
+            (200, json!({"sub":"subject", "aud":"rtdb"})),
+        ],
+        true,
+    )
+    .await;
+    let principal = auth.verify_password("login", "secret").await.unwrap();
+    clock.set(1_000_000);
+    let waiting = async {
+        let ask = || principal.revalidate(Timestamp(1_000_000));
+        let told = tokio::join!(ask(), ask(), ask());
+        [told.0, told.1, told.2]
+    };
+    let answered = async {
+        while script.refreshes.load(Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+        script.refresh_gate.as_ref().unwrap().add_permits(1);
+    };
+    let (told, ()) = tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(waiting, answered) }).await.unwrap();
+    for refused in told {
+        assert_eq!(refused.unwrap_err().code, errors::REFRESH_FAILED);
+    }
+    assert_eq!(script.refreshes.load(Ordering::SeqCst), 1);
+    let again = auth.verify_password("login", "secret").await.unwrap();
+    again.revalidate(Timestamp(1_000_000)).await.unwrap();
+}
+
+#[tokio::test]
 async fn refresh_rotation_omission_and_failure_leave_a_retryable_complete_token() {
     let (auth, script, clock) = setup(
         vec![
@@ -331,9 +366,13 @@ async fn refresh_rotation_omission_and_failure_leave_a_retryable_complete_token(
     assert_eq!(principal.revalidate(Timestamp(2_000_000)).await.unwrap_err().code.name, "rtdb.auth/refresh-failed");
     let unanswered = principal.revalidate(Timestamp(2_000_000)).await.unwrap_err();
     assert_eq!(unanswered.code, errors::HTTP, "an issuer that is down ends no login");
-    principal.revalidate(Timestamp(2_000_000)).await.unwrap();
+    clock.set(2_999_999);
+    assert_eq!(principal.revalidate(Timestamp(2_999_999)).await.unwrap_err().code, errors::HTTP);
+    assert_eq!(script.refreshes.load(Ordering::SeqCst), 3, "an issuer that gave no answer is asked once a second");
     clock.set(3_000_000);
     principal.revalidate(Timestamp(3_000_000)).await.unwrap();
+    clock.set(4_000_000);
+    principal.revalidate(Timestamp(4_000_000)).await.unwrap();
     let sent = script
         .forms
         .lock()
@@ -360,7 +399,8 @@ async fn client_credentials_refresh_requires_expiry_and_uses_its_own_client() {
     let principal = auth.verify_client_credentials("service", "service-secret").await.unwrap();
     clock.set(1_000_000);
     assert_eq!(principal.revalidate(Timestamp(1_000_000)).await.unwrap_err().code, errors::INVALID_RESPONSE);
-    principal.revalidate(Timestamp(1_000_000)).await.unwrap();
+    clock.set(2_000_000);
+    principal.revalidate(Timestamp(2_000_000)).await.unwrap();
     for fields in script.forms.lock().await.iter() {
         assert!(fields.contains(&("client_id".into(), "service".into())));
         assert!(fields.contains(&("client_secret".into(), "service-secret".into())));

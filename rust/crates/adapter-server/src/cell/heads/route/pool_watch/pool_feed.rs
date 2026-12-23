@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::*;
 use super::head_reads::{HeadRead, held_point};
+use crate::protocol::renewed::RENEWAL_PATIENCE;
 use crate::protocol::{PoolFeedSubscription, status::reason_for_anomaly, watch_bytes_refusal};
 
 /// How many followed databases one pool feed reads the heads of at once.
@@ -524,7 +525,13 @@ async fn deliver(to: Delivery<'_>, changes: PageChanges, from: Option<&FeedPosit
     } else {
         None
     };
-    let release = match watch.release_feed(node, capability, target_ranges) {
+    // The page is ready and stays here until the caller's account is known to hold.
+    let renewed = tokio::select! {
+        biased;
+        renewed = Renewed::within(principal, RENEWAL_PATIENCE, watch.monotonic.as_ref(), watch.wall.as_ref()) => renewed,
+        () = tx.closed() => return false,
+    };
+    let release = match renewed.map_err(|error| refusal(&error)).and_then(|renewed| watch.release_feed(node, renewed, target_ranges)) {
         Ok(release) => release,
         Err(reason) => {
             let _ = tx.send(Err(reason)).await;

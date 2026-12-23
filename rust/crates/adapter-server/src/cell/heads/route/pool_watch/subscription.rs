@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 
 use prost::Message;
 use crate::protocol::decode::cell::DecodedWatchPosition;
+use crate::protocol::renewed::RENEWAL_PATIENCE;
 use crate::protocol::{Outcome, Subscription, watch_bytes_refusal, watch_subscription_refusal};
 use rtdb_pool_feed::{ADVANCE_WAIT, FeedPosition, HEAD_READ_PERIOD, HeadReads};
 use rtdb_log::feed_key::MAX_FEED_KEY;
@@ -87,13 +88,14 @@ impl PoolWatch {
     }
 
     /// Mints the release of one sealed page of `db` from the caller's chain, admitted for Read on the database's birth
-    /// in this pool at the current root observation.
+    /// in this pool at the current root observation. `patience` is how long the page waits for the provider of the account.
     pub(in crate::cell::heads::route) async fn release_sealed_page(
-        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid,
+        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, patience: Duration,
     ) -> Result<rtdb_auth::AnswerRelease> {
         let forbidden = || denied("The capability does not admit this database");
         let (_, key) = self.member_birth_key(node, principal, db).await?.ok_or_else(forbidden)?;
-        self.release_birth(node, principal, db, key)
+        let renewed = Renewed::within(principal, patience, self.monotonic.as_ref(), self.wall.as_ref()).await?;
+        self.release_birth(node, renewed, db, key)
     }
 
     /// Mints the release of the filter of the child `db`, for whom its audience admits, or its parent's before it is attached.
@@ -102,14 +104,14 @@ impl PoolWatch {
     ) -> Result<AnswerRelease> {
         let (_, key) = node.access.fork_opening_birth_feed_key(db, principal.tenant_member()).await?
             .ok_or_else(|| denied("The capability does not admit this database"))?;
-        self.release_birth(node, principal, db, key)
+        self.release_birth(node, Renewed::once(principal, self.wall.now()).await?, db, key)
     }
 
     fn release_birth(
-        &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, key: Vec<u8>,
+        &self, node: &NodeHeads, renewed: Renewed<'_>, db: uuid::Uuid, key: Vec<u8>,
     ) -> Result<AnswerRelease> {
         let forbidden = || denied("The capability does not admit this database");
-        let capability = principal.capability().ok_or_else(forbidden)?;
+        let capability = renewed.capability().ok_or_else(forbidden)?;
         if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
             return Err(forbidden());
         }
@@ -214,7 +216,7 @@ impl Subscriber {
                 return Err(Reason::Forbidden(Empty {}));
             }
             if let Some(event) = self.pending.pop_front() {
-                let release = watch.release_sealed_page(&node, &self.principal, self.database).await
+                let release = watch.release_sealed_page(&node, &self.principal, self.database, RENEWAL_PATIENCE).await
                     .map_err(|error| watch_subscription_refusal(&error))?;
                 return Ok(Some((event, release)));
             }

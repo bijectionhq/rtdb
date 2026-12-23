@@ -258,6 +258,10 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Named construction keeps the Name and supplies neither proved-account evidence nor tenant membership.
 -- Revalidation of an account-bearing capability requires both its live chain and the retained provider proof.
 -- A reissued watch subscription carries the original account's provider proof.
+-- Each head read, watch page, write reply and publication page revalidates that proof once the answer is ready, and no release of the directory, of a feed or of a sealed page is minted without it.
+-- A refused renewal ends the answer, and an issuer that gives no answer never releases a page.
+-- A watch keeps a ready page back for at most two minutes while the issuer gives no answer, asks once a second, and then ends Unavailable.
+-- Everybody who waited for one renewal of a login takes its answer, and that answer says nothing of another login.
 -- Trust derives receipt namespace bytes from the authenticated principal's stable actor alone: a local account's name and the incarnation its configuration assigns, an issuer-qualified OIDC subject, or a capability's stable member key in its cell.
 -- A configured account named without proof owns its account's namespace, and a capability that names no stable member, such as a pool-signed ticket, owns the namespace of its issuing root and subject key.
 -- Native, SQL and Data adapter writes of one actor share one key space and distinct actors never share one.
