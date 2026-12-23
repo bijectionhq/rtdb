@@ -241,7 +241,7 @@ rust/crates/cell-records/src/seal_history.rs	kept_any_birth	shell	passes the arc
 rust/crates/cell-records/src/standing/mod.rs	require_due_work	shell	require_unquarantined, require_not_resuming and require_unsuspended decide; open callees: require_unquarantined (this file), require_not_resuming (this file), writer_admission (this file), require_unsuspended (writer/src/pipeline/grant.rs)
 rust/crates/cell-records/src/standing/mod.rs	require_reader_scope	shell	require_unquarantined, require_not_resuming and require_scope decide; open callees: require_unquarantined (this file), require_not_resuming (this file), writer_admission (this file)
 rust/crates/cell-records/src/standing/mod.rs	suspend_at	shell	StandingEvent steps decide; their refusals are translated; open callees: step (this file)
-rust/crates/cell/src/agent.rs	admits_control	shell	Membership::admits_control in cell-membership decides; open callees: admits_control (this file), control_records (cell-records/src/registers.rs)
+rust/crates/cell/src/agent.rs	admits_control	shell	Membership::admits_control in cell-membership decides; open callees: admits_control (cell-membership/src/membership.rs), control_records (cell-records/src/registers.rs)
 rust/crates/cell/src/agent.rs	admits_pool_node	shell	admits_data_peer decides; open callees: admits_data_peer (cell-membership/src/membership.rs), control_records (cell-records/src/registers.rs)
 rust/crates/cell/src/agent.rs	enter	shell	passes the utilization on and enters the pool; open callees: utilization (cell/src/agent/admission.rs or cell/src/agent/residency.rs)
 rust/crates/cell/src/agent.rs	is_draining	shell	one atomic load; open callees: load (cell/src/agent/residency.rs)
