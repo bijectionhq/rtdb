@@ -46,7 +46,10 @@
     "proof::class::retry_is_final": "rust/crates/adapter-server/src/protocol/status/class.rs",
     "proof::laws::an_open_outcome_is_never_told_as_a_fault_of_the_request": "verification/verus/refusal_effect/laws.rs",
     "proof::laws::a_final_reason_does_not_invite_a_retry": "verification/verus/refusal_effect/laws.rs",
-    "proof::laws::a_session_never_passes_an_open_submit": "verification/verus/refusal_effect/laws.rs"
+    "proof::laws::a_session_never_passes_an_open_submit": "verification/verus/refusal_effect/laws.rs",
+    "proof::class::number": "rust/crates/adapter-server/src/protocol/status/class.rs",
+    "proof::laws::no_refusal_is_told_as_success": "verification/verus/refusal_effect/laws.rs",
+    "proof::laws::a_number_names_one_code": "verification/verus/refusal_effect/laws.rs"
   },
   "controls": {
     "keyed_write_settled_before_handoff": {
@@ -304,6 +307,40 @@
         {
           "file": "verification/verus/refusal_effect/laws.rs",
           "function": "every_order_over_a_database_is_one",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_fault_is_told_as_success": {
+      "defect": "A fault of the server is told with the number of a call that succeeded.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "Told::Internal => 13,",
+          "replace": "Told::Internal => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "no_refusal_is_told_as_success",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_final_code_has_the_number_of_unavailable": {
+      "defect": "The number of FailedPrecondition is that of Unavailable, so a transport sends the call again.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/status/class.rs",
+          "find": "Told::FailedPrecondition => 9,",
+          "replace": "Told::FailedPrecondition => 14,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refusal_effect/laws.rs",
+          "function": "a_number_names_one_code",
           "category": "assertion failed"
         }
       ]

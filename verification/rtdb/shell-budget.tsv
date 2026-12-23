@@ -1,2 +1,1 @@
 path	item	budget	reason
-rust/crates/adapter-server/src/protocol/status.rs	status_code	11	grandfathered: one status for each case

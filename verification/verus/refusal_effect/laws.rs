@@ -1,7 +1,7 @@
 // What a refusal may claim about its attempts (RTDB `Core.PinSettlement`: the register frees a request's
 // refusal-armed pins only on a definite NOT_APPLIED). The caller, `protocol::status::effect_for`, answers
 // what `WriteState::effect` says of the state that `write_behind` gives.
-use crate::class::{outcome_unknown, retry_is_final, told, unbinds, Class};
+use crate::class::{number, outcome_unknown, retry_is_final, told, unbinds, Class, Told};
 use crate::effect::{ends_session, feed_write, write_behind, FeedPin};
 use crate::table::{is_keyed_write, is_mutating, order_is_open, work, Verb};
 use crate::outcome::OutcomeEffect;
@@ -140,6 +140,20 @@ pub fn a_final_reason_does_not_invite_a_retry(class: Class) {
     let last = retry_is_final(class);
     let code = told(class);
     assert(last ==> !(code is Unavailable));
+}
+
+/// A client never reads a refusal as an answer, whose code is 0, nor as an unknown code, which is 2.
+pub fn no_refusal_is_told_as_success(class: Class) {
+    let code = number(told(class));
+    assert(1 <= code && code <= 16 && code != 2);
+}
+
+/// Two codes never share a number.
+pub fn a_number_names_one_code(a: Told, b: Told)
+    requires a != b,
+{
+    let (x, y) = (number(a), number(b));
+    assert(x != y);
 }
 
 /// Whatever the class, a session never goes on over a submit whose retry can still apply.

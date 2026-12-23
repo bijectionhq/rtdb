@@ -30,7 +30,7 @@ use rtdb_adapter_api::status::busy_refusal;
 mod class;
 mod effect;
 mod order;
-use class::{Class, Told};
+use class::Class;
 pub(crate) use effect::FeedPin;
 pub use order::Refused;
 
@@ -181,19 +181,7 @@ pub(crate) fn ends_submit_session(refusal: &Refusal) -> bool {
 
 /// The gRPC status code corresponding to a typed refusal reason.
 pub fn status_code(reason: &Reason) -> Code {
-    match class::told(class(reason)) {
-        Told::Unauthenticated => Code::Unauthenticated,
-        Told::PermissionDenied => Code::PermissionDenied,
-        Told::InvalidArgument => Code::InvalidArgument,
-        Told::Unimplemented => Code::Unimplemented,
-        Told::ResourceExhausted => Code::ResourceExhausted,
-        Told::Aborted => Code::Aborted,
-        Told::NotFound => Code::NotFound,
-        Told::Cancelled => Code::Cancelled,
-        Told::Internal => Code::Internal,
-        Told::Unavailable => Code::Unavailable,
-        Told::FailedPrecondition => Code::FailedPrecondition,
-    }
+    Code::from(class::number(class::told(class(reason))))
 }
 
 /// Build a `tonic::Status` carrying `refusal` encoded in its binary status details.

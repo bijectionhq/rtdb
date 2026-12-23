@@ -60,7 +60,7 @@ rust/crates/adapter-server/src/protocol/pages.rs	live_hold	shell	feed_hold_step:
 rust/crates/adapter-server/src/protocol/requirement.rs	require_data_features	shell	requirement_step::judge decides; open callees: judge_requirements (this file), require (adapter-server/src/protocol/fields.rs), served_revision (adapter-server/src/verbs.rs)
 rust/crates/adapter-server/src/protocol/requirement.rs	require_known_features	shell	requirement_step::judge decides; open callees: judge_requirements (this file), require (adapter-server/src/protocol/fields.rs), served_revision (adapter-server/src/verbs.rs)
 rust/crates/adapter-server/src/protocol/status.rs	feed_effect	shell	effect::feed_write decides and WriteState::effect tells it
-rust/crates/adapter-server/src/protocol/status.rs	status_code	shell	class::code decides
+rust/crates/adapter-server/src/protocol/status.rs	status_code	shell	class::told and class::number decide
 rust/crates/adapter-server/src/protocol/status.rs	told_of	shell	WriteState::effect decides
 rust/crates/auth/src/chain.rs	admit	shell	passes the chain to the authenticator, which decides; open callees: admit_capability_chain_with_lookup (auth/src/lib.rs)
 rust/crates/auth/src/chain.rs	admit_login	shell	passes the login to the authenticator, which decides; open callees: admit_login (auth/src/lib.rs)
