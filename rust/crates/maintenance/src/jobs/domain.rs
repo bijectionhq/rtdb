@@ -598,14 +598,16 @@ impl DomainJobs {
         let tries = catalog.tries(table).await?;
         // No rewrite reaches an archived run, so a file with rows that a drop hides, or will hide, stays where one does.
         let hidden = head.meta.dead_below(table, rtdb_value::timestamp::Timestamp::MAX);
-        // An archived run keeps the versions below a raised floor, and then the raise is never certified.
-        let floor_raised = head.meta.raised_floor().is_some();
+        // An archived run keeps the versions that ended before a raised floor, and then the raise is never certified.
+        let raised = head.meta.raised_floor();
         let erase_settled_through = tries.last_erase().unwrap_or(rtdb_value::coord::Version(0));
         let mut compartment_units = std::collections::BTreeMap::new();
         let mut manifest = rtdb_value::budget::ByteBudget::new(512 * 1024);
         let mut runs = Vec::new();
         let mut inputs = Vec::new();
         for file in crate::job::planning_order(tries.files(), turn / 2) {
+            let starts = file.descriptor.summary.as_ref().and_then(|summary| summary.metadata.as_ref())
+                .and_then(|metadata| metadata.temporal_metadata.as_ref()).and_then(|temporal| temporal.min_system_from);
             let run = Run {
                 historical: file.meta.class == rtdb_format::trie::FileClass::Historical && file.meta.level >= 1,
                 // Warm Arrow IPC outputs keep their run index until they graduate.
@@ -616,7 +618,7 @@ impl DomainJobs {
                 masked: file.serving_cells.is_some()
                     || head.meta.inherited_file_cap(table, file.capped_at).is_some()
                     || (head.meta.fork_edge().is_some() && file.admitted == rtdb_value::coord::Version(0)),
-                floor_raised,
+                below_floor: raised.is_some_and(|raised| !starts.is_some_and(|start| rtdb_catalog::holds_none_below(start, raised.time.0))),
                 lapsing: super::file_horizon(file).is_some(),
                 owes_section: file.descriptor.trie_key.as_deref().is_some_and(|trie| owing.contains(trie)),
             };
@@ -1628,13 +1630,16 @@ mod tests {
         assert_eq!(offloads.len(), 1);
         assert_eq!(offloads[0].job, JobKind::ColdOffload { table: archive_table.clone() });
 
-        // The same run stays hot once the database was told to give up its history below a floor.
-        let raise = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised { position: Version(2), time: 60 })?;
-        let raised_meta = head_meta.fold_control(&raise, 3)?;
-        let raised = catalog2.with_head_image_with(&raised_meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
-        let raised = jobs.root_head(database, &raised).await?;
-        let none = UnitHits::none();
-        assert!(jobs.select_table_cold_offload(&raised, &archive_table, ColdTierPolicy::default(), now, &none, 0).await?.is_none());
+        // Its rows start at 50. It stays hot under a floor above that, and leaves under one that it starts at.
+        for (time, leaves) in [(60, false), (51, false), (50, true)] {
+            let raise = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised { position: Version(2), time })?;
+            let raised_meta = head_meta.fold_control(&raise, 3)?;
+            let raised = catalog2.with_head_image_with(&raised_meta, &rtdb_fold_persisted::BaseHead, &inventory)?;
+            let raised = jobs.root_head(database, &raised).await?;
+            let none = UnitHits::none();
+            let offered = jobs.select_table_cold_offload(&raised, &archive_table, ColdTierPolicy::default(), now, &none, 0).await?;
+            assert_eq!(offered.is_some(), leaves, "a floor raised to {time}");
+        }
 
         let JobReply::ColdOffloaded(offloaded) = jobs.build_reply(&offloads[0], &cancel).await? else {
             panic!("expected cold offload reply")

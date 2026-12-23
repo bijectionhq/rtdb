@@ -642,15 +642,18 @@ fn versions(operations: &[(i64, StoredOperation)]) -> Vec<StoredEvent> {
 }
 
 #[test]
-fn a_pruning_merge_keeps_whole_only_the_rows_an_archived_run_also_holds() {
+fn a_pruning_merge_keeps_whole_only_the_rows_an_archived_run_holds_from_before_the_horizon() {
     let row = |id: u8, times: &[i64]| -> Vec<StoredEvent> {
         times.iter().map(|time| StoredEvent { iid: Iid([id; 16]), ..versions(&[(*time, StoredOperation::DELETE)]).remove(0) }).collect()
     };
-    let read = row(1, &[2, 3]).iter().chain(&row(2, &[2, 3]))
+    let read = row(1, &[2, 3]).iter().chain(&row(2, &[2, 3])).chain(&row(3, &[1, 2, 4]))
         .map(|event| (event.header().version(), event.valid_time.lower())).collect();
-    let mut histories = BTreeMap::from([(Iid([1; 16]), row(1, &[1, 2, 3])), (Iid([2; 16]), row(2, &[2, 3]))]);
-    keep_rows_held_outside(&mut histories, &read);
+    let mut histories = BTreeMap::from([
+        (Iid([1; 16]), row(1, &[1, 2, 3])), (Iid([2; 16]), row(2, &[2, 3])), (Iid([3; 16]), row(3, &[1, 2, 3, 4])),
+    ]);
+    let later = keep_rows_held_outside(&mut histories, &read, Timestamp(3));
     assert_eq!(histories, BTreeMap::from([(Iid([1; 16]), row(1, &[1, 2, 3]))]));
+    assert_eq!(later, BTreeMap::from([(Iid([3; 16]), row(3, &[3]))]), "the version that starts at the horizon is still told");
 }
 
 #[tokio::test]
@@ -2716,13 +2719,16 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
         entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(version * 10), valid_time: Interval::ALL, recency: closed.map(Timestamp),
         operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(version))])),
     };
-    // Each row has its versions at 10, 20 and 30, or the last two of them. The archive holds the first of row 1 and the
-    // second of row 3, and nothing of row 2.
-    let archived = [row(1, 1, Some(20)), row(3, 2, Some(30))];
-    let hot = [row(1, 3, None), row(1, 2, None), row(2, 3, None), row(2, 2, None), row(3, 3, None), row(3, 1, None)];
+    // Each row has its versions at 10, 20 and 30, and row 4 one more at 40. The archive holds the first of row 1, the second
+    // of row 3 and the third of row 4, which starts at the horizon. It holds nothing of row 2.
+    let archived = [row(1, 1, Some(20)), row(3, 2, Some(30)), row(4, 3, Some(40))];
+    let hot = [
+        row(1, 3, None), row(1, 2, None), row(2, 3, None), row(2, 2, None), row(2, 1, None), row(3, 3, None), row(3, 1, None),
+        row(4, 4, None), row(4, 2, None), row(4, 1, None),
+    ];
     let day = CivilDate::from_epoch_day(1)?;
-    let cold_file = stored_file(&store, &memory, database, 1, &TrieKey::new(1, Some(day), Vec::new(), Version(2))?, &archived).await?;
-    let hot_file = stored_file(&store, &memory, database, 3, &TrieKey::new(1, None, Vec::new(), Version(3))?, &hot).await?;
+    let cold_file = stored_file(&store, &memory, database, 1, &TrieKey::new(1, Some(day), Vec::new(), Version(3))?, &archived).await?;
+    let hot_file = stored_file(&store, &memory, database, 3, &TrieKey::new(1, None, Vec::new(), Version(4))?, &hot).await?;
 
     let space = database_id(database);
     let entry = ColdRunEntry {
@@ -2731,23 +2737,23 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
         }),
         ..ColdRunEntry::from_catalog_trie(
             &rtdb_catalog::CatalogTrie::published(&cold_file)?.with_first(Version(1)),
-            Timestamp(10), Timestamp(20), Timestamp(20), Timestamp(30), None, Version(0),
+            Timestamp(10), Timestamp(30), Timestamp(20), Timestamp(40), None, Version(0),
         )?
     };
     let summary = put_cold_manifest(&store, ObjectKey::new("~objects/00000000000040008000000000000091/05")?, &ColdManifest::new(vec![entry])?).await?;
     let mut archive = ColdArchiveRoot::default();
     archive.push_summary(summary)?;
 
-    let horizon = Timestamp(35);
+    let horizon = Timestamp(30);
     let raise = Framed::encode(&HistoryFloorRaised { position: Version(3), time: horizon.0 })?;
-    let meta = DbHead::genesis(*database.as_bytes()).fold_control(&raise, 4)?.with_cold_archive(table.clone(), archive)?;
+    let meta = DbHead::genesis(*database.as_bytes()).fold_control(&raise, 5)?.with_cold_archive(table.clone(), archive)?;
     let tables = TableCatalog::default().with_entries_for([table.clone()])?;
     let publication = Publication {
-        table_oid: tables.entry(&table).unwrap().oid, base: Lsn(0), inputs: Vec::new(), tail: Some((Version(0), Version(3))),
+        table_oid: tables.entry(&table).unwrap().oid, base: Lsn(0), inputs: Vec::new(), tail: Some((Version(0), Version(4))),
         outputs: vec![ObjectRef::try_from(&hot_file)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
     };
     let catalog = BoundedCatalog::empty(space, tables, Arc::clone(&store), rtdb_keys::memory::object_name_key(), PageCache::new(Arc::clone(&memory)))
-        .step(Version(4), &CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![hot_file])?)).unwrap()
+        .step(Version(5), &CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![hot_file])?)).unwrap()
         .with_floor_raised(horizon)
         .with_head_image_with(&meta, &rtdb_fold_persisted::BaseHead, &base_inventory())?;
     let jobs = crate::available_jobs_erasing(&catalog, None, Some(horizon)).await?;
@@ -2788,15 +2794,20 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
         }
     }
     kept.sort_unstable();
-    assert_eq!(kept, [(1, 2), (1, 3), (2, 3), (3, 1), (3, 3)], "only the row that no archived run holds loses a version");
+    assert_eq!(kept, [(1, 2), (1, 3), (2, 2), (2, 3), (3, 1), (3, 3), (4, 2), (4, 4)],
+        "a row loses its first version unless the archive holds one of it from before the horizon");
 
     // The archived run keeps the entries that its own flushes derived for it.
     let mut histories = BTreeMap::<_, Vec<_>>::new();
     for event in archived.iter().chain(&hot) { histories.entry(event.iid).or_default().push(event.clone()); }
     for history in histories.values_mut() { history.sort_by_key(|event| std::cmp::Reverse(event.system_from)); }
     entries.extend(VersionCounts.derive(&key, &archived, &histories)?.into_entries());
-    let mut counts = BTreeMap::<u8, i64>::new();
-    for entry in entries { *counts.entry(entry.version.iid[0]).or_default() += if entry.sign == Sign::Plus { 1 } else { -1 }; }
-    assert_eq!(counts, BTreeMap::from([(1, 1), (2, 1), (3, 1)]), "every row counts once over the output and the archive");
+    let mut counts = BTreeMap::<(u8, i64), i64>::new();
+    for entry in entries {
+        *counts.entry((entry.version.iid[0], entry.version.system_from / 10)).or_default() += if entry.sign == Sign::Plus { 1 } else { -1 };
+    }
+    counts.retain(|_, count| *count != 0);
+    assert_eq!(counts, BTreeMap::from([((1, 3), 1), ((2, 3), 1), ((3, 3), 1), ((4, 4), 1)]),
+        "over the output and the archive only the newest version of each row counts, and once");
     Ok(())
 }

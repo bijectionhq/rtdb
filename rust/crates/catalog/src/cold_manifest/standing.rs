@@ -45,3 +45,15 @@ pub fn may_stand(least_from: i64, recency: i64, from: i64, to: i64, cap: Option<
     };
     from <= to && least_from <= to && floor <= recency
 }
+
+/// Whether no version of a run ended before `floor`, where the first one starts at `least_from`: what starts at the floor or
+/// after it ends no earlier. A raise of the history floor owes such a run nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == (floor <= least_from),
+        out ==> forall|version: Standing, recency: i64|
+            #[trigger] recorded(version, least_from, recency) && version.from <= version.closed ==> floor <= version.closed,
+))]
+pub fn holds_none_below(least_from: i64, floor: i64) -> bool {
+    floor <= least_from
+}

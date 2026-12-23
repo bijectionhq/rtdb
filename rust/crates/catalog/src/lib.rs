@@ -30,7 +30,7 @@ mod unit_set;
 pub use cold_manifest::{
     COLD_MANIFEST_VERSION, ColdArchiveRoot, ColdManifest, ColdManifestSummary, ColdOffloadOutcome,
     ColdRunEntry, ColdSource, MAX_COLD_MANIFEST_RUNS, load_cold_manifest, put_cold_manifest,
-    read_cold_manifest,
+    holds_none_below, read_cold_manifest,
 };
 pub use page_view::{page_overlay, page_view};
 pub use fork_cap::ForkCap;

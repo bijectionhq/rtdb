@@ -72,6 +72,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [SQL numbers and casts](sql-numbers-proposal.md) records twelve decided rules with their commits. The last three are open to a veto.
 [Which readers an erase tells](erase-labels-proposal.md) is a proposal, and nothing in it is built.
 [How maintenance counts the rows of a new text index](text-count-build-proposal.md) is a proposal, and only the refusal that names the index is built.
+[A raised history floor and the cold archive](archive-floor-proposal.md) is a proposal, and only its first rule is built.
 [Which stored formats to change before the first data](format-changes-before-first-data.md) is a proposal, and nothing in it is built.
 
 ## 1. Foundation

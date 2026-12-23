@@ -154,14 +154,26 @@ struct OutputProjections<'a> {
     archived: Option<(&'a Snapshot, &'a Arc<rtdb_unit_store::cache::BufferPool>)>,
 }
 
-/// Leaves in `histories` the rows that a run outside the merge holds an event of. Every hot file is an input of a pruning
-/// merge, so an event it did not read lies in an archived run, whose sections stay as they are.
+/// Leaves in `histories` the rows of which a run outside the merge holds an event from before `horizon`, and returns what
+/// such runs hold of each other row. Every hot file is an input of a pruning merge, so an event it did not read lies in an
+/// archived run, whose sections stay as they are. An event at the horizon or after it retracts no version that ended before
+/// the horizon, so its row can lose those, and the kept rows still derive their entries beside it.
 fn keep_rows_held_outside(
     histories: &mut BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
-    read: &std::collections::BTreeSet<(rtdb_value::time::RowVersion, Timestamp)>,
-) {
-    histories.retain(|_, history| history.iter()
-        .any(|event| !read.contains(&(event.header().version(), event.valid_time.lower()))));
+    read: &std::collections::BTreeSet<(rtdb_value::time::RowVersion, Timestamp)>, horizon: Timestamp,
+) -> BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>> {
+    let mut later = BTreeMap::new();
+    histories.retain(|iid, history| {
+        let outside = |event: &rtdb_format::event::StoredEvent| !read.contains(&(event.header().version(), event.valid_time.lower()));
+        let earliest = history.iter().filter(|event| outside(event)).map(|event| event.system_from).min();
+        let Some(earliest) = earliest else { return false };
+        if !rtdb_catalog::holds_none_below(earliest.0, horizon.0) { return true; }
+        let mut events = std::mem::take(history);
+        events.retain(outside);
+        later.insert(*iid, events);
+        false
+    });
+    later
 }
 
 pub(crate) struct MergeOutput {
@@ -521,19 +533,19 @@ impl SegmentCompactor {
                 if let Some((_, events)) = erase_times.get_mut(&same_time_key(event)) { *events += 1; }
             }
             erase_times.retain(|_, (_, events)| *events > 1);
-            // An archived section can assert or retract any version of a row it shares with this task. The merge cannot
-            // drop such a version with both of its entries, so the horizon leaves out none of that row. What an erase it
-            // read covers still goes: the erase masks both entries, in every section.
-            let mut outside = match rebuild.and_then(|projections| projections.archived) {
-                Some((basis, storage)) => {
+            // An archived section from before the horizon can assert or retract any version of a row it shares with this
+            // task. The merge cannot drop such a version with both of its entries, so the horizon leaves out none of that
+            // row. What an erase it read covers still goes: the erase masks both entries, in every section.
+            let mut outside = match rebuild.and_then(|projections| projections.archived).zip(job.horizon) {
+                Some(((basis, storage), horizon)) => {
                     let events = || rows.iter().flat_map(|page| &page.events);
                     let iids = events().map(|event| event.iid).collect();
                     let read = events().map(|event| (event.header().version(), event.valid_time.lower())).collect();
                     let mut held = rtdb_fold_persisted::persisted::retained_histories(
                         basis, storage, &self.memory, &job.table, &iids, cancellation,
                     ).await?;
-                    keep_rows_held_outside(&mut held.histories, &read);
-                    Some(held)
+                    let later = keep_rows_held_outside(&mut held.histories, &read, horizon);
+                    Some((held, later))
                 }
                 None => None,
             };
@@ -546,7 +558,7 @@ impl SegmentCompactor {
                 let event = rows.get(stream).and_then(|page| page.events.get(row)).ok_or_else(unplaced)?;
                 let segment = task.pages.get(stream).ok_or_else(unplaced)?.segment;
                 let tally = tallies.get_mut(segment).ok_or_else(unplaced)?;
-                let step = if outside.as_ref().is_some_and(|held| held.histories.contains_key(&event.iid)) { &mut whole } else { &mut step };
+                let step = if outside.as_ref().is_some_and(|(held, _)| held.histories.contains_key(&event.iid)) { &mut whole } else { &mut step };
                 let found = step.visit(event, || erase_times.contains_key(&same_time_key(event)), &self.memory)?;
                 let (counted, fate) = judge(*tally, &found);
                 *tally = counted;
@@ -600,8 +612,9 @@ impl SegmentCompactor {
             drop(step);
             drop(whole);
             if let Some(projections) = rebuild {
-                let outside = outside.as_mut().map(|held| std::mem::take(&mut held.histories)).unwrap_or_default();
-                self.write_indexed_pages(projections, &job.table, &mut outputs, buckets, outside, &task.path, cancellation).await?;
+                let (outside, later) = outside.as_mut()
+                    .map(|(held, later)| (std::mem::take(&mut held.histories), std::mem::take(later))).unwrap_or_default();
+                self.write_indexed_pages(projections, &job.table, &mut outputs, buckets, outside, later, &task.path, cancellation).await?;
             } else {
                 for (index, events) in buckets {
                     outputs.get_mut(index).ok_or_else(unplaced)?.write(&events, task.path.clone(), &self.config, &self.memory, cancellation)?;
@@ -633,13 +646,15 @@ impl SegmentCompactor {
         Ok(Merged { outputs, accounted })
     }
 
-    /// Pruning establishes a new history across the task's recency outputs, and a row of `outside` keeps its whole one.
+    /// Pruning establishes a new history across the task's recency outputs. A row of `outside` keeps its whole one, and a row
+    /// of `later` has the events there beside those of the outputs.
     /// Ordinary merges must also observe predecessors outside the merge.
     #[expect(clippy::too_many_arguments, reason = "one task's rows, the outputs they go to and the histories they derive from")]
     async fn write_indexed_pages(
         &self, projections: &OutputProjections<'_>, table: &rtdb_value::id::TableRef, outputs: &mut [MergeOutput],
         buckets: BTreeMap<usize, Vec<PageEvent>>,
         mut outside: BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
+        later: BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
         path: &[u8], cancellation: &CancellationToken,
     ) -> Result<()> {
         let mut histories = BTreeMap::<_, Vec<_>>::new();
@@ -662,6 +677,7 @@ impl SegmentCompactor {
             output.write_page(batch, page_memory.used_bytes(), &events, path.to_vec(), &self.config, &self.memory, cancellation)?;
             charges.push(charge);
         }
+        for (iid, events) in later { histories.entry(iid).or_default().extend(events); }
         histories.append(&mut outside);
         for history in histories.values_mut() {
             history.sort_by_key(|event| std::cmp::Reverse(event.header().precedence()));

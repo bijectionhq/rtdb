@@ -235,7 +235,7 @@ rule ExecuteAndPublishCompaction {
 -- The catalog root records the completed horizon by table so takeover can tell what was pruned.
 -- That horizon speaks of live files alone and is no evidence that an archived run lost an older version.
 -- This evidence covers versions whose system-time visibility ended strictly before the horizon.
--- It leaves out the versions of a row that an archived run also holds, where the table maintains an index: the merge keeps them (`spec/index.allium` `RebuildSectionsAtPruning`).
+-- It leaves out the versions of a row of which an archived run holds a version from before the horizon, where the table maintains an index: the merge keeps them (`spec/index.allium` `RebuildSectionsAtPruning`).
 -- Reclamation must settle the superseded copies separately.
 -- A drop of a table hides its rows and deletes none. Once the compaction horizon has passed the drop, every rewrite of the table leaves those rows out, so no pin, hold, restore point or read inside the history window can still ask for one.
 -- The bound is the generation of the newest definition set strictly before the horizon. For a table that stays dropped it is every row (RTDB.Erase.DroppedRows.a_dead_row_is_never_shown). A table defined again keeps the rows of its later generation.
@@ -243,7 +243,10 @@ rule ExecuteAndPublishCompaction {
 -- At most four quiet files of a table are rewritten alone per plan for it, below receipt reclamation. A file left with no row is not written again, and the files it replaces go by the collection of replaced files, with their keys. A fork or an image that still names a file keeps that file.
 -- The history window is measured from the newest commit. A database that takes no write after the drop still answers a read from before it, and keeps the rows.
 -- The offload to the cold archive takes no file with rows that a drop hides. A run archived before the drop is never rewritten and stays.
--- It takes no file that holds a receipt which lapses, and none of a database whose history floor was raised by order. A run archived before the raise keeps its old versions, and the collection boundary stays below the raise while a root names it.
+-- It takes no file that holds a receipt which lapses.
+-- Once a history floor was raised by order, it takes only a file whose first version starts at the floor or after it. Such a file holds no version that ended before the floor.
+-- The writer asks this again when it orders the offload, because the raise can come after the plan.
+-- An archived run with an earlier version keeps it, and the collection boundary stays below the raise while a root names the run.
 
 ---- Invariants
 

@@ -2,7 +2,7 @@
 // The runs of a manifest have different coordinates, so a cap could hold an older one and not the newest.
 use crate::fork_cap::{admitted, stands as stand_for, ForkCap};
 use crate::span::Span;
-use crate::standing::{may_stand, recorded, Standing};
+use crate::standing::{holds_none_below, may_stand, recorded, Standing};
 use crate::timestamp::Timestamp;
 use vstd::prelude::*;
 
@@ -126,6 +126,30 @@ fn a_summary_speaks_for_each_run(runs: &[Span], erase: u64, written: u64) -> (ou
         out.1 ==> forall|i: int| 0 <= i < runs@.len() ==> (#[trigger] runs@[i]).through < written,
 {
     match Span::of_all(runs) { Some(all) => (erase <= all.settled, all.through < written), None => (true, true) }
+}
+
+/// COLD-SKIP-5. A summary that holds nothing below a history floor has a run for none that does.
+fn a_summary_above_a_floor_owes_it_nothing(runs: &[Span], floor: i64) -> (out: bool)
+    ensures
+        out ==> forall|run: int, version: Standing|
+            0 <= run < runs@.len() && #[trigger] recorded(version, runs@[run].least_from, runs@[run].recency)
+                && version.from <= version.closed
+                ==> floor <= version.closed,
+{
+    let Some(all) = Span::of_all(runs) else { return true; };
+    let out = holds_none_below(all.least_from, floor);
+    proof {
+        if out {
+            assert forall|run: int, version: Standing|
+                0 <= run < runs@.len() && #[trigger] recorded(version, runs@[run].least_from, runs@[run].recency)
+                    && version.from <= version.closed
+                    implies floor <= version.closed by {
+                assert(all.encloses(runs@[run]));
+                assert(recorded(version, all.least_from, all.recency));
+            }
+        }
+    }
+    out
 }
 
 }

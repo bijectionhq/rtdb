@@ -1,12 +1,16 @@
 {
-  "summary": "A read skips a manifest of the cold archive by the caps of its newest run. This is sound because no cap holds a run when it enters the archive and a later cap holds the whole archive. Two checks make the premises true: `HeadState::check_cold_archive` at the offload, and `ColdArchiveIndex::lies_under` at a restore and at the birth of a fork. The bounds of a summary hold for each run of its manifest.",
+  "summary": "A read skips a manifest of the cold archive by the caps of its newest run. This is sound because no cap holds a run when it enters the archive and a later cap holds the whole archive. Two checks make the premises true: `HeadState::check_cold_archive` at the offload, and `ColdArchiveIndex::lies_under` at a restore and at the birth of a fork. The bounds of a summary hold for each run of its manifest. A manifest whose first version starts at a raised history floor or after it holds no version that ended before the floor.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/cold_manifests.rs",
     "rust/crates/fold-persisted/src/head.rs",
     "rust/crates/fold-persisted/src/history/restore.rs",
     "rust/crates/fold-persisted/src/history/fork_child.rs",
     "rust/crates/fold-persisted/src/history/cold_archive.rs",
-    "rust/crates/catalog/src/cold_manifest.rs"
+    "rust/crates/catalog/src/cold_manifest.rs",
+    "rust/crates/erasure/src/passes/collection/history_floor.rs",
+    "rust/crates/maintenance/src/jobs/domain.rs",
+    "rust/crates/maintenance/src/merge.rs",
+    "rust/crates/writer/src/pipeline/flush.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -21,7 +25,9 @@
     "proof::span::Span::joined": "rust/crates/catalog/src/cold_manifest/span.rs",
     "proof::span::Span::of_all": "rust/crates/catalog/src/cold_manifest/span.rs",
     "proof::laws::a_skipped_summary_hides_no_run": "verification/verus/cold_skip/laws.rs",
-    "proof::laws::a_summary_speaks_for_each_run": "verification/verus/cold_skip/laws.rs"
+    "proof::laws::a_summary_speaks_for_each_run": "verification/verus/cold_skip/laws.rs",
+    "proof::standing::holds_none_below": "rust/crates/catalog/src/cold_manifest/standing.rs",
+    "proof::laws::a_summary_above_a_floor_owes_it_nothing": "verification/verus/cold_skip/laws.rs"
   },
   "controls": {
     "a_cap_does_not_lower_the_floor": {
@@ -88,6 +94,23 @@
         {
           "file": "rust/crates/catalog/src/cold_manifest/span.rs",
           "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_run_is_above_the_floor": {
+      "defect": "The collection of old history is certified while an archived run keeps versions that ended before the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "find": "-> bool {\n    floor <= least_from\n}",
+          "replace": "-> bool {\n    least_from <= floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/standing.rs",
+          "function": "holds_none_below",
           "category": "postcondition not satisfied"
         }
       ]

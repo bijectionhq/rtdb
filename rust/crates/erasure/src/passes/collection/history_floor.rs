@@ -136,8 +136,8 @@ impl Reclamation<'_> {
         let required = raised.position.min(history.in_force.position);
         if required <= history.collected_before { return Ok(false); }
         let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(store, self.storage.domain_name(), db, log.verifier.replication());
-        // An archived run keeps the versions the floor retired: no pruning rewrite reads or replaces it.
-        if keeps_archived_runs(&meta) { return Ok(true); }
+        // An archived run keeps the versions that ended before the floor: no pruning rewrite replaces it.
+        if archives_below(&meta, raised.time) { return Ok(true); }
         let Some(archive_bound) = archive_floor_bound(&archive, Some(head), self.storage.frame_facts()).await? else { return Ok(true); };
         let owed = records.segments_owed_a_drop(log, &head.value).await?;
         if retirements_pending != 0
@@ -161,7 +161,7 @@ impl Reclamation<'_> {
                         Err(error) => return Err(error),
                     };
                     if !root_serves_pruned_floor(root, &copy, required, raised.time).await?
-                        || self.storage.open_head(&copy)?.is_some_and(|meta| keeps_archived_runs(&meta))
+                        || self.storage.open_head(&copy)?.is_some_and(|meta| archives_below(&meta, raised.time))
                     {
                         return Ok(true);
                     }
@@ -213,8 +213,10 @@ pub(super) fn root_identity(root: &RootRef) -> RegisteredRoot {
     (root.root_publish.through.0, root.root_publish.root)
 }
 
-/// Whether the image of a root still names a cold run of any table.
-fn keeps_archived_runs(meta: &DbHead) -> bool { meta.archived_manifests().next().is_some() }
+/// Whether the image of a root names a cold run, of any table, that can hold a version that ended before `floor`.
+fn archives_below(meta: &DbHead, floor: Timestamp) -> bool {
+    meta.archived_manifests().any(|summary| !summary.holds_none_below(floor))
+}
 
 /// Whether `root` serves the raised floor from pruned live files. It says nothing of the archived runs its image names.
 pub(super) async fn root_serves_pruned_floor(

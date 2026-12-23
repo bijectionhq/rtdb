@@ -13,7 +13,7 @@ enum Rewrite {
     Drop,
     /// To the rows that a cap, a cell mask or a birth leaves.
     Materialize,
-    /// Of the versions below a raised floor. It takes every live file of the table.
+    /// Of the versions that ended before a raised floor. It takes every live file of the table.
     Prune,
     /// Of the receipts that lapsed.
     Receipts,
@@ -30,7 +30,7 @@ spec fn owed(rewrite: Rewrite, run: Run) -> bool {
         Rewrite::Purge => run.closed_unit,
         Rewrite::Drop => run.dropped,
         Rewrite::Materialize => run.masked,
-        Rewrite::Prune => run.floor_raised,
+        Rewrite::Prune => run.below_floor,
         Rewrite::Receipts => run.lapsing,
         Rewrite::Graduate => run.warm,
         Rewrite::Section => run.owes_section,

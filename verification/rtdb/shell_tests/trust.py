@@ -1354,9 +1354,9 @@ class TrustShellTests(ShellCase):
     def test_an_archived_run_holds_collection_back(self):
         for law, original, mutant in (
             ('an archived run holds the collection certificate back',
-             'if keeps_archived_runs(&meta) { return Ok(true); }', ''),
+             'if archives_below(&meta, raised.time) { return Ok(true); }', ''),
             ('an archived run holds the collection certificate back',
-             '\n                        || self.storage.open_head(&copy)?.is_some_and(|meta| keeps_archived_runs(&meta))', ''),
+             '\n                        || self.storage.open_head(&copy)?.is_some_and(|meta| archives_below(&meta, raised.time))', ''),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (mutant,))
 

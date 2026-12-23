@@ -70,6 +70,7 @@ The numbers are names and not an order.
 | 10 | `ended_by_table` in the transaction record, and a column of the batch row | a reader of labels is told of an erase in another table of the same commit ([erase labels](erase-labels-proposal.md), part 1) | medium | `rtdb-tx`, `rtdb-fold-persisted`, both judges of an erase | a feature name | **in if the break waits for nothing**, otherwise later |
 | 11 | Labels in the mark of an erased sample | every reader of labels at a place is told when any sample there goes (part 3) | small to medium | instant series, both feeds | a feature name | as row 10 |
 | 24 | A build state for each text index, and the records of its build | a write to a full table fails after a text index was added to it ([text counts](text-count-build-proposal.md), steps 1 and 2) | medium, then large | `rtdb-fold-persisted`, `rtdb-text-epochs`, `rtdb-tx`, maintenance | a feature name | as row 10 |
+| 25 | A cold run says at which history floor it was pruned, and a publication brings an archived run back among the live files ([archive and floor](archive-floor-proposal.md)) | after a raise of the history floor some runs stay hot for ever, and an archived one keeps its old versions for ever | small, then medium | `rtdb-catalog`, `rtdb-fold-persisted`, maintenance | a new manifest version and a feature name | **in** for the first half; the second as row 10 |
 | 13 | Row commitments for audits | no commitment binds a row as it stands after a write ([audited reads](read-audit-proposal.md), part b) | large | log, writer, SQL writes, client verifier | a feature name, two releases | **out**, unless proofs are wanted |
 
 ### What goes into the break without a further question
@@ -135,7 +136,7 @@ To check first: a `PlaceEpochs` without source records also counts as held as pa
 2. Row 1, with the generations of today's families all at 1.
 3. The removals: rows 2 to 5 and 22.
 4. The repairs: rows 6 to 8, 17, 18 and 21, and rows 9, 20 and 23 if they are wanted.
-5. Rows 10, 11 and 24, if they are ready. The break does not wait for them.
+5. Rows 10, 11, 24 and 25, if they are ready. The break does not wait for them.
 6. The pinned digests, `tools/crate-graph/persisted-names.json` and the golden bytes are made again once, at the end.
 7. One entry in the release notes, one build, one reset.
 

@@ -1784,6 +1784,11 @@ impl FlushWriter<'_> {
         }
         if let Some(cold) = cold {
             resident.check_cold_archive(&cold)?;
+            // A raise ordered after the plan can reach the versions of these runs, and no rewrite takes them out of the archive.
+            if resident.meta.raised_floor().is_some_and(|raised| !cold.summary.holds_none_below(raised.time)) {
+                return Err(Anomaly::from_code(crate::errors::ROOT_OVERTAKEN,
+                    "The history floor was raised past a run of this cold offload. Replan at a fresh root"));
+            }
         }
         // Unlike an offload, a cold manifest's successor reads nothing at its planning root that the ordered head does
         // not check again here: the exact predecessor summary and a restore after the root's frontier. Its sections

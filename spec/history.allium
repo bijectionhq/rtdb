@@ -703,7 +703,8 @@ entity RaisedFloor {
 entity RetainedHistory {
     -- RetainedFloor reads the live admission floor and the certified collection boundary from the same head observation.
     -- A signed collected_before certifies that every history copy strictly below it is unreadable: each segment key has been deleted and settled in both regions, and every RTDB-held root, held copy and lease below it has been released.
-    -- A root whose image names a cold run holds collection back: pruning replaces live files alone, and an archived run keeps every version it was given.
+    -- A root whose image names a cold run with a version from before the raised floor holds collection back: pruning replaces live files alone, and an archived run keeps every version it was given.
+    -- A cold run whose first version starts at the floor or after it holds no version that ended before the floor, and holds nothing back.
     -- The owner reports its settled physical prefix up to the first retained archive opening.
     -- A withdrawn segment drop holds the collection boundary at the start of its unsettled extent, including when another segment's settled extent overlaps it.
     -- That boundary is about readability. The keepers may still store unreadable bytes until KeeperRelease settles.

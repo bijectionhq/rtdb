@@ -53,6 +53,8 @@ A row after the cut starts at or after the floor, so it closes no version before
 A file flushed after the root was planned refuses the publication with `HorizonInputMissing`.
 The catalog persists the resulting per-table horizon in its root and stops offering that rewrite once the horizon covers the raise.
 Collection still has to settle the superseded copies and the log.
+After a raise the offload to the cold archive takes only runs whose first version starts at the floor or after it, and the collection boundary passes an archived run by the same rule (`rtdb_catalog::holds_none_below`, Verus area `cold_skip`).
+A run with an older version stays hot also after it was pruned, and one that is already archived holds the boundary back. [What would settle both](archive-floor-proposal.md) needs a stored form.
 Ordinary compaction never picks an input admitted before the table's latest erase; erasure rewrites apply recorded erase masks and witness the latest erase.
 Reads, frozen flushes and compaction use one event mask for direct unit closures.
 `fold-core/src/erasure/mask_step.rs` decides it, and a version stored under one mask reads the same under every later mask.

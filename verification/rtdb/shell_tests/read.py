@@ -38,7 +38,7 @@ class ReadShellTests(ShellCase):
             (signs, "remaining.splice(ended.start..ended.end, ended.surviving());", "remaining.drain(ended.start..ended.end);"),
             ("a put over no instant asserts nothing", "put.filter(|_| lo < hi)", "put"),
             ("a pruning merge of a table with an archive reads what its rows keep there before it drops a version",
-             "keep_rows_held_outside(&mut held.histories, &read);", "held.histories.clear();"),
+             "let later = keep_rows_held_outside(&mut held.histories, &read, horizon);", "let later = std::mem::take(&mut held.histories);"),
             ("a row an archived run holds keeps every version", "{ &mut whole } else", "{ &mut step } else"),
             ("a row kept whole derives its entries from its whole history", "histories.append(&mut outside);", "outside.clear();"),
         ):

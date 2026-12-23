@@ -4879,6 +4879,10 @@ verification/verus/xor_window/proof.rs	-	verus	keep	r-w1-core	Window of the XOR 
 verification/verus/xor_window/proof.rs	xor_window	verus	keep	r-w1-core	Window of the XOR float codec: one form for each value, written and read (xor_window)	design	active
 rust/crates/catalog/src/fork_cap.rs	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
 rust/crates/catalog/src/cold_manifest/standing.rs	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
+rust/crates/erasure/src/passes/collection/history_floor.rs	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
+rust/crates/maintenance/src/jobs/domain.rs	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
+rust/crates/maintenance/src/merge.rs	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
+rust/crates/writer/src/pipeline/flush.rs	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
 verification/verus/cold_skip/area.json	-	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
 verification/verus/cold_skip/area.json	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
 verification/verus/cold_skip/laws.rs	-	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active

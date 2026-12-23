@@ -50,6 +50,8 @@ mod recorded_sections;
 mod span;
 mod standing;
 
+pub use standing::holds_none_below;
+
 /// Maximum number of [`ColdRunEntry`] records stored in one immutable [`ColdManifest`].
 pub const MAX_COLD_MANIFEST_RUNS: usize = 256;
 
@@ -545,6 +547,9 @@ impl ColdManifestSummary {
     pub fn matches_time_range(&self, from: Timestamp, to: Timestamp, fork_cap: Option<ForkCap>) -> bool {
         standing::may_stand(self.min_system_from.0, self.max_recency.0, from.0, to.0, fork_cap.map(|cap| cap.system_time.0))
     }
+
+    /// Whether no version of these runs ended before `floor`.
+    pub fn holds_none_below(&self, floor: Timestamp) -> bool { holds_none_below(self.min_system_from.0, floor.0) }
 
     /// Whether this manifest's erase settlement lags `last_erase`, its table's latest erase: until a successor settles
     /// it, no section or backfill over its runs plans (`spec/erasure.allium` `SettleColdErasure`).
@@ -1053,6 +1058,8 @@ mod tests {
         assert_eq!(summary.erase_settled_through, Version(5), "summary tracks min settled version");
         assert_eq!(summary.compartment, Some(tenant));
         assert_eq!(summary.max_through, Version(20));
+        assert!(summary.holds_none_below(Timestamp(1_000)), "the first run starts at the floor");
+        assert!(!summary.holds_none_below(Timestamp(1_001)), "the later run starts above it, and the first does not");
 
         // Corrupt magic, version, truncation, trailing bytes all refuse with typed COLD_MANIFEST anomaly.
         assert_eq!(ColdManifest::decode(b"XXXX").unwrap_err().code, crate::errors::COLD_MANIFEST);

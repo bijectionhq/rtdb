@@ -23,8 +23,8 @@ pub(crate) struct Run {
     pub(crate) dropped: bool,
     /// A cap or a cell mask hides rows of it, or a birth handed it down and no publication here admitted it.
     pub(crate) masked: bool,
-    /// The database was told to give up its history below a floor.
-    pub(crate) floor_raised: bool,
+    /// It can hold a version that ended before the history floor that the database was told to raise.
+    pub(crate) below_floor: bool,
     /// It holds a receipt that lapses.
     pub(crate) lapsing: bool,
     /// An index still waits for its section over the file.
@@ -35,7 +35,7 @@ pub(crate) struct Run {
 verus! {
 
 pub(crate) open spec fn leaves(run: Run) -> bool {
-    run.historical && !run.warm && !run.tainted && !run.closed_unit && !run.dropped && !run.masked && !run.floor_raised
+    run.historical && !run.warm && !run.tainted && !run.closed_unit && !run.dropped && !run.masked && !run.below_floor
         && !run.lapsing && !run.owes_section
 }
 
@@ -44,7 +44,7 @@ pub(crate) open spec fn leaves(run: Run) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == leaves(run)))]
 pub(crate) fn may_leave(run: Run) -> bool {
     let settled = !run.tainted && !run.closed_unit && !run.dropped && !run.masked;
-    run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section
+    run.historical && !run.warm && settled && !run.below_floor && !run.lapsing && !run.owes_section
 }
 
 #[cfg(test)]
@@ -52,7 +52,7 @@ mod tests {
     use super::*;
 
     const COLD: Run = Run {
-        historical: true, warm: false, tainted: false, closed_unit: false, dropped: false, masked: false, floor_raised: false,
+        historical: true, warm: false, tainted: false, closed_unit: false, dropped: false, masked: false, below_floor: false,
         lapsing: false, owes_section: false,
     };
 
@@ -62,7 +62,7 @@ mod tests {
         for kept in [
             Run { historical: false, ..COLD }, Run { warm: true, ..COLD }, Run { tainted: true, ..COLD },
             Run { closed_unit: true, ..COLD }, Run { dropped: true, ..COLD }, Run { masked: true, ..COLD },
-            Run { floor_raised: true, ..COLD }, Run { lapsing: true, ..COLD }, Run { owes_section: true, ..COLD },
+            Run { below_floor: true, ..COLD }, Run { lapsing: true, ..COLD }, Run { owes_section: true, ..COLD },
         ] {
             assert!(!may_leave(kept), "{kept:?}");
         }

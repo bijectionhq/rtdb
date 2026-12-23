@@ -1,5 +1,5 @@
 {
-  "summary": "Which run may leave the hot catalog for the cold archive. No rewrite reaches an archived run, so a run stays while a rewrite of it is owed or can fall due: for an erase, a closed unit, a drop, a cap or mask, a raised floor, a lapsing receipt, the cold form or an index section. A historical run that nothing owes leaves.",
+  "summary": "Which run may leave the hot catalog for the cold archive. No rewrite reaches an archived run, so a run stays while a rewrite of it is owed or can fall due: for an erase, a closed unit, a drop, a cap or mask, a version that ended before a raised floor, a lapsing receipt, the cold form or an index section. A historical run that nothing owes leaves.",
   "caller_sources": [
     "rust/crates/maintenance/src/jobs/domain.rs"
   ],
@@ -13,12 +13,12 @@
     "proof::laws::a_run_that_nothing_owes_leaves": "verification/verus/cold_offload/laws.rs"
   },
   "controls": {
-    "a_raised_floor_lets_runs_leave": {
+    "a_run_from_below_the_floor_leaves": {
       "defect": "An ordered end of old history is never certified, because an archived run keeps the old versions.",
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/offload_step.rs",
-          "find": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section",
+          "find": "run.historical && !run.warm && settled && !run.below_floor && !run.lapsing && !run.owes_section",
           "replace": "run.historical && !run.warm && settled && !run.lapsing && !run.owes_section"
         }
       ],
@@ -35,8 +35,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/offload_step.rs",
-          "find": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section",
-          "replace": "run.historical && !run.warm && settled && !run.floor_raised && !run.owes_section"
+          "find": "run.historical && !run.warm && settled && !run.below_floor && !run.lapsing && !run.owes_section",
+          "replace": "run.historical && !run.warm && settled && !run.below_floor && !run.owes_section"
         }
       ],
       "expect": [
@@ -120,8 +120,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/offload_step.rs",
-          "find": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section",
-          "replace": "run.historical && settled && !run.floor_raised && !run.lapsing && !run.owes_section"
+          "find": "run.historical && !run.warm && settled && !run.below_floor && !run.lapsing && !run.owes_section",
+          "replace": "run.historical && settled && !run.below_floor && !run.lapsing && !run.owes_section"
         }
       ],
       "expect": [
@@ -137,8 +137,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/offload_step.rs",
-          "find": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section",
-          "replace": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing"
+          "find": "run.historical && !run.warm && settled && !run.below_floor && !run.lapsing && !run.owes_section",
+          "replace": "run.historical && !run.warm && settled && !run.below_floor && !run.lapsing"
         }
       ],
       "expect": [
@@ -154,8 +154,8 @@
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/offload_step.rs",
-          "find": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section",
-          "replace": "run.historical && !run.warm && settled && !run.floor_raised && !run.lapsing && !run.owes_section && run.warm"
+          "find": "run.historical && !run.warm && settled && !run.below_floor && !run.lapsing && !run.owes_section",
+          "replace": "run.historical && !run.warm && settled && !run.below_floor && !run.lapsing && !run.owes_section && run.warm"
         }
       ],
       "expect": [
