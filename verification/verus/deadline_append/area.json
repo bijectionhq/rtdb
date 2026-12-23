@@ -1,5 +1,5 @@
 {
-  "summary": "What a deadline append does after an answer. after_failure sends a group again only where nothing left for the keepers, reports it as not applied where no keeper holds it, and leaves it unknown otherwise. after_compare says when a try to settle the reservation of the head ends. That a refusal is definite is judged by rtdb_log AppendFailure::of_verified.",
+  "summary": "What a deadline append does after an answer. after_failure sends a group again only where nothing left for the keepers, reports it as not applied where no keeper holds it, and leaves it unknown otherwise. after_compare says how each try to replace the row deadlines of the head ends: the settlement of a reservation, the trim of old reaction cuts and the upgrade of the reaction debt. That a refusal is definite is judged by rtdb_log AppendFailure::of_verified.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
   ],
@@ -53,7 +53,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/append_step.rs",
-          "find": "    match answer {\n        Compared::Settled => AfterCompare::Done,\n        Compared::Moved => AfterCompare::Again,\n        Compared::Ended => if acknowledged { AfterCompare::Fail } else { AfterCompare::Done },\n        Compared::Failed => AfterCompare::Fail,\n    }\n}\n\n} // verus!",
+          "find": "    match answer {\n        Compared::Settled => AfterCompare::Done,\n        Compared::Moved => AfterCompare::Again,\n        Compared::Ended => if end_settles { AfterCompare::Done } else { AfterCompare::Fail },\n        Compared::Failed => AfterCompare::Fail,\n    }\n}\n\n} // verus!",
           "replace": "    match answer {\n        Compared::Settled => AfterCompare::Done,\n        Compared::Moved => AfterCompare::Again,\n        Compared::Ended => AfterCompare::Done,\n        Compared::Failed => AfterCompare::Fail,\n    }\n}\n\n} // verus!"
         }
       ],

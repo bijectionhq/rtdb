@@ -18,7 +18,7 @@ pub(super) enum AfterFailure {
     Unknown,
 }
 
-/// The answer to one try to settle the head's reservation.
+/// The answer to one try to replace the row deadlines of the head.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) enum Compared {
@@ -51,11 +51,11 @@ pub open spec fn failed(sent: bool, busy: bool, definite: bool) -> AfterFailure 
     }
 }
 
-pub open spec fn compared(answer: Compared, acknowledged: bool) -> AfterCompare {
+pub open spec fn compared(answer: Compared, end_settles: bool) -> AfterCompare {
     match answer {
         Compared::Settled => AfterCompare::Done,
         Compared::Moved => AfterCompare::Again,
-        Compared::Ended => if acknowledged { AfterCompare::Fail } else { AfterCompare::Done },
+        Compared::Ended => if end_settles { AfterCompare::Done } else { AfterCompare::Fail },
         Compared::Failed => AfterCompare::Fail,
     }
 }
@@ -71,14 +71,14 @@ pub(super) fn after_failure(sent: bool, busy: bool, definite: bool) -> AfterFail
     if busy && !sent { AfterFailure::Again } else { AfterFailure::NotApplied }
 }
 
-/// `acknowledged` says that the keepers acknowledged the append whose reservation this settles. The end of the database
-/// settles every other reservation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == compared(answer, acknowledged)))]
-pub(super) fn after_compare(answer: Compared, acknowledged: bool) -> AfterCompare {
+/// `end_settles` says that the end of the database leaves the caller nothing to do. It never stands for the settlement of an
+/// append that the keepers acknowledged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == compared(answer, end_settles)))]
+pub(super) fn after_compare(answer: Compared, end_settles: bool) -> AfterCompare {
     match answer {
         Compared::Settled => AfterCompare::Done,
         Compared::Moved => AfterCompare::Again,
-        Compared::Ended => if acknowledged { AfterCompare::Fail } else { AfterCompare::Done },
+        Compared::Ended => if end_settles { AfterCompare::Done } else { AfterCompare::Fail },
         Compared::Failed => AfterCompare::Fail,
     }
 }

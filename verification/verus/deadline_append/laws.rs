@@ -21,7 +21,7 @@ pub fn a_group_that_a_keeper_may_hold_stays_unknown(sent: bool, busy: bool)
 /// The end of the database does not stand for the settlement of an append that the keepers acknowledged.
 pub fn an_acknowledged_append_is_settled_only_by_the_head(answer: Compared)
 {
-    let step = after_compare(answer, true);
+    let step = after_compare(answer, false);
     assert(step is Done ==> answer is Settled);
 }
 

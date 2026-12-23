@@ -360,11 +360,10 @@ impl WriterCore {
             let roots = annex.row_deadlines;
             let next = index.trim_reaction_cuts_below(roots, floor).await?;
             if next == roots { return Ok(observed); }
-            match log.compare_row_deadline_roots(observed, next).await {
-                Ok(committed) => return Ok(committed),
-                Err(WriteError::Definite(Refusal::HeadMoved { .. })) =>
-                    observed = log.observe_head().await.map_err(rtdb_log::log_error)?.head,
-                Err(error) => return Err(rtdb_log::write_error(error)),
+            let compared = log.compare_row_deadline_roots(observed, next).await;
+            match after_head_compare(&compared, false) {
+                AfterCompare::Done | AfterCompare::Fail => return compared.map_err(rtdb_log::write_error),
+                AfterCompare::Again => observed = log.observe_head().await.map_err(rtdb_log::log_error)?.head,
             }
         }
         Err(rtdb_log::log_error(Refusal::Busy))
@@ -380,11 +379,10 @@ impl WriterCore {
                 else { return Ok(()); };
             let next = index.stage_reaction_debt_upgrade(roots).await?;
             if next == roots { return Ok(()); }
-            match log.compare_row_deadline_roots(observed.head, next).await {
-                Ok(_) => return Ok(()),
-                Err(WriteError::Definite(Refusal::HeadMoved { .. })) =>
-                    observed = log.observe_head().await.map_err(rtdb_log::log_error)?,
-                Err(error) => return Err(rtdb_log::write_error(error)),
+            let compared = log.compare_row_deadline_roots(observed.head, next).await;
+            match after_head_compare(&compared, false) {
+                AfterCompare::Done | AfterCompare::Fail => return compared.map(drop).map_err(rtdb_log::write_error),
+                AfterCompare::Again => observed = log.observe_head().await.map_err(rtdb_log::log_error)?,
             }
         }
         Err(rtdb_log::log_error(Refusal::Busy))
@@ -1006,6 +1004,16 @@ pub async fn settle(log: &DatabaseLog) -> Result<()> {
     settle_reservation(log, None).await
 }
 
+fn after_head_compare<T>(answer: &std::result::Result<T, WriteError>, end_settles: bool) -> AfterCompare {
+    let answer = match answer {
+        Ok(_) => Compared::Settled,
+        Err(WriteError::Definite(Refusal::HeadMoved { .. })) => Compared::Moved,
+        Err(WriteError::Definite(Refusal::Ended { .. })) => Compared::Ended,
+        Err(_) => Compared::Failed,
+    };
+    after_compare(answer, end_settles)
+}
+
 async fn settle_reservation(log: &DatabaseLog, acknowledged: Option<(&SeatedLog, RowDeadlineAppend)>) -> Result<()> {
     for _ in 0..8 {
         let head = log.head().await.map_err(rtdb_log::log_error)?;
@@ -1020,13 +1028,7 @@ async fn settle_reservation(log: &DatabaseLog, acknowledged: Option<(&SeatedLog,
             None if matches!(head.value, Head::End { .. }) => return Ok(()),
             None => log.settle_row_deadline_append(head).await,
         };
-        let answer = match &settled {
-            Ok(_) => Compared::Settled,
-            Err(WriteError::Definite(Refusal::HeadMoved { .. })) => Compared::Moved,
-            Err(WriteError::Definite(Refusal::Ended { .. })) => Compared::Ended,
-            Err(_) => Compared::Failed,
-        };
-        match after_compare(answer, acknowledged.is_some()) {
+        match after_head_compare(&settled, acknowledged.is_none()) {
             AfterCompare::Done => return Ok(()),
             AfterCompare::Again => {}
             AfterCompare::Fail => return settled.map(|_| ()).map_err(rtdb_log::write_error),
