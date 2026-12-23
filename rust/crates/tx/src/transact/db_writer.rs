@@ -411,6 +411,15 @@ impl<'a> Reads<'a> {
         self.set.batch_time(position)
     }
 
+    /// Whether the batch at `position` names a label of `read`, or none where no row of it is held.
+    pub(crate) fn batch_names(&self, position: u64, read: &BTreeSet<Vec<u8>>) -> Result<Option<bool>> {
+        use rtdb_fold_core::temporal::time_map::{batch_iid, batches_table};
+        use rtdb_fold_persisted::persisted::{batch_row_names, live_batch_names};
+
+        if let Some(batch) = self.head.live().batches().get(&position) { return Ok(Some(live_batch_names(batch, read))); }
+        Ok(self.point(&batches_table(), batch_iid(position))?.iter().find_map(|event| batch_row_names(event, read)))
+    }
+
     pub(crate) fn reaction_layout(&self, id: uuid::Uuid) -> Option<(rtdb_value::hash::Digest, rtdb_typed::changes::lanes::Layout)> {
         self.set.reaction_layout(id)
     }

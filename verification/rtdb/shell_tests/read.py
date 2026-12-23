@@ -821,7 +821,7 @@ class ReadShellTests(ShellCase):
     def test_another_databases_erase_is_told_whatever_its_batch_names(self):
         self.check_rejected_replacements(
             "sealed-changes", "a reader is told of another database's erase without a look at a batch's labels",
-            "if line == EraseLine::Inherited { return Ok(true); }", ("",),
+            "if line == EraseLine::Own => {", ("=> {",),
         )
 
     def test_a_series_feed_does_not_pass_an_erased_sample(self):

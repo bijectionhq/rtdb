@@ -1,9 +1,55 @@
 // What a feed owes a reader when an erase removes a row (RTDB `Read.EraseNotice`).
-use crate::erase_notice::{EraseNotice, ErasedRow, erase_notice};
+use crate::erase_notice::{EraseNotice, ErasedRow, Reader, Remains, erase_notice, read_erased};
 use crate::past_restore::{IntervalErase, IntervalErases, PastRestore, goes_untold};
 use vstd::prelude::*;
 
 verus! {
+
+/// The reader reads a row with this label. `read` are the labels of a reader of labels.
+pub open spec fn sees<L>(reader: Reader, read: Set<L>, label: Option<L>) -> bool {
+    match reader {
+        Reader::Every => true,
+        Reader::Nothing => false,
+        Reader::Labels => label matches Some(label) && read.contains(label),
+    }
+}
+
+/// `remains` is true of an erase that removed a row with `label`, and `named` are the labels that its commit recorded.
+pub open spec fn tells_truly<L>(remains: Remains, read: Set<L>, label: Option<L>, named: Set<L>) -> bool {
+    match remains {
+        Remains::Place(reads) => label matches Some(label) && reads == read.contains(label),
+        Remains::Recorded(names) => {
+            &&& label matches Some(label) ==> named.contains(label)
+            &&& names == (exists|one: L| #[trigger] named.contains(one) && read.contains(one))
+        },
+        Remains::Unknown => true,
+    }
+}
+
+/// Whoever read a row that an erase takes is told: the feed shows the erase or ends, and an answer ends.
+pub fn who_read_the_row_is_told<L>(
+    reader: Reader, remains: Remains, named: bool, Ghost(read): Ghost<Set<L>>, Ghost(label): Ghost<Option<L>>, Ghost(labels): Ghost<Set<L>>,
+)
+    requires tells_truly(remains, read, label, labels), sees(reader, read, label),
+{
+    let (reads, may_read) = read_erased(reader, remains);
+    let notice = erase_notice(ErasedRow { reads, may_read, starts_empty: false, named });
+    assert(!(notice is Pass));
+}
+
+/// A reader of none of the labels that the erase took is told nothing, wherever the erase left its labels.
+pub fn who_reads_no_erased_label_learns_nothing<L>(
+    remains: Remains, starts_empty: bool, named: bool, Ghost(read): Ghost<Set<L>>, Ghost(label): Ghost<Option<L>>, Ghost(labels): Ghost<Set<L>>,
+)
+    requires
+        tells_truly(remains, read, label, labels), !(remains is Unknown),
+        label matches Some(label) ==> !read.contains(label),
+        forall|one: L| #[trigger] labels.contains(one) ==> !read.contains(one),
+{
+    let (reads, may_read) = read_erased(Reader::Labels, remains);
+    let notice = erase_notice(ErasedRow { reads, may_read, starts_empty, named });
+    assert(notice is Pass);
+}
 
 /// A reader who may hold the row is shown the erase or ended, never passed.
 pub fn a_reader_who_may_hold_the_row_is_told(reads: bool, may_read: bool, named: bool)

@@ -26,7 +26,10 @@
     "proof::laws::a_stranger_passes_the_restore": "verification/verus/erase_notice/laws.rs",
     "proof::laws::a_reader_from_genesis_passes_the_restore": "verification/verus/erase_notice/laws.rs",
     "proof::laws::the_marker_names_the_judged_interval": "verification/verus/erase_notice/laws.rs",
-    "proof::laws::a_reader_at_the_cap_is_never_inside": "verification/verus/erase_notice/laws.rs"
+    "proof::laws::a_reader_at_the_cap_is_never_inside": "verification/verus/erase_notice/laws.rs",
+    "proof::erase_notice::read_erased": "rust/crates/typed/src/changes/erase_notice.rs",
+    "proof::laws::who_read_the_row_is_told": "verification/verus/erase_notice/laws.rs",
+    "proof::laws::who_reads_no_erased_label_learns_nothing": "verification/verus/erase_notice/laws.rs"
   },
   "controls": {
     "unproven_erase_passed": {
@@ -86,6 +89,16 @@
         {
           "file": "verification/verus/erase_notice/laws.rs",
           "function": "a_reader_from_genesis_is_never_ended",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/erase_notice/laws.rs",
+          "function": "who_read_the_row_is_told",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/erase_notice/laws.rs",
+          "function": "who_reads_no_erased_label_learns_nothing",
           "category": "assertion failed"
         },
         {
@@ -169,6 +182,57 @@
         {
           "file": "rust/crates/typed/src/changes/past_restore.rs",
           "function": "inside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_label_is_not_asked": {
+      "defect": "The labels that the erase recorded are not asked, so every reader of labels learns of a hidden row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "find": "Remains::Recorded(names) => (false, names)",
+          "replace": "Remains::Recorded(_) => (false, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "function": "read_erased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_label_is_passed": {
+      "defect": "An erase that left no label is told to no reader of labels, and one of them keeps the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "find": "Remains::Unknown => (false, true)",
+          "replace": "Remains::Unknown => (false, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "function": "read_erased",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_place_is_not_asked": {
+      "defect": "A reader is told of an erase in a place that it does not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "find": "Remains::Place(reads) => (reads, false)",
+          "replace": "Remains::Place(_) => (true, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_notice.rs",
+          "function": "read_erased",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1073,6 +1073,41 @@ pub fn an_erase_tells_nothing_of_a_hidden_place<R: Reference>() {
     });
 }
 
+/// An erase of a row under a label that the reader does not read ends no answer of it, also in a place that it reads. A flush
+/// moves the labels of the erase to a file.
+pub fn an_erase_tells_nothing_of_a_hidden_label<R: Reference>() {
+    use rtdb_typed::submit::EraseUnits;
+
+    const OTHER: &[u8] = b"two";
+    run(R::create(*ID.as_bytes()), async |mut pair| {
+        let row = |id, label: &[u8], unit: &[u8]| {
+            let Mutation::Put { table, mut row } = put_labelled(id, 0, label) else { unreachable!() };
+            row.units = [unit.to_vec()].into();
+            Mutation::Put { table, row }
+        };
+        let erase = |unit: &[u8]| Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [8; 32], hold: None, requested_at: None });
+        pair.apply(vec![governed(labelled(), "label")]).await;
+        pair.apply(vec![
+            row(1, PLACE, b"unit/kept"), row(2, PLACE, b"unit/shown"), row(3, OTHER, b"unit/hidden"), row(4, OTHER, b"unit/later"),
+        ]).await;
+
+        let page = scan(10, None, false);
+        let (one, two) = (reader(&[PLACE]), reader(&[OTHER]));
+        let (_, watched) = pair.watched(&one, &page).await;
+        let (_, other) = pair.watched(&two, &page).await;
+        let hidden = pair.apply(vec![erase(b"unit/hidden")]).await;
+        assert_eq!(pair.ended(&one, &watched).await, None, "the erase took no label of the reader");
+        assert_eq!(pair.ended(&two, &other).await, Some(hidden));
+        assert!(pair.writer.flush().await.unwrap().is_some());
+        assert_eq!(pair.ended(&one, &watched).await, None, "the file names the labels of the erase");
+        assert_eq!(pair.ended(&two, &other).await, Some(hidden));
+        pair.apply(vec![erase(b"unit/later")]).await;
+        assert_eq!(pair.ended(&one, &watched).await, None);
+        let shown = pair.apply(vec![erase(b"unit/shown")]).await;
+        assert_eq!(pair.ended(&one, &watched).await, Some(shown));
+    });
+}
+
 /// Hidden documents change neither the hits of a reader of labels, nor their scores, nor what the page says of its exactness and work.
 pub fn a_ranked_page_tells_nothing_of_a_hidden_row<R: Reference>() {
     use rtdb_typed::model::{F32, IndexDef, IndexKind};

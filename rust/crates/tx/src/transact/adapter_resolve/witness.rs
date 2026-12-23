@@ -542,9 +542,7 @@ fn witness_part_at(
     let mut keys = if data_empty { BTreeSet::new() } else { changed_rows(view, &predicate.table, admitted_places, Version(since))? };
     keys.retain(|key| owned_row(key));
     let histories = points(view, &table, keys)?;
-    // An erase of a row that the reader cannot have read is not told.
-    let told = |key: &[u8]| rtdb_value::place::split_key(key).is_none_or(|(place, _)| may_hold_erased(scope, visibility, place));
-    causes.extend(history_erases(view, &table, histories.iter().map(|(key, _)| key.as_slice()).filter(|key| told(key)), at)?);
+    causes.extend(history_erases(view, &table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
     if use_as == Use::Unchanged && !causes.is_empty() { return stale(conflict); }
     let total = rtdb_typed::total_basis::TotalBasis::of_witness(witness, &predicate, &defined.def, generation, access, label);
     let carries_at = |place: &[u8]| owned(place) && total.as_ref().is_some_and(|total| total.carries_at(place));
@@ -806,26 +804,45 @@ fn erase_position(meta: &rtdb_fold_persisted::history::DbHead, boundary: &rtdb_f
     meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0)
 }
 
-/// The position of each erase after `since` that hid a version of the rows at `keys`.
+/// The position of each erase after `since` that hid a version of the rows at `keys` from a reader who may hold it. An erase
+/// of a row that the reader cannot have read is not told.
 fn history_erases<'a>(
-    view: &View<'_>, table: &TableRef, keys: impl Iterator<Item = &'a [u8]>, since: Cut,
+    view: &View<'_>, table: &TableRef, keys: impl Iterator<Item = &'a [u8]>, since: Cut, scope: &rtdb_value::labels::ReaderScope,
+    visibility: Option<&rtdb_value::labels::Visibility>,
 ) -> Result<Vec<Option<u64>>> {
     let erasures = view.head.snapshot().lineage_erasures();
     let boundaries = erasures.boundaries(table);
     let masks = erasures.table(table);
     let meta = view.meta();
     let since = since.basis.version();
+    let mut recorded = BTreeMap::<u64, Option<bool>>::new();
+    // The commit of an erase of this history names the labels that it took from readers. Another's erase names none here.
+    let mut told = |place: Option<&[u8]>, own: Option<u64>| -> Result<bool> {
+        let Some(place) = place else { return Ok(true) };
+        if !may_hold_erased(scope, visibility, place, None) { return Ok(false); }
+        let (rtdb_value::labels::ReaderScope::Scoped { labels }, Some(at)) = (scope, own) else { return Ok(true) };
+        let names = match recorded.get(&at) {
+            Some(names) => *names,
+            None => *recorded.entry(at).or_insert(view.reads.batch_names(at, &labels.read)?),
+        };
+        Ok(may_hold_erased(scope, visibility, place, names))
+    };
     let mut erases = Vec::new();
     for key in keys {
         let iid = view.reads.entity_iid(table, &entity_id(key))?;
+        let place = rtdb_value::place::split_key(key).map(|(place, _)| place);
         if let Some(boundaries) = boundaries.and_then(|rows| rows.get(&iid)) {
-            erases.extend(boundaries.iter().filter(|boundary| ledger_erase_after(meta, boundary, since))
-                .map(|boundary| erase_position(meta, boundary)));
+            for boundary in boundaries.iter().filter(|boundary| ledger_erase_after(meta, boundary, since)) {
+                let at = erase_position(meta, boundary);
+                if told(place, at.filter(|_| boundary.issuer == meta.head().basis.database_id()))? { erases.push(at); }
+            }
         } else if let Some(masks) = masks {
             // Locally staged marks are already on this history and have no ledger entry yet.
             let whole = masks.mark(iid).map(|mark| mark.version);
             let exact = masks.exact().filter(|(erased, ..)| *erased == iid).map(|(_, _, (_, at))| at);
-            erases.extend(whole.into_iter().chain(exact).filter(|at| *at > since.0).map(Some));
+            for at in whole.into_iter().chain(exact).filter(|at| *at > since.0) {
+                if told(place, Some(at))? { erases.push(Some(at)); }
+            }
         }
     }
     Ok(erases)
@@ -859,8 +876,7 @@ fn membership_commits(
     }));
     let histories = points(view, table, keys)?;
     let visibility = view.meta().visibility(table);
-    let told = |key: &[u8]| rtdb_value::place::split_key(key).is_none_or(|(place, _)| may_hold_erased(scope, visibility, place));
-    erases.extend(history_erases(view, table, histories.iter().map(|(key, _)| key.as_slice()).filter(|key| told(key)), at)?);
+    erases.extend(history_erases(view, table, histories.iter().map(|(key, _)| key.as_slice()), at, scope, visibility)?);
     if !erases.is_empty() { return ended(erases); }
     let access = scope.for_table(visibility.is_some());
     let label = visibility.map(|visibility| visibility.column.as_str());

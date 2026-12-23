@@ -37,8 +37,41 @@ pub struct ErasedRow {
     pub named: bool,
 }
 
+/// The rows of a table that a reader reads.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Reader {
+    Every,
+    Nothing,
+    /// The rows under its labels.
+    Labels,
+}
+
+/// What the store still says of the label that an erased row carried.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum Remains {
+    /// The label is the place of the row. The reader reads that label or not.
+    Place(bool),
+    /// The commit of the erase recorded the labels that it took from readers. The reader reads one of them or none.
+    Recorded(bool),
+    Unknown,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+pub open spec fn surely_reads(reader: Reader, remains: Remains) -> bool {
+    match reader {
+        Reader::Every => true,
+        Reader::Nothing => false,
+        Reader::Labels => remains == Remains::Place(true),
+    }
+}
+
+pub open spec fn perhaps_read(reader: Reader, remains: Remains) -> bool {
+    reader is Labels && (remains == Remains::Recorded(true) || remains is Unknown)
+}
 
 /// The feed can show the reader the erase.
 // lean-link: erase_notice = RTDB.Read.EraseNotice.shows
@@ -50,6 +83,22 @@ pub open spec fn may_hold(reads: bool, may_read: bool, starts_empty: bool) -> bo
     (reads || may_read) && !starts_empty
 }
 
+}
+
+/// Whether the reader reads an erased row, and whether it may have read it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0 == surely_reads(reader, remains), out.1 == perhaps_read(reader, remains),
+))]
+pub fn read_erased(reader: Reader, remains: Remains) -> (bool, bool) {
+    match reader {
+        Reader::Every => (true, false),
+        Reader::Nothing => (false, false),
+        Reader::Labels => match remains {
+            Remains::Place(reads) => (reads, false),
+            Remains::Recorded(names) => (false, names),
+            Remains::Unknown => (false, true),
+        },
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

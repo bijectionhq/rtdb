@@ -139,6 +139,11 @@ fn an_erase_tells_nothing_of_a_hidden_place() {
 }
 
 #[test]
+fn an_erase_tells_nothing_of_a_hidden_label() {
+    engine_equivalence::an_erase_tells_nothing_of_a_hidden_label::<Embedded>();
+}
+
+#[test]
 fn a_ranked_page_tells_nothing_of_a_hidden_row() {
     engine_equivalence::a_ranked_page_tells_nothing_of_a_hidden_row::<Embedded>();
 }

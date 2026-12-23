@@ -553,6 +553,17 @@ pub async fn batch_names(
     Ok((counted.held > 0).then_some(counted.meeting > 0))
 }
 
+/// Whether a batch that the live index holds names a label of `read`.
+pub fn live_batch_names(batch: &crate::live::LiveBatch, read: &BTreeSet<Vec<u8>>) -> bool {
+    batch.labels.iter().any(|label| label_meets(label, read))
+}
+
+/// Whether the stored row of a batch names a label of `read`, or none for an event that holds no row.
+pub fn batch_row_names(event: &StoredEvent, read: &BTreeSet<Vec<u8>>) -> Option<bool> {
+    let StoredOperation::Put(cells) = &event.operation else { return None };
+    Some(labels_meet(cells.get(time_map::BATCH_LABELS), read))
+}
+
 #[derive(Default)]
 struct CountedBatches {
     held: u64,
@@ -577,7 +588,7 @@ async fn counted_batches(
     let mut counted = CountedBatches::default();
     for (&position, batch) in live.range(positions.clone()) {
         if batch.t <= cut.system_time && reader.snapshot.admits_index_version(position, batch.t) {
-            counted.add(batch.labels.iter().any(|label| label_meets(label, &scope.read)));
+            counted.add(live_batch_names(batch, &scope.read));
         }
     }
     reader.visit(&table, (batch_iid(*positions.start()), batch_iid(*positions.end())), &mut |event| {

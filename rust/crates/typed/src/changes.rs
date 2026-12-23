@@ -17,7 +17,7 @@ mod after_erase;
 mod window_step;
 pub use window_step::{EdgeSide, WindowEdge};
 mod erase_notice;
-pub use erase_notice::{EraseNotice, ErasedRow, erase_notice};
+pub use erase_notice::{EraseNotice, ErasedRow, Reader, Remains, erase_notice, read_erased};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod past_restore;
 pub use past_restore::{IntervalErase, IntervalErases, PastRestore};
@@ -403,24 +403,45 @@ pub fn series_label<'a>(edit: &'a crate::instant::Edit, visibility: Option<&rtdb
     visibility.map(|v| if v.column == crate::model::PLACE { edit.place.as_slice() } else { edit.label.as_slice() })
 }
 
-/// Whether the reader read an erased row or sample of `place`, and whether it may have. The erase leaves no label of it, so
-/// a reader of any label may have read it, except where the label is the place itself.
+/// The rows that `scope` reads of a table that a label governs or not.
+pub fn erase_reader(scope: &rtdb_value::labels::ReaderScope, governed: bool) -> Reader {
+    use rtdb_value::labels::RowAccess;
+
+    match scope.for_table(governed) {
+        RowAccess::All => Reader::Every,
+        RowAccess::Hidden => Reader::Nothing,
+        RowAccess::Labels(labels) if labels.is_empty() => Reader::Nothing,
+        RowAccess::Labels(_) => Reader::Labels,
+    }
+}
+
+/// Whether the reader reads an erased row of `place`, and whether it may have read it. `recorded` says whether a label that
+/// the erase left behind is one that the reader reads, and is `None` where the erase left none.
+pub fn reads_erased_row(
+    scope: &rtdb_value::labels::ReaderScope, visibility: Option<&rtdb_value::labels::Visibility>, place: &[u8], recorded: Option<bool>,
+) -> (bool, bool) {
+    let by_place = visibility.is_some_and(|label| label.column == crate::model::PLACE);
+    let remains = match recorded {
+        _ if by_place => Remains::Place(scope.for_table(true).admits(Some(place))),
+        Some(names) => Remains::Recorded(names),
+        None => Remains::Unknown,
+    };
+    read_erased(erase_reader(scope, visibility.is_some()), remains)
+}
+
+/// The same of an erased sample. The erase of a sample records no label.
 pub fn reads_erased_sample(
     scope: &rtdb_value::labels::ReaderScope, visibility: Option<&rtdb_value::labels::Visibility>, place: &[u8],
 ) -> (bool, bool) {
-    match scope.for_table(visibility.is_some()) {
-        rtdb_value::labels::RowAccess::Labels(labels) if visibility.is_some_and(|label| label.column != crate::model::PLACE) =>
-            (false, !labels.is_empty()),
-        access => (access.admits(Some(place)), false),
-    }
+    reads_erased_row(scope, visibility, place, None)
 }
 
 /// Whether an answer ends because an erase removed a row of `place`: its reader may hold the row. Another reader is told
 /// nothing.
 pub fn may_hold_erased(
-    scope: &rtdb_value::labels::ReaderScope, visibility: Option<&rtdb_value::labels::Visibility>, place: &[u8],
+    scope: &rtdb_value::labels::ReaderScope, visibility: Option<&rtdb_value::labels::Visibility>, place: &[u8], recorded: Option<bool>,
 ) -> bool {
-    let (reads, may_read) = reads_erased_sample(scope, visibility, place);
+    let (reads, may_read) = reads_erased_row(scope, visibility, place, recorded);
     erase_notice(ErasedRow { reads, may_read, starts_empty: false, named: false }) == EraseNotice::End
 }
 

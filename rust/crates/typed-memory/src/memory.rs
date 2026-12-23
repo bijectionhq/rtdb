@@ -780,6 +780,16 @@ impl ErasedAddresses {
         }
     }
 
+    /// Whether the reader reads an erased row of `table` at `place`, and whether it may have read it.
+    fn reads_row(&self, table: &TableName, visibility: Option<&Visibility>, place: &[u8], scope: &ReaderScope) -> (bool, bool) {
+        rtdb_typed::changes::reads_erased_row(scope, visibility, place, Some(self.names(table, scope)))
+    }
+
+    /// Whether a label of the removed versions of `table` is one that the reader reads.
+    fn names(&self, table: &TableName, scope: &ReaderScope) -> bool {
+        matches!(scope, ReaderScope::Scoped { labels } if self.labels.get(table).is_some_and(|erased| !erased.is_disjoint(&labels.read)))
+    }
+
     /// Whether an erase hid a row that the witness read and that its reader may have seen. It leaves no signed entry. It
     /// touches a witness at the places that the witness reads, and a membership at the place of its registry.
     fn reach(&self, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, state: &State, scope: &ReaderScope) -> bool {
@@ -790,7 +800,7 @@ impl ErasedAddresses {
         let held = |table: &TableName, reads: &dyn Fn(&[u8]) -> bool| {
             let visibility = state.tables.get(table).and_then(|table| table.visibility.as_ref());
             self.of(table).any(|(key, _)| rtdb_value::place::split_key(key)
-                .is_none_or(|(place, _)| reads(place) && may_hold_erased(scope, visibility, place)))
+                .is_none_or(|(place, _)| reads(place) && may_hold_erased(scope, visibility, place, Some(self.names(table, scope)))))
         };
         held(&selection.table, &|place| row_scope.map_or_else(|| predicate.admits_place(place), |(places, _)| places.contains(place)))
             || witness.footprint().memberships().any(|membership| {
@@ -1383,18 +1393,11 @@ impl MemoryDatabase {
             for (table, addresses) in &entry.erased.by_table {
                 if rows.is_some_and(|rows| rows.table != *table) { continue; }
                 let visibility = entry.state.tables.get(table).and_then(|table| table.visibility.as_ref());
-                let access = scope.for_table(visibility.is_some());
-                let by_place = visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE);
-                let named = entry.erased.labels.get(table);
                 for (key, _) in addresses {
                     let Some((place, _)) = rtdb_value::place::split_key(key) else { continue };
                     if rows.is_some_and(|rows| !rows.admits_place(place)) { continue; }
-                    let may_read = match access {
-                        RowAccess::Labels(_) if by_place => access.admits(Some(place)),
-                        RowAccess::Labels(labels) => named.is_some_and(|erased| !erased.is_disjoint(labels)),
-                        RowAccess::All | RowAccess::Hidden => false,
-                    };
-                    erases.push(IntervalErase { at: erased_at, reads: access == RowAccess::All, may_read });
+                    let (reads, may_read) = entry.erased.reads_row(table, visibility, place, scope);
+                    erases.push(IntervalErase { at: erased_at, reads, may_read });
                 }
             }
         }
@@ -1443,11 +1446,10 @@ impl MemoryDatabase {
             let marker = event.row() == stored.row() && matches!(event.change.action, ChangeAction::Erased)
                 && entry.erased.of(table).any(|(erased, _)| *erased == key);
             marker && event.column_coordinates.get(column).is_none_or(|hash| !keyed.range().contains(*hash))
-                && erase_notice(ErasedRow {
-                    reads: scope.for_table(event.visibility.is_some()) == RowAccess::All, named: false, starts_empty,
-                    may_read: matches!(scope, ReaderScope::Scoped { labels }
-                        if entry.erased.labels.get(table).is_some_and(|erased| !erased.is_disjoint(&labels.read))),
-                }) == EraseNotice::End
+                && {
+                    let (reads, may_read) = entry.erased.reads_row(table, event.visibility.as_ref(), &stored.change.place, scope);
+                    erase_notice(ErasedRow { reads, may_read, named: false, starts_empty }) == EraseNotice::End
+                }
         })
     }
 
@@ -2081,15 +2083,12 @@ impl StoredChange {
     /// may hold the row. `ended` are the addresses the erase removed at this position and their labels. A place label is
     /// judged by the row's place instead.
     fn ends_feed(&self, scope: &ReaderScope, ended: &ErasedAddresses, starts_empty: bool) -> bool {
-        let ReaderScope::Scoped { labels } = scope else { return false };
+        let (_, may_read) = ended.reads_row(&self.change.table, self.visibility.as_ref(), &self.change.place, scope);
         matches!(self.change.action, ChangeAction::Erased)
             && self.visibility.as_ref().is_some_and(|label| label.column != rtdb_typed::model::PLACE)
             && ended.of(&self.change.table).any(|(key, _)| rtdb_value::place::split_key(key)
                 == Some((self.change.place.as_slice(), self.change.id.as_slice())))
-            && erase_notice(ErasedRow {
-                reads: false, named: true, starts_empty,
-                may_read: ended.labels.get(&self.change.table).is_some_and(|erased| !erased.is_disjoint(&labels.read)),
-            }) == EraseNotice::End
+            && erase_notice(ErasedRow { reads: false, may_read, named: true, starts_empty }) == EraseNotice::End
     }
 
     fn coordinates(&self, keys: &RowIidKey) -> impl Iterator<Item = (KeySelector, u32)> + '_ {

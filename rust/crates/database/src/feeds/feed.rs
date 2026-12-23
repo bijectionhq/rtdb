@@ -11,7 +11,7 @@ use super::adapter_changes::{generation_at, of_generation};
 use super::batch_order::{Span, superseded};
 use rtdb_fold_core::temporal::time_map;
 use rtdb_fold_persisted::history::require_database;
-use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, erase_notice};
+use rtdb_typed::changes::{Coverage, EraseNotice, ErasedRow, Reach, Reader, Remains, erase_notice, erase_reader, read_erased};
 use crate::retained_batches::{AppliedBatch, BatchWrite, FeedHistory, read_applied_batches};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, time::Interval, ordered::StructFields, timestamp::Timestamp, value::Value, coord::Cut as Basis},
@@ -351,21 +351,20 @@ impl ChangeSource<'_> {
             let mut named = None;
             for (table, shown, line) in erased {
                 let visibility = crate::visibility::visibility_at_cut(self.head, &table, Basis::new(database_id, at));
-                let may_read = match (scope, scope.for_table(visibility.is_some())) {
-                    (_, RowAccess::All) => true,
-                    (_, RowAccess::Hidden) => false,
+                let reader = erase_reader(scope, visibility.is_some());
+                let remains = match (reader, scope) {
                     // No batch here recorded the labels of another database's erase.
-                    (ReaderScope::Scoped { labels }, RowAccess::Labels(_)) if line == EraseLine::Inherited => !labels.read.is_empty(),
-                    (ReaderScope::Scoped { labels }, RowAccess::Labels(_)) if !labels.read.is_empty() => match named {
-                        Some(named) => named,
-                        None => {
-                            let names = self.storage.batch_names(self.head, self.memory, labels, at).await?.unwrap_or(true);
-                            *named.insert(names)
-                        }
-                    },
-                    (_, RowAccess::Labels(_)) => false,
+                    (Reader::Labels, ReaderScope::Scoped { labels }) if line == EraseLine::Own => {
+                        let names = match named {
+                            Some(names) => names,
+                            None => *named.insert(self.storage.batch_names(self.head, self.memory, labels, at).await?),
+                        };
+                        names.map_or(Remains::Unknown, Remains::Recorded)
+                    }
+                    _ => Remains::Unknown,
                 };
-                if erase_notice(ErasedRow { reads: shown, may_read, starts_empty, named: shown }) == EraseNotice::End {
+                let (reads, may_read) = read_erased(reader, remains);
+                if erase_notice(ErasedRow { reads: shown, may_read: reads || may_read, starts_empty, named: shown }) == EraseNotice::End {
                     return Ok(Some(at));
                 }
             }

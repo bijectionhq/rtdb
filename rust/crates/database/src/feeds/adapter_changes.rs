@@ -21,7 +21,7 @@ use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
 use super::{cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, page_start::PageStart};
 use rtdb_value::coord::Version;
-use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
+use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, PutOrigin, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, erase_reader, read_erased, Reader, Remains, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
 use crate::retained_batches::FeedHistory;
 use crate::ordered_reads::{EraseLine, RangeErasures, SeenRangeErase};
@@ -1667,21 +1667,23 @@ async fn may_have_read(
     let visibility = visibility_at_change(head, table, time, Some(at));
     let access = scope.for_table(visibility.is_some());
     let place = key.filter(|_| visibility.is_some_and(|visibility| visibility.column == "_place")).and_then(split_key);
-    Ok(match (scope, access, place) {
-        (_, RowAccess::Labels(_), Some((place, _))) => access.admits(Some(place)),
-        (ReaderScope::Scoped { labels }, RowAccess::Labels(_), None) if !labels.read.is_empty() => {
-            if line == EraseLine::Inherited { return Ok(true); }
-            match batches.get(&at).and_then(|batch| batch.names) {
+    let reader = erase_reader(scope, visibility.is_some());
+    let remains = match (reader, place, scope) {
+        (Reader::Labels, Some((place, _)), _) => Remains::Place(access.admits(Some(place))),
+        (Reader::Labels, None, ReaderScope::Scoped { labels }) if line == EraseLine::Own => {
+            Remains::Recorded(match batches.get(&at).and_then(|batch| batch.names) {
                 Some(names) => names,
                 None => {
                     let names = storage.batch_names(head, scratch.memory(), labels, at).await?.unwrap_or(true);
                     if let Some(batch) = batches.get_mut(&at) { batch.names = Some(names); }
                     names
                 }
-            }
+            })
         }
-        _ => false,
-    })
+        _ => Remains::Unknown,
+    };
+    let (reads, may_read) = read_erased(reader, remains);
+    Ok(reader == Reader::Labels && (reads || may_read))
 }
 
 /// The commit of the newest drop of the table at or below `at`, zero without one.

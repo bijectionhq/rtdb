@@ -115,7 +115,8 @@ impl ReadSet {
         let groups = crate::history::group_counts_table();
         let folds: BTreeSet<TableRef> = rtdb_typed::bound::ledger_tables().iter().map(|def| def.table.table_ref())
             .chain([groups.clone()]).collect();
-        let named = |table: &TableRef| *table != receipts && *table != definitions && !folds.contains(table);
+        let batches = batches_table();
+        let named = |table: &TableRef| *table != receipts && *table != definitions && *table != batches && !folds.contains(table);
         for (table, iid) in self.points.keys().filter(|(table, _)| named(table)) { read.row(table, *iid); }
         let histories = self.points.iter().map(|((table, _), events)| (table, events.as_slice()))
             .chain(self.ranges.iter().chain(&self.seeks)
