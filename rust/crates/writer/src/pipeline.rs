@@ -32,7 +32,7 @@ mod log_pressure;
 pub mod flush;
 pub mod floor_raise;
 mod grant;
-pub use grant::{Drained, EquivocationRecorder, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission};
+pub use grant::{Drained, EquivocationRecorder, EquivocationReport, Narrowing, ScopeRef, SeatGrant, WriterAdmission, retired_suspension};
 mod lineage_masks;
 pub mod erasure;
 mod bound_reclaim;

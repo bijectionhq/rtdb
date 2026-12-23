@@ -354,20 +354,25 @@ impl HeadAccess {
 
     async fn row_deadline_read(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid, admit_terminal: bool,
-    ) -> std::result::Result<Option<RowDeadlineRead>, SealedChangesError> {
+    ) -> std::result::Result<RowDeadlineRead, SealedChangesError> {
         if reader.views.pool().as_str() != pool { return Err(keeper_refusal(Refusal::Unreachable).into()); }
-        self.registers.control_records().require_clear_quarantine(&self.cell, Db(database)).await?;
+        let records = self.registers.control_records();
+        records.require_clear_quarantine(&self.cell, Db(database)).await?;
         let log = self.logs.of(reader.views.pool()).await?.database(database);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
-            Err(Refusal::NotFound) => return Ok(None),
+            Err(Refusal::NotFound) => {
+                return Err(SealedChangesError::Gone(head_evidence::headless(&records, &self.cell, Db(database)).await?));
+            }
             Err(error) => return Err(keeper_refusal(error).into()),
         };
         let read = log.read_row_deadline_head(&observed.head).await.map_err(keeper_refusal)?;
         let (terminal, roots) = match read {
             RowDeadlineHead::Open(roots) => (false, roots),
             RowDeadlineHead::Frozen { fired, .. } if admit_terminal => (true, RowDeadlineRoots { slots: None, fired }),
-            _ => return Ok(None),
+            RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => {
+                return Err(SealedChangesError::Gone(head_evidence::ended(&records, &self.cell, Db(database), &observed.head.value).await?));
+            }
         };
         let db_id = rtdb_value::coord::DatabaseId::from(database);
         let selector = if terminal {
@@ -378,7 +383,7 @@ impl HeadAccess {
             HeadSelector::Observed(observed.head.clone())
         };
         let view = reader.views.open_cut_view(db_id, selector).await?;
-        Ok(Some(RowDeadlineRead { log, observed, view, terminal, roots }))
+        Ok(RowDeadlineRead { log, observed, view, terminal, roots })
     }
 
     pub async fn pending_row_dues(
@@ -392,9 +397,7 @@ impl HeadAccess {
     pub async fn reaction_debt(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid, place: &ReactionDebtSelection,
     ) -> std::result::Result<Cleared<ReactionDebtRead>, SealedChangesError> {
-        let Some(read) = self.row_deadline_read(reader, pool, database, false).await? else {
-            return Err(SealedChangesError::Gone(NameGone::Unknown));
-        };
+        let read = self.row_deadline_read(reader, pool, database, false).await?;
         let head = read.view.handle().applied_head().await?;
         let admission = read.view.handle().admit_replica_read(Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
@@ -412,9 +415,7 @@ impl HeadAccess {
     pub async fn open_pending_row_dues<'a>(
         &'a self, reader: &'a SealedChangesReader, pool: &str, database: Uuid, scope: PendingScope<'a>,
     ) -> std::result::Result<PendingDuesRead<'a>, PendingRowDuesError> {
-        let Some(read) = self.row_deadline_read(reader, pool, database, true).await? else {
-            return Err(SealedChangesError::Gone(NameGone::Unknown).into());
-        };
+        let read = self.row_deadline_read(reader, pool, database, true).await?;
         let head = read.view.handle().applied_head().await?;
         let admission = read.view.handle().admit_replica_read(Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);

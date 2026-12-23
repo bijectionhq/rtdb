@@ -15,6 +15,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::routes::{Admission, MoveAdmission, MoveReservation, NamedMove, Relocation, RouteState, RouteStep};
 use crate::departure::{DepartureStep, Routed, departure_step};
+use crate::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use crate::standing::ReceiptKey;
 use super::{ControlFamily, ControlRecords, NameRecord, RouteGeneration, RouteRecord};
 
@@ -34,6 +35,26 @@ fn name_taken(name: &str) -> Anomaly {
 
 fn move_conflict(name: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::MOVE_CONFLICT, format!("{name} has a different route or move"))
+}
+
+/// The refusal of a call about `db` while its birth or its disposal is under way ([`GoneAnswer::UnderWay`]).
+pub fn under_way(db: Db) -> Anomaly {
+    Anomaly::from_code(crate::errors::DATABASE_UNDER_WAY, format!("The birth or the disposal of {db} is under way; retry"))
+}
+
+/// Where a name of the cell leads: the route of the cell, and then the binding in the pool of that route.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NamePlace {
+    Bound { db: Db, route: RouteRecord },
+    /// The name keeps that `db` ended. It is written after the End.
+    Dropped { db: Db, route: RouteRecord },
+    /// The pool of the route says that `Db` left it, and the route does not say so yet.
+    Moving(Db),
+    /// The name belongs to `Db` and serves nothing: a birth binds it last, and a disposal takes it early. Only
+    /// [`gone_answer`] tells whether the database is gone.
+    Unserved(Db),
+    /// The name belongs to no database.
+    Unrouted,
 }
 
 const NAME_BIND_BUDGET: usize = 64;
@@ -59,6 +80,16 @@ enum RouteNameBinding {
         #[serde(default = "first_replacement_generation")]
         generation: NonZeroU64,
     },
+}
+
+impl RouteNameBinding {
+    /// The database that the name belongs to. The successor of a lost one takes the name with its birth.
+    fn database(&self) -> Option<Db> {
+        match self {
+            Self::Vacant { .. } => None,
+            Self::Claiming { database, .. } | Self::Bound { database, .. } | Self::Replacing { successor: database, .. } => Some(*database),
+        }
+    }
 }
 
 fn first_name_generation() -> NonZeroU64 { NonZeroU64::MIN }
@@ -301,21 +332,39 @@ impl ControlRecords {
         }
     }
 
-    /// The database that `name` serves and the pool that binds it. `None` once the name serves no database in the pool of
-    /// its route. A name that a move just left is read again through its new route, so a moved database never looks ended.
-    pub async fn bound_database(&self, cell: &Cell, name: &str) -> Result<Option<(Pool, Db)>> {
+    /// Where `name` leads. A name that a move just left is read again through its new route.
+    pub async fn name_place(&self, cell: &Cell, name: &str) -> Result<NamePlace> {
+        let mut left = None;
         for _ in 0..2 {
-            let Some(route) = self.read_named_route(cell, name).await? else {
-                return Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route")));
+            let Some(route) = self.read_named_route(cell, name).await?.map(|route| route.value) else {
+                let binding = self.route_names().read(&self.route_name_key(cell, name)?).await?;
+                return Ok(binding.and_then(|binding| binding.value.database()).map_or(NamePlace::Unrouted, NamePlace::Unserved));
             };
-            let pool = route.value.pool;
-            match self.name(&pool, name).await?.map(|observed| observed.value) {
-                Some(NameRecord::Bound { db, .. }) => return Ok(Some((pool, db))),
-                Some(NameRecord::Moved { .. }) => {}
-                Some(NameRecord::Dropped { .. } | NameRecord::Retiring { .. }) | None => return Ok(None),
+            match self.name(&route.pool, name).await?.map(|observed| observed.value) {
+                Some(NameRecord::Bound { db, .. }) => return Ok(NamePlace::Bound { db, route }),
+                Some(NameRecord::Dropped { db }) => return Ok(NamePlace::Dropped { db, route }),
+                Some(NameRecord::Moved { db, .. }) => left = Some(db),
+                Some(NameRecord::Retiring { db, .. }) => return Ok(NamePlace::Unserved(db)),
+                None => return Ok(NamePlace::Unserved(route.database)),
             }
         }
-        Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, format!("{name} is moving; retry")))
+        Ok(left.map_or(NamePlace::Unrouted, NamePlace::Moving))
+    }
+
+    /// The database that `name` serves and the pool that binds it. `None` once the name's database ended: its name says that
+    /// it was dropped, or no name serves it and its birth record is gone. While the record stands without a name that serves,
+    /// a birth or a disposal is under way, and the caller asks again.
+    pub async fn bound_database(&self, cell: &Cell, name: &str) -> Result<Option<(Pool, Db)>> {
+        match self.name_place(cell, name).await? {
+            NamePlace::Bound { db, route } => Ok(Some((route.pool, db))),
+            NamePlace::Dropped { .. } => Ok(None),
+            NamePlace::Unserved(db) => match gone_answer(HeadSeen::Unread, false, self.named(cell, db).await?.is_some()) {
+                GoneAnswer::Gone => Ok(None),
+                GoneAnswer::Moved | GoneAnswer::UnderWay => Err(under_way(db)),
+            },
+            NamePlace::Moving(_) => Err(Anomaly::from_code(crate::errors::MOVE_IN_FLIGHT, format!("{name} is moving; retry"))),
+            NamePlace::Unrouted => Err(Anomaly::from_code(crate::errors::UNKNOWN_NAME, format!("{name} has no route"))),
+        }
     }
 
     /// The published birth generation for a specific name and database.
@@ -907,6 +956,24 @@ mod tests {
         assert_eq!(records.bound_database(&cell, "orders").await.unwrap(), Some((to.clone(), db)));
 
         records.drop_name(&to, "orders", db).await.unwrap();
+        assert_eq!(records.bound_database(&cell, "orders").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_name_that_serves_nothing_is_ended_only_without_the_birth_record() {
+        let (records, cell, pool) = records();
+        let db = Db(Uuid::from_u128(9));
+        let born = super::super::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
+        records.create_named(&cell, db, &born).await.unwrap();
+        records.claim_route(&cell, "orders", &pool, db, true).await.unwrap();
+        assert_eq!(records.name_place(&cell, "orders").await.unwrap(), NamePlace::Unserved(db), "a birth binds the name last");
+        assert_eq!(records.bound_database(&cell, "orders").await.unwrap_err().code, crate::errors::DATABASE_UNDER_WAY);
+
+        records.bind_name(&cell, &pool, "orders", db, RouteClaim::Claim).await.unwrap();
+        let bound = records.name(&pool, "orders").await.unwrap();
+        records.put_name(&pool, "orders", bound.as_ref(), &NameRecord::Retiring { db, route: None }).await.unwrap();
+        assert_eq!(records.bound_database(&cell, "orders").await.unwrap_err().code, crate::errors::DATABASE_UNDER_WAY);
+        records.forget_named(&cell, db).await.unwrap();
         assert_eq!(records.bound_database(&cell, "orders").await.unwrap(), None);
     }
 }

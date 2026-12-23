@@ -14,6 +14,7 @@ use {
 
 
 use rtdb_cell_records::floor_evidence::{FloorEvidence, restorable_floor};
+use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::seal_history::SealHistory;
 
 /// Evidence attached to an observed parked head.
@@ -76,8 +77,10 @@ pub enum BindingRefusal {
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NameGone {
-    /// Nothing that was read tells how the database ended, or that it ended.
+    /// The database ended and nothing that was read tells how, or no database that the caller may hear of has this id.
     Unknown,
+    /// The birth record stands and no End was read: a birth or a disposal is under way, and the caller asks again.
+    UnderWay,
     /// A drop of this database is recorded. Readers take this for the proof that its data goes.
     Dropped,
     /// A terminal seal or a split ended this database. The databases that its order named carry the data on.
@@ -104,8 +107,9 @@ impl NameGone {
     }
 }
 
-/// Interprets an ended database's name together with its recorded loss and its recorded drop. Without either record a name
-/// tells of no end: a loss can be sealed and not recorded yet, and a name can have passed on.
+/// Interprets the name of a database that no route or name serves, with its recorded loss and its recorded drop. The caller
+/// read its birth record. Without either record a name tells of no end: a birth can bind it later, a loss can be sealed and
+/// not recorded yet, and a name can have passed on.
 fn name_gone(db: Db, loss: Option<&LossRecord>, dropped: bool, state: Option<NameRecord>) -> NameGone {
     let bound = state.as_ref().and_then(NameRecord::serving);
     match (loss, state) {
@@ -114,7 +118,7 @@ fn name_gone(db: Db, loss: Option<&LossRecord>, dropped: bool, state: Option<Nam
         (_, Some(NameRecord::Dropped { db: ended })) if ended == db => NameGone::Dropped,
         _ if dropped => NameGone::Dropped,
         (_, Some(NameRecord::Bound { db: other, .. })) if other != db => NameGone::Rebound(*other.0.as_bytes()),
-        _ => NameGone::Unknown,
+        _ => NameGone::UnderWay,
     }
 }
 
@@ -136,6 +140,15 @@ pub(crate) async fn database_end(records: &ControlRecords, cell: &Cell, db: Db, 
 /// What a reader of the ended `head` of `db` is told.
 pub(crate) async fn ended(records: &ControlRecords, cell: &Cell, db: Db, head: &Head) -> Result<NameGone> {
     Ok(database_end(records, cell, db, head).await?.map_or(NameGone::Unknown, |end| NameGone::of_end(db, &end)))
+}
+
+/// What is told of `db`, which has no head, to a caller who may read it.
+pub(crate) async fn headless(records: &ControlRecords, cell: &Cell, db: Db) -> Result<NameGone> {
+    let stands = records.named(cell, db).await?.is_some();
+    Ok(match gone_answer(HeadSeen::Absent, false, stands) {
+        GoneAnswer::Gone => NameGone::Unknown,
+        GoneAnswer::Moved | GoneAnswer::UnderWay => NameGone::UnderWay,
+    })
 }
 
 /// Whether disposal recorded that `db` was dropped. It does so before the birth record goes.
@@ -327,7 +340,7 @@ mod tests {
         assert_eq!(name_gone(db, None, false, Some(NameRecord::bound(other))), NameGone::Rebound(*other.0.as_bytes()));
         // A loss that is sealed and not recorded yet looks like this, so none of them may be called a drop.
         for state in [None, Some(NameRecord::bound(db)), Some(NameRecord::Dropped { db: other })] {
-            assert_eq!(name_gone(db, None, false, state.clone()), NameGone::Unknown, "no record of an end: {state:?}");
+            assert_eq!(name_gone(db, None, false, state.clone()), NameGone::UnderWay, "no record of an end: {state:?}");
         }
         for state in [None, Some(NameRecord::bound(db)), Some(NameRecord::bound(other)), Some(NameRecord::Dropped { db: other })] {
             assert_eq!(name_gone(db, None, true, state.clone()), NameGone::Dropped, "the recorded drop outlives the name: {state:?}");
@@ -359,5 +372,13 @@ mod tests {
         });
         let told = NameGone::lost(db, &LossRecord::decided(successor, None));
         assert_eq!(ended(&records, &cell, db, &lost).await.unwrap(), told, "a loss without its record names the successor and no cut");
+
+        let born = NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
+        records.create_named(&cell, db, &born).await.unwrap();
+        assert_eq!(headless(&records, &cell, db).await.unwrap(), NameGone::UnderWay);
+        let told = routed_binding(&records, &cell, db, born, |_, _| Ok(true)).await.unwrap();
+        assert!(matches!(told, Err(BindingRefusal::Gone(NameGone::UnderWay))), "a birth publishes its route after its record");
+        records.forget_named(&cell, db).await.unwrap();
+        assert_eq!(headless(&records, &cell, db).await.unwrap(), NameGone::Unknown);
     }
 }

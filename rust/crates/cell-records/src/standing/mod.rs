@@ -390,7 +390,7 @@ pub enum StandingRefusal {
     },
     /// A non-erase record was observed above the suspension fence; cannot resume cleanly.
     NonEraseObserved { position: u64 },
-    /// A resume completed with a writer epoch at or below `retired_through`.
+    /// The Resume selects a successor epoch at or below `retired_through`. The database stays suspended.
     EpochRetired { retired_through: u64, attempted: u64 },
 }
 
@@ -408,8 +408,8 @@ impl StandingRefusal {
             .with_context("current-version", current_version.into())
             .with_context("suspension-epoch", suspension_identity.writer_epoch.into()),
             Self::NonEraseObserved { position } => Anomaly::from_code(crate::standing::errors::STANDING_NON_ERASE_RECORD, format!("Non-erase record observed at position {position} past the suspension fence")),
-            Self::EpochRetired { retired_through, attempted } => Anomaly::gone(format!(
-                "Writer epoch {attempted} is retired at or below {retired_through}"
+            Self::EpochRetired { retired_through, attempted } => Anomaly::from_code(crate::standing::errors::STANDING_STATE, format!(
+                "The Resume selects writer epoch {attempted}, which is retired at or below {retired_through}; select it again"
             )),
         }
     }

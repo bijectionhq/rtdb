@@ -1083,7 +1083,7 @@ async fn confined_copy_checks_the_parent_even_when_both_births_name_the_same_exp
 
 #[tokio::test]
 async fn a_delete_answers_gone_only_once_no_record_of_the_installation_stands() {
-    use rtdb_cell_records::records::{HoldDecision, NamedRecord, RouteClaim};
+    use rtdb_cell_records::records::{HoldDecision, NameRecord, NamedRecord, RouteClaim};
 
     let (api, dispatcher, records) = api_harness();
     let (cell, here, there) = (Cell::new("cell-1"), Pool::new("pool-1"), Pool::new("pool-2"));

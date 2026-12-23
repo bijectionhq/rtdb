@@ -61,7 +61,9 @@ impl Seats {
             SuspendWriter::Frozen => {}
             SuspendWriter::Newer => return Err(Anomaly::from_code(rtdb_writer::errors::FENCED,
                 format!("The suspension of {db} names writer epoch {}, and its head is at {}", identity.writer_epoch, before.writer_epoch.0))),
-            SuspendWriter::Retired => return Err(Anomaly::gone("A resume retired the writer epoch that the suspension names")),
+            SuspendWriter::Retired => return Err(rtdb_writer::retired_suspension(
+                db, identity.writer_epoch, before.writer_epoch.0, self.pool.as_str(), self.cell.as_str(),
+            )),
         }
         if matches!(&before.head.value, Head::Cold(_)) {
             return self.suspend_parked(db, &log, &before, identity, standing).await;

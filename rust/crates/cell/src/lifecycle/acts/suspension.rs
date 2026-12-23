@@ -32,7 +32,9 @@ impl LifecycleActs {
         }
         if let Standing::Live { service: Service::Suspended { identity: held, fence, retired_through, .. }, .. } = &current {
             if identity.writer_epoch <= *retired_through {
-                return Err(Anomaly::gone("A resume retired the writer epoch that the suspension names"));
+                return Err(rtdb_writer::retired_suspension(
+                    db, identity.writer_epoch, held.writer_epoch, self.pool.as_str(), self.cell.as_str(),
+                ));
             }
             let next_version = version.checked_add(1).ok_or_else(|| rtdb_log::log_error(logkeeper_contract::Refusal::Exhausted))?;
             if let Some(next_standing) = current.relied_on_by(identity.began_by.freeze(), next_version)? {

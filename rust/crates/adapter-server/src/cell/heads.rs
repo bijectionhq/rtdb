@@ -97,6 +97,7 @@ pub fn moved(pool: rtdb_cell_records::records::Pool, route_generation: rtdb_cell
 pub fn name_gone(state: NameGone) -> Reason {
     let (cause, database_id, surviving_prefix) = match state {
         NameGone::Unknown => return gone(GoneCause::Unspecified),
+        NameGone::UnderWay => return Reason::Unavailable(proto::Empty {}),
         NameGone::Dropped => return gone(GoneCause::Dropped),
         NameGone::Ended => return gone(GoneCause::Ended),
         NameGone::Moved { pool, route_generation } => return moved(pool, route_generation),

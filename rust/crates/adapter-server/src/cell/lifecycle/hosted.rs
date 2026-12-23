@@ -12,11 +12,12 @@ use rtdb_cell::lifecycle::desk::{
     LifecycleRequest, OutsiderStep, OwnOrder, TerminalReplay,
 };
 use rtdb_cell::lifecycle::fork_list_step::ForkGrowth;
+use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::standing::ReceiptKey;
 use rtdb_cell_records::records::{
     Cell, DatabaseEnd, Db, DiscardedBirth, DropHolds, DropOrigin, ForkDiscard, HoldStatement,
-    ForkDiscardFence, ForkDiscardTarget, ForkSource, LifecycleOutcome, NameRecord, NamedRecord, Pool, ScopeRef,
+    ForkDiscardFence, ForkDiscardTarget, ForkSource, LifecycleOutcome, NamePlace, NamedRecord, Pool, ScopeRef,
     ServingScope, TerminalSealEvidenceRecord,
 };
 use rtdb_cell_records::standing::{ResumeTarget, Service, Standing, SuspensionCut, SuspensionId, SuspensionParty, TerminalDecision};
@@ -176,37 +177,28 @@ impl LifecycleApi {
         }
     }
 
-    /// The database that `name` serves or served in this pool, read from the cell's route and from the binding in the pool of
-    /// that route. A name that a move just left is read again through its new route. `asked` is the database that the caller
-    /// means. It decides what a name without a route is told, because a birth binds its name last.
+    /// The database that `name` serves or served in this pool. `asked` is the database that the caller means. It decides what a
+    /// name that belongs to no database is told, because a birth claims its name after its head.
     async fn installed(&self, name: &DatabaseName, asked: Db) -> Reply<Db> {
-        let records = self.desk.records();
-        for _ in 0..2 {
-            let route = records.read_named_route(self.desk.cell(), name.as_str()).await.map_err(|error| refusal(&error))?;
-            let Some(route) = route.map(|route| route.value) else {
-                return Err(self.unserved(asked, |birth| birth.name.as_deref() == Some(name.as_str())).await);
-            };
-            let state = records.name(&route.pool, name.as_str()).await.map_err(|error| refusal(&error))?;
-            match state.map(|observed| observed.value) {
-                Some(NameRecord::Moved { .. }) => {}
-                Some(NameRecord::Bound { db, .. } | NameRecord::Dropped { db }) if route.pool == self.pool => return Ok(db),
-                Some(NameRecord::Bound { .. } | NameRecord::Dropped { .. }) =>
-                    return Err(crate::cell::heads::moved(route.pool, route.generation)),
-                Some(NameRecord::Retiring { db, .. }) => return Err(self.unserved(db, |_| true).await),
-                None => return Err(self.unserved(route.database, |_| true).await),
-            }
+        match self.desk.records().name_place(self.desk.cell(), name.as_str()).await.map_err(|error| refusal(&error))? {
+            NamePlace::Bound { db, route } | NamePlace::Dropped { db, route } if route.pool == self.pool => Ok(db),
+            NamePlace::Bound { route, .. } | NamePlace::Dropped { route, .. } => Err(crate::cell::heads::moved(route.pool, route.generation)),
+            NamePlace::Moving(_) => Err(unavailable()),
+            NamePlace::Unserved(db) => Err(self.unserved(db, |_| true).await),
+            NamePlace::Unrouted => Err(self.unserved(asked, |birth| birth.name.as_deref() == Some(name.as_str())).await),
         }
-        Err(unavailable())
     }
 
-    /// The answer about a database that no head or name shows. It is gone only without a birth record, which disposal deletes
-    /// last. While that record stands, the birth or the disposal is under way, and the caller asks again. `tells` says whether
-    /// the caller may learn from the birth record that it stands.
+    /// The answer about a database that no head or name shows, by the rule of the cell ([`gone_answer`]). `tells` says whether
+    /// the caller may learn from the birth record that it stands. To anybody else it is absent.
     async fn unserved(&self, db: Db, tells: impl FnOnce(&NamedRecord) -> bool) -> Reason {
-        match self.desk.records().binding(self.desk.cell(), db).await {
-            Ok(Some(binding)) if tells(&binding.birth) => unavailable(),
-            Ok(_) => gone(GoneCause::Unspecified),
-            Err(error) => refusal(&error),
+        let stands = match self.desk.records().binding(self.desk.cell(), db).await {
+            Ok(binding) => binding.is_some_and(|binding| tells(&binding.birth)),
+            Err(error) => return refusal(&error),
+        };
+        match gone_answer(HeadSeen::Unread, false, stands) {
+            GoneAnswer::Gone => gone(GoneCause::Unspecified),
+            GoneAnswer::Moved | GoneAnswer::UnderWay => unavailable(),
         }
     }
 

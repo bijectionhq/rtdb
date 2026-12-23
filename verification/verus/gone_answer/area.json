@@ -1,0 +1,71 @@
+{
+  "summary": "What a caller is told of a database that does not serve where it was asked for: Gone needs an End, or no birth record and no live head. Premise: a birth record is written before the head and deleted after the disposal of the End, and the caller reads it last.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/names.rs",
+    "rust/crates/cell/src/head_evidence.rs",
+    "rust/crates/cell/src/pool_reads.rs",
+    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::gone_answer::gone_answer": "rust/crates/cell-records/src/gone_answer.rs",
+    "proof::laws::a_live_head_is_never_gone": "verification/verus/gone_answer/laws.rs",
+    "proof::laws::a_standing_birth_is_gone_only_by_its_end": "verification/verus/gone_answer/laws.rs",
+    "proof::laws::an_ended_head_is_gone": "verification/verus/gone_answer/laws.rs"
+  },
+  "controls": {
+    "a_birth_under_way_is_gone": {
+      "defect": "A database whose birth or disposal is under way is told as gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/gone_answer.rs",
+          "find": "if birth_stands { GoneAnswer::UnderWay } else { GoneAnswer::Gone }",
+          "replace": "GoneAnswer::Gone"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/gone_answer.rs",
+          "function": "gone_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_head_is_gone": {
+      "defect": "A live head is told as gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/gone_answer.rs",
+          "find": "HeadSeen::Live => GoneAnswer::UnderWay",
+          "replace": "HeadSeen::Live => GoneAnswer::Gone"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/gone_answer.rs",
+          "function": "gone_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_database_is_asked_again": {
+      "defect": "A database that another pool serves is told as under way.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/gone_answer.rs",
+          "find": "if elsewhere => GoneAnswer::Moved",
+          "replace": "if elsewhere => GoneAnswer::UnderWay"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/gone_answer.rs",
+          "function": "gone_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

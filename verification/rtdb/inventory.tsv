@@ -4008,6 +4008,13 @@ verification/verus/cold_skip/laws.rs	-	verus	keep	r-w2-fold	Which manifests of t
 verification/verus/cold_skip/laws.rs	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
 verification/verus/cold_skip/proof.rs	-	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
 verification/verus/cold_skip/proof.rs	cold_skip	verus	keep	r-w2-fold	Which manifests of the cold archive a read skips: the caps of the newest run stand for those of every run (whole, shown)	design	active
+rust/crates/cell-records/src/gone_answer.rs	gone_answer	verus	keep	r-w1-core	What a caller is told of a database that does not serve where it was asked for	design	active
+verification/verus/gone_answer/area.json	-	verus	keep	r-w1-core	What a caller is told of a database that does not serve where it was asked for	design	active
+verification/verus/gone_answer/area.json	gone_answer	verus	keep	r-w1-core	What a caller is told of a database that does not serve where it was asked for	design	active
+verification/verus/gone_answer/laws.rs	-	verus	keep	r-w1-core	What a caller is told of a database that does not serve where it was asked for	design	active
+verification/verus/gone_answer/laws.rs	gone_answer	verus	keep	r-w1-core	What a caller is told of a database that does not serve where it was asked for	design	active
+verification/verus/gone_answer/proof.rs	-	verus	keep	r-w1-core	What a caller is told of a database that does not serve where it was asked for	design	active
+verification/verus/gone_answer/proof.rs	gone_answer	verus	keep	r-w1-core	What a caller is told of a database that does not serve where it was asked for	design	active
 rust/crates/fold-persisted/src/history/stepped_line.rs	stepped_line	verus	keep	r-w2-fold	A register along one version line with a bounded history: stepped, upto (structural epochs); RTDB.Read.EpochView.head_reuse	design	active
 verification/verus/stepped_line/area.json	-	verus	keep	r-w2-fold	A register along one version line with a bounded history: stepped, upto (structural epochs); RTDB.Read.EpochView.head_reuse	design	active
 verification/verus/stepped_line/area.json	stepped_line	verus	keep	r-w2-fold	A register along one version line with a bounded history: stepped, upto (structural epochs); RTDB.Read.EpochView.head_reuse	design	active

@@ -27,6 +27,8 @@ pub const DATABASE_ID: Code = Code::new("rtdb.multi/database_id", Kind::Incorrec
 pub const DROP_STATEMENT: Code = Code::new("rtdb.cell/drop-statement", Kind::Incorrect(IncorrectKind::Invalid));
 /// A drop order that names no writer epoch.
 pub const DROP_WRITER: Code = Code::new("rtdb.cell/drop-writer", Kind::Incorrect(IncorrectKind::Invalid));
+/// The birth or the disposal of a database is under way, so it is not told as gone. The caller asks again.
+pub const DATABASE_UNDER_WAY: Code = Code::new("rtdb.multi/database-under-way", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const DUE_CONFIG: Code = Code::new("rtdb.multi/due-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DUE_EXECUTOR: Code = Code::new("rtdb.cell/due-executor", Kind::Fault(FaultKind::Internal));
 pub const DUE_KEY: Code = Code::new("rtdb.directory/due-key", Kind::Incorrect(IncorrectKind::Invalid));

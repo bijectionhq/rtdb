@@ -5356,7 +5356,7 @@ class ControlPlaneShellTests(ShellCase):
             ("the shared cut of a loss is recorded before the name passes, and not again after the lost database was disposed of",
              "if let Some(cut) = loss_cut && self.records.named(&self.cell, lost).await?.is_some() {", "if let Some(cut) = loss_cut {"),
             ("a name tells of a drop only where a drop is recorded",
-             "NameGone::Rebound(*other.0.as_bytes()),\n        _ => NameGone::Unknown,", "NameGone::Rebound(*other.0.as_bytes()),\n        _ => NameGone::Dropped,"),
+             "NameGone::Rebound(*other.0.as_bytes()),\n        _ => NameGone::UnderWay,", "NameGone::Rebound(*other.0.as_bytes()),\n        _ => NameGone::Dropped,"),
             ("a head tells of a drop only where its End is one",
              "| EndCause::Split { .. } => DatabaseEnd::Ended,", "| EndCause::Split { .. } => DatabaseEnd::Dropped,"),
             ("a sealed read of a lost database tells of the loss",

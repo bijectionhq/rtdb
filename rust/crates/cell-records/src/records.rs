@@ -84,7 +84,7 @@ mod routes;
 mod terminal_principal_revocations;
 pub(crate) use terminal_principal_revocations::AcceptedRevocations;
 mod terminal_evidence_cutover;
-pub use names::{Departure, RouteClaim};
+pub use names::{Departure, NamePlace, RouteClaim, under_way};
 pub use routes::{
     ClosedRoutePool, MoveAuthority, MoveGuard, ROUTE_JOURNAL_RETAINED, RouteChange, RouteChanges, RouteEntry, RouteEvent, RouteJournalBounds, RouteJournalPage, RouteMoveAdmission, RoutePosition,
     PoolReference, RouteSlot, RouteSnapshot,

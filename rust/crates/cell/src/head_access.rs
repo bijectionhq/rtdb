@@ -404,7 +404,9 @@ impl HeadAccess {
         let log = self.logs.of(reader.views.pool()).await?.database(database);
         let head = match log.head().await {
             Ok(head) => head,
-            Err(Refusal::NotFound) => return Err(SealedChangesError::Gone(NameGone::Unknown)),
+            Err(Refusal::NotFound) => {
+                return Err(SealedChangesError::Gone(head_evidence::headless(&self.registers.control_records(), &self.cell, db).await?));
+            }
             Err(error) => return Err(SealedChangesError::Read(keeper_refusal(error))),
         };
         log.check_head(&head.value).map_err(keeper_refusal)?;
@@ -548,12 +550,6 @@ impl HeadAccess {
             archive, floor, terminal,
             idle_beacon: reader.idle_beacon.clone(),
         })
-    }
-
-    pub async fn bound_database(&self, name: &str) -> Result<Option<Uuid>> {
-        let Some(route) = self.registers.control_records().read_named_route(&self.cell, name).await? else { return Ok(None) };
-        let observed = self.registers.control_records().name(&route.value.pool, name).await?;
-        Ok(observed.and_then(|held| held.value.serving()).filter(|db| *db == route.value.database).map(|db| db.0))
     }
 
     /// Reads the generation only while the published name serves this database in the addressed pool.

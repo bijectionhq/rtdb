@@ -111,7 +111,7 @@
         "rust/crates/writer/src/pipeline/grant.rs"
       ],
       "require": {
-        "the retired floor and exact epoch are checked before suspended admission": "let suspended = matches!\\(self, Self::Suspended \\{ \\.\\. \\}\\);\\s*let error = match scope_verdict\\(writer_epoch, current_epoch, self\\.retired_through\\(\\), suspended, kind == RequestKind::Erasure\\) \\{\\s*ScopeVerdict::Admitted => return Ok\\(\\(\\)\\),\\s*ScopeVerdict::Suspended => return self\\.require_unsuspended\\(db\\),\\s*ScopeVerdict::Retired => Anomaly::gone\\([\\s\\S]*?ScopeVerdict::Stale => Anomaly::from_code\\(crate::errors::WRITER_EPOCH_STALE\\b"
+        "the retired floor and exact epoch are checked before suspended admission": "let suspended = matches!\\(self, Self::Suspended \\{ \\.\\. \\}\\);\\s*let error = match scope_verdict\\(writer_epoch, current_epoch, self\\.retired_through\\(\\), suspended, kind == RequestKind::Erasure\\) \\{\\s*ScopeVerdict::Admitted => return Ok\\(\\(\\)\\),\\s*ScopeVerdict::Suspended => return self\\.require_unsuspended\\(db\\),\\s*ScopeVerdict::Retired => retired_epoch\\([\\s\\S]*?ScopeVerdict::Stale => Anomaly::from_code\\(crate::errors::WRITER_EPOCH_STALE\\b"
       }
     },
     {

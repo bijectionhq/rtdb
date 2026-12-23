@@ -21,7 +21,8 @@ use crate::fresh::FreshProbes;
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_cell_membership::membership::{HomeWriter, Membership};
 use rtdb_database::serving::AttachmentAccess;
-use rtdb_cell_records::records::NameRecord;
+use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
+use rtdb_cell_records::records::{NamePlace, NameRecord, under_way};
 use rtdb_cell_due::due_store::DueStore;
 
 mod family;
@@ -60,27 +61,66 @@ impl PoolReads {
     pub fn pool(&self) -> &Pool { &self.pool }
 
     /// The database that `name` serves in this pool, if `user` may reach it, by the rule of [`Self::addressed`] and then
-    /// [`Self::attachment_access`], which is closed for a database that this pool does not serve.
+    /// [`Self::attachment_access`], which is closed for a database that this pool does not serve. A caller who may reach the
+    /// database is told where it went, or to ask again. Anybody else is told what an unknown name is told.
     pub async fn admit(
         &self, name: &str, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
         capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>,
     ) -> Result<(DatabaseId, AttachmentAccess)> {
-        let unknown = || Anomaly::gone("The pool has no binding for this database");
-        let db_id = self.addressed(name, capability.is_some()).await?.ok_or_else(unknown)?;
+        let Some(db_id) = self.addressed(name, capability.is_some()).await? else {
+            return Err(match self.left(name).await? {
+                Some(db) => self.unserved(db, user, capability).await?,
+                None => not_bound(),
+            });
+        };
         let access = self.attachment_access(Db(db_id.uuid())).await?;
         if !access.admits(user) {
-            return Err(unknown());
+            return Err(self.unserved(Db(db_id.uuid()), user, capability).await?);
         }
-        if let Some(capability) = capability {
-            let birth_key = self.feed_key(db_id).await?;
-            let target = rtdb_trust::capability::AccessTarget::Database {
-                id: db_id.0, birth_key: &birth_key, labels: capability.label_coverage(),
-            };
-            if capability.pool().as_str() != self.pool.as_str() || !capability.coverage().admits(target) {
-                return Err(unknown());
-            }
+        if let Some(capability) = capability
+            && !self.covers(capability, db_id, &self.feed_key(db_id).await?)
+        {
+            return Err(not_bound());
         }
         Ok((db_id, access))
+    }
+
+    /// Whether `capability` is one of this pool and reaches `db_id`, born with `birth_key`.
+    fn covers(&self, capability: &rtdb_trust::trust_roots::AdmittedCapability, db_id: DatabaseId, birth_key: &[u8]) -> bool {
+        let target = rtdb_trust::capability::AccessTarget::Database { id: db_id.0, birth_key, labels: capability.label_coverage() };
+        capability.pool().as_str() == self.pool.as_str() && capability.coverage().admits(target)
+    }
+
+    /// The database that a name belongs to which serves nothing in this pool, unless that database ended.
+    async fn left(&self, name: &str) -> Result<Option<Db>> {
+        if named_id(name).is_some() { return Ok(None); }
+        Ok(match self.registers.control_records().name_place(&self.cell, name).await? {
+            NamePlace::Bound { db, .. } | NamePlace::Moving(db) | NamePlace::Unserved(db) => Some(db),
+            NamePlace::Dropped { .. } | NamePlace::Unrouted => None,
+        })
+    }
+
+    /// The refusal of a request for `db`, which this pool does not serve. The route is read before the birth record, which a
+    /// disposal deletes last.
+    async fn unserved(
+        &self, db: Db, user: Option<rtdb_domain::tenant::TenantMember<'_>>,
+        capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>,
+    ) -> Result<Anomaly> {
+        let records = self.registers.control_records();
+        let route = records.read_route(&self.cell, db).await?.map(|route| route.value).filter(|route| route.pool != self.pool);
+        let Some(binding) = records.binding(&self.cell, db).await? else { return Ok(not_bound()) };
+        let birth_key = rtdb_log::feed_key::at_birth(&binding.birth.feed_key, db.0);
+        if binding.access.is_hidden() || !binding.access.admits(user)
+            || capability.is_some_and(|capability| !self.covers(capability, DatabaseId::from(db.0), &birth_key))
+        {
+            return Ok(not_bound());
+        }
+        Ok(match (gone_answer(HeadSeen::Unread, route.is_some(), true), route) {
+            (GoneAnswer::Gone, _) => not_bound(),
+            (GoneAnswer::Moved, Some(route)) if capability.is_none_or(|capability| reaches_pool(capability, &route.pool)) =>
+                Anomaly::moved(route.pool.as_str(), route.generation.0),
+            (GoneAnswer::Moved | GoneAnswer::UnderWay, _) => under_way(db),
+        })
     }
 
     /// The database that `name` stands for. A `name` in the form of a database id is that id and never a binding: a fork can
@@ -99,7 +139,7 @@ impl PoolReads {
     pub async fn feed_key(&self, db_id: DatabaseId) -> Result<Vec<u8>> {
         let db = Db(db_id.uuid());
         let named = self.registers.control_records().named(&self.cell, db).await?
-            .ok_or_else(|| Anomaly::gone("The pool has no binding for this database"))?;
+            .ok_or_else(not_bound)?;
         Ok(rtdb_log::feed_key::at_birth(&named.value.feed_key, db_id.uuid()))
     }
 
@@ -192,6 +232,17 @@ impl PoolReads {
         };
         Ok(if bound { binding.access } else { AttachmentAccess::default() })
     }
+}
+
+/// What an unknown name is told, and a caller who may not hear that the database exists.
+fn not_bound() -> Anomaly {
+    Anomaly::gone("The pool has no binding for this database")
+}
+
+/// Whether the caller may be told that its database is in `pool`.
+fn reaches_pool(capability: &rtdb_trust::trust_roots::AdmittedCapability, pool: &Pool) -> bool {
+    rtdb_domain::names::PoolName::try_from(pool.as_str().to_owned())
+        .is_ok_and(|pool| capability.leaf().pool_ceiling.admits(&pool))
 }
 
 /// The database id that a data request gives where a name stands, in the one spelling that RTDB writes.
@@ -381,6 +432,47 @@ mod tests {
         assert_eq!(reads.admit("unprovisioned", Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap_err(), absent);
         assert_eq!(reads.admit("provisioned", Some(rtdb_domain::tenant::TenantMember::Local { subject: "bob", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap_err(), absent);
         assert_eq!(reads.admit("provisioned", Some(rtdb_domain::tenant::TenantMember::Local { subject: "alice", incarnation: rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]) }), None).await.unwrap().0, DatabaseId::from(provisioned.0));
+    }
+
+    #[tokio::test]
+    async fn a_name_that_left_the_pool_is_moved_or_under_way_and_gone_only_without_its_birth_record() {
+        use rtdb_cell_records::records::{NamedRecord, RouteClaim};
+        use rtdb_database::attached::TenantAccess;
+
+        let host = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let scope = CellLogs::scope();
+        let cell = Cell::new(scope.cell.as_str());
+        let (pool, elsewhere) = (Pool::new(scope.pool.name.as_str()), Pool::new("elsewhere"));
+        let registers = DueStore::in_memory();
+        let records = registers.control_records();
+        let statement = || rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap();
+        let [open, closed] = [41, 42].map(|id| Db(Uuid::from_u128(id)));
+        for (name, db, access) in [("open", open, Some(TenantAccess::Open)), ("closed", closed, None)] {
+            records.create_named(&cell, db, &NamedRecord { birth_access: access, ..NamedRecord::new(name, statement()) }).await.unwrap();
+            records.claim_route(&cell, name, &pool, db, true).await.unwrap();
+        }
+        let reads = PoolReads::new(PoolReadsParts {
+            cell: cell.clone(), registers, views: views(pool.clone(), host.logs().observer_pool(), host.storage()), max_followed: 1,
+        });
+        let refused = |name: &'static str| { let reads = &reads; async move { reads.admit(name, None, None).await.unwrap_err() } };
+        assert_eq!(refused("open").await.code, rtdb_cell_records::errors::DATABASE_UNDER_WAY, "a birth binds the name last");
+        assert!(refused("closed").await.is_gone(), "a caller whom the birth refuses hears nothing");
+
+        for (name, db) in [("open", open), ("closed", closed)] {
+            records.bind_name(&cell, &pool, name, db, RouteClaim::Claim).await.unwrap();
+            records.bind_name(&cell, &elsewhere, name, db, RouteClaim::Keep).await.unwrap();
+            let bound = records.name(&pool, name).await.unwrap();
+            records.put_name(&pool, name, bound.as_ref(), &NameRecord::Moved { db, pool: elsewhere.clone() }).await.unwrap();
+        }
+        assert_eq!(refused("open").await.code, rtdb_cell_records::errors::DATABASE_UNDER_WAY, "the route still names the source");
+        for (name, db) in [("open", open), ("closed", closed)] {
+            records.move_route(&cell, name, &pool, &elsewhere, db).await.unwrap();
+        }
+        assert_eq!(refused("open").await.moved_to().map(|(pool, _)| pool.to_owned()), Some("elsewhere".to_owned()));
+        assert!(refused("closed").await.is_gone());
+
+        records.forget_named(&cell, open).await.unwrap();
+        assert!(refused("open").await.is_gone());
     }
 
     #[tokio::test]

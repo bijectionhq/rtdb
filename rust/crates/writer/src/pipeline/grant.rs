@@ -13,7 +13,7 @@
 use logkeeper_contract::DbRef;
 use rtdb_store::{register::Db};
 use rtdb_value::coord::TerminalCut;
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result, SUSPENDED, WRITER_EPOCH_STALE};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_tx::request::RequestKind;
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +25,25 @@ use scope_step::{ScopeVerdict, scope_verdict};
 pub struct ScopeRef {
     pub database_id: Db,
     pub writer_epoch: u64,
+}
+
+/// The refusal of a call that names an epoch which a resume retired. The database lives, so a caller adds the scope in force
+/// with [`in_scope`]. Without it, the refusal reads as the end of the database.
+fn retired_epoch(named: u64) -> Anomaly {
+    Anomaly::gone(format!("A resume retired the writer epoch {named}"))
+}
+
+/// `error` with the scope that is in force, which its caller goes on with.
+fn in_scope(error: Anomaly, database: Db, current_epoch: u64, pool: &str, cell: &str) -> Anomaly {
+    error.with_context("database", database.0.simple().to_string().into())
+        .with_context("writer-epoch", current_epoch.into())
+        .with_context("pool", pool.into())
+        .with_context("cell", cell.into())
+}
+
+/// The refusal of a suspension that names a retired epoch while `current_epoch` is in force.
+pub fn retired_suspension(database: Db, named: u64, current_epoch: u64, pool: &str, cell: &str) -> Anomaly {
+    in_scope(retired_epoch(named), database, current_epoch, pool, cell)
 }
 
 /// What a seated writer admits under its standing grant.
@@ -48,15 +67,11 @@ impl WriterAdmission {
         let error = match scope_verdict(writer_epoch, current_epoch, self.retired_through(), suspended, kind == RequestKind::Erasure) {
             ScopeVerdict::Admitted => return Ok(()),
             ScopeVerdict::Suspended => return self.require_unsuspended(db),
-            ScopeVerdict::Retired => Anomaly::gone(format!("A resume retired the writer epoch {writer_epoch}")),
+            ScopeVerdict::Retired => retired_epoch(writer_epoch),
             ScopeVerdict::Stale => Anomaly::from_code(crate::errors::WRITER_EPOCH_STALE,
                 format!("Writer epoch {writer_epoch} is outside the current serving scope")),
         };
-        Err(error
-            .with_context("database", rtdb_log::log_address::database(db).simple().to_string().into())
-            .with_context("writer-epoch", current_epoch.into())
-            .with_context("pool", db.pool.name.as_str().into())
-            .with_context("cell", db.cell.as_str().into()))
+        Err(in_scope(error, Db(rtdb_log::log_address::database(db)), current_epoch, db.pool.name.as_str(), db.cell.as_str()))
     }
 
     /// Refuses writer actions and commits that require an unsuspended database.
@@ -140,22 +155,6 @@ impl SeatGrant {
         }
     }
 
-    /// Checks a caller's requested `writer_epoch` against this seat's current epoch and grant.
-    pub fn require_scope(self, current_epoch: u64, writer_epoch: u64) -> Result<()> {
-        match scope_verdict(writer_epoch, current_epoch, self.retired_through(), self.is_erasure_only(), false) {
-            ScopeVerdict::Admitted => Ok(()),
-            ScopeVerdict::Retired => Err(Anomaly::gone(format!("A resume retired writer epoch {writer_epoch}"))),
-            ScopeVerdict::Stale => Err(Anomaly::from_code(
-                crate::errors::WRITER_EPOCH_STALE,
-                format!("Writer epoch {writer_epoch} is outside the current serving scope"),
-            )),
-            ScopeVerdict::Suspended => Err(Anomaly::from_code(
-                crate::errors::SUSPENDED,
-                "The database is suspended and admits only ordered erasure",
-            )),
-        }
-    }
-
     /// Applies the sealed [`Narrowing`] transition in place.
     pub const fn narrow(self, narrowing: Narrowing) -> Self {
         match (self, narrowing) {
@@ -209,24 +208,29 @@ pub trait EquivocationRecorder: Send + Sync {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::error::AnomalyCategory;
+
     use super::*;
 
     #[test]
-    fn seat_grant_narrows_and_checks_scope() {
+    fn a_narrowed_seat_grant_commits_only_erasures() {
         let grant = SeatGrant::Serving { retired_through: 4 };
         assert!(grant.allows_commit(false));
         assert!(grant.allows_commit(true));
-        assert!(grant.require_scope(6, 6).is_ok());
-        let retired = grant.require_scope(6, 4).unwrap_err();
-        assert!(retired.is_gone());
-        assert_eq!(retired.category(), AnomalyCategory::NotFound);
-        assert_eq!(grant.require_scope(6, 5).unwrap_err().code.name, WRITER_EPOCH_STALE);
 
         let narrowed = grant.narrow(Narrowing::ToErasureOnly);
         assert!(!narrowed.allows_commit(false));
         assert!(narrowed.allows_commit(true));
         assert_eq!(narrowed.retired_through(), 4);
-        assert_eq!(narrowed.require_scope(6, 6).unwrap_err().code.name, SUSPENDED);
+    }
+
+    #[test]
+    fn a_retired_epoch_is_refused_with_the_scope_in_force() {
+        let retired = retired_suspension(Db(uuid::Uuid::from_u128(7)), 4, 6, "pool-1", "cell-1");
+        assert!(retired.is_gone());
+        assert_eq!(retired.category(), AnomalyCategory::NotFound);
+        assert_eq!(retired.context.get("writer-epoch").and_then(|epoch| epoch.as_u64()), Some(6));
+        assert_eq!(retired.context.get("pool").and_then(|pool| pool.as_str()), Some("pool-1"));
     }
 
     #[test]
