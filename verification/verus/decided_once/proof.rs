@@ -854,14 +854,16 @@ spec fn rows_before(writes: Seq<bool>, n: nat) -> nat
 }
 
 /// The loop of `stage_over`. `writes` says which effects stage a row, and `staged` is what the buffer counts after each
-/// of them. An accepted record has one row for each row effect, in the order of the effects, and no other.
-fn stages_each_row(first: u64, writes: &Vec<bool>, staged: &Vec<u64>) -> (out: Option<RowStep>)
-    requires writes@.len() == staged@.len(),
+/// of them, and `ends` what it counts at the last event of the effect's own table. An accepted record has one row for each row
+/// effect, in the order of the effects and in the table of its effect, and no other.
+fn stages_each_row(first: u64, writes: &Vec<bool>, staged: &Vec<u64>, ends: &Vec<Option<u64>>) -> (out: Option<RowStep>)
+    requires writes@.len() == staged@.len(), writes@.len() == ends@.len(),
     ensures
         out matches Some(step) ==> {
             &&& step.count() == first as nat + rows_before(writes@, writes@.len())
             &&& forall|j: int| 0 <= j < staged@.len() ==>
                 #[trigger] staged@[j] as nat == first as nat + rows_before(writes@, (j + 1) as nat)
+            &&& forall|j: int| 0 <= j < ends@.len() && writes@[j] ==> #[trigger] ends@[j] == Some(staged@[j])
         },
 {
     let mut step = RowStep::at(first);
@@ -870,12 +872,14 @@ fn stages_each_row(first: u64, writes: &Vec<bool>, staged: &Vec<u64>) -> (out: O
         invariant
             i <= writes@.len(),
             writes@.len() == staged@.len(),
+            writes@.len() == ends@.len(),
             step.count() == first as nat + rows_before(writes@, i as nat),
             forall|j: int| 0 <= j < i ==>
                 #[trigger] staged@[j] as nat == first as nat + rows_before(writes@, (j + 1) as nat),
+            forall|j: int| 0 <= j < i && writes@[j] ==> #[trigger] ends@[j] == Some(staged@[j]),
         decreases writes@.len() - i,
     {
-        let Some(next) = step.after(writes[i], staged[i]) else { return None };
+        let Some(next) = step.after(writes[i], staged[i], ends[i]) else { return None };
         assert(rows_before(writes@, (i + 1) as nat)
             == rows_before(writes@, i as nat) + row_step::rows(writes@[i as int]));
         step = next;

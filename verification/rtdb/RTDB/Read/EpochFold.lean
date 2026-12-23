@@ -10,7 +10,7 @@ declares a whole domain, and the catalog epoch, the erasure epoch and that domai
 at two cuts `c < h`, every stored row of the table, every version erased of it, every closed unit and its definition are the
 same at both. `answers_unchanged`: so is any read of it at one instant.
 
-`Kind`, `changeOf`, `unnamed` and `entryOf` are the rules of `tx/src/record_effect/kind.rs`, bound by the link area
+`Kind`, `changeOf`, `unnamed`, `stagesRow` and `entryOf` are the rules of `tx/src/record_effect/kind.rs`, bound by the link area
 `epoch_step`. Each is a total match there, so a new effect does not compile without an answer to each, and `told` fails if
 its answers disagree. `movesCatalog`, `movesErasure` and `movesDomain` are `record_effect.rs` `structural_change` over a
 record's definitions and effects. The rules of `EpochSlice` say what one entry advances and `raise` how an epoch rises.
@@ -19,8 +19,11 @@ A record defines tables first, then stages its effects in order, then writes tab
 
 What stays assumed:
 
-* `Stages` is by reading of `transact/db_writer.rs` `stage_record`, which matches every effect. Staging refuses an effect that
-  stages an event where `EffectKind::stages_row` says none, so a kind that names no row stages none.
+* `Ledgers` is by reading of `transact/db_writer.rs` `stage_over`: which effect moves the definition of a table, the versions
+  erased of it or the closed units. What an effect does to the rows is no assumption about its kind. `RowStep`
+  (Verus area `decided_once`) refuses a record unless each effect staged the events that `stagesRow` allows it, in the table
+  that it names or, for a group count, in that of the counts (`Appends`). That a table's rows change only by its own events is
+  how the buffer keeps them.
 * A table of the engine's own declares no domain: group counts, constraints, deadlines, receipts, held copies and the
   index tables of a typed table. A record writes some of them without an effect that names them.
 * A control entry changes no stored row. A publication removes only versions that no read at or above the history floor shows,
@@ -61,6 +64,12 @@ def unnamed : Kind → Bool
   | .put | .delete | .deletePlaced | .erase | .eraseIid | .eraseVersions | .countGroup | .censusIndex | .foldExpired
   | .place | .heldCopies | .bindingPremise | .lineageAttach => false
 
+/-- The effects that stage one event each. -/
+def stagesRow : Kind → Bool
+  | .put | .delete | .deletePlaced | .erase | .eraseIid | .countGroup => true
+  | .eraseVersions | .familyErase | .rowsOwed | .censusIndex | .foldExpired | .place | .heldCopies | .bindingPremise
+  | .lineageAttach => false
+
 /-- What the epochs hear. `marks`: a put writes the marker of a closed unit. `keyed`: a key of its row can be read. -/
 def entryOf (marks keyed : Bool) : Kind → Entry
   | .put => if marks = true then .closes else if keyed = true then .row else .unnamed
@@ -100,12 +109,21 @@ structure Effect (T : Type) where
 
 def Effect.entry (e : Effect T) : Entry := entryOf e.marks e.keyed e.kind
 
-/-- What staging one effect may do. A closed unit hides rows of any table, and a placement moves the keys of its own, so both
-may do anything. Another effect that names a row changes its table alone. The rest change no table that declares a domain. -/
+/-- A closed unit hides rows of any table, and a placement moves the keys of its own, so both may do anything. -/
+def Reaches (e : Effect T) : Prop := (e.kind = .put ∧ e.marks = true) ∨ unnamed e.kind = true ∨ e.kind = .place
+
+/-- `t` is where the event of an accepted effect lies. The table of the group counts declares no domain. -/
+def Appends (declares : D → Option N) (e : Effect T) (s : Stored T U R V D) (t : T) : Prop :=
+  stagesRow e.kind = true ∧ (if e.kind = .countGroup then declares (s.definition t) = none else e.table = some t)
+
+/-- What an effect that does not reach further leaves of the parts beside the rows. -/
+def Ledgers (e : Effect T) (s m : Stored T U R V D) : Prop :=
+  m.closed = s.closed ∧ ∀ t, m.definition t = s.definition t ∧
+    ((e.kind = .eraseVersions ∧ e.table = some t) ∨ m.erased t = s.erased t)
+
+/-- What staging one effect may do. -/
 def Stages (declares : D → Option N) (e : Effect T) (s m : Stored T U R V D) : Prop :=
-  (e.kind = .put ∧ e.marks = true) ∨ unnamed e.kind = true ∨ e.kind = .place ∨
-    ((∃ change, changeOf e.kind = some change) ∧ ∀ t, e.table ≠ some t → SameAt t s m) ∨
-    ∀ t n, declares (s.definition t) = some n → SameAt t s m
+  Reaches e ∨ ((∀ t, ¬ Appends declares e s t → m.rows t = s.rows t) ∧ Ledgers e s m)
 
 /-- **Every effect is told.** If the entry of an effect advances neither the catalog, nor erasure, nor the whole domain of
 the table that it names, staging it leaves a table that declares a domain as it was. -/
@@ -114,16 +132,35 @@ theorem told (declares : D → Option N) (e : Effect T) (s m : Stored T U R V D)
     (catalog : advancesCatalog e.entry = false) (erasure : advancesErasure e.gates e.entry = false)
     (domain : e.table = some t → advancesDomain false false false e.entry = false) : SameAt t s m := by
   unfold Effect.entry at catalog erasure domain
-  rcases step with ⟨put, marks⟩ | owed | placed | ⟨⟨change, changes⟩, others⟩ | keeps
+  rcases step with (⟨put, marks⟩ | owed | placed) | ⟨rows, closed, ledgers⟩
   · simp [put, marks, entryOf, advancesErasure] at erasure
   · cases kind : e.kind <;> simp [kind, unnamed, entryOf, advancesErasure] at owed erasure
   · simp [placed, entryOf, advancesCatalog] at catalog
-  · apply others t
-    intro named
-    have still := domain named
-    cases kind : e.kind <;> cases marks : e.marks <;> cases keyed : e.keyed <;>
-      simp [kind, marks, keyed, changeOf, entryOf, advancesDomain, advancesErasure] at changes still erasure
-  · exact keeps t n declared
+  · have elsewhere (change : RowChange) (changes : changeOf e.kind = some change) : e.table ≠ some t := by
+      intro named
+      have still := domain named
+      cases kind : e.kind <;> cases marks : e.marks <;> cases keyed : e.keyed <;>
+        simp [kind, marks, keyed, changeOf, entryOf, advancesDomain, advancesErasure] at changes still erasure
+    have quiet : ¬ Appends declares e s t := by
+      rintro ⟨stages, own⟩
+      by_cases counts : e.kind = .countGroup
+      · rw [if_pos counts, declared] at own
+        exact absurd own (by simp)
+      · rw [if_neg counts] at own
+        cases kind : e.kind with
+        | put => exact elsewhere .slice (by rw [kind]; rfl) own
+        | delete => exact elsewhere .slice (by rw [kind]; rfl) own
+        | deletePlaced => exact elsewhere .slice (by rw [kind]; rfl) own
+        | erase => exact elsewhere .row (by rw [kind]; rfl) own
+        | eraseIid => exact elsewhere .row (by rw [kind]; rfl) own
+        | countGroup => exact counts kind
+        | eraseVersions | familyErase | rowsOwed | censusIndex | foldExpired | place | heldCopies | bindingPremise
+        | lineageAttach => simp [kind, stagesRow] at stages
+    obtain ⟨definition, erased⟩ := ledgers t
+    refine ⟨rows t quiet, ?_, definition, closed⟩
+    rcases erased with ⟨versions, own⟩ | same
+    · exact absurd own (elsewhere .versions (by rw [versions]; rfl))
+    · exact same
 
 inductive StagesAll (declares : D → Option N) : List (Effect T) → Stored T U R V D → Stored T U R V D → Prop
   | nil (s : Stored T U R V D) : StagesAll declares [] s s

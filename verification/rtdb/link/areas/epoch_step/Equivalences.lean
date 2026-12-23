@@ -6,8 +6,8 @@ import RTDB.Read.EpochFold
 `StructuralEpochs::advance` call (Verus area `epoch_step`), and here they are the rules under which
 `RTDB.Read.EpochSlice.whole_unchanged` and `slice_unchanged` are proved.
 
-`tx/src/record_effect/kind.rs` `change_of`, `unnamed` and `entry_of` are the contracts of `EffectKind::row_change`,
-`ends_unnamed_rows` and `epoch_entry` (Verus area `effect_kind`), and here the rules of `RTDB.Read.EpochFold`. -/
+`tx/src/record_effect/kind.rs` `change_of`, `unnamed`, `stages` and `entry_of` are the contracts of `EffectKind::row_change`,
+`ends_unnamed_rows`, `stages_row` and `epoch_entry` (Verus area `effect_kind`), and here the rules of `RTDB.Read.EpochFold`. -/
 
 namespace RTDB.Link.epoch_step
 
@@ -86,6 +86,10 @@ theorem link_unnamed (kind : RTDB.Read.EpochFold.Kind) :
     unnamed (kindOf kind) ↔ RTDB.Read.EpochFold.unnamed kind = true := by
   cases kind <;> simp [unnamed, kindOf, RTDB.Read.EpochFold.unnamed]
 
+theorem link_stages (kind : RTDB.Read.EpochFold.Kind) :
+    stages (kindOf kind) ↔ RTDB.Read.EpochFold.stagesRow kind = true := by
+  cases kind <;> simp [stages, kindOf, RTDB.Read.EpochFold.stagesRow]
+
 theorem link_entry_of (kind : RTDB.Read.EpochFold.Kind) (marks keyed : Bool) :
     entry_of (kindOf kind) marks keyed = entryOf (RTDB.Read.EpochFold.entryOf marks keyed kind) := by
   cases kind <;> cases marks <;> cases keyed <;> simp [entry_of, kindOf, entryOf, RTDB.Read.EpochFold.entryOf]
@@ -96,6 +100,7 @@ theorem link_entry_of (kind : RTDB.Read.EpochFold.Kind) (marks keyed : Bool) :
 #print axioms link_raise
 #print axioms link_change_of
 #print axioms link_unnamed
+#print axioms link_stages
 #print axioms link_entry_of
 
 end RTDB.Link.epoch_step

@@ -418,6 +418,23 @@
         }
       ]
     },
+    "a_row_in_the_table_of_another": {
+      "defect": "An effect stages its row in a table that it does not name, and no epoch of that table hears of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/row_step.rs",
+          "find": "                Some(end) if end == staged => {}",
+          "replace": "                Some(_) => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/row_step.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_row_count_that_stands_still": {
       "defect": "The step keeps the count from before the effect, so the next effect is compared with the wrong one.",
       "mutate": [

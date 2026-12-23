@@ -850,7 +850,8 @@ fn stage_over(
             }
             Effect::CensusIndex { table, rows } => reindexed.push((table, rows)),
         }
-        rows = rows.after(effect.stages_row(), buffer.staged_events()).ok_or_else(crate::errors::invalid_record)?;
+        rows = rows.after(effect.stages_row(), buffer.staged_events(), effect_table_end(&buffer, effect))
+            .ok_or_else(crate::errors::invalid_record)?;
         if !typed_put && let Some(admission) = write_admission && let Some(table) = application_event_table(effect) {
             buffer.record_last_write_admission(table, admission)?;
         }
@@ -926,7 +927,7 @@ fn stage_over(
     }
     let rows = RowStep::at(buffer.staged_events());
     receipt.append(cut, &mut buffer)?;
-    rows.after(true, buffer.staged_events()).ok_or_else(crate::errors::invalid_record)?;
+    rows.after(true, buffer.staged_events(), table_end(&buffer, &receipts_table())).ok_or_else(crate::errors::invalid_record)?;
     let renewed = renewed_tables(before, metadata);
     labels.extend(ended.iter().cloned());
     let write = buffer.stage()?.with_labels(labels).with_renewed_tables(renewed.clone());
@@ -1048,6 +1049,19 @@ pub(super) fn application_event_table(effect: &Effect) -> Option<&TableRef> {
     let table = effect.written_table()?;
     (!TableRef::engine_schema(&table.schema)
         && *table != receipts_table()).then_some(table)
+}
+
+/// The count of staged events at the last one of `table`.
+fn table_end<S: TransactionBase>(buffer: &TransactionBuffer<S>, table: &TableRef) -> Option<u64> {
+    buffer.last_buffered_event(table)?.position?.ordinal.checked_add(1)
+}
+
+/// [`table_end`] of the table in which `effect` stages its row.
+fn effect_table_end<S: TransactionBase>(buffer: &TransactionBuffer<S>, effect: &Effect) -> Option<u64> {
+    match effect {
+        Effect::CountGroup { .. } => table_end(buffer, &group_counts_table()),
+        _ => table_end(buffer, effect.written_table()?),
+    }
 }
 
 /// What the row effect just staged takes from the readers of the stored row it names.

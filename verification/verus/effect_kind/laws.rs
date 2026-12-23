@@ -44,6 +44,12 @@ proof fn an_unheard_effect_changes_no_row(kind: EffectKind, marks: bool, keyed: 
 {
 }
 
+// An effect stages a row where it changes one by an event, and a group count stages its own.
+proof fn a_staged_row_is_a_change_or_a_count(kind: EffectKind)
+    ensures stages(kind) == (kind is CountGroup || (change_of(kind) is Some && has_event(change_of(kind)->0))),
+{
+}
+
 // A row that an effect changes is told to the whole domain of its table, or to erasure where the put closes a unit.
 proof fn a_changed_row_is_told(kind: EffectKind, marks: bool, keyed: bool)
     requires change_of(kind) is Some,

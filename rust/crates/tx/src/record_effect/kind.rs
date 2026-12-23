@@ -64,6 +64,13 @@ pub open spec fn change_of(kind: EffectKind) -> Option<RowChange> {
 // lean-link: epoch_step = RTDB.Read.EpochFold.unnamed
 pub open spec fn unnamed(kind: EffectKind) -> bool { kind is FamilyErase || kind is RowsOwed }
 
+/// The effects that stage one row each. A group count stages its own in the table of the counts, every other one in the
+/// table that it names.
+// lean-link: epoch_step = RTDB.Read.EpochFold.stagesRow
+pub open spec fn stages(kind: EffectKind) -> bool {
+    kind is Put || kind is Delete || kind is DeletePlaced || kind is Erase || kind is EraseIid || kind is CountGroup
+}
+
 /// What the structural epochs hear of it. `marks` says that a put writes the marker of a closed unit, `keyed` that a key of
 /// its row can be read.
 // lean-link: epoch_step = RTDB.Read.EpochFold.entryOf
@@ -141,9 +148,7 @@ impl EffectKind {
     }
 
     /// Whether staging it stages one row. Every other effect stages none.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out == (self is CountGroup || (change_of(self) is Some && has_event(change_of(self)->0))),
-    ))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stages(self)))]
     pub fn stages_row(self) -> bool {
         match self {
             Self::Put | Self::Delete | Self::DeletePlaced | Self::Erase | Self::EraseIid | Self::CountGroup => true,
