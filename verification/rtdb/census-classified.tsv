@@ -69,6 +69,18 @@ rust/crates/budget/src/memory.rs	refused_count	shell	one atomic load
 rust/crates/budget/src/memory.rs	reserve	shell	admit decides; the lease holds what it admitted; open callees: admit (this file)
 rust/crates/budget/src/memory.rs	used_bytes	shell	one atomic load
 rust/crates/budget/src/qos.rs	drop	shell	gives the lease back to the governor; open callees: release (this file)
+rust/crates/catalog/src/cold_manifest.rs	load_cold_manifest	shell	takes the bytes from the pool; ColdManifest::decode decides what they hold; open callees: get_or (unit-store/src/cache.rs), decode (this file)
+rust/crates/catalog/src/io/input.rs	open_event_input	shell	sniff_reader_format decides the format; the input is opened under it; open callees: sniff_reader_format (format/src/event_file.rs), open_event_input_with_format (this file)
+rust/crates/catalog/src/io/input.rs	open_input	shell	inspects the file, reserves its opening bound and opens it; open callees: inspect_file_reserved (format/src/ipc/admission.rs), reserve (catalog/src/pressure.rs)
+rust/crates/catalog/src/io/input.rs	read_event_page	shell	reserves the bound of the page and reads it; open callees: reserve (catalog/src/pressure.rs), admit_transport (columnar/src/funded.rs)
+rust/crates/catalog/src/io/input.rs	read_page	shell	reserves the bound of the page and reads it; open callees: reserve (catalog/src/pressure.rs), admit_transport (columnar/src/funded.rs)
+rust/crates/catalog/src/pressure.rs	throttled	shell	throttled of the inner state decides; open callees: throttled (catalog/src/erasure_behind.rs)
+rust/crates/catalog/src/publication.rs	prepare	shell	planned_under decides; open callees: planned_under (catalog/src/publish_record.rs)
+rust/crates/catalog/src/publication.rs	witnessing_erase	shell	witnessing_erase of the record decides; open callees: witnessing_erase (catalog/src/publish_record.rs)
+rust/crates/catalog/src/publish_record.rs	file_meta	shell	takes the meta of file_identity, which decides; open callees: file_identity (this file)
+rust/crates/catalog/src/registry.rs	sketches_predate	shell	must_drop decides
+rust/crates/catalog/src/registry.rs	with_placement	shell	hold_placement decides; open callees: hold_placement (this file)
+rust/crates/catalog/src/trie_catalog.rs	may_contain_units	shell	require_held_unit_evidence and unit_filter::may_contain_units decide; open callees: require_held_unit_evidence (catalog/src/unit_filter.rs), may_contain_units (catalog/src/unit_filter.rs)
 rust/crates/cell-due/src/due_queue.rs	arm	shell	passes the call to arm_named without a name; open callees: arm_named (this file)
 rust/crates/cell-due/src/due_queue.rs	cas_env	shell	one compare-and-set of the encoded value
 rust/crates/cell-due/src/due_queue.rs	next_generation	shell	draws one id
