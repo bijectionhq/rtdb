@@ -1,0 +1,87 @@
+{
+  "summary": "Which roots a head keeps where it reserved the position of a deadline append. The reserved roots hold only if the reserved group was committed at that position. A declared loss decides from its durable point alone, agrees with a seal below the position, and refuses a head that does not hold it. That the group at a covered position is the reserved one is an argument over the writer, not proved here.",
+  "caller_sources": [
+    "rust/crates/log/src/deadline.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::pending::ends_below": "rust/crates/log/src/deadline/pending.rs",
+    "proof::pending::after_read": "rust/crates/log/src/deadline/pending.rs",
+    "proof::pending::after_loss": "rust/crates/log/src/deadline/pending.rs",
+    "proof::laws::a_seal_and_a_loss_agree_below_the_reservation": "verification/verus/pending_deadline_roots/laws.rs",
+    "proof::laws::a_committed_group_survives_the_loss": "verification/verus/pending_deadline_roots/laws.rs",
+    "proof::laws::another_group_reserves_nothing": "verification/verus/pending_deadline_roots/laws.rs"
+  },
+  "controls": {
+    "another_group_brings_in_the_reserved_roots": {
+      "defect": "A group with another content settles the reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "find": "if group_end == at && same_commitment {",
+          "replace": "if group_end == at {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "function": "after_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_keeps_an_append_above_its_durable_point": {
+      "defect": "A loss without a durable point keeps the reserved roots.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "find": "        _ => Some(Roots::Current),",
+          "replace": "        _ => Some(Roots::Reserved),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "function": "after_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_segment_settles_an_old_reservation": {
+      "defect": "A segment that starts above the position settles its reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "find": "Some(base) if base <= at =>",
+          "replace": "Some(_) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "function": "after_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_log_that_ends_at_the_position_is_below_it": {
+      "defect": "A seal at the reserved position drops the group it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "find": "Some(end) => end < at,",
+          "replace": "Some(end) => end <= at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "function": "ends_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1557,7 +1557,7 @@ class WriterShellTests(ShellCase):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
         for original, replacement in (
             ("crate::HistoryRead::Lost(loss) => return Err(loss.into_refusal()),", "crate::HistoryRead::Lost(_) => return Err(Refusal::Busy),"),
-            ("seal.last == append.at && commitment == append.commitment", "commitment == append.commitment"),
+            ("append.at.0, seal.last.0, commitment", "append.at.0, append.at.0, commitment"),
             ("else { seal.plain_root }", "else { commit }"),
             ("|| segment_end.is_some_and(|end| seal.last > end)", ""),
             ("|| VerifiedSeal::verify(&segment.genesis, &seal).is_err()", ""),

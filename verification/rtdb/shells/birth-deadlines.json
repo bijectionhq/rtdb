@@ -102,7 +102,7 @@
         "rust/crates/log/src/deadline.rs"
       ],
       "require": {
-        "a declared loss decides a pending deadline append from the durable point alone": "if durable\\.is_none_or\\(\\|durable\\| durable < append\\.at\\) \\{ return Ok\\(annex\\.row_deadlines\\); \\}\\s*match head \\{\\s*Head::Hot \\{ genesis, \\.\\. \\} if genesis\\.base <= append\\.at => Ok\\(append\\.next\\),\\s*_ => Err\\(Refusal::Corrupted\\),"
+        "a declared loss decides a pending deadline append from the durable point alone": "let\\s+hot_base\\s+=\\s+match\\s+head\\s+\\{\\s+Head::Hot\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(genesis\\.base\\.0\\),\\s+_\\s+=>\\s+None,\\s+\\};\\s+match\\s+pending::after_loss\\(append\\.at\\.0,\\s+durable\\.map\\(\\|durable\\|\\s+durable\\.0\\),\\s+hot_base\\)\\s+\\{\\s+Some\\(pending::Roots::Current\\)\\s+=>\\s+Ok\\(annex\\.row_deadlines\\),\\s+Some\\(pending::Roots::Reserved\\)\\s+=>\\s+Ok\\(append\\.next\\),\\s+None\\s+=>\\s+Err\\(Refusal::Corrupted\\),\\s+\\}"
       }
     },
     {

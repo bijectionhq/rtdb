@@ -3,6 +3,8 @@ use rtdb_history::writer_evidence::VerifiedSeal;
 
 use crate::{DatabaseLog, head_annex::HeadAnnex};
 
+mod pending;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RowDeadlineRoots {
     pub slots: Option<Digest32>,
@@ -265,7 +267,7 @@ pub(crate) async fn decided_row_deadline_roots(
     head: &Head, through: Option<Lsn>, annex: &HeadAnnex, replication: logkeeper_contract::Replication,
 ) -> ReadResult<RowDeadlineRoots> {
     let Some(append) = annex.row_deadline_append else { return Ok(annex.row_deadlines) };
-    if through.is_some_and(|end| end < append.at) {
+    if pending::ends_below(append.at.0, through.map(|end| end.0)) {
         return Ok(annex.row_deadlines);
     }
     let (segment, segment_end) = match crate::database_scope::resolve_history_holding(segments, db, head, append.at).await? {
@@ -296,7 +298,10 @@ pub(crate) async fn decided_row_deadline_roots(
         return Err(Refusal::Corrupted);
     }
     let commitment = if batch.commits().len() == 1 { commit } else { seal.plain_root };
-    Ok(if seal.last == append.at && commitment == append.commitment { append.next } else { annex.row_deadlines })
+    Ok(match pending::after_read(append.at.0, seal.last.0, commitment == append.commitment) {
+        pending::Roots::Reserved => append.next,
+        pending::Roots::Current => annex.row_deadlines,
+    })
 }
 
 /// The roots a declared loss leaves, decided without the segment it gives up. An append above the durable point is lost.
@@ -306,10 +311,14 @@ pub(crate) async fn decided_row_deadline_roots(
 /// position until it has cancelled the reservation. So the record the durable point covers there is the reserved group.
 pub(crate) fn roots_at_durable_point(head: &Head, annex: &HeadAnnex, durable: Option<Lsn>) -> ReadResult<RowDeadlineRoots> {
     let Some(append) = annex.row_deadline_append else { return Ok(annex.row_deadlines) };
-    if durable.is_none_or(|durable| durable < append.at) { return Ok(annex.row_deadlines); }
-    match head {
-        Head::Hot { genesis, .. } if genesis.base <= append.at => Ok(append.next),
-        _ => Err(Refusal::Corrupted),
+    let hot_base = match head {
+        Head::Hot { genesis, .. } => Some(genesis.base.0),
+        _ => None,
+    };
+    match pending::after_loss(append.at.0, durable.map(|durable| durable.0), hot_base) {
+        Some(pending::Roots::Current) => Ok(annex.row_deadlines),
+        Some(pending::Roots::Reserved) => Ok(append.next),
+        None => Err(Refusal::Corrupted),
     }
 }
 

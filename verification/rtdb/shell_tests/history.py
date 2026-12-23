@@ -2128,7 +2128,7 @@ class HistoryShellTests(ShellCase):
             ("a birth reads the parent's slots at the inherited cut and the armings of its own registered image",
              "(fork.parent == parent.0).then_some(logkeeper_contract::Lsn(fork.at))", "Some(logkeeper_contract::Lsn(fork.at))"),
             ("a declared loss decides a pending deadline append from the durable point alone",
-             "if durable.is_none_or(|durable| durable < append.at) { return Ok(annex.row_deadlines); }", ""),
+             "durable.map(|durable| durable.0), hot_base", "Some(append.at.0), hot_base"),
             ("the End of a declared loss settles the pending deadline append",
              "durable.as_ref().map(|checkpoint| checkpoint.through),", "None,"),
             ("only a child that continues the database reads its parent's deadlines",
