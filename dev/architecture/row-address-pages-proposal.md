@@ -1,9 +1,9 @@
 # Proposal: old row addresses leave the head
 
-**This is a proposal, and nothing in it is built.** It was written on 2026-12-23 from the source.
+**This is a proposal. The code for it is written and waits for the answer, and nothing of it is on `main`.** The page was written on 2026-12-23 from the source.
 Nothing was compiled, run or measured, and every size is computed from the types or estimated.
 
-- **Asked:** may the older signed row addresses move from the head into pages that each root names? It adds one schema family and a new number for the top page of a root that uses it.
+- **Asked:** may the older signed row addresses move from the head into pages that each root names? It adds one schema family, whose first record comes when a database first moves addresses.
 - **It costs** no reset. A database that has moved addresses is refused by a build that does not know them, with `behind-schema`.
 - **It repairs** a head that grows with every commit. The history floor never moves in an installation with a window of 100 years, and only a raised floor drops addresses today.
 - **Without it** a database that takes one commit of one row each second adds about 13 MB a day to its root and about 170 MB a day to the memory of each node that follows it.
@@ -30,12 +30,12 @@ This happens when the head holds more than 32,768 commits or 8 MiB of addresses.
 
 1. The function that builds the image of a root decides the move from the head alone: the first version that stays, and whether there is a move. So a replay that builds the image again decides the same.
 2. The pages of the run are pages of that root. They are written, checked by their digest and sealed with the other pages, before the record of the publication is appended.
-3. The record of the publication carries a new section, `AddressesMoved { first, through, commits, bytes, root }`.
-   A live head that folds it drops these commits from memory and appends the run to its list. The fold opens no page.
-   A head that was opened from this root has the run already, and folds the record without a change.
+3. The list of runs is a register of the head, `MovedRowAddresses`, and the image holds it like every other register.
+   The log gets no new kind of record for a move. When a live head installs the image of the published root, it takes the list over and drops the commits that the runs hold. The fold opens no page.
 4. `signed_from` stays as it is. The line is signed from the same version on, and only the place of the older part differs.
 
-An earlier form had a record of its own before the root. It is worse, because between the two only the log would name the pages, and each collector would have to read the log to know them.
+Two earlier forms are dropped. One had a record of its own before the root: between the two only the log would name the pages, and each collector would have to read the log to know them.
+The other had a page for the list and a new number for the top page. The register needs neither.
 
 **A run** holds the commits of a closed range of versions, sorted three ways and cut into pages of at most 256 KiB:
 
@@ -96,13 +96,12 @@ The walk, the difference, the image and the section land in one commit, so no bu
 | Import, and the replacement of a lost region | the replacement keeps the addresses of its source. But an import writes a new root from the image and copies no page of it, so it has to write each run again under names of its own, one run at a time |
 | End of a database | the pages go with the other pages of its roots |
 
-**A rolling upgrade.** The section is a new schema family that is admitted at its first use (`SchemaInventory::add_lazy`).
+**A rolling upgrade.** The register is a new schema family that is admitted at its first use (`SchemaInventory::add_lazy`).
 
+- The writer appends the record that admits it before the cut that moves the first addresses. A cut without the admission moves nothing. So every root that names a run lies behind that record.
 - A node of an older build that opens the database after that answers `behind-schema`, and a newer node serves it. Nothing is written.
-- Such a node could also collect. The walk of a root compares its admitted families before it follows a page (`PageStore::checked_top`). But the first root with a run is built before the record that admits the family, so the comparison finds nothing there, and the older collector would take the runs for garbage.
-  So a top page that names a run has a new format number. An older build refuses that page, and a collection that cannot read a live root deletes nothing.
-  One walk differs: a gap in the catalog that a fork was born from is no fault (`birth_names`). It passes over a page that is missing or lost its key, and nothing else (`birth_page_went`), so a refused page number stops it like any other walk.
-- While older nodes still run in a cell, a database that moves its addresses can only be served by the newer ones. The first move comes hours or days after the upgrade of its writer, but nothing makes it wait for the last old node.
+- The same holds for an older node that collects: it refuses the root, because the walk of a root compares its admitted families first, and a collection that cannot read a live root deletes nothing.
+- While older nodes still run in a cell, a database that moved its addresses can only be served by the newer ones. The first move comes hours or days after the upgrade of its writer, but nothing makes it wait for the last old node.
 
 ### 3. An erase
 
@@ -113,11 +112,11 @@ Neither an erase nor the end of an erase takes them out of the head today (`Purg
 
 ### 4. A lane with older work
 
-A question opens at most eight runs. If the bound ends it, the answer is "yes, there may be more", with the version it reached.
+A wake of a reaction lane asks for the newest work of the lane, and it opens at most eight runs for that. If the bound ends it, the answer is "commits up to this version are not read".
 
-- A page of a feed ends at that version, and the cursor goes on from there.
-- A reaction gets an empty wake. The lane moves on by the `Advance` through the end of its page, like after any page without events. **The slot is never cleared without an `Advance`,** because the lane would then count as owed nothing.
-- So each step passes at least one whole run, and a lane cannot wake empty for ever.
+- The lane then stays awake and fires again. A firing moves the lane on by its `Advance`, also when it found no event. **The slot is never cleared without an `Advance`,** because the lane would then count as owed nothing.
+- So the unread runs become fewer with every firing, and a lane cannot wake empty for ever.
+- A page of a feed and the check of a firing read every run in their range, one page after another. A page of a feed covers at most 65,536 versions, as before.
 
 ### 5. A missing or damaged page
 
@@ -137,21 +136,23 @@ Reactions and feeds need no hold on the history for the sake of addresses, and n
 
 ## How a root names its runs
 
-- The list of runs lies on one page of its own, which is named again when the list changes. The top page names that page and nothing else, so it does not grow with the years.
-- The walk goes from the top page to the list, from there to the index page of each run, and then to its pages. These are two more steps of the kind that the census has.
-- The list is not part of the registers of the head. An attempt to write a root can move the numbers of its new pages (`with_shifted_fresh_pages`), and only the image can rewrite the names then. An opened head gets the list from the image, like the rows of the census.
+- The list is a register in the image of the head, on the top page. Each entry has the first and the last version and the name of the index page, about 100 bytes.
+- At one commit each second it grows by about 190 KB in a year, and each root writes it again. After ten years this is 2 MB in each root. If that ever matters, neighbouring runs can become one.
+- The walk goes from the top page to the index page of each run, and then to its pages. These are two more steps of the kind that the census has.
+- An attempt to write a root can move the numbers of its new pages (`with_shifted_fresh_pages`). The pages of a new run and its entry in the list move with them.
 - `changes_to` compares the lists of two roots and opens the index page of each run that only one of them has.
 
 ## Which code changes
 
-- `rtdb-fold-persisted`: the section, the list of runs, the split, the page kind, the walk, the top page.
+- `rtdb-fold-persisted`: the register, the split, the page kinds, the walk, the copy for an import, and one reader for both parts (`SignedAddresses`).
 - `rtdb-database`: `adapter_changes.rs` and `read_progress.rs`. The questions about lanes, unnamed erases and single commits have to load pages, so they become asynchronous.
-- `rtdb-writer`: `firing_sources.rs`, the search for the newest work of a lane in `row_deadlines.rs`, and the publication.
+- `rtdb-typed`, `rtdb-row-deadlines` and `rtdb-cell-due`: a lane can have commits that nobody read yet, and the search for its newest work loads pages.
+- `rtdb-writer`: `firing_sources.rs`, `row_deadlines.rs`, the admission before a cut, and the import.
 
-**Two gaps close with it, because the same functions change:**
+**Two gaps stay open.** They concern a page of a feed below `signed_from`, which only a fork that is read from before its birth has, and a line after an ordered raise of the floor.
 
-- A page of a feed below `signed_from` has no limit on its number of events. This can only happen in a fork that is read from before its birth, and after an ordered raise of the floor.
-- There a feed over a whole table leaves out the markers of erased events and does not say so.
+- Such a page has no limit on its number of events.
+- A feed over a whole table leaves out the markers of erased events there and does not say so.
 
 **A block shared with the reaction checkpoints.** The reaction checkpoints of a log head are also a list that grows for good.
 Their pages hang on another root, so storage and collection cannot be shared. The list of runs with its three steps can.
