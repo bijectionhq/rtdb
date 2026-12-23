@@ -303,13 +303,16 @@ mod tests {
     }
 
     #[test]
-    fn wall_ahead_preserves_the_refusing_clock_and_reports_a_conflict() {
+    fn wall_ahead_preserves_the_refusing_clock_and_an_overdue_append_has_its_own_retryable_code() {
         let refusal = || Refusal::WallAhead { wall_us: 500_000 };
         let append = crate::segment_log::write_error(WriteError::Definite(refusal()));
         assert_eq!(append, SegmentLogError::WallAhead { wall_us: 500_000 });
-        for error in [log_error(refusal()), log_anomaly(refusal()), crate::segment_log::segment_log_error(append)] {
+        for error in [log_error(refusal()), log_anomaly(refusal())] {
             assert_eq!(error.code, REFUSED_CONFLICT);
         }
+        let overdue = crate::segment_log::segment_log_error(append);
+        assert_eq!(overdue.code, crate::errors::APPEND_OVERDUE);
+        assert_eq!(overdue.kind, REFUSED_BUSY.kind);
     }
 
     #[test]

@@ -2583,8 +2583,7 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
         SegmentLogError::StorageDenied { operation, object } => {
             return crate::log_error(Refusal::StorageDenied { operation, object });
         }
-        // No keeper took the batch, because its time bound had passed. The same write can go again under a new bound.
-        SegmentLogError::WallAhead { .. } => crate::errors::REFUSED_BUSY,
+        SegmentLogError::WallAhead { .. } => crate::errors::APPEND_OVERDUE,
         SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
         SegmentLogError::Expired => crate::errors::SEGMENT_EXPIRED,
         SegmentLogError::Refused => crate::errors::APPEND_REFUSED,

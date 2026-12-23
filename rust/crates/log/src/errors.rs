@@ -82,6 +82,9 @@ pub const REFUSED_UNAVAILABLE: Code = Code::new("rtdb.multi/log-refused-unavaila
 pub const ROOT_BEYOND_TAIL: Code = Code::new("rtdb/root-beyond-tail", Kind::Fault(FaultKind::Internal));
 /// The code of a park whose root and the log's recovered end disagree: the park retries over a fresh root.
 pub const ROOT_UNSETTLED: Code = Code::new("rtdb.multi/root-unsettled", Kind::Busy(BusyKind::Busy));
+/// An append that no keeper took, because its time bound had passed. The same write can go again under a new bound. It is not
+/// [`REFUSED_BUSY`], which a reader of a head takes for a restore that hides the head.
+pub const APPEND_OVERDUE: Code = Code::new("rtdb/append-overdue", Kind::Busy(BusyKind::Busy));
 /// An append that every keeper refused, so none can hold it: the keepers of its segment have no space for it. The writer
 /// rolls before it appends again, and a retry lands on the fresh segment.
 pub const APPEND_REFUSED: Code = Code::new("rtdb/append-refused", Kind::Busy(BusyKind::FlushPressure));

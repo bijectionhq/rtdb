@@ -1777,6 +1777,7 @@
    "rtdb/allocation-failed",
    "rtdb/allocation-overflow",
    "rtdb/already-present",
+   "rtdb/append-overdue",
    "rtdb/append-refused",
    "rtdb/array-layout",
    "rtdb/arrow-array-type",
