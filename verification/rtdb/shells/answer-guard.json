@@ -359,8 +359,16 @@
         "only a different logical answer conflicts after re-evaluation": "Ok\\(conflict\\(!answer\\.agrees\\(&defined\\.def, rows\\.iter\\(\\), time, access, label\\)\\?\\)\\)",
         "ordered replay reads only places in the current membership": "(?s)let mut memberships = answer\\.witness\\(\\)\\.footprint\\(\\)\\.memberships\\(\\)\\.peekable\\(\\);.*?for membership in memberships \\{.*?let Ok\\(places\\) = registry_replay\\.take_members\\(\\s*&registry\\.def, generation, membership, rows\\.iter\\(\\), scope\\.for_table\\(label\\.is_some\\(\\)\\), label,.*?members\\.extend\\(places\\);\\s*\\}\\s*Some\\(members\\).*?let rows = match &members \\{\\s*Some\\(places\\) => match selection\\.at\\(places\\.clone\\(\\)\\) \\{\\s*Some\\(selection\\) => sought_rows\\(view, defined, &selection\\)\\?,\\s*None => Vec::new\\(\\),",
         "an answer without sections rechecks writes only in admitted places and visibility": "(?s)let reads = \\|event: &StoredEvent\\| matches!\\(&event\\.operation, StoredOperation::Put\\(stored\\)\\s*if access\\.admits_cell\\(label\\.and_then\\(\\|column\\| stored\\.get\\(column\\)\\)\\)\\);\\s*let reached = if place_selection \\{.*?split_key\\(key\\)\\.is_some_and\\(\\|\\(place, _\\)\\| owned\\(place\\)\\).*?first_woken\\(&images, since\\).*?if let Some\\(first\\) = reached \\{.*?return stale\\(Version\\(live_verdict::cause\\(&causes, latest\\)\\)\\);",
-        "an answer without sections rechecks an admitted row that expires": "if !predicate\\.valid\\.admits\\(&row\\.valid\\) \\|\\| !access\\.admits\\(label\\) \\{ return None; \\}\\s*if place_selection \\{ return Some\\(Timestamp\\(expiry\\)\\); \\}",
+        "a witness asks each admitted row for its expiry": "if !predicate\\.valid\\.admits\\(&row\\.valid\\) \\|\\| !access\\.admits\\(label\\) \\{ return None; \\}\\s*let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(use_as\\);\\s*rtdb_typed::witness_expiry::ends_answer\\(witness\\.footprint\\(\\), &mut matcher, defined, generation, row, latest\\)",
         "ordered total replay admits carries only from current cleared members": "(?s)answer\\.agrees_total\\(defined, generation, rows\\.iter\\(\\), members\\.as_ref\\(\\), time, access, label, \\|section, admitted, valid_until\\| \\{.*?kept_erased_places\\(section, through\\)\\.filter\\(\\|place\\| admitted\\(place\\)\\).*?view\\.meta\\(\\)\\.kept_erased_total\\(section, place, through, valid_until\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/witness_expiry.rs"
+      ],
+      "require": {
+        "an answer without sections rechecks an admitted row that expires": "let expiry = row\\.expires\\?;\\s*if footprint\\.is_place_selection\\(\\) \\|\\| footprint\\.row_scope\\(\\)\\.is_some\\(\\) \\{ return Some\\(Timestamp\\(expiry\\)\\); \\}"
       }
     },
     {

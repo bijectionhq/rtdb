@@ -5149,8 +5149,11 @@ class TransactionShellTests(ShellCase):
              "if access.admits_cell(label.and_then(|column| stored.get(column))));",
              "if true);"),
             ("an answer without sections rechecks an admitted row that expires",
-             "if place_selection { return Some(Timestamp(expiry)); }",
-             "if place_selection { return None; }"),
+             "if footprint.is_place_selection() || footprint.row_scope().is_some() { return Some(Timestamp(expiry)); }",
+             "if footprint.is_place_selection() { return Some(Timestamp(expiry)); }"),
+            ("a witness asks each admitted row for its expiry",
+             "if !predicate.valid.admits(&row.valid) || !access.admits(label) { return None; }",
+             "if !predicate.valid.admits(&row.valid) { return None; }"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

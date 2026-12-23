@@ -730,13 +730,9 @@ fn witness_part_at(
         expiring_rows(view, defined, admitted_places, at, at.system_time)?.into_iter().filter_map(|(_, row)| {
             if !owned(&row.place) { return None; }
             let label = label.and_then(|column| row.visibility_label(column));
-            let expiry = row.expires?;
             if !predicate.valid.admits(&row.valid) || !access.admits(label) { return None; }
-            if place_selection { return Some(Timestamp(expiry)); }
-            let mut writes = crate::typed::derive::witness_expiry(defined, generation, row, latest, expiry);
-            writes.retain(|section, _| witness.footprint().live_at(section).is_none_or(|instant| instant.0 < expiry));
-            let matched = witness.footprint().matcher(use_as).commit(&writes, |_, _| true, |_| true);
-            (matched == rtdb_index_witness::footprint::Effect::Recheck).then_some(Timestamp(expiry))
+            let mut matcher = witness.footprint().matcher(use_as);
+            rtdb_typed::witness_expiry::ends_answer(witness.footprint(), &mut matcher, defined, generation, row, latest)
         }).min()
     } else {
         None

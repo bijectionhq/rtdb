@@ -1068,18 +1068,6 @@ pub fn witness_commits(
     Ok(commits)
 }
 
-/// One version's contributions absent at its expiry. For a witness, the
-/// signed keys and statistics matter and no source identity leaves the judge.
-pub fn witness_expiry(defined: &Defined, generation: u64, row: Row, at: u64, time: i64) -> IndexDelta {
-    let slice = (row.valid.from, row.valid.to.unwrap_or(i64::MAX));
-    let image = Image { row, version: VersionId { iid: [0; 16], system_from: time, version: 0, ordinal: 0 } };
-    index_targets(defined, generation, time).map(|target| {
-        let mut entries = Vec::new();
-        signed(&target, (at, time), &image, Sign::Minus, &[slice], true, &mut entries);
-        (target.key, entries)
-    }).collect()
-}
-
 /// The retained put as the typed projection reads it, excluding rows from an earlier table generation.
 fn retained_image(defined: &Defined, generation: u64, event: &StoredEvent) -> Result<Option<Image>> {
     match &event.operation {
