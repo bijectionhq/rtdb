@@ -1,0 +1,71 @@
+{
+  "summary": "The interval that a row write holds over once its commit time is known. A write without a valid time holds from its commit on, a bound relative to the commit is added to it, and a write whose bound is no timestamp, whose bounds are reversed or whose interval is empty is refused for that reason, in this order.",
+  "caller_sources": [
+    "rust/crates/tx/src/valid_time.rs",
+    "rust/crates/tx/src/transact/candidate.rs",
+    "rust/crates/tx/src/transact/state.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::written::instant": "rust/crates/tx/src/valid_time/written.rs",
+    "proof::written::written": "rust/crates/tx/src/valid_time/written.rs",
+    "proof::laws::a_written_row_holds_somewhere": "verification/verus/written_valid_time/laws.rs",
+    "proof::laws::a_write_without_a_valid_time_holds_from_its_commit": "verification/verus/written_valid_time/laws.rs",
+    "proof::laws::a_literal_does_not_follow_the_commit": "verification/verus/written_valid_time/laws.rs"
+  },
+  "controls": {
+    "an_empty_interval_is_written": {
+      "defect": "A row is stored that holds at no time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/valid_time/written.rs",
+          "find": "            } else if from.0 == to.0 {\n                Written::Empty\n",
+          "replace": "            } else if false {\n                Written::Empty\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/valid_time/written.rs",
+          "function": "written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_bound_stops_at_the_last_timestamp": {
+      "defect": "An offset out of range is cut instead of refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/valid_time/written.rs",
+          "find": "            None => None,\n        },",
+          "replace": "            None => Some(Timestamp(i64::MAX)),\n        },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/valid_time/written.rs",
+          "function": "instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_without_a_valid_time_holds_for_ever": {
+      "defect": "A write that names no valid time changes the past.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/valid_time/written.rs",
+          "find": "        None => (ValidTimeBound::TransactionMicros(0), ValidTimeBound::Instant(Timestamp(i64::MAX))),\n        Some(ValidTime::Literal(interval)) => (",
+          "replace": "        None => (ValidTimeBound::Instant(Timestamp(i64::MIN)), ValidTimeBound::Instant(Timestamp(i64::MAX))),\n        Some(ValidTime::Literal(interval)) => ("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/valid_time/written.rs",
+          "function": "written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

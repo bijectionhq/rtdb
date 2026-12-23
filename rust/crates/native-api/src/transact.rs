@@ -470,6 +470,7 @@ pub fn require_main_source(layer: proto::Layer) -> Result<(), Status> {
 #[cfg(test)]
 mod tests {
     use arrow_array::{ArrayRef, Int64Array, RecordBatch, TimestampMicrosecondArray, TimestampMillisecondArray, TimestampNanosecondArray, TimestampSecondArray};
+    use rtdb_tx::valid_time::{Written, written};
     use rtdb_value::time::Interval;
 
     use super::*;
@@ -633,10 +634,10 @@ mod tests {
                 ("_valid_to".into(), proto::Cell { value: Some(proto::cell::Value::TxTimeOffsetMicros(60)) }),
             ].into_iter().collect(),
         }, &memory).unwrap();
-        assert_eq!(row.valid.unwrap().resolve(Timestamp(20)).unwrap(), Interval::new(Timestamp(20), Timestamp(80)).unwrap());
+        assert_eq!(written(row.valid, Timestamp(20)), Written::Over(Timestamp(20), Timestamp(80)));
         let delete = interval(proto::Interval { from_tx_offset_micros: Some(-10), to_micros: Some(50), ..Default::default() }).unwrap();
-        assert_eq!(delete.resolve(Timestamp(20)).unwrap(), Interval::new(Timestamp(10), Timestamp(50)).unwrap());
-        assert!(delete.resolve(Timestamp(i64::MIN)).is_err());
+        assert_eq!(written(Some(delete), Timestamp(20)), Written::Over(Timestamp(10), Timestamp(50)));
+        assert_eq!(written(Some(delete), Timestamp::MIN), Written::OutOfRange);
         assert!(interval(proto::Interval { from_tx_offset_micros: Some(0), from_micros: Some(50), ..Default::default() }).is_err());
     }
 
@@ -644,13 +645,14 @@ mod tests {
     fn an_interval_that_holds_no_microsecond_is_empty_and_not_reversed() {
         let nanos = |value: i64| Arc::new(TimestampNanosecondArray::from(vec![value]).with_timezone("UTC")) as ArrayRef;
         let within = row([("_valid_from", nanos(-900)), ("_valid_to", nanos(-100))]).unwrap();
-        assert_eq!(within.valid.unwrap().resolve(Timestamp(0)).unwrap(), Interval::new(Timestamp(-1), Timestamp(-1)).unwrap());
+        assert_eq!(within.valid, Some(ValidTime::Literal(Interval::new(Timestamp(-1), Timestamp(-1)).unwrap())));
         let ends = interval(proto::Interval::default()).unwrap();
         let named = interval(proto::Interval { from_micros: Some(i64::MIN), to_micros: Some(i64::MAX), ..Default::default() }).unwrap();
         assert_eq!(ends, named);
-        assert!(interval(proto::Interval { to_tx_offset_micros: Some(i64::MAX), ..Default::default() }).unwrap().resolve(Timestamp(1)).is_err());
-        assert!(interval(proto::Interval { from_tx_offset_micros: Some(1), to_tx_offset_micros: Some(0), ..Default::default() }).unwrap()
-            .resolve(Timestamp(0)).is_err());
+        let late = interval(proto::Interval { to_tx_offset_micros: Some(i64::MAX), ..Default::default() }).unwrap();
+        assert_eq!(written(Some(late), Timestamp(1)), Written::OutOfRange);
+        let reversed = interval(proto::Interval { from_tx_offset_micros: Some(1), to_tx_offset_micros: Some(0), ..Default::default() }).unwrap();
+        assert_eq!(written(Some(reversed), Timestamp(0)), Written::Reversed(Timestamp(1), Timestamp(0)));
         let seconds = row([("_valid_to", Arc::new(TimestampSecondArray::from(vec![i64::MAX]).with_timezone("UTC")) as ArrayRef)]);
         assert_eq!(seconds.unwrap_err().code(), tonic::Code::InvalidArgument);
     }

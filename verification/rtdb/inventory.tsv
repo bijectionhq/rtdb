@@ -4000,6 +4000,13 @@ verification/verus/log_relief/laws.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogReli
 verification/verus/log_relief/laws.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	-	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
 verification/verus/log_relief/proof.rs	log_relief	verus	keep	r-w1-core	RTDB.Writer.LogRelief relief/settles/releases: the next step that releases retained log from ten facts of the load (log_relief)	design	active
+rust/crates/tx/src/valid_time/written.rs	written_valid_time	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	design	active
+verification/verus/written_valid_time/area.json	-	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	design	active
+verification/verus/written_valid_time/area.json	written_valid_time	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	design	active
+verification/verus/written_valid_time/laws.rs	-	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	design	active
+verification/verus/written_valid_time/laws.rs	written_valid_time	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	design	active
+verification/verus/written_valid_time/proof.rs	-	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	design	active
+verification/verus/written_valid_time/proof.rs	written_valid_time	verus	keep	r-w1-core	The interval of a row write at its commit time, or the first reason why it has none.	design	active
 rust/crates/format/src/series_pack/bit_lanes.rs	bit_lanes	verus	keep	r-w1-core	Values of one width side by side, lowest bit first: a group reads back as it was packed (bit_lanes)	design	active
 verification/verus/bit_lanes/area.json	-	verus	keep	r-w1-core	Values of one width side by side, lowest bit first: a group reads back as it was packed (bit_lanes)	design	active
 verification/verus/bit_lanes/area.json	bit_lanes	verus	keep	r-w1-core	Values of one width side by side, lowest bit first: a group reads back as it was packed (bit_lanes)	design	active

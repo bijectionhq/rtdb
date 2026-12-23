@@ -5,6 +5,7 @@ use super::db_writer::{DbHead, Reads, Version, visible};
 use super::keyed_row::PlacedWrite;
 use rtdb_value::id::{Addressed, Keyed, PlacedBy};
 use crate::record_effect::{Effect, KeptCount};
+use crate::valid_time::{Written, written};
 use super::decide::author::{Author, ClearedArm};
 use super::state::{Rows, View, current_generation};
 use super::*;
@@ -1117,11 +1118,12 @@ fn visible_segments(history: &[Version], within: Interval) -> impl Iterator<Item
 
 /// The valid time of a row write that commits at `time`: from then on where it names none, and never empty.
 pub(super) fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Result<Interval> {
-    let valid = valid.map_or_else(|| Interval::new(time, Timestamp::MAX), |valid| valid.resolve(time))?;
-    if valid.is_empty() {
-        return Err(Anomaly::from_code(crate::errors::EMPTY_VALID_TIME, "A row write needs a nonempty valid interval"));
+    match written(valid, time) {
+        // The interval refuses reversed bounds.
+        Written::Over(from, to) | Written::Reversed(from, to) => Interval::new(from, to),
+        Written::OutOfRange => Err(Anomaly::from_code(crate::errors::INVALID_VALID_TIME, "The transaction-relative valid time is out of range")),
+        Written::Empty => Err(Anomaly::from_code(crate::errors::EMPTY_VALID_TIME, "A row write needs a nonempty valid interval")),
     }
-    Ok(valid)
 }
 
 /// Sound lower bound on `valid`'s resolved start instant for any decision time at or after `cut`.
