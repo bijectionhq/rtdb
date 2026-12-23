@@ -1,6 +1,6 @@
 use vstd::prelude::*;
 
-use crate::read_step::{audit_admits, judge, may_leave, read_path, read_seat, PageCut, ReadAsks, ReadCut, ReadPath, ReadSeat};
+use crate::read_step::{audit_admits, judge, may_leave, read_path, read_seat, relayed_cut, PageCut, ReadAsks, ReadCut, ReadPath, ReadSeat};
 
 verus! {
 
@@ -76,6 +76,24 @@ pub fn a_relayed_read_asks_for_no_follower(seat: ReadSeat, index: Option<u64>) {
 pub fn no_certificate_is_made_up(seat: ReadSeat, relayed: bool) {
     let out = read_path(seat, None::<u64>, relayed);
     assert(!(out is Certified));
+}
+
+/// A read of the head that ran at a peer shows every commit that the writer certified for it, and no page of a peer shows a
+/// speculative head to a reader that did not ask for one.
+pub fn a_peer_never_shows_less_than_the_certificate(cut: ReadCut, position: u64, page: PageCut)
+    requires cut is Head,
+{
+    let asked = relayed_cut(cut, Some(position));
+    let out = may_leave(asked, page);
+    assert(out ==> page.position >= position && page.speculative is None);
+}
+
+/// A certificate never lets a page leave that the read itself refuses.
+pub fn a_certificate_only_narrows(cut: ReadCut, certified: Option<u64>, page: PageCut) {
+    let asked = relayed_cut(cut, certified);
+    let relayed = may_leave(asked, page);
+    let own = may_leave(cut, page);
+    assert(relayed ==> own);
 }
 
 }

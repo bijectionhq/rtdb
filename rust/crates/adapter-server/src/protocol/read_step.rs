@@ -140,6 +140,21 @@ pub(crate) fn may_leave(cut: ReadCut, page: PageCut) -> bool {
     }
 }
 
+/// The cut that a page from a peer has to show. `certified` is the position that the writer certified for the read before it
+/// was sent, so a read of the head shows no less.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match (cut, certified) {
+        (ReadCut::Head, Some(position)) => ReadCut::AtLeast(position),
+        _ => cut,
+    },
+))]
+pub(crate) fn relayed_cut(cut: ReadCut, certified: Option<u64>) -> ReadCut {
+    match (cut, certified) {
+        (ReadCut::Head, Some(position)) => ReadCut::AtLeast(position),
+        _ => cut,
+    }
+}
+
 /// Where a read is sent.
 pub(crate) enum ReadPath<I> {
     /// To the writer of the database.

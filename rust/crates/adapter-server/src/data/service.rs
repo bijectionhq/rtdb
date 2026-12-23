@@ -88,7 +88,7 @@ use tower::Service;
 
 use super::adapter::{AdapterIngress, Call, FeedPort, Serves, FollowerFanout, PublicationTarget, ReadCall, ReadIndexRouting, ReaderTarget, Reading, WriteCall, WriterTarget, publication_target, right_of};
 use crate::protocol::decode::data::{DecodedChangesOpen, DecodedSealedChanges, DecodedEraseStatus, DecodedHandoff, DecodedPinFeed, DecodedPlanJoinOrder, DecodedRaiseFloor, DecodedRead, DecodedReadIndex, DecodedReleaseFeedPin, ReadCodec, ReadFrame, CheckedRequestCodec, KeyedRequestCodec, require_read_request_budget};
-use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat};
+use crate::protocol::read_step::{PageCut, ReadCut, ReadPath, ReadSeat, may_leave, read_path, read_seat, relayed_cut};
 use rtdb_adapter_api::typed::ReadAt;
 use rtdb_adapter_api::typed::planning::{PlanSelector, plan_join_order_answer_to_wire};
 
@@ -720,6 +720,16 @@ fn read_index_refusal(reason: Reason) -> Status {
     status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "The writer refused the read index")
 }
 
+/// Refuses a page from a peer that lies at another cut than its read asks, below the `certified` basis that went with the read,
+/// or in another database than that basis.
+fn check_relayed_page(asked: ReadCut, certified: Option<&Cut>, cut: Option<&proto::Cut>, page: PageCut) -> Result<(), Status> {
+    let same = certified.is_none_or(|basis| cut.is_some_and(|cut| cut.database_id[..] == basis.database_id()[..]));
+    if !same || !may_leave(relayed_cut(asked, certified.map(|basis| basis.position())), page) {
+        return Err(internal_status("The peer answered at another cut than the read asks", RefusalEffect::NotApplied));
+    }
+    Ok(())
+}
+
 #[derive(Debug, PartialEq)]
 struct CertifiedCut {
     basis: Cut,
@@ -1314,7 +1324,7 @@ impl DataService {
         let (reading, held) = match self.place_read(&admitted, &request_metadata, route).await? {
             ReadPlaced::Here(reading, held) => (reading, held),
             ReadPlaced::Peer(peer, index) =>
-                return self.relay_read(admitted, &egress, peer, request_metadata, body, index, report.clone(), deadline).await,
+                return self.relay_read(admitted, &egress, peer, request_metadata, body, request.at.into(), index, report.clone(), deadline).await,
         };
         let database = reading.database().clone();
         let bound = reading.database_id();
@@ -1491,7 +1501,7 @@ impl DataService {
         let (call, _held) = match self.place_read(&admitted, &request_metadata, route).await? {
             ReadPlaced::Here(call, held) => (call, held),
             ReadPlaced::Peer(peer, index) =>
-                return self.relay_plan_join_order(admitted, &egress, peer, request_metadata, body, index, report, deadline).await,
+                return self.relay_plan_join_order(admitted, &egress, peer, request_metadata, body, decoded.at.into(), index, report, deadline).await,
         };
 
         let bound = call.database_id();
@@ -1572,6 +1582,7 @@ impl DataService {
         peer: CellChannel,
         metadata: MetadataMap,
         body: proto::PlanJoinOrderRequest,
+        asked: ReadCut,
         index: Option<CertifiedCut>,
         report: &ReadReport,
         deadline: Option<Tick>,
@@ -1580,6 +1591,7 @@ impl DataService {
             .read_relay(self.ingress().ok_or_else(relay_read_deadline)?.pool())
             .map_err(pre)?;
         let mut client = relay_to_peer(peer).await?;
+        let certified = index.as_ref().map(|index| index.basis);
         let mut request = relayed_with_deadline(&metadata, body, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
         if let Some(CertifiedCut { basis, .. }) = index {
             request.metadata_mut().insert_bin(
@@ -1599,6 +1611,8 @@ impl DataService {
         match &reply.get_ref().outcome {
             Some(proto::plan_join_order_reply::Outcome::Plan(answer)) => {
                 observe_wire_edep(report, answer.admitted_edep())?;
+                let position = answer.cut.as_ref().ok_or_else(|| internal_status("The peer planned without a cut", RefusalEffect::NotApplied))?.position;
+                check_relayed_page(asked, certified.as_ref(), answer.cut.as_ref(), PageCut { position, speculative: None, proven: false })?;
             }
             Some(proto::plan_join_order_reply::Outcome::Refusal(refusal)) => {
                 observe_wire_edep(report, refusal.admitted_edep())?;
@@ -1798,10 +1812,11 @@ impl DataService {
     #[allow(clippy::too_many_arguments)]
     async fn relay_read(
         &self, admitted: Admitted, egress: &StreamEgress, peer: CellChannel, metadata: MetadataMap,
-        body: proto::ReadRequest, index: Option<CertifiedCut>, report: ReadReport, deadline: Option<Tick>,
+        body: proto::ReadRequest, asked: ReadCut, index: Option<CertifiedCut>, report: ReadReport, deadline: Option<Tick>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let session = peer.read_relay(self.ingress().ok_or_else(relay_read_deadline)?.pool()).map_err(pre)?;
         let mut client = relay_to_peer(peer).await?;
+        let certified = index.as_ref().map(|index| index.basis);
         let mut request = relayed_with_deadline(&metadata, body, self.0.monotonic.as_ref(), deadline, RefusalEffect::NotApplied)?;
         if let Some(CertifiedCut { basis, signed_cut }) = index {
             request.metadata_mut().insert_bin(READ_INDEX_HEADER, tonic::metadata::MetadataValue::from_bytes(&basis.to_bytes()));
@@ -1831,6 +1846,7 @@ impl DataService {
                 match &reply.outcome {
                     Some(proto::read_reply::Outcome::Page(page)) => {
                         crate::protocol::status::observe_read_edep(&report, page)?;
+                        check_relayed_page(asked, certified.as_ref(), page.cut.as_ref(), verbs::data::page_cut(page)?)?;
                     }
                     Some(proto::read_reply::Outcome::Refusal(refusal)) => {
                         observe_wire_edep(&report, refusal.admitted_edep())?;
@@ -2340,6 +2356,22 @@ impl DataService {
 mod tests {
     use super::*;
     use rtdb_budget::memory::MemoryBudget;
+
+    #[test]
+    fn a_relay_refuses_a_page_below_its_certificate_or_of_another_database() {
+        let page = |position| PageCut { position, speculative: None, proven: false };
+        let cut = |database: u8, position| proto::Cut { database_id: to_wire(DatabaseId([database; 16])), position, time_micros: None };
+        let certified = Cut::new([4; 16], 7);
+        for (asked, database, position, passes) in [
+            (ReadCut::Head, 4, 7, true), (ReadCut::Head, 4, 8, true), (ReadCut::Head, 4, 6, false), (ReadCut::Head, 5, 7, false),
+            (ReadCut::Exact(5), 4, 5, true), (ReadCut::Exact(5), 4, 7, false),
+        ] {
+            let checked = check_relayed_page(asked, Some(&certified), Some(&cut(database, position)), page(position));
+            assert_eq!(checked.is_ok(), passes, "{asked:?} {database} {position}");
+        }
+        assert!(check_relayed_page(ReadCut::Head, None, Some(&cut(4, 1)), page(1)).is_ok());
+        assert!(check_relayed_page(ReadCut::Head, None, Some(&cut(4, 1)), PageCut { speculative: Some(1), ..page(1) }).is_err());
+    }
 
     #[tokio::test]
     async fn floor_advances_cannot_enter_the_feed_as_control_frames() {

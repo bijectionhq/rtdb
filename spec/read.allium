@@ -1830,6 +1830,7 @@ entity RelayedRead {
     -- Authenticated pool relays admit data reads under the original caller's credentials.
     -- Before forwarding a bounded page, each relay spends a release from the server certificate on the connection that answered for the requested pool.
     -- The serving process carries its keeper witness on the wire: the floor and ceiling of a keeper round it joined after its release check, and a deadline capped from that floor.
+    -- The relay refuses a page or a join-order plan that lies at another cut than the read asks, below the cut that the writer certified for the read, or in another database than that cut.
     -- The relay judges that witness carried forward from its own clock sample taken before it sent the request (Logkeeper WitnessedTime.Relay), and forwards it unchanged.
     -- Even with zero transit delay, uncertainty spanning the entire remaining window prevents a NotYet verdict.
     -- The opening ceiling remains separate from this delivery deadline.

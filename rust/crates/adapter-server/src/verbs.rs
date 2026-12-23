@@ -12,7 +12,7 @@ use rtdb_typed::read::ReadReport;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use crate::protocol::database::{admit, rebound, to_wire};
-use crate::protocol::read_step::{PageCut, ReadCut, may_leave};
+use crate::protocol::read_step::{ReadCut, may_leave};
 use crate::protocol::release::UnaryAnswer;
 use rtdb_auth::AnswerRelease;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
@@ -217,9 +217,7 @@ where
             let evidence = page.evidence.as_ref();
             let speculative = page.speculative.as_ref().map(typed_wire::SpeculativeReadHeader::try_from).transpose()
                 .map_err(|_| internal_status("invalid speculative read header", RefusalEffect::NotApplied))?;
-            if !may_leave(asked, PageCut {
-                position: cut.position, speculative: speculative.map(|header| header.position), proven: evidence.is_some(),
-            }) {
+            if !may_leave(asked, data::page_cut(&page)?) {
                 Err(internal_status("adapter read answered at another cut than its request asks", RefusalEffect::NotApplied))?;
             }
             fields::read_provenance(cut, evidence, require_cut_evidence)?;

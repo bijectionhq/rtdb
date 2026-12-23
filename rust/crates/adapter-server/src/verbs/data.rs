@@ -10,6 +10,7 @@ use crate::protocol::{
     status::{internal_status, limit_exceeded_status},
 };
 use crate::protocol::fields::*;
+use crate::protocol::read_step::PageCut;
 
 /// An applied submit's reply: its cut, frame digest and time, and the proof of its own frame. The frame opens under the
 /// reply's Exact seal at its log position, its header carries the cut's version and time, and the reply opens the
@@ -108,6 +109,14 @@ pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize, report_work:
         return Err(internal("invalid adapter read page"));
     }
     Ok(())
+}
+
+/// What a page says of its cut.
+pub(crate) fn page_cut(page: &proto::ReadPage) -> Result<PageCut, Status> {
+    let cut = page.cut.as_ref().ok_or_else(|| internal("adapter read is missing its cut"))?;
+    let speculative = page.speculative.as_ref().map(rtdb_adapter_api::typed::SpeculativeReadHeader::try_from).transpose()
+        .map_err(|_| internal("invalid speculative read header"))?;
+    Ok(PageCut { position: cut.position, speculative: speculative.map(|header| header.position), proven: page.evidence.is_some() })
 }
 
 pub(crate) fn read_refusal(

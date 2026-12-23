@@ -1,5 +1,5 @@
 {
-  "summary": "What a read asks of its cut and which of its pages may leave. A reader that did not ask for the speculative head never gets a page of it, a speculative page names its head and carries no evidence, and no page lies below the cut that its read asks for. A speculative read asks for no evidence, audit, signed cut, staged edit, resumed section, complete answer or structural epoch, and only the writer answers it. No certificate moves a speculative read away from the writer, and a read that a peer relayed asks for no follower. That a page of the speculative head says so is read from the one match arm of `Call::read` that reads it, and that every reply passes `may_leave` is read from `verbs::read`.",
+  "summary": "What a read asks of its cut and which of its pages may leave. A reader that did not ask for the speculative head never gets a page of it, a speculative page names its head and carries no evidence, and no page lies below the cut that its read asks for. A speculative read asks for no evidence, audit, signed cut, staged edit, resumed section, complete answer or structural epoch, and only the writer answers it. No certificate moves a speculative read away from the writer, and a read that a peer relayed asks for no follower. That a page of the speculative head says so is read from the one match arm of `Call::read` that reads it, and that every reply passes `may_leave` is read from `verbs::read`. A page of a head read from a peer shows no less than the position that the writer certified; that each relay asks this is read from `check_relayed_page`.",
   "caller_sources": [
     "rust/crates/adapter-server/src/verbs.rs",
     "rust/crates/adapter-server/src/protocol/decode/data.rs",
@@ -24,7 +24,10 @@
     "proof::read_step::read_path": "rust/crates/adapter-server/src/protocol/read_step.rs",
     "proof::laws::a_certificate_never_moves_a_speculative_read": "verification/verus/read_basis/laws.rs",
     "proof::laws::a_relayed_read_asks_for_no_follower": "verification/verus/read_basis/laws.rs",
-    "proof::laws::no_certificate_is_made_up": "verification/verus/read_basis/laws.rs"
+    "proof::laws::no_certificate_is_made_up": "verification/verus/read_basis/laws.rs",
+    "proof::read_step::relayed_cut": "rust/crates/adapter-server/src/protocol/read_step.rs",
+    "proof::laws::a_peer_never_shows_less_than_the_certificate": "verification/verus/read_basis/laws.rs",
+    "proof::laws::a_certificate_only_narrows": "verification/verus/read_basis/laws.rs"
   },
   "controls": {
     "a_head_read_gets_speculation": {
@@ -142,6 +145,23 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
           "function": "read_path",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_peer_page_may_be_old": {
+      "defect": "A read of the head takes an older page from a peer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "find": "        (ReadCut::Head, Some(position)) => ReadCut::AtLeast(position),\n        _ => cut,\n    }\n}",
+          "replace": "        (ReadCut::Head, Some(_)) => ReadCut::Head,\n        _ => cut,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/read_step.rs",
+          "function": "relayed_cut",
           "category": "postcondition not satisfied"
         }
       ]
