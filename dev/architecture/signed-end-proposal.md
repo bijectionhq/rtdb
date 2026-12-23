@@ -266,8 +266,12 @@ It gives the lease deadline as its date, and not the time at which the record wa
 | exports, dumps, and copies at an external service | no, nobody in RTDB |
 
 The second listing destroys the keys of late uploads and payloads (`CollectionRecords::destroy_late_writes`). No record says that it ran, so whoever signs runs it first.
+The statement names the four last rows as not covered, so that nobody reads silence as a promise.
 
-What closes each part, in four groups:
+It can be asked at any time, also years later, because the settled record is permanent.
+It costs one new message, one signature domain and one read of the collection records by the answering node.
+
+### What closes each part
 
 | How it is closed | What |
 |---|---|
@@ -297,10 +301,6 @@ So an upload whose claim the listing finds opens nowhere, however late it lands.
 2. A fence against the late claim. The collector writes it for the database before it lists. The writer reads it after its claim and before it creates the keyring, and stops if it stands. Then one of the two always sees the other, and no clock is needed. Staged payloads need the same read after their custody record. It costs one read for each keyring that a writer creates.
 
 Without the second, a signed statement can be wrong about one upload of a writer that slept. An erase is less exposed, because each later erase that counts this member lists again.
-The statement names the four last rows as not covered, so that nobody reads silence as a promise.
-
-It can be asked at any time, also years later, because the settled record is permanent.
-It costs one new message, one signature domain and one read of the collection records by the answering node.
 
 ### Form b: the receipt of the erase names the member
 
