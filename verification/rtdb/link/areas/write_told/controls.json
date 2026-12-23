@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_write_that_may_be_held_is_told_as_not_applied",
+    "file": "rust/crates/value/src/ending.rs",
+    "find": "    write is Reads || write is NotSent\n}",
+    "replace": "    !(write is Committed)\n}",
+    "theorem": "link_told_not_applied"
+  },
+  {
+    "name": "a_lost_mark_closes_the_write",
+    "file": "rust/crates/adapter-server/src/protocol/status/effect.rs",
+    "find": "    prior_use_unknown || open\n}",
+    "replace": "    open\n}",
+    "theorem": "link_left_open"
+  }
+]

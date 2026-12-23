@@ -1034,6 +1034,7 @@ rule GroupCommitQueuedWrites {
     -- Progress is stated given a witnessed time advance: a retry of an unknown append resolves, resumed or fenced, at the first keeper time round past its undecided deadline (RTDB.Log.Settle.progress_given_witnessed_advance, Premise ledger X-20), so no host timer decides when the writer settles; X-17 remains only for an armed retry running at all.
     -- A typed submit whose speculative decision the writer discards with a definitively absent append is refused Withdrawn with effect NOT_APPLIED and no recorded cut or receipt.
     -- The writer clears publication of the discarded suffix before returning Withdrawn.
+    -- An append is definitively absent when it was never sent, when every member refused it, or when its segment ended below it. A send that was reported so is in no later log, across recoveries and later writers (RTDB.System.NotTaken.not_taken_stays_out).
     -- If the append may have landed, the reply remains MAY_HAVE_APPLIED and the caller resolves it by retry key before re-executing.
     -- A typed submit's Exact seal is the original seal of the batch holding its frame (seal.previous_last < position <= seal.last), so a frame need not end its batch.
     -- An acknowledged submit opens its frame from the writer's bounded memory of acknowledged records, under a seal the writer signs once its commit covers the batch.

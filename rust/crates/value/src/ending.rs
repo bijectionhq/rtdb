@@ -29,6 +29,7 @@ pub enum Stop {
 /// How far the write of a call has come.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+// lean-link: write_told
 pub enum WriteState {
     /// The call writes nothing.
     Reads,
@@ -66,12 +67,23 @@ pub struct Limit {
     pub after_ns: u64,
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The states that are told as `NotApplied`. What the word is worth in the log is `RTDB.System.NotTaken`.
+// lean-link: write_told = RTDB.Core.WriteTold.toldNotApplied
+pub open spec fn told_not_applied(write: WriteState) -> bool {
+    write is Reads || write is NotSent
+}
+
+} // verus!
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl WriteState {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out is NotApplied <==> (self is Reads || self is NotSent),
-            out is MayHaveApplied <==> (self is MaybeHeld || self is Committed),
+            out is NotApplied <==> told_not_applied(self),
+            out is MayHaveApplied <==> !told_not_applied(self),
     ))]
     pub fn effect(self) -> OutcomeEffect {
         match self {

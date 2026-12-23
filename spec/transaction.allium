@@ -299,7 +299,8 @@
 -- The claim covers this exchange alone: a caller that knows it is the key's first send concludes the write did not happen.
 -- For every other caller only an exact retry by the authenticated principal settles it, and an unauthorized caller learns the same refusal for an applied key and a vacant one.
 -- A NOT_APPLIED refusal without a recorded cut speaks up to its decision only, because an earlier attempt still in flight may be ordered later.
--- Only a refusal recorded under the key closes it for a caller that has an unanswered attempt.
+-- When every attempt was answered NOT_APPLIED, no later log holds the write, and the caller can repeat it under a new key (RTDB.System.NotTaken.key_stays_undecided, one_payment).
+-- Only a refusal recorded under the key closes it for a caller that has an unanswered attempt (RTDB.System.NotTaken.refused_stays_refused).
 -- A process that repeats a durable key cannot know whether an earlier process has one, so it reads an unrecorded refusal the same way.
 -- It closes the key with a closing request: another body under the same key and principal whose window ends before any recorded time.
 -- No record holds an unrecorded refusal, a validation or a fence raise that changed nothing, so the caller trusts RTDB for them (UnrecordedAnswer names each statement).

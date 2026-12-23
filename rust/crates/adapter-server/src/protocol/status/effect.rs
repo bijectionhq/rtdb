@@ -48,12 +48,23 @@ pub(crate) fn write_behind(
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Whether a refusal has to leave its write open. `RTDB.System.NotTaken.answer_settles` says what a refusal settles that does not.
+// lean-link: write_told = RTDB.Core.WriteTold.leftOpen
+pub(crate) open spec fn left_open(prior_use_unknown: bool, open: bool) -> bool {
+    prior_use_unknown || open
+}
+
+} // verus!
+
 /// The write behind an error. `prior_use_unknown`: the error says that an earlier use of the key cannot be excluded;
 /// `open`: the verb and the reason leave open whether the write applied. Either is enough.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is MaybeHeld == (prior_use_unknown || open),
-        out is NotSent == !(prior_use_unknown || open),
+        out is MaybeHeld == left_open(prior_use_unknown, open),
+        out is NotSent == !left_open(prior_use_unknown, open),
 ))]
 pub(crate) fn behind_error(prior_use_unknown: bool, open: bool) -> WriteState {
     if prior_use_unknown || open { WriteState::MaybeHeld } else { WriteState::NotSent }

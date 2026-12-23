@@ -194,8 +194,8 @@
         },
         {
           "file": "rust/crates/value/src/ending.rs",
-          "find": "            out is NotApplied <==> (self is Reads || self is NotSent),\n            out is MayHaveApplied <==> (self is MaybeHeld || self is Committed),",
-          "replace": "            out is NotApplied <==> !(self is Committed),\n            out is MayHaveApplied <==> self is Committed,"
+          "find": "    write is Reads || write is NotSent\n}",
+          "replace": "    !(write is Committed)\n}"
         },
         {
           "file": "rust/crates/value/src/ending.rs",
@@ -221,8 +221,8 @@
         },
         {
           "file": "rust/crates/value/src/ending.rs",
-          "find": "            out is NotApplied <==> (self is Reads || self is NotSent),\n            out is MayHaveApplied <==> (self is MaybeHeld || self is Committed),",
-          "replace": "            out is NotApplied <==> self is NotSent,\n            out is MayHaveApplied <==> !(self is NotSent),"
+          "find": "    write is Reads || write is NotSent\n}",
+          "replace": "    write is NotSent\n}"
         },
         {
           "file": "rust/crates/value/src/ending.rs",

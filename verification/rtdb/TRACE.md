@@ -1761,8 +1761,29 @@ Status of every theorem here: proof written, not yet checked. Lean has not run o
 
 **Not shown by this model:** "a write that was reported as not taken never appears later".
 The model takes any report about a group, a wrong one too, and a request whose group was given up stays open for the log.
-That a report is true is a contract of the writer's code (Verus `burst_step`) and of the settlement of the log.
-No theorem joins the two over every later instant. It is an open promise.
+`NotTaken` shows it over the log of the keepers, from the premise that the report was true: see [A write that was reported as not taken](#a-write-that-was-reported-as-not-taken).
+
+### A write that was reported as not taken
+
+A client that is told "not taken" repeats its work under a new retry key.
+If the first write landed later, a payment would be made twice.
+Status of every theorem here: proof written, not yet checked.
+
+| What the client may rely on | Theorem | What it needs |
+| --- | --- | --- |
+| Every send of my write was answered `NOT_APPLIED`. Then no later log holds it, whatever crashes, recoveries and other writers follow | `NotTaken.not_taken_stays_out`, `key_stays_undecided` | An answer for each send. A send that is still on its way is not covered |
+| My write or my closing request was refused with a recorded cut. Then nothing under this key ever applies | `NotTaken.refused_stays_refused` | The recorded position is not given up by a declared loss |
+| After either of these I repeat the work under a new key, and it applies at most once | `NotTaken.one_payment` | The two rows above |
+
+| Where a write is told as not taken | What makes it true | Held by |
+| --- | --- | --- |
+| Refused before it is handed to the writer or to the log | Nothing was sent | **read** |
+| Each member of the log refused it | No member holds it: Logkeeper's `append_outcome` | **contract**: Verus `burst_step` (`write_state`), `writer_recovery` (`AttemptFailureKind::write_state`)<br>**missing**: a theorem of Logkeeper that such a packet stays out of the log of its segment, also after a member restarts and when its positions are used again |
+| The segment ended below it | No later log takes it from there: Logkeeper's `settle_append` | `NotTaken.excluded_is_settled` |
+| The answer to the client | No mark of an open send, and a definite reason | Link `write_told`: `behind_error`, `WriteState::effect` |
+| An earlier send is open | The exit marks its error `prior_use_unknown` | **missing** for the exits as a whole. `RaiseFloor`, `ReleaseFeedPin`, `PinFeed`, `Handoff`, `RotateGrantRoot` and `DecideLossHolds` lost the mark until their repair, so their `NOT_APPLIED` was not covered. They carry no key: a true one speaks of that call alone |
+
+`NotTaken.a_landed_send_was_open` is the other side: if a send lands, no earlier `NOT_APPLIED` about it was true.
 
 ## Simulation oracles
 
@@ -3821,8 +3842,8 @@ This list says in a user's words what RTDB promises, at 23 Dec, from source insp
 It takes its laws from the table of the system guarantees and from Bijection's promises Q1 to Q34 above, and it states no new law.
 Nothing in it was proved, built or run at this revision.
 
-- 39 promises. 18 have a theorem for the whole promise, 17 for a part of it, and 4 have none.
-- 1 is linked to the shipped code, 33 are linked in part, and 5 are not linked.
+- 40 promises. 18 have a theorem for the whole promise, 18 for a part of it, and 4 have none.
+- 1 is linked to the shipped code, 34 are linked in part, and 5 are not linked.
 - "In part" names the Verus areas whose contracts stand on production functions. What joins these functions is in the column of the premises.
 - P1 to P10 are the premises to close first. T1 to T4 are read as well, but each has a test of its own. Both are below.
 - A test in the last column would show the breach that it plays, not every breach. "None" means that no law exists.
@@ -3844,6 +3865,7 @@ Within a group the first row hurts most.
 | | **Wrong answers** | | | | |
 | U10 | A request sent twice under one key is applied once, and both get the first answer. | `KeptOutcome.a_decided_key_keeps_its_outcome` (Q3) | in part: `decided_once`, `receipt_step` | P1, P3, P4, T3; a root keeps the receipts of the head that it was written for | `concurrent_transactions_with_one_idempotency_key_commit_once_and_both_report_it`; no simulation oracle asserts it directly |
 | U11 | If a reply is lost, asking again gives the true outcome, and a doubt is told as a doubt. | `LostReply.lost_reply` (Q4) | in part: `fresh_cut`, `reply_inputs` | P1, P3, P4, T3 | `a_write_fenced_after_send_by_a_successor_after_silence_is_unknown_and_its_keyed_retry_applies_once`; `HostHistory.versionsHaveAuthors` |
+| U40 | If RTDB says that my write was not taken, it never appears later, and I can repeat it under a new key. | `NotTaken.not_taken_stays_out`, `NotTaken.refused_stays_refused`, `NotTaken.one_payment`, a part | in part: `burst_step`, `writer_recovery`, `refusal_effect`, link `write_told` | P1, P3; each exit marks an open send; Logkeeper keeps a packet that every member refused out of its log ([A write that was reported as not taken](#a-write-that-was-reported-as-not-taken)) | None that plays every exit |
 | U12 | A read shows one moment: every write up to it, and none after. | `CommittedRead.a_read_of_acknowledged_records`, `CommittedRead.nothing_else_is_shown` (Q9) | in part: `live_install`, `primary_walk`, `visible_slices`, `compaction_step` | P1, P2, P5, T1 | `HostHistory.exactCuts`, `HostHistory.currentIsOpen` |
 | U13 | A read of the present shows every write that was acknowledged before it began. | `ReadNode.a_head_read_sees_every_earlier_acknowledgement` (Q10) | in part: `replica_publication`, `fresh_cut` | P1, P3, P4, T1; a replica folds the next records of the log and nothing else | `Linearized.readsAboveFloor` in `sim.rs`; `fresh_reads_never_go_backwards_across_a_failover` |
 | U14 | Two transactions that conflict do not both commit. | `Port.guard_checks_actual_committed_slots`, `GuardAnswers.an_admitted_unchanged_guard_keeps_its_answer`, a part (Q8) | in part: `adapter_submit_judge`, `change_images`, `change_posting`, `change_reach` | P1, P6 | `HostHistory.incrementsFollow`; `typed_guard_competitor_version_accuracy_under_concurrent_writers_and_restarts` |
