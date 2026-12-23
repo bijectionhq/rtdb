@@ -1,4 +1,4 @@
-use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Record, Refusal, SegmentReads, Versioned, WriteResult, plain_root};
+use logkeeper_contract::{Digest32, EndCause, Head, Lsn, ReadResult, Record, Refusal, SealSends, SegmentReads, Versioned, WriteResult, plain_root};
 use rtdb_history::writer_evidence::VerifiedSeal;
 
 use crate::{DatabaseLog, head_annex::HeadAnnex};
@@ -170,13 +170,31 @@ impl DatabaseLog {
         self.update_annex(&observed, annex).await
     }
 
+    /// Takes back the reservation of an append that no keeper holds. Another write of the head is retried over the head it
+    /// left, and an unknown send is settled by a read: a head that reserves nothing owes no cancellation. A reservation left
+    /// behind would keep its writer from recovering on this segment, because the log never says what its position holds.
     pub async fn cancel_unwritten_row_deadline_append(&self, observed: Versioned<Head>, append: RowDeadlineAppend) -> WriteResult<Versioned<Head>> {
-        let mut annex = self.read_annex(&observed).await?;
-        if annex.row_deadline_append != Some(append) || !matches!(observed.value, Head::Hot { .. }) {
-            return Err(Refusal::InvalidBasis.into());
+        let mut sends = SealSends::default();
+        let cancelled = self.cancel_unwritten_over(&mut sends, observed, append).await;
+        cancelled.map_err(|error| sends.conclude(error))
+    }
+
+    async fn cancel_unwritten_over(
+        &self, sends: &mut SealSends, observed: Versioned<Head>, append: RowDeadlineAppend,
+    ) -> WriteResult<Versioned<Head>> {
+        let mut head = observed;
+        for _ in 0..crate::database_scope::MAX_ANNEX_RETRY {
+            if !matches!(head.value, Head::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
+            let mut annex = self.read_annex(&head).await?;
+            match annex.row_deadline_append {
+                None => return Ok(head),
+                Some(reserved) if reserved != append => return Err(Refusal::InvalidBasis.into()),
+                Some(_) => annex.row_deadline_append = None,
+            }
+            if let Some(cancelled) = self.resend_annex(sends, &head, annex).await? { return Ok(cancelled); }
+            head = self.observe_head().await?.head;
         }
-        annex.row_deadline_append = None;
-        self.update_annex(&observed, annex).await
+        Err(Refusal::Busy.into())
     }
 
     /// Selects the index roots from the exact append. A sealed head can resolve its frozen index without a new CAS.

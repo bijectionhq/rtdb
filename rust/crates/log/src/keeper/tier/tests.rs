@@ -1190,6 +1190,50 @@ async fn an_annex_raise_refused_after_an_unknown_send_stays_unknown() {
     }
 }
 
+#[tokio::test(start_paused = true)]
+async fn an_unwritten_deadline_append_is_cancelled_over_another_annex_write_and_a_lost_reply() {
+    use crate::{PoolLog, deadline::{RowDeadlineAppend, RowDeadlineRoots}};
+    use logkeeper_contract::Lsn;
+    use rtdb_value::coord::Version;
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = MemoryKeepers::new(3, 3, 1000).in_cell(cell.clone()).unwrap();
+    let store = Arc::new(LostAnnexReply::default());
+    let tier = LogTier::new(
+        super::KeeperBoundary::standard(
+            keepers.port([1; 32], NodeId(1), cell.clone(), pool.clone()), Placement::Static(keepers.members()),
+        ),
+        store.clone(), cell.clone(), pool.clone(), 1000, LogConfig::new(Q), keepers.identities(),
+        Arc::new(MemorySegmentKeys::new()), Arc::new(NoRoots),
+        crate::keeper::node_ports(&rtdb_effects::system::effects()),
+    ).unwrap();
+    let log = PoolLog::new(
+        tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool },
+    ).with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(93));
+    let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
+    let _hot = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap();
+    let append = RowDeadlineAppend::new(Lsn(1), [3; 32], RowDeadlineRoots { slots: Some([4; 32]), fired: None }).unwrap();
+    let other = RowDeadlineAppend::new(Lsn(1), [5; 32], RowDeadlineRoots::default()).unwrap();
+
+    let reserved = log.reserve_row_deadline_append(log.head().await.unwrap(), append).await.unwrap();
+    assert!(matches!(log.cancel_unwritten_row_deadline_append(reserved.clone(), other).await,
+        Err(WriteError::Definite(Refusal::InvalidBasis))), "another append's reservation stays");
+    log.raise_version_ceiling(Version(64)).await.unwrap();
+    let cancelled = log.cancel_unwritten_row_deadline_append(reserved, append).await.unwrap();
+    assert_eq!(log.head().await.unwrap(), cancelled);
+    assert_eq!(log.read_annex(&cancelled).await.unwrap().row_deadline_append, None);
+    assert_eq!(crate::version_ceiling::version_ceiling(&cancelled), Ok(Some(Version(64))), "the other write stays");
+
+    let reserved = log.reserve_row_deadline_append(cancelled, append).await.unwrap();
+    *store.armed.lock().unwrap() = Some(logkeeper::locator::head_key(&log.db));
+    assert!(matches!(log.cancel_unwritten_row_deadline_append(reserved.clone(), append).await, Err(WriteError::Unknown(_))));
+    store.set_dark(false);
+    let landed = log.head().await.unwrap();
+    let again = log.cancel_unwritten_row_deadline_append(reserved, append).await.unwrap();
+    assert_eq!(again, landed, "the retry finds nothing reserved and writes nothing");
+}
+
 #[test]
 fn the_version_ceiling_rises_monotonically_by_cas_and_is_final_on_an_ended_head() {
     deterministic(async {
