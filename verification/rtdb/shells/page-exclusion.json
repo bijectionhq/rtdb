@@ -30,7 +30,8 @@
         "rust/crates/query-scan/src/page_metadata.rs"
       ],
       "require": {
-        "an ordering keeps a page that holds another kind": "if\\ \\*ordering\\ \\&\\&\\ !column\\.holds_only\\(flavour\\)\\ \\{\\ return\\ Ok\\(column\\.count\\(\\)\\ !=\\ Some\\(0\\)\\);\\ \\}",
+        "an ordering keeps a page that holds another kind": "\\(root,\\ \\*ordering\\ \\&\\&\\ holds_beside\\(flavour\\)\\)",
+        "a page is skipped for a predicate by the verified rule": "may_match\\(self,\\ \\|test\\|\\ test\\.seen\\(columns\\),\\ \\|test,\\ column\\|\\ test\\.meets\\(column\\)\\)",
         "a placed date-time is compared beyond every zone offset": "if\\ placed\\ \\{\\ rounding\\ \\+\\ ZONE_SLACK\\ \\}\\ else\\ \\{\\ rounding\\ \\}",
         "bytes of two kinds have no stored order": "\\|leg\\|\\ is_byte_backed\\(leg\\)\\ \\&\\&\\ !same_byte_kind\\(leg,\\ \\&value\\)",
         "a spelling of a URI excludes nothing": "Value::Uri\\(_\\)\\ =>\\ Self::Always,"

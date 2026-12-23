@@ -2,7 +2,7 @@
 //! together with visibility-label and erasure-unit pruning tests over leaf statistics and `RTDBDIR3` zone maps.
 //! A test that returns false proves that no row of the page satisfies the scan predicates or visibility scope.
 
-use std::{future::Future, ops::Bound};
+use std::{convert::Infallible, future::Future, ops::Bound};
 use rtdb_columnar::may_have_date64;
 
 use rtdb_format::{
@@ -24,7 +24,7 @@ use rtdb_value::{
     zone::{FixedOffset, ZoneId},
 };
 
-use crate::RowVisibility;
+use crate::{RowVisibility, page_skip::{Seen, SkipTest, may_match}};
 
 pub(crate) const COL_PLACE: &str = "_place";
 pub(crate) const COL_UNITS: &str = "_units";
@@ -38,11 +38,10 @@ const ZONE_SLACK: f64 = 36.0 * 3_600.0;
 struct Compared<'a> { name: &'a str, data_type: &'a LogicalType, zone: ZoneId }
 
 /// A passive value built once per scan, with its constant operands already evaluated.
-pub enum PageTest {
-    Always,
-    Never,
-    All(Vec<PageTest>),
-    Any(Vec<PageTest>),
+pub type PageTest = SkipTest<ColumnTest>;
+
+/// The test of one column.
+pub enum ColumnTest {
     /// The closed range that holds every accepted number, date-time, time or duration on the summary's rounded scale.
     /// An `ordering` accepts values of other kinds too, because the engine orders kinds among themselves.
     Numeric { column: String, flavour: &'static str, least: f64, greatest: f64, ordering: bool, may_have_legacy_date64: bool },
@@ -99,7 +98,7 @@ impl PageTest {
             .map(|value| {
                 let bytes = value.as_ref().to_vec();
                 let positions = BloomFilter::byte_positions(&bytes, seed);
-                Self::ByteEq { column: column.clone(), bytes, positions }
+                Self::Column(ColumnTest::ByteEq { column: column.clone(), bytes, positions })
             })
             .collect();
         Self::any(tests)
@@ -167,7 +166,7 @@ impl PageTest {
                 return Ok(if compared.data_type.any_scalar_leg(|leg| is_byte_backed(leg) && !same_byte_kind(leg, &value)) {
                     Self::Always
                 } else {
-                    Self::ByteRange { column, op, value: bytes.to_vec() }
+                    Self::Column(ColumnTest::ByteRange { column, op, value: bytes.to_vec() })
                 });
             }
             return Ok(Self::numeric(op, compared, &value));
@@ -184,19 +183,21 @@ impl PageTest {
                         let positions = BloomFilter::byte_value_positions(item.as_ref(), seed)?;
                         let unit_digest = (is_units && matches!(item.as_ref(), Value::Binary(_)))
                             .then(|| UnitDigest::of(bytes).0);
-                        tests.push(Self::ListElementByteEq {
+                        tests.push(Self::Column(ColumnTest::ListElementByteEq {
                             column: column.clone(),
                             bytes: bytes.to_vec(),
                             positions,
                             unit_digest,
-                        });
+                        }));
                     }
                 }
                 Self::all(tests)
             }
             value => match (byte_slice(value), presence_leg(value)) {
-                (Some(bytes), _) => Self::ByteEq { column, bytes: bytes.to_vec(), positions: BloomFilter::byte_value_positions(value, seed)? },
-                (None, Some(leg)) => Self::Presence { column, leg },
+                (Some(bytes), _) => Self::Column(ColumnTest::ByteEq {
+                    column, bytes: bytes.to_vec(), positions: BloomFilter::byte_value_positions(value, seed)?,
+                }),
+                (None, Some(leg)) => Self::Column(ColumnTest::Presence { column, leg }),
                 (None, None) => Self::numeric(op, compared, value),
             },
         })
@@ -225,8 +226,8 @@ impl PageTest {
             BinaryOp::Gt | BinaryOp::GtEq => (seconds - slack, f64::INFINITY),
             _ => (seconds - slack, seconds + slack),
         };
-        Self::Numeric { column: compared.name.to_owned(), flavour, least, greatest, ordering: op != BinaryOp::Eq,
-            may_have_legacy_date64: may_have_date64(compared.data_type) }
+        Self::Column(ColumnTest::Numeric { column: compared.name.to_owned(), flavour, least, greatest,
+            ordering: op != BinaryOp::Eq, may_have_legacy_date64: may_have_date64(compared.data_type) })
     }
 
     pub fn all(tests: Vec<Self>) -> Self {
@@ -247,54 +248,7 @@ impl PageTest {
         if rtdb_effects::buggify!("query_scan.page_metadata.bypass_leaf_prune", 100_000) {
             return Ok(true);
         }
-        Ok(match self {
-            Self::Always => true,
-            Self::Never => false,
-            Self::All(tests) => { for test in tests { if !test.matches(columns)? { return Ok(false); } } true }
-            Self::Any(tests) => { for test in tests { if test.matches(columns)? { return Ok(true); } } false }
-            Self::Numeric { column: name, flavour, least, greatest, ordering, may_have_legacy_date64 } => {
-                if columns.is_empty() { return Ok(true); }
-                let Some(column) = columns.root_column(name) else { return Ok(false); };
-                if *ordering && !column.holds_only(flavour) { return Ok(column.count() != Some(0)); }
-                let held = match column.numeric(flavour) {
-                    // Legacy Date64 extrema rounded partial pre-epoch days toward zero.
-                    Held::Within(min, max) if *may_have_legacy_date64 && *flavour == "date-times" && min <= 0.0 =>
-                        Held::Within(min - 86_400.0, max),
-                    held => held,
-                };
-                // Even distinct i64s can round to the same f64. The residual owns strictness.
-                held.may_meet(Bound::Included(*least), Bound::Included(*greatest))
-            }
-            Self::ByteRange { column: name, op, value } => {
-                if columns.is_empty() { return Ok(true); }
-                let Some(column) = columns.root_column(name) else { return Ok(false); };
-                if !column.holds_only("bytes") { return Ok(column.count() != Some(0)); }
-                let value = value.as_slice();
-                let (least, greatest) = match op {
-                    BinaryOp::Lt => (Bound::Unbounded, Bound::Excluded(value)),
-                    BinaryOp::LtEq => (Bound::Unbounded, Bound::Included(value)),
-                    BinaryOp::Gt if value.len() < BYTE_BOUND_PREFIX => (Bound::Excluded(value), Bound::Unbounded),
-                    _ => (Bound::Included(byte_bound_prefix(value)), Bound::Unbounded),
-                };
-                column.bytes().may_meet(least, greatest)
-            }
-            Self::ByteEq { column: name, bytes, positions } => {
-                if columns.is_empty() { return Ok(true); }
-                let Some(column) = columns.root_column(name) else { return Ok(false); };
-                may_hold_bytes(column, bytes, positions)?
-            }
-            Self::ListElementByteEq { column: name, bytes, positions, .. } => {
-                if columns.is_empty() { return Ok(true); }
-                let Some(list_col) = columns.root_column(name) else { return Ok(false); };
-                if list_col.count() == Some(0) { return Ok(false); }
-                let Some(element) = columns.list_element_column(name) else { return Ok(true); };
-                may_hold_bytes(element, bytes, positions)?
-            }
-            Self::Presence { column: name, leg } => {
-                if columns.is_empty() { return Ok(true); }
-                columns.root_column(name).is_some_and(|column| column.may_hold(leg))
-            }
-        })
+        may_match(self, |test| test.seen(columns), |test, column| test.meets(column))
     }
 
     /// Evaluates this test against an `RTDBDIR3` [`PageZoneMap`] under its per-run `salt`.
@@ -305,11 +259,71 @@ impl PageTest {
         if rtdb_effects::buggify!("query_scan.page_metadata.bypass_zone_map_prune", 100_000) {
             return true;
         }
+        let Ok(kept) = may_match(
+            self,
+            |_| Seen { summarized: true, column: Some(()), empty: false, beside: false },
+            |test, ()| Ok::<_, Infallible>(test.meets_zone_map(zm, salt)),
+        );
+        kept
+    }
+}
+
+impl ColumnTest {
+    /// What the page's `columns` say to this test.
+    fn seen<'page>(&self, columns: &'page LeafStatistics<'_>) -> Seen<ColumnStatistics<'page>> {
+        let (Self::Numeric { column: name, .. } | Self::ByteRange { column: name, .. } | Self::ByteEq { column: name, .. }
+            | Self::ListElementByteEq { column: name, .. } | Self::Presence { column: name, .. }) = self;
+        let root = columns.root_column(name);
+        let holds_beside = |flavour: &str| root.is_some_and(|column| !column.holds_only(flavour));
+        let (column, beside) = match self {
+            Self::Numeric { flavour, ordering, .. } => (root, *ordering && holds_beside(flavour)),
+            Self::ByteRange { .. } => (root, holds_beside("bytes")),
+            Self::ListElementByteEq { .. } => {
+                let element = columns.list_element_column(name);
+                (element.or(root), element.is_none())
+            }
+            Self::ByteEq { .. } | Self::Presence { .. } => (root, false),
+        };
+        Seen {
+            summarized: !columns.is_empty(),
+            column,
+            empty: root.is_some_and(|column| column.count() == Some(0)),
+            beside,
+        }
+    }
+
+    /// Whether the values of the tested kind that `column` summarizes may satisfy this test.
+    fn meets(&self, column: ColumnStatistics<'_>) -> Result<bool> {
+        Ok(match self {
+            Self::Numeric { flavour, least, greatest, may_have_legacy_date64, .. } => {
+                let held = match column.numeric(flavour) {
+                    // Legacy Date64 extrema rounded partial pre-epoch days toward zero.
+                    Held::Within(min, max) if *may_have_legacy_date64 && *flavour == "date-times" && min <= 0.0 =>
+                        Held::Within(min - 86_400.0, max),
+                    held => held,
+                };
+                // Even distinct i64s can round to the same f64. The residual owns strictness.
+                held.may_meet(Bound::Included(*least), Bound::Included(*greatest))
+            }
+            Self::ByteRange { op, value, .. } => {
+                let value = value.as_slice();
+                let (least, greatest) = match op {
+                    BinaryOp::Lt => (Bound::Unbounded, Bound::Excluded(value)),
+                    BinaryOp::LtEq => (Bound::Unbounded, Bound::Included(value)),
+                    BinaryOp::Gt if value.len() < BYTE_BOUND_PREFIX => (Bound::Excluded(value), Bound::Unbounded),
+                    _ => (Bound::Included(byte_bound_prefix(value)), Bound::Unbounded),
+                };
+                column.bytes().may_meet(least, greatest)
+            }
+            Self::ByteEq { bytes, positions, .. } | Self::ListElementByteEq { bytes, positions, .. } =>
+                may_hold_bytes(column, bytes, positions)?,
+            Self::Presence { leg, .. } => column.may_hold(leg),
+        })
+    }
+
+    fn meets_zone_map(&self, zm: &PageZoneMap, salt: &[u8; 32]) -> bool {
         match self {
-            Self::Always | Self::Numeric { .. } | Self::ByteRange { .. } | Self::Presence { .. } => true,
-            Self::Never => false,
-            Self::All(tests) => tests.iter().all(|test| test.matches_zone_map(zm, salt)),
-            Self::Any(tests) => tests.iter().any(|test| test.matches_zone_map(zm, salt)),
+            Self::Numeric { .. } | Self::ByteRange { .. } | Self::Presence { .. } => true,
             Self::ByteEq { column, bytes, .. } => {
                 if column == COL_PLACE
                     && (zm.flags & FLAG_PLACE_LABELS) != 0
@@ -416,7 +430,13 @@ pub fn may_satisfy_not_null(scan: &Scan, columns: &rtdb_format::metadata::LeafSt
     let (Some(column), None) = (matching.next(), matching.next()) else {
         return true;
     };
-    (column.flag("root-col?"), column.count()) != (Some(true), Some(0))
+    let empty = (column.flag("root-col?"), column.count()) == (Some(true), Some(0));
+    let Ok(kept) = may_match(
+        &SkipTest::Column(()),
+        |()| Seen { summarized: true, column: Some(()), empty, beside: true },
+        |(), ()| Ok::<_, Infallible>(true),
+    );
+    kept
 }
 
 pub fn page_temporal(columns: &rtdb_format::metadata::LeafStatistics<'_>) -> Option<TemporalSummary> {

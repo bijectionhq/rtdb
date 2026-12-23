@@ -6,6 +6,8 @@ mod fragment;
 mod heap_key;
 mod observation;
 mod page_metadata;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod page_skip;
 mod projection;
 mod scan_tasks;
 

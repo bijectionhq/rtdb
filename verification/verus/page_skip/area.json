@@ -1,0 +1,68 @@
+{
+  "summary": "A page that a scan skips because of the query's own predicate has no row that satisfies it: a refuted conjunction has a refuted part, a refuted disjunction only refuted parts, and a column test is refuted only by a summary that lacks the column, counts no value in it, or covers every value the test could accept and separates them all.",
+  "caller_sources": [
+    "rust/crates/query-scan/src/lib.rs",
+    "rust/crates/query-scan/src/page_metadata.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_skip::may_match": "rust/crates/query-scan/src/page_skip.rs",
+    "proof::laws::a_refuted_test_fails": "verification/verus/page_skip/laws.rs",
+    "proof::laws::a_skipped_page_has_no_match": "verification/verus/page_skip/laws.rs"
+  },
+  "controls": {
+    "a_page_without_a_summary_is_skipped": {
+      "defect": "A page that says nothing of its columns is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "if !seen.summarized { return Ok(true); }",
+          "replace": "if !seen.summarized { return Ok(false); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "function": "may_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_value_beside_the_kind_is_lost": {
+      "defect": "A page is skipped by the summary of one kind though a value of another kind satisfies the test.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "if seen.beside { return Ok(true); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "function": "may_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_refuted_part_refutes_a_disjunction": {
+      "defect": "A page is skipped once one part of a disjunction is refuted.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "find": "                    Ok(false) => {}\n                    kept => return kept,",
+          "replace": "                    kept => return kept,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_skip.rs",
+          "function": "may_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
