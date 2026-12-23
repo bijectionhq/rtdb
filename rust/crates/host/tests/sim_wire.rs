@@ -1456,7 +1456,7 @@ impl SimGrpcServer {
             // Tonic's listener hides Hyper's Date switch. Keep the listener's header budget and
             // dispatch through the same admission and egress router without consulting host time.
             let _ = hyper::server::conn::http2::Builder::new(TokioExecutor::new())
-                .max_header_list_size(8192)
+                .max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES)
                 .auto_date_header(false)
                 .serve_connection(TokioIo::new(stream), service)
                 .await;

@@ -116,6 +116,15 @@ The reasons and the status codes stay the same.
 `appended_nothing` is now also set on an order that was refused before this exchange ordered anything.
 A client that waits for a definite answer repeats the same request under the same key, with a chain that admits it, until it is answered or the key expires.
 
+=== A capability chain that is too long is refused as that
+
+A chain header of more than 7168 bytes was refused `UNAUTHENTICATED`, as if another login would help.
+From about 8000 bytes on, the HTTP/2 server refused the request with status 431 and without a reason.
+Both now get `limit_exceeded` with `LIMIT_KIND_CAPABILITY_CHAIN_BYTES` and the limit (gRPC `INVALID_ARGUMENT`).
+The limit itself stays the same.
+A chain that is limited to pools names them in each of its parts, so 32 names of 63 bytes do not fit.
+The servers now take up to 16 KiB of headers with a request.
+
 === A refused birth no longer says that nothing happened
 
 Create and Attach that are refused for their caller (`Unauthorized`, `Forbidden`) now carry `EFFECT_MAY_HAVE_APPLIED`.

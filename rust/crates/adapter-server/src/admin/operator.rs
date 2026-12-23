@@ -250,7 +250,8 @@ impl OperatorService {
             let pool = rtdb_cell_records::pool_name::data_pool(&body.pool).map_err(|_| before(Reason::InvalidRequest(Empty {})))?;
             if headers.contains_key("authorization") { return Err(before(Reason::Unauthorized(Default::default()))); }
             let chain = rtdb_grpc::login::capability_chain(&headers)
-                .map_err(|_| before(Reason::Unauthorized(Default::default())))?
+                .map_err(|status| before(crate::protocol::status::decode_status_refusal(&status)
+                    .and_then(|refusal| refusal.reason).unwrap_or_else(|| Reason::Unauthorized(Default::default()))))?
                 .ok_or_else(|| before(Reason::Unauthorized(Default::default())))?.to_vec();
             let state = self.cell.plane.retire_pool(permit, pool, mode, body.retry_key, chain).await
                 .map_err(|error| Refused::of(anomaly_refusal(&error).unwrap_or(Reason::Unavailable(Empty {})), &error))?;

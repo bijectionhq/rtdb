@@ -182,7 +182,7 @@ pub async fn serve_operator(
 ) -> rtdb_value::error::Result<()> {
     let incoming = connections(listener, admission);
     Server::builder()
-        .http2_max_header_list_size(8192)
+        .http2_max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES)
         .max_concurrent_streams(16)
         .concurrency_limit_per_connection(16)
         .add_service(WholeAnswers::of(OperatorService { roots, cell: CellOperatorService { plane, home, recovery } }))

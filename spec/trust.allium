@@ -330,6 +330,7 @@ rule OidcConfersOnlyConfiguredAccess {
     -- A slow_down response adds five seconds to the interval for that retry and every later poll.
     -- A principal's authority is exactly Configured or Capability; a claim such as `rtdb_workload_grant` confers nothing.
     -- Authority beyond configured access, a typed table's included, arrives only as a capability chain from a registered root.
+    -- A chain header has at most 7168 bytes. A longer one is refused LimitExceeded with the kind CapabilityChainBytes before it is read, and never as a failed login.
     when: OidcLoginAdmitted(login, principal)
     requires: principal.authority == "configured" and principal.account == login.issuer_and_sub
 

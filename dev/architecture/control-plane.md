@@ -541,6 +541,11 @@ The caller whose birth ended unborn is told exactly that when it repeats its req
 Before disposal the birth record and the fenced head slot prove it. Disposal then writes `UnbornBirth`, a digest of the id, the caller and the request, which is never deleted, so the answer never lapses. Another caller, or the same one with another request, gets the answer of any ended id.
 A caller that reaches the database of that birth is told so (`DatabaseIdTaken`), and any other gets the same `Forbidden` as for a grant that creates nothing.
 
+A chain header may have 7168 bytes, and a longer one is refused `limit_exceeded` before it is read.
+The pool names of a chain stand in both delegations and in the leaf, so 32 names of 42 bytes fit and 32 of 63 bytes do not.
+Not built: the list could stand once. The leaf would carry it, and each delegation the SHA-256 of the sorted list that it allows, so a delegation with a digest passes on exactly that list and no part of it. A chain then grows by one list and 64 bytes, and 32 names of 63 bytes take about 4 KiB of the header.
+The verifier would hash the list of the leaf and compare it with each digest before it takes the ceiling from it. A signer that wants to narrow the list has to be asked for a new delegation, where it can narrow alone today, and an old verifier has to refuse the new form and not read it as a chain without a ceiling. So it is a new version of the token, admitted by every node before anybody signs one.
+
 The pool's `head/` registers and the cell's `route/<cell>/` register are the only authority for which pool holds a database (round 28 G3); a client's copy is a hint.
 A route record carries its claim's `incarnation` and a `RouteGeneration`: 1 when a vacant name is claimed, one more at every change of the route's pool.
 A client stamps its hint with the generation and replaces it only with a higher one, so a lazy correction never regresses.

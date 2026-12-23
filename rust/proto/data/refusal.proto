@@ -499,7 +499,9 @@ message Refusal {
     LIMIT_KIND_PAGE_BYTES = 4;
     // Maximum encoded byte size of a watch-session command frame.
     LIMIT_KIND_WATCH_FRAME_BYTES = 6;
-    // Maximum byte length of the x-rtdb-capability-chain credential.
+    // Maximum byte length of the x-rtdb-capability-chain credential, as the header carries it. A longer chain is refused
+    // before it is read, with INVALID_ARGUMENT, and another login does not help. A chain that is limited to pools names them
+    // in each of its parts: 32 names of 63 bytes do not fit. Use fewer or shorter names.
     LIMIT_KIND_CAPABILITY_CHAIN_BYTES = 7;
     // Maximum number of databases in a batched directory read.
     LIMIT_KIND_BATCH_SIZE = 8;

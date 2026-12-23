@@ -120,7 +120,7 @@ impl RoutedIngress {
             })
         });
         let serving = http2::Builder::new(TokioExecutor::new()).max_concurrent_streams(MAX_STREAMS_PER_CLIENT)
-            .max_header_list_size(8192).serve_connection(socket, service);
+            .max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES).serve_connection(socket, service);
         // Dropping the connection drops every frame still queued on it.
         let result = tokio::select! {
             biased;

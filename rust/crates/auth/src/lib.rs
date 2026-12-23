@@ -88,6 +88,9 @@ impl ConfiguredFootprint {
 }
 
 pub const MAX_CAPABILITY_CHAIN_HEADER_BYTES: usize = 7168;
+/// What an HTTP/2 server takes as the headers of one request. It is well above the bound of a chain, so that a chain which is
+/// too long, such as one with the most and the longest pool names, reaches the server and is refused as that.
+pub const MAX_REQUEST_HEADER_LIST_BYTES: u32 = 16 * 1024;
 pub const ROW_VISIBILITY: &str = "row-visibility";
 
 /// Admits a read projection that has no row visibility filter.

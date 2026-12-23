@@ -16,6 +16,15 @@ pub fn invalid_request_status(message: impl Into<String>) -> Status {
     Status::with_details(Code::InvalidArgument, message, refusal.encode_to_vec().into())
 }
 
+/// Refuses a capability chain of more than `limit` bytes, before anything reads it. The bytes are those of the header.
+pub fn chain_too_long_status(limit: usize) -> Status {
+    let refusal = Refusal::new(Reason::LimitExceeded(refusal::LimitExceeded {
+        kind: refusal::LimitKind::CapabilityChainBytes.into(), limit: Some(limit as u64), feed_item: None,
+    }), RefusalEffect::NotApplied);
+    Status::with_details(Code::InvalidArgument, format!("The capability chain is too long: its header has more than {limit} bytes"),
+        refusal.encode_to_vec().into())
+}
+
 /// Decodes and admits a status's refusal details before exposing them to a client.
 pub fn decode_refusal(status: &Status) -> Result<Option<Refusal>, Status> {
     if status.details().is_empty() {

@@ -154,7 +154,7 @@ where
 
     async fn serve(self, router: GrpcPathRouter) -> Result<()> {
         let mark: fn(http::Request<Body>) -> http::Request<Body> = |request| arrived(whole_request(request));
-        let mut http = tonic::transport::Server::builder().http2_max_header_list_size(8192)
+        let mut http = tonic::transport::Server::builder().http2_max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES)
             .http2_keepalive_interval(Some(KEEPALIVE)).http2_keepalive_timeout(Some(KEEPALIVE_ANSWER))
             .layer(MapRequestLayer::new(mark));
         // Every path reaches the assembled router.
