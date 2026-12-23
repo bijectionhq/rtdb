@@ -941,10 +941,6 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 - fix(link): rename the seven spec functions whose name a method repeats, so that their areas can be translated.
   The translator refuses a source that declares a registered name twice. `needs`, `ended`, `bears`, `opens`, `admits`, `leaves` and `timed` now end in `_spec` in the contracts, laws, controls and equivalences. The methods keep their names.
   Run `python3 verification/rtdb/link/run.py --no-cache --area cap_settlement --area lineage_membership --area root_cover`, the Verus areas `cap_settlement`, `lineage_membership` and `root_cover` with their controls, and `cargo test --locked -p rtdb-fold-persisted -p rtdb-lineage`.
-- docs(verification): render the index tables of `TRACE.md`, `SHELL-LAWS.md` and `link/inventory.md` from the spec, the manifests, the shells and the markers.
-  Nothing was run, so three regions say "Not rendered yet" and the table of link theorems still has its old rows (7 areas missing, 15 out of date).
-  Run `python3 verification/rtdb/test_proof_index.py`, then `python3 verification/rtdb/proof_index.py --write`, read the diff, and run it with `--check`.
-  The old premises of `DeclaredLoss` named `LossDeclaration.UnendedTailClaimSettlesByFrontier`, which the guarantee's `premises:` line does not have and which the spec says needs no premise.
 - refactor(link): read registrations from `lean-link` comments in the Rust source (`4a340ab3b9`, `0ef3cac630`).
   Run `python3 verification/rtdb/link/run.py --selftest`, `python3 verification/rtdb/link/run.py --no-cache` over every area with its controls, the Verus areas whose sources gained a marker, `python3 verification/rtdb/census.py` and the shell checks.
   Not shown by a passing run: that the four `logkeeper/` entries left in `specs.json` match the Logkeeper sources at the pin.

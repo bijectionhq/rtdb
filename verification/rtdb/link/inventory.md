@@ -200,133 +200,171 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 
 | Area | Registered theorems |
 | --- | --- |
-| `apply_before_observe` | `link_may_observe` |
-| `catalog_publish` | `link_erase_is_between`, `link_erase_follows_plan`, `link_held_input`, `link_life_contains`, `link_lower_set_can_close`, `link_tail_is_adjacent`, `link_erase_covers_input`, `link_erase_position_matches`, `link_erase_position_matches_split` |
-| `change_posting` | `link_ordered_spec`, `link_position_spec`, `link_changes_key_spec`, `link_published_spec` |
-| `checkpoint_readback` | `link_placement`, `link_extent`, `link_resumable`, `link_names_publication`, `link_same_image`, `link_covered_head`, `link_digest_match` |
-| `cold_image_reference` | `link_reference_agrees` |
-| `version_line` | `link_version`, `link_alignment` |
-| `claim_step` | `link_crosses`, `link_boundary`, `link_later` |
-| `log_relief` | `link_next_step` |
-| `covered_drop` | `link_may_go` |
-| `replay_start` | `link_replayed_from` |
-| `keeper_advance` | `link_merged`, `link_enclosed` |
-| `floor_raise` | `link_may_raise` |
-| `unread_descent` | `link_holds` |
-| `grant_step` | `link_granted` |
-| `commit_evidence` | `link_attested` |
-| `segment_drop_journal` | `link_edit_phase`, `link_next` |
-| `entry_step` | `link_entry` |
-| `canonical_number` | `link_bytes` |
-| `counted_row` | `link_tallied` |
-| `parked_step` | `link_erasing`, `link_resuming` |
-| `root_chain` | `link_counted` |
-| `carried_marks` | `link_covering` |
-| `row_placing` | `link_placing`, `link_keying`, `link_addressing` |
-| `ledger_reach` | `link_reaching` |
-| `witnessed_floor` | `link_combine`, `link_covering` |
-| `due_report` | `link_applied` |
-| `keyed_row` | `link_noted` |
-| `data_format` | `link_format_of` |
-| `anchored_request` | `link_layout`, `link_split` |
-| `adapter_window` | `link_window_lower`, `link_window_upper`, `link_window_verdict`, `link_within_verdict` |
-| `evidence_room` | `link_has_room`, `link_takes`, `link_past` |
-| `claim_cut` | `link_source`, `link_recorded` |
-| `batch_length` | `link_reach`, `link_length`, `link_delimited`, `link_origin_size` |
-| `sketch_drop` | `link_stale`, `link_raised` |
-| `frame_address` | `link_located`, `link_names_earlier` |
-| `readable_window` | `link_readable` |
-| `retained_rows` | `link_removed` |
-| `scope_verdict` | `link_clears`, `link_covered`, `link_judged` |
-| `log_headroom` | `link_reserve`, `link_ceiling`, `link_stocked` |
-| `record_charge` | `link_retained` |
-| `sequencer` | `link_first_time`, `link_launches` |
-| `window_opening` | `link_wait`, `link_crossed`, `link_ended` |
-| `decision_encoding` | `link_count_layout`, `link_framed_layout`, `link_kind_layout`, `link_tagged_layout`, `link_joined_layout`, `link_many_layout`, `link_option_layout`, `link_field_layout`, `link_address_layout`, `link_group_layout`, `link_deadline_layout`, `link_cancelled_layout`, `link_applied_layout`, `link_refused_layout`, `link_statement_layout`, `link_receipt_layout`, `link_lead`, `link_message_layout`, `link_commit_layout`, `link_account_layout`, `link_oidc_layout`, `link_member_layout`, `link_pool_layout`, `link_operator_layout`, `link_local_member_layout`, `link_oidc_member_layout`, `link_key_member_layout`, `link_ceiling_layout`, `link_restricted_layout` |
-| `writer_recovery` | `link_admits`, `link_serves` |
-| `erase_notice` | `link_shows`, `link_may_hold` |
-| `region_answer` | `link_serves` |
-| `uncovered` | `link_admits` |
-| `source_region` | `link_purges` |
-| `batch_order` | `link_covers` |
-| `cut_census` | `link_stale`, `link_counted` |
-| `replica_publication` | `link_shows`, `link_asks`, `link_answers` |
-| `after_erase` | `link_after_erase` |
-| `watch_opening` | `link_unreported`, `follow_is_reported` |
-| `control_settlement` | `link_install_step`, `link_entry_settles` |
-| `quarantine_bound` | `link_reaches_acknowledged`, `link_bounds`, `link_own`, `link_excluded` |
-| `plaintext_hold` | `link_hold_seconds`, `link_still_held` |
-| `seat_machine` | `link_admits`, `link_seat_step`, `link_move_keeps_writer` |
-| `acknowledged_end` | `link_ack_move`, `link_acked_end` |
-| `cut_action` | `link_cut_action`, `link_cut_next`, `link_witness_time` |
-| `receipt_evidence` | `link_reads_log`, `link_reads_settled`, `link_reads_owned`, `link_owes_none` |
-| `cap_settlement` | `link_reached`, `link_needs` |
-| `erase_review` | `link_reflected`, `link_ordered`, `link_bounds_covered`, `link_retired_after`, `link_starts_clean`, `link_pages`, `link_next_stop`, `link_dischargeable` |
-| `lineage_membership` | `link_ended`, `link_bears`, `link_unheld`, `link_opens`, `link_admits`, `link_starts`, `link_leaves` |
-| `erase_mark` | `link_reaches`, `link_passes`, `link_tells`, `link_honest`, `link_enters` |
-| `held_ledger` | `link_already_holds` |
-| `erase_acknowledgement` | `link_in_reserve` |
-| `lineage_chain` | `link_missing`, `link_born_here`, `link_born_above`, `link_joins`, `link_broken` |
-| `root_cover` | `link_lives`, `link_reaches`, `link_owes`, `link_timed` |
-| `served_page` | `link_reports_only`, `link_reports_every`, `link_stores_every`, `link_defined_by`, `link_newest`, `link_keeps_newest` |
-| `slice_winner` | `link_outranks`, `link_wins` |
-| `section_blocks` | `link_weight`, `link_total` |
-| `ended_slices` | `link_takes` |
-| `series_walk` | `link_nearest` |
-| `register_edit` | `link_cuts_kept` |
-| `codec` | `link_supported_codec` |
-| `compaction_heap` | `link_all_heads` |
-| `compaction_step` | `link_earlier`, `link_marker_may_elide`, `link_precedes`, `link_visible_cell`, `link_below_erase_position`, `link_cell_closed_by_horizon`, `link_balanced`, `link_in_merge_order`, `link_kept_count`, `link_bounds_hold` |
-| `contributor_page` | `link_initial`, `link_through`, `link_progress`, `link_spend` |
-| `dated_file` | `link_meets`, `link_supersedes`, `link_holds`, `link_last_end` |
-| `fold` | `link_may_acknowledge`, `link_readiness_code`, `link_following`, `link_admits_checkpoint`, `link_admits_entry`, `link_admits_page_position`, `link_page_limit`, `link_page_start`, `link_observed_head`, `link_retained_span`, `link_retained_next`, `link_retained_retry`, `link_deliver`, `link_resume`, `link_anchor_matches`, `link_after_page`, `link_after_trim`, `link_publication_positioned`, `link_publication_on_stream`, `link_publication_facts_admit`, `link_publication_lease_within` |
-| `iid_partition` | `link_valid_path` |
-| `interval_intersection` | `link_intersects`, `link_project` |
-| `key_state` | `link_creation_tag`, `link_destruction_tag` |
-| `label_projection` | `link_project` |
-| `live_iid_contents` | `link_addresses_cell` |
-| `live_row_address` | `link_ordered_starts` |
-| `page_summary` | `link_minimum_bound`, `link_range_position_covers` |
-| `bound_cutoff` | `link_may_consult`, `link_breaks_ties_by_iid`, `link_iid_before`, `link_row_before` |
-| `reclaim_kernel` | `link_history_floor_refuses` |
-| `unchanged_guard` | `link_only_images_moved`, `link_none_after`, `link_saw_nothing`, `link_none_picked`, `link_shown`, `link_meets`, `link_reaches`, `link_crossed`, `link_dead`, `link_asked`, `link_moves`, `link_defines`, `link_puts`, `link_on_top`, `link_stands`, `link_at_basis`, `link_at_head` |
-| `feed_delivery` | `link_is_owed`, `link_is_within`, `link_stays_clear` |
-| `search_member` | `link_begins_by` |
-| `search_visibility` | `link_merge_rule`, `link_can_shadow_rule` |
-| `search_windows` | `link_scans_document` |
-| `three_valued` | `link_and`, `link_or`, `link_not`, `link_compared`, `link_membership`, `link_absent_equality` |
-| `key_order` | `link_by_rank`, `link_by_absence`, `link_directed` |
-| `scalar_order` | `link_int_order`, `link_bool_order`, `link_then_order` |
-| `join_sides` | `link_extends_probe`, `link_keeps_member`, `link_shares_buckets` |
-| `join_push` | `link_null_extends`, `link_pushes_into`, `link_condition_pushes_into`, `link_preserved`, `link_condition_keeps`, `link_extends_side`, `link_selection_moves`, `link_condition_moves`, `link_filter_passes` |
-| `ordered_selection` | `link_mirror_of`, `link_answers` |
-| `ordered_postings` | `link_leaves` |
-| `range_cut` | `link_keeps_above`, `link_keeps_below`, `link_lower_cut`, `link_upper_cut` |
-| `float_bits` | `link_magnitude_of`, `link_not_number`, `link_word_of`, `link_number_of`, `link_field_of`, `link_fraction_of`, `link_significand_of`, `link_place_of`, `link_scale`, `link_scaled_of`, `link_int_float_order` |
-| `extremum` | `link_replacement` |
-| `junction` | `link_joins` |
-| `window_target` | `link_lead_reads`, `link_lag_reads`, `link_numbers`, `link_lead_refused`, `link_run_reads` |
-| `sum_total` | `link_measured`, `link_fits` |
-| `division` | `link_truncates` |
-| `lex_order` | `link_precedes` |
-| `byte_difference` | `link_chunk_difference` |
-| `decimal_order` | `link_decimal_order`, `link_numeral_value`, `link_text_value` |
-| `period_relation` | `link_holds`, `link_covers`, `link_spans` |
-| `percentile` | `link_discrete_ranks`, `link_continuous_ranks` |
-| `sql_precedence` | `link_power`, `link_binds` |
-| `sql_scoping` | `link_scoping` |
-| `sql_resolution_candidate` | `link_counter_sum_is_bounded` |
-| `receipt_step` | `link_admission_code`, `link_finish_code` |
-| `membership_step` | `link_renew_code`, `link_holds_record` |
-| `image_end` | `link_continues`, `link_names` |
-| `append_settlement` | `link_judge_spec` |
-| `outcome` | `link_classify_spec`, `link_turn_spec`, `link_standing_after`, `link_withholds_spec` |
-| `decided_once` | `link_remembers_log`, `link_finds_nothing` |
-| `seat_ownership` | `link_admits`, `link_serves`, `link_continues`, `link_authorizes`, `link_succeeds`, `link_held_back`, `link_sealed_epoch`, `link_unsealed`, `link_cancels`, `link_binds`, `link_names`, `link_covers`, `link_stand`, `link_end_route`, `link_ends_unplaced`, `link_loss_call`, `link_loss_can_land`, `link_loss_route`, `link_loss_waits_fit`, `link_key_act`, `link_move_step`, `link_adoption`, `link_move_refusal` |
-| `reclaim_kernel_step` | `link_projects_known`, `link_compacts_through`, `link_hold_until`, `link_removal_code`, `link_skips_code`, `link_lost_code`, `link_unread_code`, `link_owed_code`, `link_later_code_without_an_end`, `link_later_code_with_an_end`, `link_dropped_code`, `link_writer_code`, `link_suspend_code` |
-| `system_time` | `link_assign` |
-| `temporal` | `link_genesis_admits`, `link_admits_event`, `link_step`, `link_window`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
-| `trie_leaf_merge` | `link_ordered` |
+| [`acknowledged_end`](areas/acknowledged_end/Equivalences.lean) | `link_ack_move` |
+| [`adapter_window`](areas/adapter_window/Equivalences.lean) | `link_window_lower`, `link_window_upper`, `link_window_verdict`, `link_within_verdict` |
+| [`after_erase`](areas/after_erase/Equivalences.lean) | `link_after_erase` |
+| [`anchored_request`](areas/anchored_request/Equivalences.lean) | `link_layout`, `link_split` |
+| [`append_settlement`](areas/append_settlement/Equivalences.lean) | `link_judge_spec` |
+| [`apply_before_observe`](areas/apply_before_observe/Equivalences.lean) | `link_may_observe` |
+| [`apply_push`](areas/apply_push/Equivalences.lean) | `link_selection_moves` |
+| [`audience_step`](areas/audience_step/Equivalences.lean) | `link_admitted` |
+| [`batch_clock`](areas/batch_clock/Equivalences.lean) | `link_later`, `link_read_order`, `link_trailing`, `link_covers_time` |
+| [`batch_length`](areas/batch_length/Equivalences.lean) | `link_origin_size`, `link_reach`, `link_length`, `link_delimited` |
+| [`batch_order`](areas/batch_order/Equivalences.lean) | `link_covers` |
+| [`birth_debt`](areas/birth_debt/Equivalences.lean) | - |
+| [`birth_release`](areas/birth_release/Equivalences.lean) | `link_releasable` |
+| [`bound_cutoff`](areas/bound_cutoff/Equivalences.lean) | `link_may_consult`, `link_breaks_ties_by_iid`, `link_iid_before`, `link_row_before` |
+| [`byte_difference`](areas/byte_difference/Equivalences.lean) | `link_chunk_difference` |
+| [`canonical_number`](areas/canonical_number/Equivalences.lean) | `link_bytes` |
+| [`cap_settlement`](areas/cap_settlement/Equivalences.lean) | `link_reached`, `link_needs_spec` |
+| [`carried_marks`](areas/carried_marks/Equivalences.lean) | `link_covering` |
+| [`catalog_publish`](areas/catalog_publish/Equivalences.lean) | `link_tail_is_adjacent`, `link_erase_is_between`, `link_erase_covers_input`, `link_erase_follows_plan`, `link_erase_position_matches`, `link_erase_position_matches_split`, `link_lower_set_can_close`, `link_life_contains`, `link_held_input` |
+| [`change_posting`](areas/change_posting/Equivalences.lean) | `link_position_spec`, `link_changes_key_spec`, `link_published_spec`, `link_change_of`, `link_every_row_posted`, `link_ordered_spec`, `link_row_key_spec` |
+| [`checkpoint_readback`](areas/checkpoint_readback/Equivalences.lean) | `link_names_publication`, `link_same_image`, `link_covered_head`, `link_admits_masking`, `link_digest_match`, `link_extent`, `link_resumable`, `link_placement`, `link_opening` |
+| [`claim_cut`](areas/claim_cut/Equivalences.lean) | `link_source`, `link_recorded` |
+| [`claim_step`](areas/claim_step/Equivalences.lean) | `link_crosses`, `link_boundary`, `link_later` |
+| [`codec`](areas/codec/Equivalences.lean) | `link_supported_codec` |
+| [`cold_image_reference`](areas/cold_image_reference/Equivalences.lean) | `link_reference_agrees` |
+| [`commit_evidence`](areas/commit_evidence/Equivalences.lean) | `link_attested` |
+| [`compaction_heap`](areas/compaction_heap/Equivalences.lean) | `link_all_heads` |
+| [`compaction_step`](areas/compaction_step/Equivalences.lean) | `link_balanced`, `link_bounds_hold`, `link_precedes`, `link_marker_may_elide`, `link_earlier`, `link_below_erase_position`, `link_visible_cell`, `link_cell_closed_by_horizon`, `link_in_merge_order`, `link_kept_count` |
+| [`contributor_page`](areas/contributor_page/Equivalences.lean) | `link_initial`, `link_through`, `link_spend`, `link_progress` |
+| [`control_settlement`](areas/control_settlement/Equivalences.lean) | `link_install_step`, `link_entry_settles` |
+| [`counted_row`](areas/counted_row/Equivalences.lean) | `link_tallied` |
+| [`covered_drop`](areas/covered_drop/Equivalences.lean) | `link_may_go` |
+| [`cow_split`](areas/cow_split/Equivalences.lean) | `link_rounded_up`, `link_page_total`, `link_split_width`, `link_balanced_size` |
+| [`cut_action`](areas/cut_action/Equivalences.lean) | `link_cut_action`, `link_cut_next`, `link_witness_time` |
+| [`cut_census`](areas/cut_census/Equivalences.lean) | `link_stale`, `link_counted` |
+| [`cut_view`](areas/cut_view/Equivalences.lean) | `link_on_history_spec`, `link_cut_retired_spec`, `link_cut_ahead_spec`, `link_select_cut_spec`, `link_select_epoch_spec` |
+| [`data_format`](areas/data_format/Equivalences.lean) | `link_format_of` |
+| [`dated_file`](areas/dated_file/Equivalences.lean) | `link_last_end`, `link_holds`, `link_meets`, `link_supersedes` |
+| [`decided_once`](areas/decided_once/Equivalences.lean) | `link_remembers_log`, `link_finds_nothing` |
+| [`decimal_order`](areas/decimal_order/Equivalences.lean) | `link_decimal_order`, `link_numeral_value`, `link_text_value` |
+| [`decision_encoding`](areas/decision_encoding/Equivalences.lean) | `link_commit_layout`, `link_local_member_layout`, `link_oidc_member_layout`, `link_key_member_layout`, `link_ceiling_layout`, `link_restricted_layout`, `link_account_layout`, `link_oidc_layout`, `link_member_layout`, `link_pool_layout`, `link_operator_layout`, `link_kind_layout`, `link_field_layout`, `link_address_layout`, `link_group_layout`, `link_deadline_layout`, `link_cancelled_layout`, `link_applied_layout`, `link_refused_layout`, `link_statement_layout`, `link_message_layout`, `link_count_layout`, `link_framed_layout`, `link_tagged_layout`, `link_option_layout`, `link_joined_layout`, `link_many_layout`, `link_receipt_layout`, `link_lead` |
+| [`division`](areas/division/Equivalences.lean) | `link_truncates` |
+| [`due_arming`](areas/due_arming/Equivalences.lean) | `link_forward`, `link_again` |
+| [`due_report`](areas/due_report/Equivalences.lean) | `link_first`, `link_applied` |
+| [`ended_slices`](areas/ended_slices/Equivalences.lean) | `link_takes` |
+| [`entry_step`](areas/entry_step/Equivalences.lean) | `link_entry` |
+| [`epoch_step`](areas/epoch_step/Equivalences.lean) | `link_change_of`, `link_unnamed`, `link_stages`, `link_ledger_of`, `link_entry_of`, `link_advances_catalog`, `link_advances_erasure`, `link_advances_domain`, `link_raise` |
+| [`equal_columns`](areas/equal_columns/Equivalences.lean) | `link_relabel` |
+| [`erase_acknowledgement`](areas/erase_acknowledgement/Equivalences.lean) | `link_in_reserve` |
+| [`erase_mark`](areas/erase_mark/Equivalences.lean) | `link_reaches`, `link_passes`, `link_tells`, `link_honest`, `link_enters`, `link_numbers` |
+| [`erase_notice`](areas/erase_notice/Equivalences.lean) | `link_shows`, `link_may_hold`, `link_may_reach` |
+| [`erase_only`](areas/erase_only/Equivalences.lean) | `link_erasure` |
+| [`erase_review`](areas/erase_review/Equivalences.lean) | `link_pages`, `link_next_stop`, `link_ordered`, `link_reflected`, `link_bounds_covered`, `link_takes_before`, `link_starts_clean`, `link_retired_after`, `link_dischargeable` |
+| [`evidence_room`](areas/evidence_room/Equivalences.lean) | `link_has_room`, `link_past`, `link_takes` |
+| [`extremum`](areas/extremum/Equivalences.lean) | `link_replacement` |
+| [`failed_audit`](areas/failed_audit/Equivalences.lean) | `link_stands` |
+| [`feed_delivery`](areas/feed_delivery/Equivalences.lean) | `link_is_owed`, `link_is_within`, `link_stays_clear`, `link_is_expired` |
+| [`feed_told`](areas/feed_told/Equivalences.lean) | `link_lies_through`, `link_lies_before`, `link_hidden_there`, `link_settled`, `link_deleted`, `link_erased`, `link_series_named`, `link_end_told` |
+| [`float_bits`](areas/float_bits/Equivalences.lean) | `link_magnitude_of`, `link_not_number`, `link_word_of`, `link_number_of`, `link_field_of`, `link_fraction_of`, `link_significand_of`, `link_place_of`, `link_scale`, `link_scaled_of`, `link_int_float_order` |
+| [`floor_raise`](areas/floor_raise/Equivalences.lean) | `link_may_raise` |
+| [`fold`](areas/fold/Equivalences.lean) | `link_following`, `link_resume`, `link_admits_checkpoint`, `link_admits_entry`, `link_admits_page_position`, `link_page_limit`, `link_page_start`, `link_observed_head`, `link_after_page`, `link_refusal`, `link_deliver`, `link_after_trim`, `link_retained_span`, `link_retained_next`, `link_retained_retry`, `link_anchor_matches`, `link_publication_positioned`, `link_publication_on_stream`, `link_publication_facts_admit`, `link_publication_lease_within`, `link_may_acknowledge`, `link_readiness_code` |
+| [`frame_address`](areas/frame_address/Equivalences.lean) | `link_located`, `link_names_earlier` |
+| [`grant_step`](areas/grant_step/Equivalences.lean) | `link_granted` |
+| [`head_compaction`](areas/head_compaction/Equivalences.lean) | `link_passing` |
+| [`held_ledger`](areas/held_ledger/Equivalences.lean) | `link_already_holds` |
+| [`iid_partition`](areas/iid_partition/Equivalences.lean) | `link_valid_path` |
+| [`image_end`](areas/image_end/Equivalences.lean) | `link_continues_spec`, `link_names_spec` |
+| [`interval_intersection`](areas/interval_intersection/Equivalences.lean) | `link_intersects`, `link_project` |
+| [`join_mode`](areas/join_mode/Equivalences.lean) | `link_shows_right`, `link_left_alone` |
+| [`join_push`](areas/join_push/Equivalences.lean) | `link_null_extends`, `link_pushes_into`, `link_condition_pushes_into`, `link_preserved`, `link_condition_keeps`, `link_extends_side`, `link_selection_moves`, `link_condition_moves`, `link_of_mark`, `link_mark_joins`, `link_filter_passes` |
+| [`join_sides`](areas/join_sides/Equivalences.lean) | `link_marked`, `link_second_match`, `link_extends_probe`, `link_keeps_member`, `link_shares_buckets` |
+| [`junction`](areas/junction/Equivalences.lean) | `link_joins` |
+| [`keeper_advance`](areas/keeper_advance/Equivalences.lean) | `link_merged`, `link_enclosed` |
+| [`key_order`](areas/key_order/Equivalences.lean) | `link_by_rank`, `link_by_absence`, `link_directed` |
+| [`key_state`](areas/key_state/Equivalences.lean) | `link_creation_tag`, `link_destruction_tag` |
+| [`keyed_row`](areas/keyed_row/Equivalences.lean) | `link_noted` |
+| [`keyring_edit`](areas/keyring_edit/Equivalences.lean) | `link_fresh_ordinal`, `link_edited` |
+| [`label_projection`](areas/label_projection/Equivalences.lean) | `link_project` |
+| [`leaf_cover`](areas/leaf_cover/Equivalences.lean) | `link_settles_spec` |
+| [`lease_step`](areas/lease_step/Equivalences.lean) | `link_running` |
+| [`ledger_reach`](areas/ledger_reach/Equivalences.lean) | `link_reaching` |
+| [`lex_order`](areas/lex_order/Equivalences.lean) | `link_precedes` |
+| [`lineage_chain`](areas/lineage_chain/Equivalences.lean) | `link_missing`, `link_born_here`, `link_born_above`, `link_joins`, `link_broken` |
+| [`lineage_membership`](areas/lineage_membership/Equivalences.lean) | `link_ended_spec`, `link_bears_spec`, `link_unheld`, `link_opens_spec`, `link_admits_spec`, `link_starts`, `link_leaves_spec` |
+| [`live_iid_contents`](areas/live_iid_contents/Equivalences.lean) | `link_addresses_cell` |
+| [`live_row_address`](areas/live_row_address/Equivalences.lean) | `link_ordered_starts` |
+| [`log_headroom`](areas/log_headroom/Equivalences.lean) | `link_reserve`, `link_ceiling`, `link_stocked` |
+| [`log_relief`](areas/log_relief/Equivalences.lean) | `link_next_step` |
+| [`logkeeper_law`](areas/logkeeper_law/Equivalences.lean) | `link_claim_survives_loss`, `link_raises`, `link_witness_before`, `link_budget_admits_spec` |
+| [`membership_step`](areas/membership_step/Equivalences.lean) | `link_holds_record`, `link_renew_code` |
+| [`nearest_integer`](areas/nearest_integer/Equivalences.lean) | `link_takes_next` |
+| [`open_units`](areas/open_units/Equivalences.lean) | `link_barred` |
+| [`ordered_postings`](areas/ordered_postings/Equivalences.lean) | `link_leaves` |
+| [`ordered_selection`](areas/ordered_selection/Equivalences.lean) | `link_mirror_of`, `link_answers` |
+| [`outcome`](areas/outcome/Equivalences.lean) | `link_classify_spec`, `link_turn_spec`, `link_standing_after`, `link_withholds_spec` |
+| [`page_summary`](areas/page_summary/Equivalences.lean) | `link_minimum_bound`, `link_maximum_bound`, `link_range_position_covers` |
+| [`parked_step`](areas/parked_step/Equivalences.lean) | `link_erasing`, `link_resuming` |
+| [`percentile`](areas/percentile/Equivalences.lean) | `link_discrete_ranks`, `link_continuous_ranks` |
+| [`period_relation`](areas/period_relation/Equivalences.lean) | `link_holds`, `link_covers`, `link_spans` |
+| [`pin_charge`](areas/pin_charge/Equivalences.lean) | `link_charged_spec`, `link_count_step_spec`, `link_surviving_spec`, `link_default_slots_spec`, `link_count_admits_one_spec` |
+| [`plaintext_hold`](areas/plaintext_hold/Equivalences.lean) | `link_hold_seconds`, `link_still_held_spec` |
+| [`puncture_cover`](areas/puncture_cover/Equivalences.lean) | `link_disjoint` |
+| [`quarantine_bound`](areas/quarantine_bound/Equivalences.lean) | `link_own_spec`, `link_excluded_spec`, `link_reaches_acknowledged`, `link_bounds` |
+| [`range_cut`](areas/range_cut/Equivalences.lean) | `link_keeps_above`, `link_keeps_below`, `link_lower_cut`, `link_upper_cut` |
+| [`readable_window`](areas/readable_window/Equivalences.lean) | `link_readable` |
+| [`receipt_evidence`](areas/receipt_evidence/Equivalences.lean) | `link_owes_none`, `link_reads_log`, `link_reads_settled`, `link_reads_owned` |
+| [`receipt_step`](areas/receipt_step/Equivalences.lean) | `link_admission_code`, `link_finish_code` |
+| [`reclaim_kernel`](areas/reclaim_kernel/Equivalences.lean) | `link_history_floor_refuses` |
+| [`reclaim_kernel_step`](areas/reclaim_kernel_step/Equivalences.lean) | `link_projects_known`, `link_compacts_through`, `link_hold_until`, `link_removal_code`, `link_skips_code`, `link_lost_code`, `link_unread_code`, `link_owed_code`, `link_writer_code`, `link_fence_code`, `link_suspend_code`, `link_dropped_code`, `link_later_code` |
+| [`record_charge`](areas/record_charge/Equivalences.lean) | `link_retained` |
+| [`region_answer`](areas/region_answer/Equivalences.lean) | `link_serves` |
+| [`register_edit`](areas/register_edit/Equivalences.lean) | `link_cuts_kept` |
+| [`replay_start`](areas/replay_start/Equivalences.lean) | `link_replayed_from` |
+| [`replica_publication`](areas/replica_publication/Equivalences.lean) | `link_answers`, `link_shows`, `link_asks` |
+| [`retained_rows`](areas/retained_rows/Equivalences.lean) | `link_removed` |
+| [`retired_floor`](areas/retired_floor/Equivalences.lean) | `link_past`, `link_risen` |
+| [`root_chain`](areas/root_chain/Equivalences.lean) | `link_counted` |
+| [`root_cover`](areas/root_cover/Equivalences.lean) | `link_lives`, `link_reaches`, `link_owes`, `link_timed_spec` |
+| [`row_need`](areas/row_need/Equivalences.lean) | `link_presence_serves`, `link_beneath_selection`, `link_drops_order`, `link_drops_limit`, `link_bounds_fuse` |
+| [`row_placing`](areas/row_placing/Equivalences.lean) | `link_placing`, `link_keying`, `link_addressing` |
+| [`row_slice`](areas/row_slice/Equivalences.lean) | `link_less`, `link_slice_start`, `link_slice_length`, `link_fetch_after` |
+| [`run_claim`](areas/run_claim/Equivalences.lean) | `link_claims_spec` |
+| [`scalar_order`](areas/scalar_order/Equivalences.lean) | `link_int_order`, `link_bool_order`, `link_then_order` |
+| [`scope_verdict`](areas/scope_verdict/Equivalences.lean) | `link_clears`, `link_covered`, `link_judged` |
+| [`search_member`](areas/search_member/Equivalences.lean) | `link_begins_by` |
+| [`search_windows`](areas/search_windows/Equivalences.lean) | `link_scans_document` |
+| [`seat_machine`](areas/seat_machine/Equivalences.lean) | `link_move_keeps_writer`, `link_seat_step`, `link_ack_step` |
+| [`seat_ownership`](areas/seat_ownership/Equivalences.lean) | `link_covers`, `link_stand`, `link_end_route`, `link_ends_unplaced`, `link_loss_can_land`, `link_loss_call`, `link_loss_route`, `link_loss_waits_fit`, `link_key_act`, `link_move_step`, `link_move_refusal`, `link_adoption`, `link_admits`, `link_serves`, `link_continues`, `link_authorizes`, `link_succeeds`, `link_held_back`, `link_sealed_epoch`, `link_unsealed`, `link_binds_spec`, `link_names_spec`, `link_cancels` |
+| [`section_activation`](areas/section_activation/Equivalences.lean) | `link_covered_spec`, `link_activates_spec`, `link_serves_spec`, `link_takes_over_spec`, `link_takes_model_spec`, `link_outlives_rows_spec`, `link_trains_again_spec` |
+| [`section_blocks`](areas/section_blocks/Equivalences.lean) | `link_weight`, `link_total` |
+| [`section_carry`](areas/section_carry/Equivalences.lean) | `link_carries_spec`, `link_keeps_entry_spec` |
+| [`section_status`](areas/section_status/Equivalences.lean) | `link_section_status_spec`, `link_segment_covers_spec`, `link_marked_spec` |
+| [`segment_drop_journal`](areas/segment_drop_journal/Equivalences.lean) | `link_edit_phase`, `link_next` |
+| [`sequencer`](areas/sequencer/Equivalences.lean) | `link_first_time`, `link_launches` |
+| [`series_walk`](areas/series_walk/Equivalences.lean) | `link_nearest` |
+| [`served_page`](areas/served_page/Equivalences.lean) | `link_reports_only`, `link_reports_every`, `link_stores_every`, `link_defined_by`, `link_newest`, `link_keeps_newest` |
+| [`sketch_drop`](areas/sketch_drop/Equivalences.lean) | `link_stale`, `link_raised` |
+| [`slice_winner`](areas/slice_winner/Equivalences.lean) | `link_outranks`, `link_wins` |
+| [`source_region`](areas/source_region/Equivalences.lean) | `link_purges` |
+| [`sql_precedence`](areas/sql_precedence/Equivalences.lean) | `link_power`, `link_binds` |
+| [`sql_resolution_candidate`](areas/sql_resolution_candidate/Equivalences.lean) | `link_counter_sum_is_bounded` |
+| [`sql_scoping`](areas/sql_scoping/Equivalences.lean) | `link_scoping` |
+| [`sum_total`](areas/sum_total/Equivalences.lean) | `link_measured`, `link_fits` |
+| [`system_time`](areas/system_time/Equivalences.lean) | `link_assign` |
+| [`table_commit`](areas/table_commit/Equivalences.lean) | `link_judged` |
+| [`temporal`](areas/temporal/Equivalences.lean) | `link_admits_event`, `link_admission`, `link_query_clock`, `link_recency_bound_step`, `link_step`, `link_window`, `link_genesis_admits`, `link_point_cell_clip`, `link_join_coverage`, `link_overwrite_at` |
+| [`three_valued`](areas/three_valued/Equivalences.lean) | `link_membership`, `link_and`, `link_or`, `link_not`, `link_absorbs`, `link_compared`, `link_absent_equality` |
+| [`transaction_basis`](areas/transaction_basis/Equivalences.lean) | `link_reads_at`, `link_confirms`, `link_stages`, `link_shapes` |
+| [`trie_insert`](areas/trie_insert/Equivalences.lean) | `link_cuts` |
+| [`trie_leaf_merge`](areas/trie_leaf_merge/Equivalences.lean) | `link_ordered`, `link_leaf_le` |
+| [`trim_release`](areas/trim_release/Equivalences.lean) | `link_trim_limit` |
+| [`unchanged_guard`](areas/unchanged_guard/Equivalences.lean) | `link_defines`, `link_joined`, `link_puts`, `link_on_top`, `link_stands`, `link_at_basis`, `link_at_head`, `link_shown`, `link_meets`, `link_reaches`, `link_crossed`, `link_left_later`, `link_explained`, `link_gone`, `link_past_of`, `link_pasts`, `link_settled`, `link_dead`, `link_asked`, `link_moves`, `link_none_after`, `link_saw_nothing`, `link_none_picked`, `link_live`, `link_only_images_moved` |
+| [`uncovered`](areas/uncovered/Equivalences.lean) | `link_admits` |
+| [`unread_descent`](areas/unread_descent/Equivalences.lean) | `link_holds` |
+| [`valid_selection`](areas/valid_selection/Equivalences.lean) | `link_admitted` |
+| [`version_line`](areas/version_line/Equivalences.lean) | `link_version`, `link_alignment` |
+| [`watch_opening`](areas/watch_opening/Equivalences.lean) | `link_unreported` |
+| [`whole_change`](areas/whole_change/Equivalences.lean) | `link_counts` |
+| [`window_opening`](areas/window_opening/Equivalences.lean) | `link_ended`, `link_wait`, `link_crossed` |
+| [`window_target`](areas/window_target/Equivalences.lean) | `link_lead_reads`, `link_lag_reads`, `link_numbers`, `link_lead_refused`, `link_run_reads` |
+| [`witness_record`](areas/witness_record/Equivalences.lean) | `link_follows`, `link_exposed` |
+| [`witness_selection`](areas/witness_selection/Equivalences.lean) | `link_deadline_selected_spec`, `link_premise_selected_spec` |
+| [`witnessed_floor`](areas/witnessed_floor/Equivalences.lean) | `link_combine`, `link_covering` |
+| [`woken_reader`](areas/woken_reader/Equivalences.lean) | `link_first_end` |
+| [`writer_recovery`](areas/writer_recovery/Equivalences.lean) | `link_admits`, `link_serves`, `link_holds` |
 
 <!-- end index: link-theorems -->
 
