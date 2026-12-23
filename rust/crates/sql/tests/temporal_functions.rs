@@ -31,6 +31,15 @@ async fn query(source: &str,zone: &str) -> Result<Vec<Vec<V>>> {
 async fn sql_extract_and_trunc_normalize_fields_and_execute_real_projection() {
     assert_eq!(query("SELECT EXTRACT(WEEK FROM DATE '2021-01-01'),EXTRACT(DOW FROM DATE '2021-01-01') AS test_output_2,DATE_TRUNC(month,DATE '2024-03-19'),DATE_TRUNC('year',DATE '2024-03-19') AS test_output_4","UTC").await.unwrap(),[vec![V::I32(53),V::I32(5),V::DateDay(19783),V::DateDay(19723)]]);
     assert_eq!(query("SELECT AGE(DATE '2024-01-01',DATE '2023-01-01')","UTC").await.unwrap(),[vec![V::IntervalMonthDayMicro { months: 12,days: 0,nanoseconds: 0 }]]);
+    for (end, start, months, days, hours) in [
+        ("2020-09-08 06:00:00", "2019-09-08 12:00:00", 11, 30, 18),
+        ("2020-09-08 12:00:00", "2019-09-08 12:00:00", 12, 0, 0),
+        ("2024-03-31 06:00:00", "2024-01-31 12:00:00", 1, 30, 18),
+        ("2020-09-10 06:00:00", "2019-09-08 12:00:00", 12, 1, 18),
+    ] {
+        let sql = format!("SELECT AGE(TIMESTAMP '{end}',TIMESTAMP '{start}')");
+        assert_eq!(query(&sql,"UTC").await.unwrap(),[vec![V::IntervalMonthDayMicro { months,days,nanoseconds: hours * 3_600_000_000_000 }]],"{sql}");
+    }
     assert_eq!(query("SELECT DATE_BIN(INTERVAL '15' MINUTE,TIMESTAMP '1969-12-31T23:50:00Z')","UTC").await.unwrap(),[vec![V::Timestamp { value: 0,unit: U::Microsecond,timezone: Some("UTC".into()) }]]);
 }
 

@@ -157,7 +157,7 @@ fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         "doy" => i64::from(local.date().day_of_year()),
         "isodow" => i64::from(local.date().iso_day_of_week()),
         "dow" => i64::from(local.date().iso_day_of_week() % 7),
-        "decade" => i64::from(year / 10),
+        "decade" => i64::from(year.div_euclid(10)),
         "century" => i64::from(if year > 0 { (year - 1) / 100 + 1 } else { year / 100 - 1 }),
         "millennium" => i64::from(if year > 0 { (year - 1) / 1000 + 1 } else { year / 1000 - 1 }),
         "epoch" => {
@@ -474,7 +474,8 @@ fn eval_age(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let (sy, sm, sd) = start.date().ymd();
     let mut months = (i64::from(ey) - i64::from(sy)) * 12 + i64::from(em) - i64::from(sm);
     let mut days = i64::from(ed) - i64::from(sd);
-    if months > 0 && days < 0 {
+    // A whole month counts once its day and its clock are reached.
+    if months > 0 && (days < 0 || days == 0 && start.nano_of_day() > end.nano_of_day()) {
         months -= 1;
         days = end.date().epoch_day() - start.date().plus_months(months)?.epoch_day();
     } else if months < 0 && days > 0 {

@@ -490,7 +490,8 @@ fn eval_split_part(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     if n == 0 {
         return Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "SPLIT_PART field position must not be zero"));
     }
-    let parts: Vec<&str> = s.split(delim.as_str()).collect();
+    // An empty delimiter splits nothing, so the text is its only field.
+    let parts: Vec<&str> = if delim.is_empty() { vec![s.as_str()] } else { s.split(delim.as_str()).collect() };
     let chosen = if n > 0 {
         parts.get((n - 1) as usize).copied().unwrap_or("")
     } else {
@@ -516,7 +517,16 @@ fn eval_parse_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::list(names.into_iter().map(Value::Utf8).collect()))
 }
 
-fn eval_format(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+/// The text that FORMAT puts in for an argument: its cast to text, or what STR gives where no cast exists.
+fn format_text(value: &Value, ctx: &EvalContext<'_>) -> Result<String> {
+    if let Some(text) = crate::cast::text_form(value, ctx)? { return Ok(text); }
+    match str_values(std::slice::from_ref(value), ctx)? {
+        Value::Utf8(text) => Ok(text),
+        _ => Err(str_err("FORMAT argument has no text")),
+    }
+}
+
+fn eval_format(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let Some(first) = args.first() else { return Err(str_err("FORMAT expects at least 1 argument")); };
     if is_null(first) { return Ok(Value::Null); }
     let Value::Utf8(fmt_str) = first else { return Err(str_err("FORMAT requires text template")); };
@@ -531,26 +541,23 @@ fn eval_format(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         match chars.next() {
             Some('%') => out.push('%'),
             Some('s') => {
-                if let Some(v) = args.get(arg_idx) {
-                    if let Value::Utf8(s) = v { out.push_str(s); }
-                }
+                if let Some(value) = args.get(arg_idx).filter(|value| !is_null(value)) { out.push_str(&format_text(value, ctx)?); }
                 arg_idx += 1;
             }
             Some('I') => {
-                if let Some(Value::Utf8(s)) = args.get(arg_idx) {
-                    out.push_str(&rtdb_sql_ident::quote_ident(s));
+                if let Some(value) = args.get(arg_idx).filter(|value| !is_null(value)) {
+                    out.push_str(&rtdb_sql_ident::quote_ident(&format_text(value, ctx)?));
                 }
                 arg_idx += 1;
             }
             Some('L') => {
                 match args.get(arg_idx) {
                     None | Some(Value::Null | Value::Undefined) => out.push_str("NULL"),
-                    Some(Value::Utf8(s)) => {
+                    Some(value) => {
                         out.push('\'');
-                        out.push_str(&s.replace('\'', "''"));
+                        out.push_str(&format_text(value, ctx)?.replace('\'', "''"));
                         out.push('\'');
                     }
-                    Some(other) => out.push_str(&format!("{other:?}")),
                 }
                 arg_idx += 1;
             }

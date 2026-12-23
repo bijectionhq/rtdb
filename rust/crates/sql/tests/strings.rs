@@ -285,6 +285,18 @@ async fn string_null_policy_is_preserved_when_system_table_columns_narrow_at_exe
 }
 
 #[tokio::test]
+async fn format_writes_the_text_of_an_argument_of_any_type() {
+    assert_eq!(query("SELECT FORMAT('%s|%s|%s|%s',42,TRUE,DATE '2024-03-19',CAST(1.50 AS DECIMAL(5,2)))").await.unwrap(), [vec![text("42|true|2024-03-19|1.50")]]);
+    assert_eq!(query("SELECT FORMAT('%L %L %L','it''s',42,NULL)").await.unwrap(), [vec![text("'it''s' '42' NULL")]]);
+    assert_eq!(query("SELECT FORMAT('%I %s.','a b',NULL)").await.unwrap(), [vec![text("\"a b\" .")]]);
+}
+
+#[tokio::test]
+async fn split_part_takes_a_text_without_a_delimiter_as_one_field() {
+    assert_eq!(query("SELECT SPLIT_PART('abc','',1),SPLIT_PART('abc','',-1),SPLIT_PART('abc','',2),SPLIT_PART('a,b,c',',',-1) AS test_output_4").await.unwrap(), [vec![text("abc"), text("abc"), text(""), text("c")]]);
+}
+
+#[tokio::test]
 async fn regexp_replace_expands_capture_references() {
     assert_eq!(query("SELECT REGEXP_REPLACE('a b a','a','x')").await.unwrap(), [vec![text("x b x")]]);
     assert_eq!(query(r"SELECT REGEXP_REPLACE('ab','(a)(b)','$2$1')").await.unwrap(), [vec![text("ba")]]);

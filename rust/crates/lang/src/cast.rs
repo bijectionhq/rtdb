@@ -584,7 +584,12 @@ fn duration_text(text: &str) -> Result<i128> {
 }
 
 pub(crate) fn cast_to_text(value: &Value, ctx: &EvalContext<'_>) -> Result<String> {
-    Ok(match value {
+    text_form(value, ctx)?.ok_or_else(|| cast_err("Cannot cast value to text"))
+}
+
+/// The text a value is cast to, or `None` for a kind that no cast takes to text.
+pub(crate) fn text_form(value: &Value, ctx: &EvalContext<'_>) -> Result<Option<String>> {
+    Ok(Some(match value {
         Value::Utf8(s) => s.clone(),
         Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => {
             let mut text = String::from(r"\x");
@@ -624,8 +629,8 @@ pub(crate) fn cast_to_text(value: &Value, ctx: &EvalContext<'_>) -> Result<Strin
             temporal_text::timestamp(temporal_text::nanos(*value, *unit), zone_str.as_deref())?
         }
         Value::Time { value, unit, .. } => temporal_text::time(temporal_text::nanos(*value, *unit))?,
-        _ => return Err(cast_err("Cannot cast value to text")),
-    })
+        _ => return Ok(None),
+    }))
 }
 
 fn cast_to_date(value: &Value, millis: bool, ctx: &EvalContext<'_>) -> Result<Value> {

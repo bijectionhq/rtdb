@@ -81,6 +81,10 @@
 -- Interval months and days shift a timestamp in its recorded timezone before applying the subday offset.
 -- Timestamp differences use the finer operand unit and require both timestamps to agree on whether a timezone is present.
 -- Timestamp and interval arithmetic with a null operand yields null, including when a prepared Arrow parameter folds to null.
+-- AGE counts a month only once its day and its clock are reached, so where the end is not before the start, the start plus its months, days and clock is the end.
+-- FORMAT writes the text of an argument of any type, %L quotes it as a literal, and a null argument is NULL for %L and nothing for %s and %I.
+-- SPLIT_PART with an empty delimiter takes the whole text as its only field.
+-- EXTRACT of a decade is the year divided by ten, rounded down before year 0 too.
 -- EPOCH_NANOS_BE reports overflow for an instant whose nanoseconds since 1970 do not fit a signed 64-bit integer.
 -- A one-dimensional PostgreSQL text array cast decodes its elements and nulls before applying the concrete element cast.
 -- A non-null decimal cast requires positive precision and a rounded coefficient that fits that precision.
