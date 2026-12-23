@@ -178,11 +178,11 @@ rust/crates/cell/src/control.rs	edit_grant_root	shell	GrantRoots::apply decides;
 rust/crates/cell/src/control.rs	founder_authority	shell	passes the call to member_founder_authority
 rust/crates/cell/src/control.rs	open_authority_epoch	shell	passes the call to the records
 rust/crates/cell/src/control.rs	owns	shell	is_own decides over the leader that leader reads; open callees: is_own (this file), leader (this file)
-rust/crates/cell/src/control.rs	raise_stale_work_bound	shell	passes the revision and the bound to the desk, which decides; open callees: wall_millis (cell-records/src/timing.rs), raise_stale_work_bound (cell/src/lifecycle/desk/admission.rs)
+rust/crates/cell/src/control.rs	raise_stale_work_bound	shell	passes the revision and the bound to the desk, which decides; open callees: wall_millis (cell-records/src/timing.rs)
 rust/crates/cell/src/control.rs	receipt_birth	shell	data_pool, require_live_node and require_active_authority_cut decide; then the records are read; open callees: require_live_node (this file)
 rust/crates/cell/src/control.rs	require_operator	shell	passes the permit to advance_operator, which decides
 rust/crates/cell/src/control.rs	revoke_principal	shell	revokes the principal and then carries the terminal revocations; open callees: carry_terminal_revocations (this file)
-rust/crates/cell/src/control.rs	rotate_grant_root	shell	data_pool and require_live_node decide; then the desk rotates and the roots are pushed; open callees: require_live_node (this file), rotate_grant_root (cell/src/peer/control_client.rs), push_grant_roots (this file)
+rust/crates/cell/src/control.rs	rotate_grant_root	shell	data_pool and require_live_node decide; then the desk rotates and the roots are pushed; open callees: require_live_node (this file), push_grant_roots (this file)
 rust/crates/cell/src/control/balancer.rs	class_tenures	shell	names the family of the class tenures
 rust/crates/cell/src/control/fence_recovery.rs	admit_fence_operator	shell	operator::authorize decides over the claims that the records read; open callees: try_from (cell/src/peer.rs), claim_with_terminal_revocations (cell-records/src/records/terminal_principal_revocations.rs), authorize (cell/src/lifecycle/desk/admission.rs)
 rust/crates/cell/src/control/reclamation.rs	run_reclamation	shell	runs the reclamation as a job until it is stopped
@@ -250,7 +250,7 @@ rust/crates/cell/src/lifecycle/acts/wake.rs	locate	shell	passes the call to the 
 rust/crates/cell/src/lifecycle/acts/wake.rs	release	shell	takes the turn of the database and passes the call on; open callees: tenancy (cell/src/residency.rs), release_locked (this file)
 rust/crates/cell/src/lifecycle/acts/wake.rs	roll	shell	takes the turn of the database and passes the call on; open callees: tenancy (cell/src/residency.rs), roll_locked (this file)
 rust/crates/cell/src/lifecycle/acts/wake.rs	wake	shell	takes the turn of the database after admit_wake, which decides; open callees: tenancy (cell/src/residency.rs), admit_wake (cell/src/residency.rs), wake_locked (this file)
-rust/crates/cell/src/lifecycle/desk.rs	get_cell_account	shell	cell_account_records decides; then the records read the state; open callees: cell_account_records (this file)
+rust/crates/cell/src/lifecycle/desk.rs	get_cell_account	shell	cell_account_records decides; then the records read the state
 rust/crates/cell/src/lifecycle/desk.rs	list_cell_accounts	shell	passes the call to the records
 rust/crates/cell/src/lifecycle/desk.rs	rotate_grant_root	shell	GrantRoots::rotate decides
 rust/crates/cell/src/lifecycle/desk.rs	set_cell_account	shell	cell_account_records decides; then the records set the state; open callees: cell_account_records (this file)
@@ -681,6 +681,10 @@ rust/crates/host/src/runtime.rs	shutdown	shell	one cancellation
 rust/crates/host/src/tracing.rs	close	shell	closes the recorder and cancels the drain; open callees: close (host/src/runtime.rs)
 rust/crates/host/src/tracing.rs	drop	shell	passes the call to close
 rust/crates/host/src/tracing.rs	export	shell	encodes one batch and passes it to otlp::send; open callees: encode_batch (host/src/metrics/trace.rs)
+rust/crates/identity-aws/src/accounts.rs	current	shell	one read; decode_account decides what the bytes hold
+rust/crates/identity-aws/src/lib.rs	obtain	shell	passes the key to request; open callees: request (this file)
+rust/crates/identity-aws/src/lib.rs	renew	shell	passes the key to request; open callees: request (this file)
+rust/crates/identity-aws/src/lib.rs	verify	shell	Trust::verify decides
 rust/crates/identity/src/certificate.rs	new	shell	parse_certificate decides whether the leaf is a certificate; open callees: parse_certificate (this file), leaf (this file)
 rust/crates/identity/src/issuer_records/accounts.rs	current	shell	one read of the account
 rust/crates/identity/src/key.rs	from_pkcs8	shell	KeyPair::try_from decides; the pair is then taken over; open callees: from_pair (this file), try_from (identity/src/subject.rs)
