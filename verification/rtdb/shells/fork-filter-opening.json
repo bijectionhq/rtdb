@@ -23,7 +23,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
-        "the root codec serializes the filter digest and ciphertext": "bytes\\.put_slice\\(\\&image\\.filter_digest\\);\\s+let\\s+size\\s+=\\s+u32::try_from\\(image\\.sealed_filter\\.len\\(\\)\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\"a\\s+sealed\\s+fork\\s+filter\\s+is\\s+too\\s+large\"\\)\\)\\?;\\s+bytes\\.put_u32\\(size\\);\\s+bytes\\.put_slice\\(\\&image\\.sealed_filter\\);"
+        "the root codec serializes the filter digest and ciphertext": "filter_digest:\\s+filtered\\.filter_digest,\\s+filter_len:\\s+u32::try_from\\(filtered\\.sealed_filter\\.len\\(\\)\\)\\.map_err\\([\\s\\S]*?if\\s+let\\s+Some\\(filtered\\)\\s+=\\s+\\&fork\\.filtered\\s+\\{\\s+bytes\\.put_slice\\(\\&filtered\\.sealed_filter\\);"
       }
     },
     {

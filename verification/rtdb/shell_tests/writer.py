@@ -1033,11 +1033,11 @@ class WriterShellTests(ShellCase):
              "if cut != resolved {", "if cut.basis != resolved.basis {"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-        for original in ("                        ForkCut::Exact { position, time, cap, valid_time: None }\n",
-                         "                        let mut filter_digest = [0; 32];\n"):
+        for original in ("                        let size = filter_len as usize;\n",
+                         "                let fork = ForkRoot {\n                    parent: Uuid::from_bytes(head.parent),"):
             self.check_forbidden_replacements(
                 shell, "a fork root decoder cannot compare the selected version with a root LSN", original,
-                ('                        if position > at { return Err(malformed("outside the root")); }\n' + original,),
+                ('                        if position > head.at { return Err(malformed("outside the root")); }\n' + original,),
             )
 
     def test_a_birth_tells_the_version_of_its_root_from_its_log_position(self):

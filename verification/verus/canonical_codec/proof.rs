@@ -32,6 +32,8 @@ pub mod conflict_header;
 pub mod census_cursor;
 #[path = "../../../rust/crates/index/src/read_token/stored.rs"]
 pub mod answer_handle;
+#[path = "../../../rust/crates/fold-persisted/src/durable_roots/stored.rs"]
+pub mod cold_root;
 #[path = "../../../rust/crates/log/src/terminal_memo/stored.rs"]
 pub mod terminal_memo;
 #[path = "../../../rust/crates/value/src/unit_digest/generation.rs"]

@@ -37,6 +37,7 @@ mod root_choice;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod root_layout;
 pub mod staged_selection;
+mod stored;
 
 pub use fetch::{ParentLogs, ParentRoots, StoredRoots};
 
@@ -61,6 +62,7 @@ use logkeeper_contract::{
 };
 use rtdb_log::{Witnessed, fork_child};
 use rtdb_reclaim_ledger::collection::RootRegister;
+use rtdb_value::codec::{CanonicalCodec as _, image};
 use rtdb_value::{decimal20, ordered_hex::parse_hex_bytes, schema::Schema as _};
 use {rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_value::hash::Digest, rtdb_catalog::publish::RootPublish};
 use rtdb_keys::family_head::recovery::{family_state::FamilyEraseEffect, image::{AppliedClosure, CertifiedImage, ImageBinding}};
@@ -367,58 +369,46 @@ impl ImportedRoot {
         self.check()?;
         let binding = &self.binding;
         let root_publish = crate::sections::RootPublish(self.root_publish.clone()).encode()?;
-        let mut bytes = Vec::with_capacity(16 * 4 + 32 * 4 + 8 * 3 + 1 + root_publish.len());
-        bytes.extend_from_slice(self.owner.as_bytes());
-        put_terms(&mut bytes, self.terms);
-        match self.lost {
-            None => bytes.push(0),
-            Some(lost) => {
-                bytes.push(1);
-                bytes.extend_from_slice(lost.as_bytes());
-            }
-        }
-        bytes.extend_from_slice(binding.source.as_bytes());
-        bytes.extend_from_slice(binding.lineage.as_bytes());
-        bytes.extend_from_slice(&binding.certificate_digest);
-        bytes.extend_from_slice(&binding.base_digest);
-        bytes.extend_from_slice(&binding.position.to_be_bytes());
-        bytes.extend_from_slice(&binding.cut.basis.version().0.to_be_bytes());
-        bytes.extend_from_slice(&binding.cut.system_time.0.to_be_bytes());
+        let mut bytes = image(&stored::ImportedBirth {
+            owner: self.owner.into_bytes(),
+            terms: stored_terms(self.terms),
+            lost: match self.lost {
+                None => stored::Predecessor::None,
+                Some(lost) => stored::Predecessor::Lost { database: lost.into_bytes() },
+            },
+            source: binding.source.into_bytes(),
+            lineage: binding.lineage.into_bytes(),
+            certificate_digest: binding.certificate_digest,
+            base_digest: binding.base_digest,
+            position: binding.position,
+            version: binding.cut.basis.version().0,
+            system_time: binding.cut.system_time.0,
+        });
         put_owed(&mut bytes, &self.owed)?;
         bytes.extend_from_slice(&root_publish);
         Ok(bytes)
     }
 
-    fn decode_body(mut bytes: &[u8]) -> Result<Self> {
-        if bytes.remaining() < 16 + TERMS_BYTES + 1 {
-            return Err(malformed("an imported root is truncated"));
-        }
-        let owner = take_uuid(&mut bytes);
-        let terms = take_terms(&mut bytes)?;
-        let lost = match take_u8(&mut bytes)? {
-            0 => None,
-            1 if bytes.remaining() >= 16 => Some(take_uuid(&mut bytes)),
-            _ => return Err(malformed("an imported root's loss predecessor is malformed")),
-        };
-        if bytes.remaining() < 16 * 2 + 32 * 2 + 8 * 3 {
-            return Err(malformed("an imported root's binding is truncated"));
-        }
-        let source = take_uuid(&mut bytes);
-        let lineage = take_uuid(&mut bytes);
-        let mut certificate_digest = [0; 32];
-        bytes.copy_to_slice(&mut certificate_digest);
-        let mut base_digest = [0; 32];
-        bytes.copy_to_slice(&mut base_digest);
-        let position = bytes.get_u64();
-        let version = bytes.get_u64();
-        let system_time = Timestamp(bytes.get_i64());
+    fn decode_body(bytes: &[u8]) -> Result<Self> {
+        let (head, mut bytes) = stored::ImportedBirth::restore(bytes).map_err(|_| malformed("an imported root is truncated or its loss predecessor is malformed"))?;
         let owed = take_owed(&mut bytes)?;
         let root_publish = named_publication(bytes, "an imported root names no publication")?;
+        let source = Uuid::from_bytes(head.source);
         let binding = ImageBinding {
-            source, lineage, certificate_digest, base_digest, position,
-            cut: rtdb_value::coord::TimedCut { basis: rtdb_value::coord::Cut::new(source.into_bytes(), version), system_time },
+            source, lineage: Uuid::from_bytes(head.lineage), certificate_digest: head.certificate_digest, base_digest: head.base_digest,
+            position: head.position,
+            cut: rtdb_value::coord::TimedCut {
+                basis: rtdb_value::coord::Cut::new(head.source, head.version), system_time: Timestamp(head.system_time),
+            },
         };
-        let root = Self { owner, terms, lost, binding, root_publish, owed, custody_edep: None, witnessed_floor: None };
+        let lost = match head.lost {
+            stored::Predecessor::None => None,
+            stored::Predecessor::Lost { database } => Some(Uuid::from_bytes(database)),
+        };
+        let root = Self {
+            owner: Uuid::from_bytes(head.owner), terms: birth_terms(&head.terms)?, lost, binding, root_publish, owed,
+            custody_edep: None, witnessed_floor: None,
+        };
         root.check()?;
         Ok(root)
     }
@@ -877,17 +867,13 @@ impl ColdRoot {
             Self::Empty { window, terms, lost, class, census, .. } => {
                 bytes.put_u8(EMPTY);
                 bytes.put_u64(crate::sections::FOLD_ENCODER);
-                bytes.put_u64(window_micros(*window)?);
-                put_terms(&mut bytes, *terms);
-                match (lost, class) {
-                    (None, DatabaseClass::Data) => bytes.put_u8(0),
-                    (Some(lost), DatabaseClass::Data) => {
-                        bytes.put_u8(1);
-                        bytes.put_slice(lost.as_bytes());
-                    }
-                    (None, DatabaseClass::Ledger) => bytes.put_u8(2),
+                let class = match (lost, class) {
+                    (None, DatabaseClass::Data) => stored::EmptyClass::Data,
+                    (Some(lost), DatabaseClass::Data) => stored::EmptyClass::Successor { lost: lost.into_bytes() },
+                    (None, DatabaseClass::Ledger) => stored::EmptyClass::Ledger,
                     (Some(_), DatabaseClass::Ledger) => return Err(malformed("a ledger database has no loss successor")),
-                }
+                };
+                bytes.put_slice(&image(&stored::EmptyBirth { window: window_micros(*window)?, terms: stored_terms(*terms), class }));
                 let mut declaration = Vec::new();
                 ciborium::into_writer(census, &mut declaration)
                     .map_err(|_| malformed("an empty birth root's census register could not be encoded"))?;
@@ -905,51 +891,25 @@ impl ColdRoot {
                 fork.check_catalog()?;
                 bytes.put_u8(FORK);
                 bytes.put_u64(crate::sections::FOLD_ENCODER);
-                bytes.put_slice(fork.parent.as_bytes());
-                bytes.put_u64(fork.at);
-                bytes.put_u64(fork.frontier.0);
-                bytes.put_slice(&fork.root);
-                bytes.put_u32(fork.depth);
-                bytes.put_u64(window_micros(fork.window)?);
-                bytes.put_i64(fork.birth_time.0);
-                put_terms(&mut bytes, fork.terms);
-                // Discriminator 1 (bare AsOf) is retired. A loss with an exact cut prefixes its selection with 5 and the lost id.
-                match fork.cut {
-                    ForkCut::Head => bytes.put_u8(0),
-                    ForkCut::DeclaredLoss { lost, inherited } => {
-                        bytes.put_u8(if inherited.is_some() { 5 } else { 2 });
-                        bytes.put_slice(lost.as_bytes());
-                    }
-                    ForkCut::Exact { .. } => {}
-                }
-                if let Some(cut) = fork.cut.exact() {
-                    bytes.put_u8(if cut.valid_time.is_some() { 4 } else { 3 });
-                    bytes.put_u64(cut.position);
-                    bytes.put_i64(cut.time.0);
-                    bytes.put_u8(u8::from(cut.cap.is_some()));
-                    if let Some(cap) = cut.cap { bytes.put_i64(cap.0); }
-                    if let Some(time) = cut.valid_time { bytes.put_i64(time.0); }
-                }
-                match (&fork.filtered, &fork.shared) {
-                    (None, None) => bytes.put_u8(0),
-                    (None, Some(image)) => {
-                        bytes.put_u8(2);
-                        bytes.put_slice(image.owner.as_bytes());
-                        bytes.put_slice(&image.digest);
-                        bytes.put_i64(image.time.0);
-                    }
-                    (Some(image), _) => {
-                        bytes.put_u8(1);
-                        bytes.put_slice(image.owner.as_bytes());
-                        bytes.put_slice(&image.digest);
-                        bytes.put_u64(image.position);
-                        bytes.put_i64(image.time.0);
-                        bytes.put_slice(&image.filter_digest);
-                        let size = u32::try_from(image.sealed_filter.len()).map_err(|_| malformed("a sealed fork filter is too large"))?;
-                        bytes.put_u32(size);
-                        bytes.put_slice(&image.sealed_filter);
-                        bytes.put_slice(&image.parent_root);
-                    }
+                let catalog = match (&fork.filtered, &fork.shared) {
+                    (None, None) => stored::BirthImage::Parent,
+                    (None, Some(shared)) => stored::BirthImage::Shared {
+                        owner: shared.owner.into_bytes(), digest: shared.digest, time: shared.time.0,
+                    },
+                    (Some(filtered), _) => stored::BirthImage::Filtered {
+                        owner: filtered.owner.into_bytes(), digest: filtered.digest, position: filtered.position, time: filtered.time.0,
+                        filter_digest: filtered.filter_digest,
+                        filter_len: u32::try_from(filtered.sealed_filter.len()).map_err(|_| malformed("a sealed fork filter is too large"))?,
+                    },
+                };
+                bytes.put_slice(&image(&stored::ForkBirth {
+                    parent: fork.parent.into_bytes(), at: fork.at, frontier: fork.frontier.0, root: fork.root, depth: fork.depth,
+                    window: window_micros(fork.window)?, birth_time: fork.birth_time.0, terms: stored_terms(fork.terms),
+                    cut: stored_cut(fork.cut), image: catalog,
+                }));
+                if let Some(filtered) = &fork.filtered {
+                    bytes.put_slice(&filtered.sealed_filter);
+                    bytes.put_slice(&filtered.parent_root);
                 }
             }
         }
@@ -1024,14 +984,15 @@ impl ColdRoot {
                 }
                 Ok(root)
             }
-            EMPTY if bytes.remaining() > 8 + TERMS_BYTES => {
-                let window = decoded_window(bytes.get_u64())?;
-                let terms = take_terms(&mut bytes)?;
-                let (lost, class) = match (take_u8(&mut bytes)?, bytes.remaining()) {
-                    (0, _) => (None, DatabaseClass::Data),
-                    (1, remaining) if remaining > 16 => (Some(take_uuid(&mut bytes)), DatabaseClass::Data),
-                    (2, _) => (None, DatabaseClass::Ledger),
-                    _ => return Err(malformed("an empty birth root's class or loss predecessor is malformed")),
+            EMPTY => {
+                let (head, bytes) = stored::EmptyBirth::restore(bytes)
+                    .map_err(|_| malformed("an empty birth root is truncated, or its class or loss predecessor is malformed"))?;
+                let window = decoded_window(head.window)?;
+                let terms = birth_terms(&head.terms)?;
+                let (lost, class) = match head.class {
+                    stored::EmptyClass::Data => (None, DatabaseClass::Data),
+                    stored::EmptyClass::Successor { lost } => (Some(Uuid::from_bytes(lost)), DatabaseClass::Data),
+                    stored::EmptyClass::Ledger => (None, DatabaseClass::Ledger),
                 };
                 let mut declaration = bytes;
                 let census = ciborium::from_reader(&mut declaration)
@@ -1044,92 +1005,31 @@ impl ColdRoot {
             ROOT => RootRef::decode_body(bytes).map(Self::Root),
             IMPORTED => ImportedRoot::decode_body(bytes).map(Self::Imported),
             FORK => {
-                if bytes.remaining() < 16 + 8 + 8 + 32 + 4 + 8 + 8 + TERMS_BYTES + 1 {
-                    return Err(malformed("a fork root is truncated"));
-                }
-                let mut parent = [0; 16];
-                bytes.copy_to_slice(&mut parent);
-                let at = bytes.get_u64();
-                let frontier = Version(bytes.get_u64());
-                let mut root = [0; 32];
-                bytes.copy_to_slice(&mut root);
-                let depth = bytes.get_u32();
-                let window = decoded_window(bytes.get_u64())?;
-                let birth_time = Timestamp(bytes.get_i64());
-                let terms = take_terms(&mut bytes)?;
-                let tag = take_u8(&mut bytes)?;
-                let (lost, tag) = if tag == 5 {
-                    if bytes.remaining() < 17 { return Err(malformed("an inherited loss cut is truncated")); }
-                    (Some(take_uuid(&mut bytes)), take_u8(&mut bytes)?)
-                } else {
-                    (None, tag)
-                };
-                let cut = match tag {
-                    0 => ForkCut::Head,
-
-                    2 if bytes.remaining() >= 17 => ForkCut::DeclaredLoss { lost: take_uuid(&mut bytes), inherited: None },
-                    3 if bytes.remaining() >= 18 => {
-                        let position = bytes.get_u64();
-                        let time = Timestamp(bytes.get_i64());
-                        let cap = match take_u8(&mut bytes)? {
-                            0 => None,
-                            1 if bytes.remaining() >= 9 => Some(Timestamp(bytes.get_i64())),
-                            _ => return Err(malformed("a fork root's exact cut cap is malformed")),
-                        };
-                        ForkCut::Exact { position, time, cap, valid_time: None }
+                let (head, bytes) = stored::ForkBirth::restore(bytes)
+                    .map_err(|_| malformed("a fork root is truncated, or its cut or catalog image is malformed"))?;
+                let cut = fork_cut(head.cut);
+                let (filtered, shared) = match head.image {
+                    stored::BirthImage::Parent if bytes.is_empty() => (None, None),
+                    stored::BirthImage::Shared { owner, digest, time } if bytes.is_empty() => {
+                        (None, Some(CappedFork { owner: Uuid::from_bytes(owner), digest, time: Timestamp(time) }))
                     }
-                    4 if bytes.remaining() >= 26 => {
-                        let position = bytes.get_u64();
-                        let time = Timestamp(bytes.get_i64());
-                        let cap = match take_u8(&mut bytes)? {
-                            0 => None,
-                            1 if bytes.remaining() >= 17 => Some(Timestamp(bytes.get_i64())),
-                            _ => return Err(malformed("a bitemporal fork root's exact cut cap is malformed")),
-                        };
-                        if bytes.remaining() < 9 {
-                            return Err(malformed("a bitemporal fork root's valid time is truncated"));
-                        }
-                        let valid_time = Some(Timestamp(bytes.get_i64()));
-                        ForkCut::Exact { position, time, cap, valid_time }
-                    }
-                    _ => return Err(malformed("a fork root's cut is malformed")),
-                };
-                let cut = if let Some(lost) = lost {
-                    let exact = cut.exact().ok_or_else(|| malformed("an inherited loss requires an exact cut"))?;
-                    ForkCut::DeclaredLoss { lost, inherited: Some(exact) }
-                } else {
-                    cut
-                };
-                let (filtered, shared) = match (take_u8(&mut bytes)?, bytes.remaining()) {
-                    (0, 0) => (None, None),
-                    (2, 56) => {
-                        let owner = take_uuid(&mut bytes);
-                        let mut digest = [0; 32];
-                        bytes.copy_to_slice(&mut digest);
-                        (None, Some(CappedFork { owner, digest, time: Timestamp(bytes.get_i64()) }))
-                    }
-                    (1, length) if length > 16 + 32 + 8 + 8 + 32 + 4 => {
-                        let owner = take_uuid(&mut bytes);
-                        let mut digest = [0; 32];
-                        bytes.copy_to_slice(&mut digest);
-                        let position = bytes.get_u64();
-                        let time = Timestamp(bytes.get_i64());
-                        let mut filter_digest = [0; 32];
-                        bytes.copy_to_slice(&mut filter_digest);
-                        let size = bytes.get_u32() as usize;
+                    stored::BirthImage::Filtered { owner, digest, position, time, filter_digest, filter_len } => {
+                        let size = filter_len as usize;
                         if (size == 0 && !matches!(cut, ForkCut::DeclaredLoss { .. })) || size >= bytes.len() {
                             return Err(malformed("a filtered fork's filter or parent root is truncated"));
                         }
                         let (sealed_filter, parent_root) = bytes.split_at(size);
                         (Some(FilteredFork {
-                            owner, digest, position, time, filter_digest,
+                            owner: Uuid::from_bytes(owner), digest, position, time: Timestamp(time), filter_digest,
                             sealed_filter: Bytes::copy_from_slice(sealed_filter), parent_root: Bytes::copy_from_slice(parent_root),
                         }), None)
                     }
-                    _ => return Err(malformed("a fork root's catalog image is malformed")),
+                    _ => return Err(malformed("bytes follow a fork root's catalog image")),
                 };
                 let fork = ForkRoot {
-                    parent: Uuid::from_bytes(parent), at, frontier, root, cut, depth, window, birth_time, terms, filtered, shared,
+                    parent: Uuid::from_bytes(head.parent), at: head.at, frontier: Version(head.frontier), root: head.root, cut,
+                    depth: head.depth, window: decoded_window(head.window)?, birth_time: Timestamp(head.birth_time),
+                    terms: birth_terms(&head.terms)?, filtered, shared,
                     owed: Vec::new(), custody_edep: None, witnessed_floor: None,
                 };
                 fork.check_catalog()?;
@@ -1140,25 +1040,75 @@ impl ColdRoot {
     }
 }
 
-/// The statement, then the audience digest.
-const TERMS_BYTES: usize = 32 + 32;
-
-fn put_terms(bytes: &mut impl BufMut, terms: BirthTerms) {
-    bytes.put_slice(&terms.statement.bytes());
-    bytes.put_slice(&terms.audience.bytes());
+fn stored_terms(terms: BirthTerms) -> stored::Terms {
+    stored::Terms { statement: terms.statement.bytes(), audience: terms.audience.bytes() }
 }
 
-fn take_terms(bytes: &mut &[u8]) -> Result<BirthTerms> {
-    if bytes.remaining() < TERMS_BYTES {
-        return Err(malformed("a birth root's statement or audience digest is truncated"));
-    }
-    let (mut statement, mut audience) = ([0; 32], [0; 32]);
-    bytes.copy_to_slice(&mut statement);
-    bytes.copy_to_slice(&mut audience);
+fn birth_terms(terms: &stored::Terms) -> Result<BirthTerms> {
     Ok(BirthTerms {
-        statement: BirthStatement::new(statement).ok_or_else(|| malformed("a birth root carries no statement"))?,
-        audience: AudienceDigest::new(audience),
+        statement: BirthStatement::new(terms.statement).ok_or_else(|| malformed("a birth root carries no statement"))?,
+        audience: AudienceDigest::new(terms.audience),
     })
+}
+
+fn stored_cap(cap: Option<Timestamp>) -> stored::Cap {
+    match cap {
+        None => stored::Cap::None,
+        Some(time) => stored::Cap::At { time: time.0 },
+    }
+}
+
+fn read_cap(cap: stored::Cap) -> Option<Timestamp> {
+    match cap {
+        stored::Cap::None => None,
+        stored::Cap::At { time } => Some(Timestamp(time)),
+    }
+}
+
+fn stored_cut(cut: ForkCut) -> stored::BirthCut {
+    match cut {
+        ForkCut::Head => stored::BirthCut::Head,
+        ForkCut::Exact { position, time, cap, valid_time: None } => {
+            stored::BirthCut::Exact { position, time: time.0, cap: stored_cap(cap) }
+        }
+        ForkCut::Exact { position, time, cap, valid_time: Some(valid) } => {
+            stored::BirthCut::Bitemporal { position, time: time.0, cap: stored_cap(cap), valid_time: valid.0 }
+        }
+        ForkCut::DeclaredLoss { lost, inherited: None } => stored::BirthCut::Loss { lost: lost.into_bytes() },
+        ForkCut::DeclaredLoss { lost, inherited: Some(cut) } => {
+            let (position, time, cap) = (cut.position, cut.time.0, stored_cap(cut.cap));
+            stored::BirthCut::InheritedLoss {
+                lost: lost.into_bytes(),
+                cut: match cut.valid_time {
+                    None => stored::InheritedCut::Exact { position, time, cap },
+                    Some(valid) => stored::InheritedCut::Bitemporal { position, time, cap, valid_time: valid.0 },
+                },
+            }
+        }
+    }
+}
+
+fn fork_cut(cut: stored::BirthCut) -> ForkCut {
+    match cut {
+        stored::BirthCut::Head => ForkCut::Head,
+        stored::BirthCut::Loss { lost } => ForkCut::DeclaredLoss { lost: Uuid::from_bytes(lost), inherited: None },
+        stored::BirthCut::Exact { position, time, cap } => {
+            ForkCut::Exact { position, time: Timestamp(time), cap: read_cap(cap), valid_time: None }
+        }
+        stored::BirthCut::Bitemporal { position, time, cap, valid_time } => {
+            ForkCut::Exact { position, time: Timestamp(time), cap: read_cap(cap), valid_time: Some(Timestamp(valid_time)) }
+        }
+        stored::BirthCut::InheritedLoss { lost, cut } => {
+            let (position, time, cap, valid_time) = match cut {
+                stored::InheritedCut::Exact { position, time, cap } => (position, time, cap, None),
+                stored::InheritedCut::Bitemporal { position, time, cap, valid_time } => (position, time, cap, Some(Timestamp(valid_time))),
+            };
+            ForkCut::DeclaredLoss {
+                lost: Uuid::from_bytes(lost),
+                inherited: Some(InheritedCut { position, time: Timestamp(time), cap: read_cap(cap), valid_time }),
+            }
+        }
+    }
 }
 
 /// Appends `owed`, the family erases a root's database still owes a resolution: a count, then each erase with its length.
@@ -1168,9 +1118,7 @@ fn put_owed(bytes: &mut Vec<u8>, owed: &[AppliedClosure]) -> Result<()> {
     for erase in owed {
         let effect = erase.erase.encode()?;
         let length = u32::try_from(effect.len()).map_err(|_| malformed("an owed family erase is too large"))?;
-        bytes.put_slice(erase.issuer.as_bytes());
-        bytes.put_u64(erase.position);
-        bytes.put_u32(length);
+        bytes.put_slice(&image(&stored::OwedErase { issuer: erase.issuer.into_bytes(), position: erase.position, length }));
         bytes.put_slice(&effect);
     }
     Ok(())
@@ -1182,17 +1130,13 @@ fn take_owed(bytes: &mut &[u8]) -> Result<Vec<AppliedClosure>> {
     }
     let mut owed = Vec::new();
     for _ in 0..bytes.get_u32() {
-        if bytes.remaining() < 16 + 8 + 4 {
-            return Err(malformed("a root's owed family erase is truncated"));
-        }
-        let issuer = take_uuid(bytes);
-        let position = bytes.get_u64();
-        let length = usize::try_from(bytes.get_u32()).map_err(|_| malformed("an owed family erase is too large"))?;
-        let (erase, rest) = bytes.split_at_checked(length).ok_or_else(|| malformed("a root's owed family erase is truncated"))?;
+        let (head, rest) = stored::OwedErase::restore(bytes).map_err(|_| malformed("a root's owed family erase is truncated"))?;
+        let length = usize::try_from(head.length).map_err(|_| malformed("an owed family erase is too large"))?;
+        let (erase, rest) = rest.split_at_checked(length).ok_or_else(|| malformed("a root's owed family erase is truncated"))?;
         *bytes = rest;
         let erase = FamilyEraseEffect::decode(erase)
             .map_err(|_| malformed("a root's owed family erase is not canonical"))?;
-        owed.push(AppliedClosure { issuer, position, erase });
+        owed.push(AppliedClosure { issuer: Uuid::from_bytes(head.issuer), position: head.position, erase });
     }
     check_owed(&owed)?;
     Ok(owed)
@@ -1208,19 +1152,10 @@ fn check_owed(owed: &[AppliedClosure]) -> Result<()> {
     Ok(())
 }
 
-fn take_uuid(bytes: &mut &[u8]) -> Uuid {
-    let mut id = [0; 16];
-    bytes.copy_to_slice(&mut id);
-    Uuid::from_bytes(id)
-}
-
 impl RootRef {
     fn encode(&self) -> Result<Vec<u8>> {
         let root_publish = crate::sections::RootPublish(self.root_publish.clone()).encode()?;
-        let mut bytes = Vec::with_capacity(53 + root_publish.len());
-        bytes.extend_from_slice(&root_layout::position(&root_layout::Position {
-            through: self.through.0, last_masking: self.last_masking.0, depth: self.depth,
-        }));
+        let mut bytes = image(&stored::Position { through: self.through.0, last_masking: self.last_masking.0, depth: self.depth });
         self.history.resume(self.root_publish.through.0)?;
         ciborium::into_writer(&self.history, &mut bytes)
             .map_err(|_| malformed("The root history checkpoint could not be encoded"))?;
@@ -1229,7 +1164,7 @@ impl RootRef {
     }
 
     fn decode_body(bytes: &[u8]) -> Result<Self> {
-        let (at, mut bytes) = root_layout::split_position(bytes).ok_or_else(|| malformed("a root is truncated"))?;
+        let (at, mut bytes) = stored::Position::restore(bytes).map_err(|_| malformed("a root is truncated"))?;
         let (through, last_masking, depth) = (Lsn(at.through), Lsn(at.last_masking), at.depth);
         let history: rtdb_reclaim_ledger::root_history::RootCheckpoint = ciborium::from_reader(&mut bytes)
             .map_err(|_| malformed("The root history checkpoint is malformed"))?;
@@ -2208,6 +2143,36 @@ pub(crate) mod tests {
         for cold in [ColdRoot::Empty { window: DAY, terms: terms(), lost: None, class: DatabaseClass::Data, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None },
             ColdRoot::Empty { window: DAY, terms: terms(), lost: None, class: DatabaseClass::Ledger, census: rtdb_format::census::CensusRegister::ungrouped(), custody_edep: None }, empty_loss, root, ColdRoot::Fork(fork), as_of, bitemporal, loss, filtered] {
             assert_eq!(ColdRoot::decode(&cold.encode().unwrap()).unwrap(), cold);
+        }
+    }
+
+    #[test]
+    fn the_fixed_parts_of_a_root_have_these_bytes() {
+        let word = |n: u64| n.to_be_bytes();
+        let position = image(&stored::Position { through: 0x0102, last_masking: u64::MAX, depth: 0x0304_0506 });
+        assert_eq!(position, [&word(0x0102)[..], &[0xff; 8], &[3, 4, 5, 6]].concat());
+        assert!((0..20).all(|end| stored::Position::restore(&position[..end]).is_err()));
+
+        let fork = ForkRoot {
+            parent: Uuid::from_u128(2), at: 7, frontier: Version(8), root: [1; 32],
+            cut: ForkCut::Exact { position: 4, time: Timestamp(-5), cap: Some(Timestamp(6)), valid_time: None },
+            depth: 4, window: DAY, birth_time: Timestamp(42), terms: terms(), filtered: None,
+            shared: Some(CappedFork { owner: Uuid::from_u128(3), digest: [3; 32], time: Timestamp(-5) }),
+            owed: Vec::new(), custody_edep: None, witnessed_floor: None,
+        };
+        let head = [
+            &[FORMAT, FORK][..], &word(crate::sections::FOLD_ENCODER), &2u128.to_be_bytes(), &word(7), &word(8), &[1; 32], &[0, 0, 0, 4],
+            &word(window_micros(DAY).unwrap()), &word(42), &[0x5a; 32], &[0x5c; 32],
+        ].concat();
+        let image_of = [&[2][..], &3u128.to_be_bytes(), &[3; 32], &(-5i64).to_be_bytes()].concat();
+        let exact = [&word(4)[..], &(-5i64).to_be_bytes(), &[1], &word(6)].concat();
+        for (cut, tail) in [
+            (fork.cut, [&[3][..], &exact, &image_of].concat()),
+            (ForkCut::DeclaredLoss { lost: Uuid::from_u128(9), inherited: None }, [&[2][..], &9u128.to_be_bytes(), &[0]].concat()),
+        ] {
+            let shared = fork.shared.clone().filter(|_| cut == fork.cut);
+            let root = ColdRoot::Fork(ForkRoot { cut, shared, ..fork.clone() });
+            assert_eq!(root.encode().unwrap(), [&head[..], &tail].concat());
         }
     }
 

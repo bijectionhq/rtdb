@@ -1,6 +1,6 @@
 //! What the check against a second encoding gives a stored root.
 //!
-//! A root's fixed parts have one reading (`root_layout`, `object_frame`). Its CBOR and protobuf parts come from libraries
+//! A root's fixed parts have one reading (`root_layout`, `object_frame`, and the derived codec of `stored`). Its CBOR and protobuf parts come from libraries
 //! that read one value from several spellings. A reader therefore encodes what it decoded and compares, and a writer
 //! reads back what it wrote and compares. The two checks give one object for a value and one value for an object, for
 //! any pair of functions, so no law here speaks of the libraries.

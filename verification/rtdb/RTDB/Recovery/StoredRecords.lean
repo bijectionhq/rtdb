@@ -16,8 +16,8 @@ closed under pairs, under a prefix that is a magic or a version (`Codec.behind`)
 (`Codec.arms`), and along an `Iso`. `Tags.find_iff` is tag exhaustiveness: a tag that names no variant is refused, and
 one that names a variant reads that variant only.
 
-The records at the end are those of the Verus area `canonical_codec`, in the order of their fields. A record is written here
-as nested pairs, and the derive packs it in a balanced tree. The bytes are the same, since they do not depend on how the
+The records at the end are examples from the Verus area `canonical_codec`, in the order of their fields. The area checks the
+expansion of each record, so a record needs no copy here. An example is written as nested pairs, and the derive packs it in a balanced tree. The bytes are the same, since they do not depend on how the
 pairs nest. A signed number is its word in two's complement.
 -/
 

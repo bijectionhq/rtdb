@@ -45,7 +45,7 @@ control	rust/crates/fold-persisted/src/catalog/pages/walk.rs	owed	copy leaves		N
 control	rust/crates/fold-persisted/src/catalog/readback.rs	owed	sequence		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/durable_roots/publication/stored.rs	owed	Stored::named is_stored stored		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/durable_roots/root_choice.rs	owed	Found::or_older Found::undamaged RootSearch::found RootSearch::new RootSearch::pass_damaged Standing::of		No negative control breaks the promise yet.
-control	rust/crates/fold-persisted/src/durable_roots/root_layout.rs	owed	position spelled		No negative control breaks the promise yet.
+control	rust/crates/fold-persisted/src/durable_roots/root_layout.rs	owed	spelled		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/history/decided_through/newest.rs	owed	DecidedThrough::at DecidedThrough::payload DecidedThrough::read_payload		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/history/declared_line.rs	owed	DeclaredLine::at DeclaredLine::first DeclaredLine::forget_below DeclaredLine::newest DeclaredLine::since DeclaredLine::starting		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/history/erasure/open.rs	owed	OpenErases::deadline_at OpenErases::earliest_below		No negative control breaks the promise yet.

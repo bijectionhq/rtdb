@@ -30,7 +30,7 @@
         "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "forbid": {
-        "a fork root decoder cannot compare the selected version with a root LSN": "\\bif position > at \\{"
+        "a fork root decoder cannot compare the selected version with a root LSN": "\\bif position > (?:head\\.)?at \\{"
       }
     },
     {

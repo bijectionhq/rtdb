@@ -14,6 +14,7 @@ use crate::{
 use crate::{
     restore_pointer::RestorePointer, token_payloads::{Generation, Page as PageToken, ScopedClaim}, witness_fence::Fence,
 };
+use crate::cold_root::{EmptyBirth, ForkBirth, ImportedBirth, OwedErase, Position};
 use crate::samples::{Act, Phase, Versioned, Wide};
 use vstd::prelude::*;
 
@@ -109,6 +110,14 @@ pub fn each_register_and_token_reads_back(
     a_written_record_reads_back(generation);
     a_written_record_reads_back(claim);
     a_written_record_reads_back(page);
+}
+
+pub fn each_root_record_reads_back(position: &Position, empty: &EmptyBirth, imported: &ImportedBirth, fork: &ForkBirth, owed: &OwedErase) {
+    a_written_record_reads_back(position);
+    a_written_record_reads_back(empty);
+    a_written_record_reads_back(imported);
+    a_written_record_reads_back(fork);
+    a_written_record_reads_back(owed);
 }
 
 /// What follows a header is what was written behind it.
