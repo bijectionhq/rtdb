@@ -699,6 +699,7 @@ A client of an earlier release finds no cut in the answer. Upgrade it before it 
 
 A writer reads the time that a census of the parked database promised once, when it opens, and no longer before each append.
 It does not open while that record cannot be read.
+The error kind `ERROR_KIND_CONFLICT_READ_FENCE_ADVANCED` (77), `ConflictKind::ReadFenceAdvanced`, is gone, because nothing raises it any more.
 While nodes of both releases run, a node of the earlier one can promise the time of its read for an awake database, and a writer of this release does not hold it. Ask for no census that you bill by until every node runs this release.
 
 === A read can say that it presents no witness

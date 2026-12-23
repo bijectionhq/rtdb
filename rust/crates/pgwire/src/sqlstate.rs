@@ -136,7 +136,6 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::BirthEndedUnborn
             | ConflictKind::BirthPoolUncovered
             | ConflictKind::RestoreGivenUp
-            | ConflictKind::ReadFenceAdvanced
             | ConflictKind::LedgerOvertaken
             | ConflictKind::ClockRefused
             | ConflictKind::SuccessorMoved
@@ -312,7 +311,7 @@ mod tests {
             ConflictKind::BirthEndedUnborn,
             ConflictKind::BirthPoolUncovered,
             ConflictKind::RestoreGivenUp,
-            ConflictKind::ReadFenceAdvanced, ConflictKind::LedgerOvertaken,
+            ConflictKind::LedgerOvertaken,
             ConflictKind::ClockRefused, ConflictKind::SuccessorMoved, ConflictKind::LossRefuted, ConflictKind::StandingState,
             ConflictKind::Erased { unit: b"u".to_vec() },
             ConflictKind::Expired,

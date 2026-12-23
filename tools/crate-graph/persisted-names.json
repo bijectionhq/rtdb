@@ -710,7 +710,6 @@
    "rtdb.error/conflict-ranked-continuation-stale",
    "rtdb.error/conflict-reaction-firing-not-pending",
    "rtdb.error/conflict-read-expired",
-   "rtdb.error/conflict-read-fence-advanced",
    "rtdb.error/conflict-reservation-stock-exhausted",
    "rtdb.error/conflict-restore-given-up",
    "rtdb.error/conflict-retry-another-place",
@@ -9965,7 +9964,6 @@
    "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT_REACTION_FIRING_NOT_PENDING=161",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT_REACTION_SOURCES_RETIRED=187",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT_READ_EXPIRED=26",
-   "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT_READ_FENCE_ADVANCED=77",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT_RESERVATION_STOCK_EXHAUSTED=140",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT_RESTORE_GIVEN_UP=197",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_CONFLICT_RETRY_ANOTHER_PLACE=195",
@@ -10916,7 +10914,6 @@
    "ConflictKind::reaction-firing-not-pending",
    "ConflictKind::reaction-sources-retired",
    "ConflictKind::read-expired",
-   "ConflictKind::read-fence-advanced",
    "ConflictKind::reservation-stock-exhausted",
    "ConflictKind::restore-given-up",
    "ConflictKind::retry-another-place",
@@ -19571,6 +19568,14 @@
     "error.code rtdb/trie-path"
    ],
    "reason": "Not stored. Removed in eb1ad6a4417: the live trie has one bucket width. Bijection main reads none of them."
+  },
+  {
+   "names": [
+    "error.code rtdb.census/read-fence",
+    "error.code rtdb.error/conflict-read-fence-advanced",
+    "serde.variant ConflictKind::read-fence-advanced"
+   ],
+   "reason": "Not stored. A writer reads the census fence once when it opens (29cc9623569), so no batch is overtaken by it and nothing raises the kind. Bijection main matches on ConflictKind::ReadFenceAdvanced in crates/store and drops that arm with the pin."
   }
  ]
 }

@@ -259,8 +259,6 @@ pub enum ConflictKind {
     BirthPoolUncovered,
     /// A declared loss gave up this restore. It undid nothing and never will. The caller restores under a new key.
     RestoreGivenUp,
-    /// The census read fence advanced past a batch's commit time: the writer resolves the batch again.
-    ReadFenceAdvanced,
     /// A derived publication was planned before an entry an erase ledger of its lineage chain now holds: it is planned
     /// again.
     LedgerOvertaken,
@@ -559,7 +557,6 @@ impl Kind {
                 | ConflictKind::BirthEndedUnborn
                 | ConflictKind::BirthPoolUncovered
                 | ConflictKind::RestoreGivenUp
-                | ConflictKind::ReadFenceAdvanced
                 | ConflictKind::LedgerOvertaken
                 | ConflictKind::ClockRefused
                 | ConflictKind::SuccessorMoved
@@ -681,7 +678,6 @@ impl Kind {
                 | ConflictKind::ForkIdSpent
                 | ConflictKind::BirthEndedUnborn
                 | ConflictKind::RestoreGivenUp
-                | ConflictKind::ReadFenceAdvanced
                 | ConflictKind::LedgerOvertaken
                 | ConflictKind::ClockRefused
                 | ConflictKind::SuccessorMoved
