@@ -751,13 +751,14 @@ It needs all of these:
   A drop that an earlier version of RTDB recorded counts, and so does the drop of an original that was restored in place, because a restore keeps the id, the birth record and the lineage.
   The record of that drop cannot disappear too early: the disposal of the original waits for every linked child, and a branch is unlinked only after its own disposal was admitted.
   That the drop of the original settles the branch rests on premises about Bijection, which RTDB cannot check:
-  every hold over an installation or its branches is a commit of the original, and a branch refuses one, also the database that continues a lost branch;
+  every hold over an installation or its branches is a commit of the original, and a branch refuses one;
   the decision is taken after the original was frozen, over its whole list of holds;
   a release is signed over exactly the holds that still stood;
   the branches are dropped after the original and carry its decision unchanged.
   The equality of the two decisions is there for the Copy, which is the original of another installation and takes holds of its own, but was made by an ordinary fork.
   Its order was decided over its own ledger, so it never equals that of its source.
   A branch with any other decision waits (`LaterHolds::Possible`), and so does a database that its birth record does not prove to be the founder of its family.
+  The successor of a lost branch waits, because a hold can have been placed in that database itself, which the drop of the original does not know (`lineage::fork_parent`).
   A branch of a branch, a branch of a Copy, of a successor of a lost original or of an imported family waits too, and so does one whose original was quarantined, declared lost, sealed or split instead of dropped over a suspension.
   A repeated order keeps the first decision and the first epoch, so the wait ends by certified coverage or by the drop of the original.
   A Copy itself has no such way out: its source is its parent, so one range that nothing certifies keeps it for ever.

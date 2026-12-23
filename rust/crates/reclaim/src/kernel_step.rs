@@ -1117,8 +1117,8 @@ pub enum LaterHolds {
     /// The database is a branch, and the original it was forked from was dropped under the same hold decision over a frozen
     /// writer. RTDB's own records show that drop, and nothing can commit in the original after it. The rest is a premise about
     /// the owner of the holds, and nothing here checks it. It places a hold only by a commit of the original and refuses one in
-    /// a branch and in a database that continues a lost branch. It decided after it froze the original, over the whole list of holds there. A release was signed over every
-    /// hold that still stood. No copy of the original in another cell takes a hold that covers this branch.
+    /// a branch. It decided after it froze the original, over the whole list of holds there. A release was signed over every
+    /// hold that still stood. The successor of a lost branch can hold one itself, so it never gets this answer. No copy of the original in another cell takes a hold that covers this branch.
     /// A database that takes holds of its own can be forked like a branch: Bijection's Copy is the original of another
     /// installation. The same decision tells them apart ([`HoldRuling`]), because a Copy is decided over a list of its own.
     OriginalDroppedFirst,
@@ -1174,7 +1174,8 @@ pub struct HoldOrigin {
     /// The writer epoch that the order names. The drop was refused if it had moved ([`drop_writer_step`]).
     pub writer_epoch: Option<u64>,
     pub ruling: Option<HoldRuling>,
-    /// The drop of `parent`. `None` if that database was not dropped, or if anything about it cannot be read.
+    /// The drop of `parent`. `None` if that database was not dropped, if `database` continues a lost branch of it, or if anything
+    /// about it cannot be read.
     pub original: Option<DroppedOriginal>,
 }
 

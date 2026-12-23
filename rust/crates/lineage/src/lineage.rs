@@ -921,6 +921,12 @@ pub async fn forked_from(store: &UnitStore, database: Uuid) -> Result<Option<Uui
     Ok(None)
 }
 
+/// The database that `database` itself was forked from. `None` for the successor of a declared loss, whose line [`forked_from`]
+/// follows, and for a database without a recorded birth.
+pub async fn fork_parent(store: &UnitStore, database: Uuid) -> Result<Option<Uuid>> {
+    Ok(lineage(store, database).await?.born_of.filter(|born| born.birth.fork_at().is_some()).map(|born| born.database))
+}
+
 /// Finds the catalog a sharing child was born on. An unflushed loss may inherit the same catalog as its predecessor.
 pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Option<(Uuid, (u64, [u8; 32]))>> {
     let mut ancestry = Ancestry::of(store, child);

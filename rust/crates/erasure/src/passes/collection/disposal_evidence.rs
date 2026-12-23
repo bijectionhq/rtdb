@@ -269,9 +269,9 @@ async fn later_holds(
     drops: &dyn RuledDrops,
 ) -> LaterHolds {
     let Ok(parent) = lineage::forked_from(store, database).await else { return LaterHolds::Possible };
-    let original = match (ended, parent) {
-        (None, Some(parent)) => dropped_original(store, parent, drops).await,
-        _ => None,
+    let original = match ended {
+        None => dropped_original(store, database, drops).await,
+        Some(_) => None,
     };
     later_holds_step(&HoldOrigin {
         database: database.as_u128(),
@@ -284,9 +284,12 @@ async fn later_holds(
     })
 }
 
-/// The drop of `parent` and the origin of that database. The record of the drop outlives every branch that is still judged: the
-/// disposal of `parent` waits for each linked child, and a branch is unlinked only after its own disposal was admitted.
-async fn dropped_original(store: &UnitStore, parent: Uuid, drops: &dyn RuledDrops) -> Option<DroppedOriginal> {
+/// The drop of the database that `branch` itself was forked from, and the origin of that database. The successor of a lost branch
+/// has none: a hold can have been placed in it, which the drop of the original does not know. The record of the drop outlives
+/// every branch that is still judged: the disposal of the parent waits for each linked child, and a branch is unlinked only
+/// after its own disposal was admitted.
+async fn dropped_original(store: &UnitStore, branch: Uuid, drops: &dyn RuledDrops) -> Option<DroppedOriginal> {
+    let parent = lineage::fork_parent(store, branch).await.ok()??;
     let RuledDrop { ruling, writer_epoch, fence } = drops.of(parent).await?;
     Some(DroppedOriginal {
         database: parent.as_u128(),
@@ -728,7 +731,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_drop_of_its_original_settles_a_direct_branch_and_no_copy_or_deeper_fork() {
+    async fn the_drop_of_its_original_settles_a_direct_branch_and_no_copy_successor_or_deeper_fork() {
         let store = rtdb_unit_store::memory::units();
         let [original, branch, deeper, lost, successor] = [1, 2, 3, 4, 5].map(Uuid::from_u128);
         lineage_secrets::write_birth(&store, original, original).await.unwrap();
@@ -745,7 +748,8 @@ mod tests {
         assert_eq!(judged(branch, ruling, &NoDrops).await, LaterHolds::Possible, "the original still lives");
         assert_eq!(judged(branch, ruling, &Dropped(vec![deeper], drop)).await, LaterHolds::Possible, "another database was dropped");
         assert_eq!(judged(branch, ruling, &dropped).await, LaterHolds::OriginalDroppedFirst);
-        assert_eq!(judged(successor, ruling, &dropped).await, LaterHolds::OriginalDroppedFirst, "it continues a branch of the original");
+        assert_eq!(judged(successor, ruling, &dropped).await, LaterHolds::Possible, "a hold can stand in the successor of a lost branch");
+        assert_eq!(judged(lost, ruling, &dropped).await, LaterHolds::OriginalDroppedFirst, "the lost branch itself was forked from the original");
         assert_eq!(judged(deeper, ruling, &dropped).await, LaterHolds::Possible, "a branch of a branch");
         assert_eq!(judged(branch, HoldRuling::NoneStands { ledger: 9, position: 5 }, &dropped).await, LaterHolds::Possible, "a Copy has its own ledger");
         assert_eq!(judged(branch, HoldRuling::NoneStands { ledger: 8, position: 6 }, &dropped).await, LaterHolds::Possible, "a later read");
