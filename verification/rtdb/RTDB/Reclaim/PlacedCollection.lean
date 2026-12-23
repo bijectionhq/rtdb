@@ -1,6 +1,9 @@
 import Std
 
 /-!
+**No shipped code makes these decisions.** The placed reclaim register is deleted, and with it the answer `Unknown`. Removal is now
+`decide_object_removal` in `reclaim/src/removal.rs` (`RTDB.Reclaim.Kernel.decideRemoval`). The code named below is gone.
+
 Placed collection evidence (`erasure/src/passes/collection.rs` `collection_evidence` and
 `CollectionEvidence::permits_removal`, over `reclaim/src/collection/placed.rs` `PlacedHistory::collection`
 and `PlacedHistory::names_object`).

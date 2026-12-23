@@ -1,6 +1,9 @@
 import Std
 
 /-!
+**No shipped code makes these decisions.** The placed reclaim register is deleted. A puncture now rests on the root that the keeper
+checkpoint covers (shell `frame-commitment`). The files and functions named below are gone.
+
 Placed reclaim certification (`reclaim/src/collection/placed.rs` `insert`, `PlacedHistory::{arm, clip}`,
 `PlacedReclaim::{authorize_clip, authorize_disposal}` and `Clip::permits_puncture`, with the writer's
 `certify_replica`, `certify_parked_checkpoint` and `cut_evidence` puncture loop).

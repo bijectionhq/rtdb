@@ -1,6 +1,9 @@
 import Std
 
 /-!
+**No shipped code makes these decisions.** The placed reclaim register is deleted, so it has no fold and no bound to keep. The files
+and functions named below are gone.
+
 The bound of the placed reclaim certification register (`reclaim/src/collection/placed.rs`
 `PlacedHistory::fold`, `PlacedReclaim::{complete_clip, fold_confirmed_floor}`).
 
