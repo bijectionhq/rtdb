@@ -969,7 +969,8 @@ rule GroupCommitQueuedWrites {
     -- Recovery replays only to a head at or above both the acknowledged and the installed end, and serves only a replayed prefix written at or below its own writer epoch whose floor does not exceed the first unacknowledged position; otherwise it withdraws (RTDB.System.Multi.SeatRecovery.admits_iff, head_only_admits_gap, head_only_admits_wrong_origin, SuccessionTokens.recovered_iff).
     -- A writer that opens a seat forms the same token: a fresh round answers at its epoch with a head at or past its predecessor's sealed end, and a finished replay ends exactly there (writer/recovery/cursor.rs claimed, Claim::opens, Kept::serving).
     -- The image it opens from reaches its oldest kept segment. When that segment woke from a parked or lost head, the image at the parked end is the one the segment's genesis names, on a basis that verifies (writer/recovery.rs opened_from, writer/recovery/cursor.rs opening).
-    -- The same fact decides what else that image stands for: its fork basis is checked against the parent root, also after an earlier open was refused by that check, and its seal counts as evidence of the parked root.
+    -- The same fact decides whether the image's seal counts as evidence of the parked root.
+    -- The fork basis of a birth is checked against the parent root at each open until a record of the child lands, so an open refused by that check does not excuse the next one.
     -- A replay is finished only once it opened an image and took every later position in order under no older epoch (tx/src/replay/visit.rs Visited, Replayed).
     -- It moves its applied position only while its head is at the cut that its records give, so each decision it took lies in the image or was installed once (tx/src/replay/standing.rs Standing, Shown; RTDB.System.Multi.ReplayedRows.Run.shows).
     -- The claim keeps Logkeeper's own answer. It never proves that no later writer exists, so each append, receipt and register edit checks authority again.
@@ -1305,6 +1306,7 @@ rule FlushOnBytesOrAge {
 -- Replaying that record suppresses a duplicate opening, but its pending cut still blocks Own until publication.
 -- The writer report and current grant remain separate service conditions (RTDB.System.Multi.NativeSegment).
 -- After birth handling, an empty segment continuing a sealed segment owes its boundary cut before service.
+-- A fork whose earlier opening sealed a segment and wrote nothing writes its genesis as the first record of the next segment, which then owes no boundary cut.
 -- Any other empty segment may take its first ordinary write or must order one bare Beacon before a direct, background or parking checkpoint.
 -- No current-head checkpoint bypasses an owed or pending cut.
 -- A self-roll in place appends its boundary cut before any other record on the fresh segment; a boundary cut that does not land withdraws the writer.

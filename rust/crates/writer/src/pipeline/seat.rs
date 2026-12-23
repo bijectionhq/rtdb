@@ -895,9 +895,8 @@ impl SeatLifecycle<'_> {
                 segment.genesis.predecessor,
                 Predecessor::Empty | Predecessor::Checkpoint(_) | Predecessor::Root { .. }
             );
-        // Also when an earlier writer sealed the woken segment: its own open can have been refused by this check.
+        // Also when an earlier writer sealed the woken segment and its own open was refused.
         let woken = start.parked();
-        let named = woken && matches!(oldest.genesis.predecessor, Predecessor::Root { .. });
         if self.database.seat.fresh.as_ref().is_none_or(|probe| probe.db() != log.database()) {
             self.read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         }
@@ -1032,7 +1031,8 @@ impl SeatLifecycle<'_> {
         let state = state.with_frame_facts(self.database.db_log.facts());
         self.database.install_committed(state, observed).await?;
         if ledgers_preloaded { self.database.erasure().report_ledger_growth(0); }
-        if named {
+        // Until a record of its own lands, a birth rests on its basis alone. Whoever wrote that record passed this check.
+        if through == opened {
             self.check_root_basis(cold, &root.basis).await?;
         }
         if opening.is_none() && let ColdRoot::Root(root) = cold {

@@ -204,6 +204,22 @@
       "forbid": {
         "the writer waits for room only through its leave signal": "(?:db_log|seat\\.writer|seat|log)\\s*\\.ready\\(\\)\\s*\\.await"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/append.rs"
+      ],
+      "require": {
+        "the first record of a continuing segment is its boundary cut or a fork's genesis": "let opens_with_boundary = matches!\\(first\\.genesis, Some\\(rtdb_tx::log_entry::GenesisAppend::Forked \\{ \\.\\. \\}\\)\\)\\s*\\|\\| matches!\\(\\s*first\\.entry\\.sections\\.decode_section::<rtdb_fold_persisted::sections::FlushCut>\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/seat.rs"
+      ],
+      "require": {
+        "a birth's basis is checked at every open until its first record lands": "if through == opened \\{\\s*self\\.check_root_basis\\(cold, &root\\.basis\\)\\.await\\?;\\s*\\}"
+      }
     }
   ]
 }

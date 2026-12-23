@@ -4230,6 +4230,43 @@ async fn a_fork_child_whose_parent_root_object_cannot_be_read_is_refused_at_open
     assert_eq!(refused.category(), rtdb_value::error::AnomalyCategory::NotFound, "a second open checks the same basis: {refused:?}");
 }
 
+/// The first opening of a fork child seals a segment and stops before the genesis lands. The next one continues that empty
+/// segment and writes the genesis there. Once it landed, an opening reads the parent's root object no more.
+#[tokio::test]
+async fn a_fork_child_whose_first_opening_wrote_nothing_is_born_on_the_next_segment() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    writer.apply_transaction(&put(1, 1, "inherited")).await.unwrap();
+    let forked = writer.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
+    let cold = writer.forks().shared_birth(CHILD, &forked, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, None, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).await.unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &cold, None).await.unwrap();
+    let child = handle.sibling(CHILD);
+    let born = child.adopt_fork(cold.root.clone(), forked.basis()).await.unwrap();
+    let (parent, _) = fork_parent(&born.value);
+    let (stopped, writer) = seal_hot(&child, born.version).await;
+    let first = writer.segment().clone();
+    drop(writer);
+
+    let (won, writer) = seal_hot(&child, stopped.version).await;
+    let won = Won::failover(child.clone(), writer, cell.store.as_ref(), won).await.unwrap();
+    assert_eq!(won.tail, vec![first], "the stopped opening left its segment, with no record on it");
+    let mut next = cell.storage.writer_state(CHILD).await.unwrap();
+    next.seat_lifecycle().open_writer(won).await.unwrap();
+    next.apply_transaction(&put(2, 2, "own")).await.unwrap();
+    assert_eq!(super::visible_docs(&next).await, 2);
+    drop(next);
+
+    cell.lose(&crate::pipeline::test_support::root_object_key_at(cell.store.as_ref(), DATABASE, parent.through).await).await;
+    let served = child.head().await.unwrap();
+    let (won, writer) = seal_hot(&child, served.version).await;
+    let won = Won::failover(child, writer, cell.store.as_ref(), won).await.unwrap();
+    let mut later = cell.storage.writer_state(CHILD).await.unwrap();
+    later.seat_lifecycle().open_writer(won).await.unwrap();
+    assert_eq!(super::visible_docs(&later).await, 2);
+}
+
 #[tokio::test]
 async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_born_of_the_loss() {
     let cell = Cell::new();

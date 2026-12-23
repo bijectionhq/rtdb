@@ -1447,6 +1447,15 @@ class WriterShellTests(ShellCase):
         ):
             self.check_rejected_replacements("group-commit", law, original, (replacement,))
 
+    def test_a_second_opening_of_a_birth_makes_the_checks_of_the_first(self):
+        for law, original, mutant in (
+            ("the first record of a continuing segment is its boundary cut or a fork's genesis",
+             "matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked { .. }))", "first.genesis.is_some()"),
+            ("a birth's basis is checked at every open until its first record lands",
+             "if through == opened {\n            self.check_root_basis", "if clean_cold {\n            self.check_root_basis"),
+        ):
+            self.check_rejected_replacements("group-commit", law, original, (mutant,))
+
     def test_a_writer_that_waits_for_room_hears_the_command_that_ends_it(self):
         waits = "a wait for room ends when the writer is asked to leave, and an append that finds room goes on"
         asks = "every command that ends the writer asks it to leave before it is sent"

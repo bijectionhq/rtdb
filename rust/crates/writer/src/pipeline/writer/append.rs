@@ -322,7 +322,8 @@ impl Authority {
                 && self.next != Lsn(1)
             {
                 let first = writes.first().ok_or_else(|| AttemptError::Local(order_error("The append group is empty")))?;
-                let opens_with_boundary = first.entry.fork.is_some()
+                // A fork's genesis opens it too: its birth root is the basis at the end of the sealed segment.
+                let opens_with_boundary = matches!(first.genesis, Some(rtdb_tx::log_entry::GenesisAppend::Forked { .. }))
                     || matches!(
                         first.entry.sections.decode_section::<rtdb_fold_persisted::sections::FlushCut>().map_err(AttemptError::Local)?,
                         Some(rtdb_fold_persisted::sections::FlushCut::Boundary { end, .. })
