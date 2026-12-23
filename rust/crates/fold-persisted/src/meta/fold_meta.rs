@@ -294,14 +294,6 @@ impl Default for HeadLimits {
 /// The history window of a database whose log sets none (O7).
 pub const DEFAULT_HISTORY_WINDOW: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// One census register installed in this database's history, in force from log position `at` onward.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CensusRegisterAt {
-    pub at: u64,
-    pub time: Timestamp,
-    pub register: rtdb_format::census::CensusRegister,
-}
-
 impl DbHead {
     /// The head of the database `database_id` before its first entry: every register at genesis.
     pub fn genesis(database_id: [u8; 16]) -> Self {
@@ -356,15 +348,12 @@ impl DbHead {
     pub fn census_register(&self) -> &rtdb_format::census::CensusRegister { self.census_fold().aggregate().register() }
 
     pub fn census_register_at(&self, position: u64) -> &rtdb_format::census::CensusRegister {
-        self.census().history.iter().rev()
-            .find(|entry| entry.at <= position)
-            .map(|entry| &entry.register)
-            .unwrap_or_else(|| self.census_register())
+        self.census().register_at(position)
     }
 
     /// Every census declaration this head stores: its history and the one its filtered birth was counted under.
     pub fn census_declarations(&self) -> impl Iterator<Item = &rtdb_format::census::CensusRegister> {
-        self.census().history.iter().map(|entry| &entry.register)
+        self.census().declarations()
             .chain(self.filtered_birth_census().map(|birth| birth.aggregate.register()))
     }
 
@@ -403,22 +392,17 @@ impl DbHead {
         next
     }
 
-    pub fn with_edited_census(mut self, at: u64, census: crate::census::CensusFold) -> Self {
+    pub fn with_edited_census(mut self, at: u64, census: crate::census::CensusFold) -> Result<Self> {
         let register = census.aggregate().register().clone();
         let time = self.index.cut.system_time;
         self.index_mut().live = LiveRows::new(census);
-        let history = Arc::make_mut(&mut self.census_mut().history);
-        if history.last().is_some_and(|last| last.at == at) {
-            history.last_mut().expect("nonempty").register = register;
-        } else {
-            history.push(CensusRegisterAt { at, time, register });
-        }
-        self
+        self.census_mut().declare(at, time, register)?;
+        Ok(self)
     }
 
     pub fn with_census_register(mut self, census: rtdb_format::census::CensusRegister) -> Self {
         self.index_mut().live = LiveRows::new(crate::census::CensusFold::empty(census.clone()));
-        self.census_mut().history = Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register: census }]);
+        self.census_mut().history = crate::census::CensusHostRegister::from_birth(census);
         self
     }
 
@@ -1236,7 +1220,7 @@ mod tests {
 
         let meta = DbHead::genesis([1; 16]).with_census_register(r1.clone())
             .advance(timed(2, 100))?
-            .with_edited_census(3, crate::census::CensusFold::empty(r2.clone()))
+            .with_edited_census(3, crate::census::CensusFold::empty(r2.clone()))?
             .advance(timed(5, 200))?;
         assert_eq!(meta.census_register(), &r2);
         assert_eq!(meta.census_register_at(0), &r1);
@@ -1250,9 +1234,9 @@ mod tests {
 
         assert_eq!(meta.compact_below(Timestamp(100)).census().history, meta.census().history);
         let evicted = meta.compact_below(Timestamp(150));
-        assert_eq!((evicted.census().history.len(), evicted.census_register_at(3)), (1, &r2));
-        let evicted = evicted.with_edited_census(6, crate::census::CensusFold::empty(r3.clone()));
-        assert_eq!(evicted.census().history.len(), 2);
+        assert_eq!((evicted.census().history.replacing().len(), evicted.census_register_at(3)), (0, &r2));
+        let evicted = evicted.with_edited_census(6, crate::census::CensusFold::empty(r3.clone()))?;
+        assert_eq!(evicted.census().history.replacing().len(), 1);
         assert_eq!(evicted.census_register_at(3), &r2);
         assert_eq!(evicted.census_register_at(5), &r2);
         assert_eq!(evicted.census_register_at(6), &r3);

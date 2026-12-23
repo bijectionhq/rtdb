@@ -187,7 +187,6 @@
         "rust/crates/fold-persisted/src/census/register.rs"
       ],
       "require": {
-        "a replaced declaration leaves once its successor is older than the floor": "let replaced = self\\.history\\.windows\\(2\\)\\.take_while\\(\\|pair\\| pair\\[1\\]\\.time < floor\\)\\.count\\(\\);\\s*if replaced > 0 \\{ Arc::make_mut\\(&mut self\\.history\\)\\.drain\\(\\.\\.replaced\\); \\}",
         "the declaration of a filtered birth leaves below the floor": "self\\.filtered_birth\\.as_mut\\(\\)\\.filter\\(\\|birth\\| birth\\.time < floor\\) \\{\\s*Arc::make_mut\\(birth\\)\\.aggregate = Aggregate::empty\\(CensusRegister::ungrouped\\(\\)\\);"
       }
     },

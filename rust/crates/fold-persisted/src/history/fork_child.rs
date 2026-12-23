@@ -4,7 +4,7 @@ use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, rtdb_catalog::
 
 use rtdb_value::{coord::{Lsn, TimedCut as Cut, Version}, timestamp::Timestamp};
 
-use crate::{census::{CensusHostRegister, LiveRows}, history::DbHead, meta::{CensusRegisterAt, Defined, HeadLimits, Map}};
+use crate::{census::{CensusHostRegister, LiveRows}, history::DbHead, meta::{Defined, HeadLimits, Map}};
 use rtdb_catalog::ForkCap;
 
 use super::{Definitions, Head, HostRegisters, IndexHead, Lineage, Retention};
@@ -307,16 +307,9 @@ impl DbHead {
         }).collect::<Map<_, _>>();
         let selected = cut.unwrap_or(*head);
         let census_cutoff = selected.basis.position();
-        let mut census_registers: Vec<_> = census_registers.iter()
-            .filter(|entry| entry.at <= census_cutoff)
-            .cloned()
-            .collect();
-        if census_registers.is_empty() {
-            census_registers.push(CensusRegisterAt {
-                at: 0, time: rtdb_value::timestamp::Timestamp::MIN, register: parent.census_register_at(census_cutoff).clone(),
-            });
-        }
-        let active_register = &census_registers.last().expect("nonempty").register;
+        let mut census_registers = census_registers.as_ref().clone();
+        census_registers.rewind(Version(census_cutoff));
+        let active_register = census_registers.newest();
         let live = if live.aggregate().register() == active_register {
             live.clone()
         } else {
@@ -934,7 +927,7 @@ mod tests {
         let parent = DbHead::genesis(PARENT)
             .with_census_register(r1.clone())
             .advance(timed(1, 100))?
-            .with_edited_census(2, crate::census::CensusFold::empty(r2.clone()))
+            .with_edited_census(2, crate::census::CensusFold::empty(r2.clone()))?
             .advance(timed(3, 300))?;
 
         let at_head = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;

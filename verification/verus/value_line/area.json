@@ -4,7 +4,8 @@
     "rust/crates/fold-persisted/src/history/custody_edep.rs",
     "rust/crates/fold-persisted/src/history/global_generations.rs",
     "rust/crates/fold-persisted/src/history/owner_counters.rs",
-    "rust/crates/fold-persisted/src/history/owner_counters/wire.rs"
+    "rust/crates/fold-persisted/src/history/owner_counters/wire.rs",
+    "rust/crates/fold-persisted/src/history/declared_line.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -36,7 +37,8 @@
     "proof::laws::an_undone_value_is_gone": "verification/verus/value_line/laws.rs",
     "proof::laws::a_higher_value_enters": "verification/verus/value_line/laws.rs",
     "proof::value_line::ValueLine::last": "rust/crates/fold-persisted/src/history/value_line.rs",
-    "proof::value_line::ValueLine::enter_or_keep": "rust/crates/fold-persisted/src/history/value_line.rs"
+    "proof::value_line::ValueLine::enter_or_keep": "rust/crates/fold-persisted/src/history/value_line.rs",
+    "proof::value_line::ValueLine::forget_first": "rust/crates/fold-persisted/src/history/value_line.rs"
   },
   "controls": {
     "a_cut_reads_the_first_entry": {

@@ -1,0 +1,79 @@
+{
+  "summary": "A setting that is always in force along a version line. A cut reads the newest value set at or below it, and the oldest kept one before that. A value set at one version replaces the one set there, and an earlier version is refused. A value leaves once its successor was set before the read floor, which changes no answer of a cut that stays readable. A child born at a cut keeps what was set by then. The callers give the position and the time of the head.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/census/register.rs",
+    "rust/crates/fold-persisted/src/history/fork_child.rs",
+    "rust/crates/fold-persisted/src/meta/fold_meta.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::declared_line::DeclaredLine::starting": "rust/crates/fold-persisted/src/history/declared_line.rs",
+    "proof::declared_line::DeclaredLine::first": "rust/crates/fold-persisted/src/history/declared_line.rs",
+    "proof::declared_line::DeclaredLine::replacing": "rust/crates/fold-persisted/src/history/declared_line.rs",
+    "proof::declared_line::DeclaredLine::at": "rust/crates/fold-persisted/src/history/declared_line.rs",
+    "proof::declared_line::DeclaredLine::newest": "rust/crates/fold-persisted/src/history/declared_line.rs",
+    "proof::declared_line::DeclaredLine::since": "rust/crates/fold-persisted/src/history/declared_line.rs",
+    "proof::declared_line::DeclaredLine::set": "rust/crates/fold-persisted/src/history/declared_line.rs",
+    "proof::declared_line::DeclaredLine::superseded": "rust/crates/fold-persisted/src/history/declared_line.rs",
+    "proof::declared_line::DeclaredLine::forget_below": "rust/crates/fold-persisted/src/history/declared_line.rs",
+    "proof::declared_line::DeclaredLine::rewind": "rust/crates/fold-persisted/src/history/declared_line.rs",
+    "proof::laws::skipped_reads": "verification/verus/declared_line/laws.rs",
+    "proof::laws::a_readable_cut_keeps_its_value": "verification/verus/declared_line/laws.rs",
+    "proof::laws::a_tie_at_the_floor_keeps_the_value": "verification/verus/declared_line/laws.rs"
+  },
+  "controls": {
+    "a_tie_drops_the_value": {
+      "defect": "A value leaves although its successor was set at the floor itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "find": "if floor.0 <= later[count].1.0.0 { return count; }",
+          "replace": "if floor.0 < later[count].1.0.0 { return count; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "function": "superseded",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_earlier_version_is_taken": {
+      "defect": "A value set below the newest one replaces the oldest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "find": "if at.0 < self.oldest.at.0 { return Err(PastCut); }\n                if at.0 == self.oldest.at.0 {",
+          "replace": "if at.0 <= self.oldest.at.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "function": "set",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_forgets_the_value_at_its_birth": {
+      "defect": "A child keeps the values that its parent set after the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "find": "        self.later.rewind(cap);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/declared_line.rs",
+          "function": "rewind",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

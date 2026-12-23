@@ -5,11 +5,9 @@
 //! written.
 
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_value::{error::Result, timestamp::Timestamp};
-use std::sync::Arc;
+use rtdb_value::error::Result;
 
 use super::{DbHead, GlobalGenerations};
-use crate::meta::CensusRegisterAt;
 
 impl DbHead {
     /// This fork child's head with only the retained counts and grouped residues of the places `filter` selects whole,
@@ -29,7 +27,7 @@ impl DbHead {
         index.grouped_expiry_carries = grouped;
         index.global_generations = GlobalGenerations::default();
         let register = self.census_register().clone();
-        next.census_mut().history = Arc::new(vec![CensusRegisterAt { at: 0, time: Timestamp::MIN, register }]);
+        next.census_mut().history = crate::census::CensusHostRegister::from_birth(register);
         Ok(next)
     }
 }
@@ -89,11 +87,11 @@ mod tests {
         }]).unwrap();
         let (old, new) = (register(1, "ward-a"), register(2, "ward-b"));
         let parent = head().with_census_register(old.clone())
-            .with_edited_census(5, crate::census::CensusFold::empty(new.clone()));
+            .with_edited_census(5, crate::census::CensusFold::empty(new.clone())).unwrap();
         assert_eq!(parent.census_register_at(4), &old);
         let child = parent.admitting(&filter(None)).unwrap();
         assert_eq!((child.census_register_at(0), child.census_register()), (&new, &new));
-        assert_eq!(child.census().history.len(), 1);
+        assert!(child.census().history.replacing().is_empty());
     }
 
     #[test]

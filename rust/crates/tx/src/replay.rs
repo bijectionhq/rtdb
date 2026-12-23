@@ -1870,7 +1870,7 @@ impl Committed {
 
     fn install_edited_census(&mut self, version: Version) -> Result<()> {
         let census = self.take_prepared_census(version)?;
-        self.transactions.rebase(self.transactions.head().clone().with_edited_census(version.0, census))
+        self.transactions.rebase(self.transactions.head().clone().with_edited_census(version.0, census)?)
     }
 
     fn install_lineage_mask(

@@ -10,6 +10,7 @@ use rtdb_value::coord::HOME_OWNER;
 use rtdb_format::event::{DecisionBinding, EventAdmission};
 use clearance::TotalClearance;
 mod addresses;
+pub(crate) mod declared_line;
 mod definitions;
 pub mod custody_edep;
 use custody_edep::{CustodyEdep, CustodyEdepHistory};

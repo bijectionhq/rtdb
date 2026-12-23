@@ -432,9 +432,9 @@ mod tests {
         let meta = DbHead::genesis([1; 16])
             .with_census_register(r1.clone())
             .advance(Cut { basis: Basis::new([1; 16], 2), system_time: Timestamp(200) })?
-            .with_edited_census(3, crate::census::CensusFold::empty(r2.clone()))
+            .with_edited_census(3, crate::census::CensusFold::empty(r2.clone()))?
             .advance(Cut { basis: Basis::new([1; 16], 5), system_time: Timestamp(500) })?
-            .with_edited_census(6, crate::census::CensusFold::empty(r3.clone()))
+            .with_edited_census(6, crate::census::CensusFold::empty(r3.clone()))?
             .advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(900) })?;
 
         let to_five = meta.restored(Restore {

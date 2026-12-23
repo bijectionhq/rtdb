@@ -132,6 +132,12 @@ Between `rtdb-log` and `rtdb-reclaim-ledger` the edge does not separate modules:
 | --- | --- |
 | `only a cut whose root is published keeps a salt` and `nothing else writes a root under a kept salt` | `rewrite_root` takes the `RootPublish` of the root. It stores nothing where the catalog makes a root of another digest, whoever calls it. `write_salted`, which takes a catalog with its salt, is private to `catalog/roots.rs`. |
 
+### The history of the census declarations
+
+| Prior law of `deadline-copies` | What enforces it now |
+| --- | --- |
+| `a replaced declaration leaves once its successor is older than the floor` | `DeclaredLine` in `history/declared_line.rs` has private fields and `forget_below` is its one step that drops a value for a floor. Verus `declared_line` proves which values leave, and that no readable cut changes its answer. |
+
 ## Receipt rows after removal of placed handoff
 
 The former `retaining_places` filter was the only source of a missing receipt row or excluded deadline edits.

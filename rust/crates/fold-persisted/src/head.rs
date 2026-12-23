@@ -533,9 +533,9 @@ impl HeadState {
         self.replacing_meta(meta)
     }
 
-    pub fn with_edited_census(self, at: u64, census: crate::census::CensusFold) -> Self {
-        let meta = Arc::new(self.meta.as_ref().clone().with_edited_census(at, census));
-        self.replacing_meta(meta)
+    pub fn with_edited_census(self, at: u64, census: crate::census::CensusFold) -> Result<Self> {
+        let meta = Arc::new(self.meta.as_ref().clone().with_edited_census(at, census)?);
+        Ok(self.replacing_meta(meta))
     }
 
     /// The census of the rows whose cell `keep` holds (SHARD-v2 R57 §1): a row is kept or dropped by the cell its iid

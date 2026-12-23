@@ -429,6 +429,8 @@ impl<T> ValueLine<T> {
         requires old(self).wf(),
         ensures
             final(self).wf(),
+            exists|count: int| #[trigger] reached(old(self).view(), cap.0, count)
+                && final(self).view() == old(self).view().take(count),
             forall|through: u64| #[trigger] standing(final(self).view(), through)
                 == standing(old(self).view(), lower(through, cap.0)),
     ))]
@@ -445,6 +447,29 @@ impl<T> ValueLine<T> {
             assert forall|through: u64| #[trigger] standing(whole.take(count as int), through)
                 == standing(whole, lower(through, cap.0)) by { rewound(whole, cap.0, count as int, through); }
         }
+    }
+
+    /// Drops the first `count` entries, and gives the last one of them.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).wf(), count <= old(self).view().len(),
+        ensures
+            final(self).wf(),
+            final(self).view() == old(self).view().skip(count as int),
+            out == if count == 0 { None } else { Some(old(self).view()[count - 1]) },
+    ))]
+    pub fn forget_first(&mut self, count: usize) -> Option<(Version, T)> {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost whole = self.entries@; }
+        let left = self.entries.split_off(count);
+        let last = self.entries.pop();
+        self.entries = left;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(self.entries@ =~= whole.skip(count as int));
+            part_rises(whole, count as int, whole.len() as int);
+            assert(self.entries@ =~= whole.subrange(count as int, whole.len() as int));
+        }
+        last
     }
 
     /// Drops every entry that no cut from `floor` on reads. The one in force at the floor stays.

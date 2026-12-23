@@ -1706,10 +1706,6 @@ class ControlPlaneShellTests(ShellCase):
             "CensusKey { entries: named }", ("CensusKey { entries: BTreeSet::new() }",),
         )
         self.check_rejected_replacements(
-            "deadline-copies", "a replaced declaration leaves once its successor is older than the floor",
-            "take_while(|pair| pair[1].time < floor)", ("take_while(|pair| pair[1].time <= floor)", "take_while(|_| false)",),
-        )
-        self.check_rejected_replacements(
             "deadline-copies", "the declaration of a filtered birth leaves below the floor",
             "Arc::make_mut(birth).aggregate = Aggregate::empty(CensusRegister::ungrouped());", ("",),
         )
