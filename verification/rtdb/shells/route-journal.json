@@ -216,7 +216,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "the private append request only crosses between control members": "Request::AppendRoutes \\{ \\.\\. \\} => own\\.is_control\\(\\) && peer\\.scope\\.is_control\\(\\),"
+        "the private append request only crosses between control members": "Request::AppendRoutes \\{ \\.\\. \\} => Asks::Routes,"
       }
     },
     {

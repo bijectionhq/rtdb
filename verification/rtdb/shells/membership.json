@@ -301,7 +301,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "handoff requires the authenticated source writer in the same pool": "Request::SealHandoff \\{ last_writer, \\.\\. \\} =>\\s*!own\\.is_control\\(\\) && peer\\.scope\\.same_pool\\(own\\) && peer\\.key == \\*last_writer,"
+        "handoff requires the authenticated source writer in the same pool": "Request::SealHandoff \\{ last_writer, \\.\\. \\} => Asks::Handoff \\{ by_writer: peer\\.key == \\*last_writer \\},"
       },
       "forbid": {
         "the Cell peer request enum cannot decode the retired handoff": "(?m)^    Takeover\\s*\\{"

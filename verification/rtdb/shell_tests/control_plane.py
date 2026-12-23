@@ -1331,8 +1331,8 @@ class ControlPlaneShellTests(ShellCase):
              "retire_route_pool_at(&self.cell, pool, observed.as_ref(), Some(self.instance))",
              ("retire_route_pool_at(&self.cell, pool, None, Some(self.instance))",)),
             ("the private append request only crosses between control members",
-             "Request::AppendRoutes { .. } => own.is_control() && peer.scope.is_control(),",
-             ("Request::AppendRoutes { .. } => own.is_control(),",)),
+             "Request::AppendRoutes { .. } => Asks::Routes,",
+             ("Request::AppendRoutes { .. } => Asks::Records,",)),
         ):
             self.check_rejected_replacements("route-journal", law, original, mutants)
 
@@ -3870,9 +3870,9 @@ class ControlPlaneShellTests(ShellCase):
         shell = "remote-port"
         for law, original, replacement in (
             ("a follower or an analytical reader is refused every one-shot cell act",
-             "_ if !sender => false,", "_ if !sender => true,"),
+             "PoolRole::Ingress | PoolRole::Keeper => false,\n    };\n    may_ask(", "PoolRole::Ingress | PoolRole::Keeper => true,\n    };\n    may_ask("),
             ("a follower or an analytical reader is refused every one-shot cell act",
-             "=> !sender && own.is_data() && peer.scope.same_pool(own),", "=> own.is_data(),"),
+             "peer.scope.same_pool(own), sender, asks(request, peer))", "peer.scope.same_pool(own), true, asks(request, peer))"),
             ("the shard ALPN is offered on the node peer listener",
              "protocols.extend(handler.extension_protocols().iter().map(|protocol| protocol.alpn().as_bytes().to_vec()));",
              "protocols.push(ADAPTER_ALPN.as_bytes().to_vec());"),
@@ -4821,8 +4821,8 @@ class ControlPlaneShellTests(ShellCase):
              "if !annex.lineage_stamps.contains(&namespace.0) { return Err(registers_unavailable()); }",
              ""),
             ("only cell control can relay recovery work to a pool (R84 Appendix F R1)",
-             "Request::FenceRecovery(_) | Request::PartnerRecovery(_) => !own.is_control() && peer.scope.is_control(),",
-             "Request::FenceRecovery(_) | Request::PartnerRecovery(_) => !own.is_control(),"),
+             "Request::FenceRecovery(_) | Request::PartnerRecovery(_) => Asks::Recovery,",
+             "Request::FenceRecovery(_) | Request::PartnerRecovery(_) => Asks::Read,"),
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
@@ -5205,8 +5205,8 @@ class ControlPlaneShellTests(ShellCase):
             ("a move releases the seat only when its fence is confirmed or unknown",
              "Ok(rtdb_writer::FencedForMove::NotFenced(error)) => return Err(error),", ""),
             ("handoff requires the authenticated source writer in the same pool",
-             "!own.is_control() && peer.scope.same_pool(own) && peer.key == *last_writer,",
-             "!own.is_control() && peer.scope.same_pool(own),"),
+             "Asks::Handoff { by_writer: peer.key == *last_writer },",
+             "Asks::Handoff { by_writer: true },"),
             ("a handed predecessor can only use the exact keeper seal",
              "log.seal_hot_at(expected).await",
              "log.seal(expected, next.clone()).await"),

@@ -22,7 +22,7 @@
         "rust/crates/cell/src/peer.rs"
       ],
       "require": {
-        "only cell control can relay recovery work to a pool (R84 Appendix F R1)": "Request::FenceRecovery\\(_\\)\\s*\\|\\s*Request::PartnerRecovery\\(_\\)\\s*=>\\s*!own\\.is_control\\(\\)\\s*&&\\s*peer\\.scope\\.is_control\\(\\),"
+        "only cell control can relay recovery work to a pool (R84 Appendix F R1)": "Request::FenceRecovery\\(_\\)\\s*\\|\\s*Request::PartnerRecovery\\(_\\)\\s*=>\\s*Asks::Recovery,"
       }
     },
     {

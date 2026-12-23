@@ -20,7 +20,7 @@ use rtdb_identity::network_caps::{CellAdmission, CellChannel, GOSSIP_ALPN, Gossi
 use logkeeper_contract::effects::WallClock;
 #[cfg(test)]
 use rtdb_identity::{CONTROL_POOL, INGRESS_POOL};
-use rtdb_identity::{Certified, NodeIdentity, PoolAddress, Usage, PeerPolicy, PoolRole};
+use rtdb_identity::{Certified, NodeIdentity, NodePool, PoolAddress, Usage, PeerPolicy, PoolRole};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -29,12 +29,15 @@ use rtdb_net::{Acceptance, BoundListener, Hello, NetAddress, Network, dial_name,
 use rtdb_net::listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening};
 use tokio_util::sync::CancellationToken;
 
+mod ask_step;
 pub mod control_client;
 pub mod idle_owner;
 pub mod image_holders;
 pub mod node;
 pub mod pool_dues;
 pub mod served_claims;
+
+use ask_step::{Asks, PoolOf, may_ask};
 
 /// How many ranked candidates one act tries when they refuse or are unreachable.
 pub(crate) const CANDIDATES: usize = 3;
@@ -267,38 +270,41 @@ impl Answer {
 /// Only data-pool members and control send cell acts. Read followers and analytical readers write nothing, so they alone ask a node of their
 /// own pool to keep their served claims, and ask nothing else.
 pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
-    if peer.scope.is_ingress() || own.is_ingress() {
-        return false;
-    }
     let sender = match peer.role {
         PoolRole::Member | PoolRole::Control => true,
         PoolRole::Follower | PoolRole::AnalyticalReader | PoolRole::Ingress | PoolRole::Keeper => false,
     };
+    may_ask(pool_of(own), pool_of(&peer.scope), peer.scope.same_pool(own), sender, asks(request, peer))
+}
+
+fn pool_of(address: &PoolAddress) -> PoolOf {
+    match &address.pool {
+        NodePool::Data(_) => PoolOf::Data,
+        NodePool::Control => PoolOf::Control,
+        NodePool::Ingress => PoolOf::Ingress,
+        NodePool::Keeper => PoolOf::Keepers,
+    }
+}
+
+/// What `request` asks for, as [`may_ask`] judges it.
+fn asks(request: &Request, peer: &Certified) -> Asks {
     match request {
-        Request::OpenServedClaims | Request::KeepServedClaim { .. } => !sender && own.is_data() && peer.scope.same_pool(own),
-        _ if !sender => false,
-        Request::SealHandoff { last_writer, .. } =>
-            !own.is_control() && peer.scope.same_pool(own) && peer.key == *last_writer,
-        Request::ProbeKeys(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } =>
-            !own.is_control() && peer.scope.same_pool(own),
+        Request::OpenServedClaims | Request::KeepServedClaim { .. } => Asks::KeepClaims,
+        Request::SealHandoff { last_writer, .. } => Asks::Handoff { by_writer: peer.key == *last_writer },
+        Request::ProbeKeys(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } => Asks::PoolWork,
         Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateInstallation { .. }
         | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
-        | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_) | Request::ReclaimReceiptBirths { .. } =>
-            own.is_control() && data_pool(peer.scope.pool()).is_ok(),
-        // A node arms its own pool's dues itself. The receiver proves the right from its own records.
-        Request::ArmDues(_) => own.is_data() && data_pool(peer.scope.pool()).is_ok() && !peer.scope.same_pool(own),
-        Request::AppendRoutes { .. } => own.is_control() && peer.scope.is_control(),
-        Request::RootsRotated { version } => !own.is_control() && peer.scope.is_control() && *version > 0,
-        // Control dispatches any lifecycle act or read; a pool node forwards only pool-hosted acts
-        // (never control-only operator repairs) and reads to the holding writer of its own pool.
-        Request::Act(act) => !own.is_control() && act.db().is_some()
-            && (peer.scope.is_control() || (peer.scope.same_pool(own) && act.follows_pool_writer())),
-        Request::Read(_) => !own.is_control() && (peer.scope.is_control() || peer.scope.same_pool(own)),
-        Request::FenceRecovery(_) | Request::PartnerRecovery(_) => !own.is_control() && peer.scope.is_control(),
-        // Any data pool's node may be the designated one; the holder admits only its Cell's designated pool.
-        Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } =>
-            !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
+        | Request::ReadReceiptBirth(_) | Request::BindReceiptBirth { .. } | Request::RegisterReceiptPolicy(_)
+        | Request::ReclaimReceiptBirths { .. } => Asks::Records,
+        Request::ArmDues(_) => Asks::Dues,
+        Request::AppendRoutes { .. } => Asks::Routes,
+        Request::RootsRotated { version } => Asks::Roots { version: *version },
+        Request::Act(act) => Asks::Act { named: act.db().is_some(), forwarded: act.follows_pool_writer() },
+        Request::Read(_) => Asks::Read,
+        Request::FenceRecovery(_) | Request::PartnerRecovery(_) => Asks::Recovery,
+        // Any data pool's node may be the designated one. The holder admits only its cell's designated pool.
+        Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } => Asks::Image,
     }
 }
 
