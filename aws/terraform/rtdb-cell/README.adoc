@@ -297,7 +297,7 @@ The root cannot simply be left out: the keepers' launcher verifies a certificate
 A database keeps its signed birth, and a fork its parent's boundary, for as long as it exists, so in practice an entry stays until every database that was born or forked before the rotation has ended and its retained history has passed.
 A partner cell keeps it as long as the source's recovery history.
 
-*How to find out that none remains.* No command proves it.
+*How to find out that none remains.* No command proves it (`dev/architecture/ca-census-proposal.md` proposes one). If you are not sure, keep the entry: it opens no connection.
 Removing an entry to see what fails is no test, because a database shows the fault only when it opens.
 A process that meets evidence without a CA writes an error to its log once for each CA, `No configured CA certifies the signer of this evidence at its time`, with the name of the CA (`issuer`) and the time of the signature (`signed_at_ms`).
 Put the entry back and restart the process, and the database opens again. Nothing is lost meanwhile.
