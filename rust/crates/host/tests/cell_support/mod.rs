@@ -1595,7 +1595,16 @@ impl Node {
 
     /// Writes the typed rows the filtered fork cases select by place and id.
     pub async fn put_fork_docs(&self, db: Db, rows: &[(&[u8], &[u8], &str)], define: bool) -> Result<()> {
-        use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Evidence, Mutation, PutRow, Submit, Term}};
+        self.put_typed_docs(db, rows, define, None).await
+    }
+
+    /// Writes one row of a new typed table, which expires at `expires` in microseconds.
+    pub async fn put_expiring_doc(&self, db: Db, expires: i64) -> Result<()> {
+        self.put_typed_docs(db, &[(b"place", b"id", "expires")], true, Some(expires)).await
+    }
+
+    async fn put_typed_docs(&self, db: Db, rows: &[(&[u8], &[u8], &str)], define: bool, expires: Option<i64>) -> Result<()> {
+        use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName, Value}, submit::{Evidence, Instant, Mutation, PutRow, Submit, Term}};
         let db_id = DatabaseId::from(db.0);
         let (verdict, hold) = self.agent.residency().wake(db_id, WakeKind::Demand).await?;
         let _hold = hold.ok_or_else(|| Anomaly::from_code(NOT_ACCEPTED, format!("{verdict:?}")))?;
@@ -1605,14 +1614,14 @@ impl Node {
         let declaration = define.then(|| Mutation::Define(TableDef {
             table: table.clone(),
             columns: vec![ColumnDef { name: "v".into(), ty: ColumnType::Utf8, nullable: false, backfill: None }],
-            indexes: vec![], valid_mode: false.into(), expires: false, place_by: None,
+            indexes: vec![], valid_mode: false.into(), expires: expires.is_some(), place_by: None,
             domain: None,
         }));
         let writes = rows.iter().map(|&(place, id, text)| Mutation::Put {
             table: table.clone(),
             row: PutRow {
                 bound_debits: Default::default(), id: id.to_vec(), place: place.to_vec(), units: Default::default(),
-                valid_from: None, valid_to: None, expires: None,
+                valid_from: None, valid_to: None, expires: expires.map(Instant::At),
                 columns: [("v".into(), Term::Value(Value::Utf8(text.into())))].into(),
             },
         });

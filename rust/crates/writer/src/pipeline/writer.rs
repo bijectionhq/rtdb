@@ -691,6 +691,8 @@ pub struct WriterStatus {
     pub unflushed_bytes: u64,
     pub needs_reseal: bool,
     pub roll_due: Option<tokio::time::Instant>,
+    /// When the next row of this database expires, in microseconds.
+    pub row_expiry_due: Option<i64>,
     /// What the seat holds: the one projection of the writer's seat lifecycle every residency verdict reads.
     pub occupancy: super::seat::SeatOccupancy,
 }
@@ -708,6 +710,7 @@ impl WriterStatus {
             unflushed_bytes: database.write_view().unflushed_bytes(),
             needs_reseal: seat.needs_reseal(),
             roll_due: seat.roll_due(),
+            row_expiry_due: database.row_expiry_due(),
             occupancy: seat.occupancy(),
         }
     }
@@ -720,6 +723,7 @@ impl WriterStatus {
         self.seat = None;
         self.needs_reseal = false;
         self.roll_due = None;
+        self.row_expiry_due = None;
         if let super::seat::SeatOccupancy::Occupied(_) = self.occupancy {
             self.occupancy = super::seat::SeatOccupancy::Vacated;
         }

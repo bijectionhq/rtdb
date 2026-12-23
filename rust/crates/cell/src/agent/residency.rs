@@ -695,7 +695,8 @@ impl NodeServing {
             let mut holdings = self.residency.holdings.lock();
             let attached = holdings.attach(db_id, &serving, ServingAttachment {
                 erase_only, usage: Usage::Serving(1), due: None, appended: None, idle_since: None,
-                standing_due: now + STANDING_READ_EVERY, standing_read: now, jobs: JobPlan::Deferred { recovering: rolled },
+                standing_due: now + STANDING_READ_EVERY, standing_read: now, expiry_invited: None,
+                jobs: JobPlan::Deferred { recovering: rolled },
             }, now);
             if attached {
                 let effective = adaptive_idle_park(self.idle_park, holdings.len(), self.admission.options().max_open);
@@ -765,6 +766,14 @@ impl NodeServing {
             let settled = seat.writer().settle_hold_lease().await?;
             self.require_in_tenure(db, &hold).await?;
             return Ok(if settled { MaintenanceProgress::Done } else { MaintenanceProgress::RetrySoon });
+        }
+        if matches!(work, MaintenanceWork::RowExpiry) {
+            self.require_in_tenure(db, &hold).await?;
+            let Some(next) = seat.writer().status().row_expiry_due else { return Ok(MaintenanceProgress::Done) };
+            let now = rtdb_cell_records::timing::wall_millis(self.presence.wall.as_ref());
+            let at = expiry_review(rtdb_cell_due::pacing::pacing_millis(next), now);
+            self.note_expiry_invited(hold.db_id, &seat, at);
+            return Ok(MaintenanceProgress::RetryAt { at_micros: at.saturating_mul(1_000) });
         }
         if matches!(work, MaintenanceWork::PruneHistory) {
             // It leaves a maintenance pass that is running here alone.
@@ -1034,6 +1043,11 @@ impl NodeServing {
             self.visit_soon_for(db_id, &serving);
             return;
         }
+        if !transient_erase && usage != Usage::Parking && let Err(error) = self.invite_row_expiry(db, &serving).await {
+            tracing::warn!(%db, code = %error.code.name, "Could not arm the row expiry of a held database");
+            self.visit_soon_for(db_id, &serving);
+            return;
+        }
         if park_due.is_some_and(|due| due <= 0) {
             match self.park_idle_seat(db_id, &serving, transient_erase).await {
                 Ok(true) => return,
@@ -1103,6 +1117,28 @@ impl NodeServing {
             attachment.standing_read = now;
         }
         Ok(())
+    }
+
+    /// Keeps a row expiry due armed behind the next expiry of a held database. The writer sweeps on time while it lives, so
+    /// the due finds work only after the writer died and nobody asked for the database. A database without an expiring row
+    /// arms nothing.
+    async fn invite_row_expiry(&self, db: Db, serving: &Arc<Seat>) -> Result<()> {
+        let id = DatabaseId::from(db.0);
+        let Some(next) = serving.writer().status().row_expiry_due else { return Ok(()) };
+        let now = rtdb_cell_records::timing::wall_millis(self.presence.wall.as_ref());
+        let standing = self.residency.holdings.lock().get(&id).and_then(|(_, attached)| attached.expiry_invited);
+        let Some(at) = expiry_invitation(rtdb_cell_due::pacing::pacing_millis(next), now, standing) else { return Ok(()) };
+        let marker = DueMarker::of_db(self.seats.pool().clone(), at, DueKind::RowExpiry, db);
+        let due = [rtdb_cell_due::database_dues::DatabaseDue::new(marker, self.presence.node().as_str())];
+        self.seats.registers().arm_database_dues(self.seats.cell(), db, Some(self.seats.pool()), &due).await?;
+        self.note_expiry_invited(id, serving, at);
+        Ok(())
+    }
+
+    fn note_expiry_invited(&self, id: DatabaseId, serving: &Arc<Seat>, at: i64) {
+        if let Some((_, attached)) = self.residency.holdings.lock().get_mut(&id).filter(|(seated, _)| Arc::ptr_eq(&seated.seat, serving)) {
+            attached.expiry_invited = Some(at);
+        }
     }
 
     /// Publishes an obligation on real writer progress or a recovering seat before that seat can park.
@@ -1196,6 +1232,34 @@ impl NodeServing {
 
 }
 
+/// How long after the next expiry of a held database its due comes. A row whose writer died goes at most this much later,
+/// and a database whose rows expire all the time is looked at this often.
+const EXPIRY_REVIEW: i64 = 3_600_000;
+
+fn expiry_review(next: i64, now: i64) -> i64 { next.max(now).saturating_add(EXPIRY_REVIEW) }
+
+/// When to arm the row expiry due of a held seat whose next row expires at `next`, and `None` while the one at `standing`
+/// serves. One that has just come is being fired, and its fire names the next time.
+fn expiry_invitation(next: i64, now: i64, standing: Option<i64>) -> Option<i64> {
+    let latest = expiry_review(next, now);
+    standing.is_none_or(|at| at > latest || at.saturating_add(EXPIRY_REVIEW) <= now).then_some(latest)
+}
+
+#[cfg(test)]
+#[test]
+fn a_held_seat_arms_one_row_expiry_due_and_moves_it_only_for_an_earlier_row() {
+    let (now, month) = (1_000, 2_592_000_000);
+    let first = expiry_invitation(month, now, None).unwrap();
+    assert_eq!(first, month + EXPIRY_REVIEW);
+    assert_eq!(expiry_invitation(month, now + 60_000, Some(first)), None);
+    assert_eq!(expiry_invitation(month + 5, now, Some(first)), None, "a later row leaves it");
+    let sooner = expiry_invitation(5_000, now, Some(first)).unwrap();
+    assert_eq!(sooner, 5_000 + EXPIRY_REVIEW);
+    assert_eq!(expiry_invitation(5_000, 2 * now, Some(sooner)), None);
+    assert_eq!(expiry_invitation(5_000, sooner + 10, Some(sooner)), None, "its fire names the next one");
+    assert!(expiry_invitation(5_000, sooner + EXPIRY_REVIEW, Some(sooner)).is_some());
+}
+
 /// How often a visited seat reads its head for a quarantine another node wrote. One register read per period and
 /// written database.
 const STANDING_READ_EVERY: Duration = Duration::from_secs(5);
@@ -1281,7 +1345,7 @@ fn attach_for_test(
     }));
     assert!(residency.holdings.lock().attach(db, &seat, ServingAttachment {
         erase_only, usage: Usage::Serving(0), due: None, appended: None, idle_since: Some(at), standing_due: at, standing_read: at,
-        jobs: JobPlan::Deferred { recovering: false },
+        expiry_invited: None, jobs: JobPlan::Deferred { recovering: false },
     }, at));
 }
 
@@ -1355,7 +1419,7 @@ async fn unserved_held_seat_is_distinguished_from_serving_and_released() {
     let now = Instant::now();
     assert!(residency.holdings.lock().attach(db_id, &first, ServingAttachment {
         erase_only: None, usage: Usage::Serving(0), due: None, appended: None, idle_since: Some(now), standing_due: now,
-        standing_read: now, jobs: JobPlan::Deferred { recovering: false },
+        standing_read: now, expiry_invited: None, jobs: JobPlan::Deferred { recovering: false },
     }, now));
     assert!(!residency.has_unserved_seat(db), "attaching the serving region clears unserved state");
 

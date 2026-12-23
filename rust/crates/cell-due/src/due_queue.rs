@@ -118,7 +118,7 @@ pub enum DueKind {
     RegisterDisposal,
     RowDeadline,
     ReactionConversion,
-    /// `row_expiry/<db>` wakes a parked database for its writer's expiry sweep.
+    /// `row_expiry/<db>` wakes a parked database for its writer's expiry sweep, and seats a writer over one that died.
     RowExpiry,
     /// `held_copies/<db>`: armed before an erase writes the first held copy ahead of its record. Reach the database's writer,
     /// waking it if parked or suspended: it removes every copy whose erase never closed. A database that serves asks for it
@@ -1048,6 +1048,8 @@ impl DueRegisters<'_> {
             MaintenanceWork::PruneHistory => return Ok(true),
             // The writer only says in its lease what it sent.
             MaintenanceWork::SettleHoldLease => return Ok(true),
+            // The writer sweeps what has expired whether or not it is asked.
+            MaintenanceWork::RowExpiry => return Ok(true),
         };
         self.holds_job_claim(&marker, node, now).await
     }

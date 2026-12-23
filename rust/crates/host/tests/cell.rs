@@ -1961,6 +1961,45 @@ async fn an_awake_due_ends_only_after_the_live_node_that_the_head_names_writes_a
     second.kill().await;
 }
 
+// Rows that expire in a database whose writer died and that nobody asks for.
+// Setup: the first node writes a row that expires in an hour, and its next visit of the seat arms the due. Then it dies.
+// Actions and assertions: the due fires on the second node, which seats a writer. The due then waits for the row again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_row_expiry_due_seats_a_writer_over_one_that_died() {
+    use rtdb_cell_due::{due_queue::DueKind, due_runner::FireOutcome};
+
+    let cell = Cell::new();
+    let first = cell.start_node().await.unwrap();
+    let second = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &first).await.unwrap();
+    let expires = cell.witness(POOL).await.unwrap().hi + 3_600_000_000;
+    first.put_expiring_doc(db, expires).await.unwrap();
+    let armed = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            let due = second.registers().timers().markers_of(&second.pool(), &db.to_string()).await.unwrap().into_iter()
+                .find(|marker| marker.kind == DueKind::RowExpiry);
+            if let Some(due) = due { break due; }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }).await.expect("the held seat arms its next expiry");
+    assert!(armed.at > expires / 1_000, "a live writer sweeps first");
+    first.kill().await;
+    tokio::time::sleep(MEMBER_TTL + Q * 2).await;
+
+    let again = tokio::time::timeout(Duration::from_secs(60), async {
+        loop {
+            match second.agent().due_runner().fire_purpose(db, &DuePurpose::RowExpiry { at_micros: 0 }).await {
+                Ok(FireOutcome::Later { at }) => break at,
+                Ok(FireOutcome::Done | FireOutcome::Superseded) => panic!("the row has not expired yet"),
+                Ok(_) | Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        }
+    }).await.expect("the due seats a writer");
+    assert!(second.seats().held(db).is_some());
+    assert!(again > expires / 1_000);
+    second.kill().await;
+}
+
 // A second holder of the writer's key.
 // Setup: one node serves D. Two of D's three keepers take a batch the key's thief signed just before they see the
 // writer's own batch at the same positions.

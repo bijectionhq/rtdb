@@ -156,7 +156,11 @@ The public pgwire listener accepts only the PostgreSQL ALPN and uses the pool na
 Whether a node serves pgwire is one typed switch, `process.node.pgwire` (`rtdb_deploy::config::Pgwire::{Served, Off}`, the `rtdb-pool` root's `pgwire` variable, wave 46 P4): off, the node runs no pgwire service, its engine settings name no `pgwire` section, its client front never negotiates ALPN `postgresql`, and a client offering both protocols speaks Flight SQL.
 
 The cell arms a `row_expiry` wake from the writer's settled park before sealing the Cold head.
-It retains the invitation while the head is Hot or suspended, wakes a Cold serving database, and settles an invitation for an ended database.
+It retains the invitation while the head is suspended, wakes a Cold serving database, and settles an invitation for an ended database.
+A held seat keeps the same invitation armed one hour behind its next row expiry (`cell/src/agent/residency.rs` `invite_row_expiry`).
+A live writer sweeps before that time and names the next one when it is asked.
+Where the writer died and nobody asks for the database, the invitation seats a new writer, which sweeps.
+Nothing is written for a database without an expiring row, and each database of a dead node comes at its own time.
 Restore re-arms inspection from the restored head.
 Lifecycle seals record the exact due set at the committed head version and LSN from the seal outcome.
 A writer-derived exact report uses the applied LSN for ordering within a head version, including on an offset log.

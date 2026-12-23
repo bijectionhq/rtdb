@@ -335,6 +335,9 @@ pub enum MaintenanceWork {
     /// Bring the family hold lease up to date for an eraser that waits for it. It is not done while something that the stream
     /// sent has not settled.
     SettleHoldLease,
+    /// Hold a writer of a database whose next row expiry is over. The writer sweeps by itself, so this only seats one where
+    /// none lives, and answers when to look again.
+    RowExpiry,
 }
 
 /// Ports injected into [`DueRunner`] for head inspection, wakes, pass F probe/release, row

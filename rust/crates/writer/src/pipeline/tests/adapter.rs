@@ -1616,6 +1616,7 @@ async fn row_expiry_sweep_fires_on_an_idle_serving_writer() {
     assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
     let due_position = rtdb_log::segment_log::next(writer.state().head).unwrap();
     let pipeline = crate::WriterHandle::new(writer);
+    assert_eq!(pipeline.status().row_expiry_due, Some(2_000));
     let mut applied = pipeline.watch_applied();
     cell.at(2_000);
     tokio::time::timeout(std::time::Duration::from_secs(5), applied.wait_local_at_least(due_position))

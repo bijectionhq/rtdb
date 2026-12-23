@@ -1353,11 +1353,14 @@ impl DueExecutor for NodeDueExecutor {
                     let acts = Arc::clone(&self.acts);
                     let seat = async move { acts.wake(db, WakeBasis::Ordinary, SeatKind::Serving).await };
                     match self.seat_to_serve(db, seat).await? {
-                        Outcome::Writing { .. } | Outcome::Redirect { .. } => Ok(FireOutcome::Done),
+                        Outcome::Writing { .. } => Ok(FireOutcome::Done),
+                        // Another node won the head since it was read. The next fire asks that writer.
+                        Outcome::Redirect { .. } => Ok(FireOutcome::NotYet),
                         Outcome::Done | Outcome::Created { .. } | Outcome::Gone | Outcome::Elsewhere { .. } => Ok(FireOutcome::Superseded),
                     }
                 }
-                HeadFireState::Hot => Ok(FireOutcome::NotYet),
+                // The writer may be dead. Its successor sweeps, and a live one names the next time.
+                HeadFireState::Hot => self.work.maintain(db, &MaintenanceWork::RowExpiry).await,
                 HeadFireState::Suspended => Ok(FireOutcome::Deferred),
                 HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
             },

@@ -17,7 +17,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
 use crate::asked_dues::{AskedDues, AskedWork, WORKS_PER_REQUEST};
-use crate::due_queue::{ArmSchedule, DueMarker, MarkerBody};
+use crate::due_queue::{ArmSchedule, DueKind, DueMarker, MarkerBody};
 use crate::due_store::DueStore;
 
 /// How many placements one arm follows before its caller has to retry.
@@ -34,7 +34,9 @@ pub struct DatabaseDue {
 impl DatabaseDue {
     pub fn new(marker: DueMarker, armed_by: &str) -> Self {
         let body = MarkerBody::new(&marker, armed_by, None);
-        Self { marker, body, schedule: ArmSchedule::Keep }
+        // A held seat keeps this one after its next expiry, and the park then names the expiry itself.
+        let schedule = if marker.kind == DueKind::RowExpiry { ArmSchedule::Advance } else { ArmSchedule::Keep };
+        Self { marker, body, schedule }
     }
 
     pub fn named(marker: DueMarker, armed_by: &str, name: String) -> Self {
@@ -149,7 +151,6 @@ mod tests {
 
     use super::*;
     use crate::due::DueReporter;
-    use crate::due_queue::DueKind;
     use crate::due_runner::CellDueReporter;
 
     /// Control 9 of `RTDB.Erase.MovedCopies`: the ancestor is in another pool, and only that pool runs its erase.
@@ -183,6 +184,17 @@ mod tests {
             timers.markers_of(&there, &fork.to_string()).await.unwrap(), [DueMarker::of_db(there, 0, DueKind::Awake, fork)],
         );
         assert!(timers.markers_of(&here, &fork.to_string()).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_park_brings_the_expiry_that_a_held_seat_invited_forward() {
+        let registers = DueStore::in_memory();
+        let (cell, pool, db) = (Cell::new("cell"), Pool::new("p"), Db(Uuid::from_u128(5)));
+        let at = |at| DueMarker::of_db(pool.clone(), at, DueKind::RowExpiry, db);
+        for asked in [7_000, 4_000, 9_000] {
+            registers.arm_database_dues(&cell, db, Some(&pool), &[DatabaseDue::new(at(asked), "n")]).await.unwrap();
+        }
+        assert_eq!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap(), [at(4_000)]);
     }
 
     #[tokio::test]
