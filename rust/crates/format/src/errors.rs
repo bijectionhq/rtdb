@@ -204,16 +204,8 @@ pub const TRIE_DEPTH: Code = Code::new(
     "rtdb/trie-depth",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const TRIE_LEVEL_BITS: Code = Code::new(
-    "rtdb/trie-level-bits",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
 pub const TRIE_LIMITS: Code = Code::new(
     "rtdb/trie-limits",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
-pub const TRIE_PATH: Code = Code::new(
-    "rtdb/trie-path",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
 pub const TRIE_ROW_OVERFLOW: Code = Code::new(

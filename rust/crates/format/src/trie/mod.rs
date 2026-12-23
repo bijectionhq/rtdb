@@ -1,5 +1,4 @@
 pub mod bloom;
-mod bucketer;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod filter_frame;
 mod filter_step;
@@ -26,7 +25,6 @@ mod summary_step;
 mod published;
 
 pub use crate::generated::rtdb::format::trie as proto;
-pub use bucketer::{Bucketer, Path};
 pub use partition_step::base4_bucket;
 pub use leaf_sort_step::KeyedRow;
 pub use memory::{Leaf, MemoryHashTrie, StoredNode, TrieConfig, TrieNode};

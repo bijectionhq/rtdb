@@ -259,8 +259,8 @@ impl LiveTable {
             match node {
                 TrieNode::Leaf(leaf) => break Some(leaf),
                 TrieNode::Branch { path, children } => {
-                    let bucket = Bucketer::DEFAULT.bucket(iid, path.len())? as usize;
-                    let child = children.get(bucket).ok_or_else(|| invalid("A trie branch has no such bucket"))?;
+                    let bucket = base4_bucket(&iid.0, path.len()).ok_or_else(|| invalid("A trie branch lies below the last bit of an IID"))?;
+                    let child = children.get(usize::from(bucket)).ok_or_else(|| invalid("A trie branch has no such bucket"))?;
                     let Some(child) = child else { break None; };
                     node = child;
                 }

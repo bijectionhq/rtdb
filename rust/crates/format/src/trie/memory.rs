@@ -3,13 +3,11 @@ use std::sync::{Arc, OnceLock};
 
 use {rtdb_value::{error::{Anomaly, Result}, id::{Iid, IidReader}}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
-use super::bucketer::invalid_bucket_depth;
 use super::leaf_find_step::rows_of_iid;
 use super::insert_step::{insert_row, insert_rows, Insert, Node, Opened};
 use super::leaf_sort_step::{merge_pending_rows, KeyedRow};
 use super::leaf_split_step::SplitContents;
 use super::walk_step::{nodes_of, Listed};
-use super::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrieConfig { log_limit: usize, page_limit: usize }
@@ -28,16 +26,17 @@ impl Default for TrieConfig { fn default() -> Self { Self { log_limit: 64, page_
 
 #[derive(Debug)]
 pub struct Leaf {
-    path: Path,
+    path: Vec<u8>,
     data: Arc<[u32]>,
     log: Box<[u32]>,
     sorted: OnceLock<Arc<[u32]>>,
 }
 
 impl Leaf {
-    fn empty(path: Path) -> Self { Self::new(path, Arc::from([]), Box::default()) }
-    fn new(path: Path, data: Arc<[u32]>, log: Box<[u32]>) -> Self { Self { path, data, log, sorted: OnceLock::new() } }
-    pub fn path(&self) -> &Path { &self.path }
+    fn empty() -> Self { Self::new(Vec::new(), Arc::from([]), Box::default()) }
+    fn new(path: Vec<u8>, data: Arc<[u32]>, log: Box<[u32]>) -> Self { Self { path, data, log, sorted: OnceLock::new() } }
+    /// The buckets from the root down to this leaf.
+    pub fn path(&self) -> &[u8] { &self.path }
     pub fn len(&self) -> usize { self.data.len() + self.log.len() }
     pub fn is_empty(&self) -> bool { self.len() == 0 }
     pub fn data(&self) -> &[u32] { &self.data }
@@ -81,12 +80,13 @@ impl Leaf {
 
 #[derive(Debug)]
 pub enum TrieNode {
-    Branch { path: Path, children: [Option<Arc<TrieNode>>; 4] },
+    Branch { path: Vec<u8>, children: [Option<Arc<TrieNode>>; 4] },
     Leaf(Leaf),
 }
 
 impl TrieNode {
-    pub fn path(&self) -> &Path { match self { Self::Branch { path, .. } => path, Self::Leaf(leaf) => leaf.path() } }
+    /// The buckets from the root down to this node.
+    pub fn path(&self) -> &[u8] { match self { Self::Branch { path, .. } => path, Self::Leaf(leaf) => leaf.path() } }
     fn try_visit_leaves<'a, E>(
         &'a self, visit: &mut impl FnMut(&'a Leaf) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
@@ -112,7 +112,7 @@ pub enum StoredNode<'a> {
 pub struct MemoryHashTrie { root: Arc<TrieNode>, config: TrieConfig }
 
 impl MemoryHashTrie {
-    pub fn new(config: TrieConfig) -> Self { Self { root: Arc::new(TrieNode::Leaf(Leaf::empty(Path::default()))), config } }
+    pub fn new(config: TrieConfig) -> Self { Self { root: Arc::new(TrieNode::Leaf(Leaf::empty())), config } }
     pub fn root(&self) -> &Arc<TrieNode> { &self.root }
     pub fn config(&self) -> TrieConfig { self.config }
 
@@ -167,7 +167,7 @@ impl MemoryHashTrie {
         if rows.len() == 0 { return Ok(self.clone()); }
         let insert = Insert {
             read_iid: |row: u32| reader.iid(row).map(|iid| iid.0),
-            depth_error: invalid_bucket_depth,
+            depth_error: || Anomaly::from_code(crate::errors::TRIE_DEPTH, "IID bucketing exceeds 128 bits"),
             size_error: || Anomaly::from_code(crate::errors::TRIE_SIZE, "Trie row count overflow"),
             store: stored,
             log_limit: self.config.log_limit,
@@ -191,7 +191,7 @@ impl Default for MemoryHashTrie { fn default() -> Self { Self::new(TrieConfig::d
 
 /// The constructors give back the layer they are given, which is all that [`super::insert_step`] asks of a tree.
 impl Node for Arc<TrieNode> {
-    fn buckets(&self) -> &[u8] { self.path().as_slice() }
+    fn buckets(&self) -> &[u8] { self.path() }
 
     fn open(&self) -> Opened<'_, Self> {
         match self.as_ref() {
@@ -217,9 +217,8 @@ impl Node for Arc<TrieNode> {
     }
 }
 
-/// The node at `buckets` with these ordered rows, or these children.
-fn stored(buckets: Vec<u8>, contents: SplitContents<Arc<TrieNode>>) -> Arc<TrieNode> {
-    let path = Path::from_split_buckets(buckets);
+/// The node at `path` with these ordered rows, or these children.
+fn stored(path: Vec<u8>, contents: SplitContents<Arc<TrieNode>>) -> Arc<TrieNode> {
     Arc::new(match contents {
         SplitContents::Leaf(rows) => TrieNode::Leaf(Leaf::new(path, rows.into(), Box::default())),
         SplitContents::Branch(children) => TrieNode::Branch { path, children },
