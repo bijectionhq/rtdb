@@ -649,6 +649,66 @@ async fn while_control_is_silent_a_keyed_commit_gets_only_the_receipt_of_its_own
     placed.stop().await;
 }
 
+/// Key bindings whose bind lasts longer than the proof of the account that asks, which the provider then answers for.
+struct SlowBirths {
+    issuer: Arc<rtdb_auth::test_issuer::TestIssuer>,
+    then: rtdb_auth::test_issuer::IssuerAnswer,
+    lasts: std::time::Duration,
+    binds: std::sync::atomic::AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl rtdb_session::key_births::KeyBirths for SlowBirths {
+    async fn bind(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: [u8; 16], _: Option<&rtdb_tx::transaction_api::request::Anchor>) -> Result<rtdb_session::key_births::KeyOrigin> {
+        self.binds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.issuer.answers(self.then);
+        tokio::time::sleep(self.lasts).await;
+        Ok(rtdb_session::key_births::KeyOrigin::Current)
+    }
+
+    async fn resolve(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: [u8; 16], _: Option<&rtdb_tx::transaction_api::request::Anchor>) -> Result<rtdb_session::key_births::KeyOrigin> {
+        panic!("a commit binds its key")
+    }
+
+    async fn original_receipt(&self, _: &rtdb_auth::Principal, _: &rtdb_value::retry_identity::RetryIdentity, _: rtdb_value::coord::DatabaseId) -> Result<rtdb_session::key_births::OriginalReceipt> {
+        panic!("no key is rebound")
+    }
+}
+
+#[tokio::test]
+async fn a_keyed_commit_whose_bind_outlives_the_account_applies_nothing() {
+    use rtdb_auth::test_issuer::{IssuerAnswer, TestIssuer};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    for (then, applied) in [(IssuerAnswer::Vouches, true), (IssuerAnswer::Refuses, false)] {
+        let (placed, mut owner) = opened().await;
+        let kept = TxOp::sql("INSERT INTO docs (_id, value) VALUES (0, 0)".into(), None);
+        assert!(owner.state_mut().execute_tx(vec![kept], AutonomousTxOptions::default()).await.unwrap().committed());
+        let proof_age = Duration::from_secs(1);
+        let (issuer, account) = TestIssuer::login(rtdb_effects::system::monotonic(), rtdb_effects::system::wall(), proof_age).await;
+        let births = Arc::new(SlowBirths { issuer, then, lasts: proof_age + Duration::from_millis(100), binds: AtomicUsize::new(0) });
+        let node = placed.node.clone().with_key_births(Arc::clone(&births) as Arc<dyn rtdb_session::key_births::KeyBirths>);
+        let mut session = node.session("rtdb", account).unwrap();
+        let state = session.state_mut();
+        state.begin_with(keyed_until(b"order-9", in_ten_minutes())).unwrap();
+        state.execute_operation(insert()).await.unwrap();
+        let answer = state.commit_tx(None).await;
+        assert_eq!(births.binds.load(Ordering::Relaxed), 1, "{then:?}");
+        if applied {
+            assert!(matches!(answer.unwrap(), CommitResult::Executed(result) if result.committed()));
+            assert_eq!(ids(&mut owner, "docs").await, [Value::I64(0), Value::I64(1)]);
+        } else {
+            let refused = answer.err().expect("the account ended while its key was bound");
+            assert_eq!(refused.code, rtdb_auth::errors::REFRESH_FAILED);
+            assert_eq!(ids(&mut owner, "docs").await, [Value::I64(0)]);
+        }
+        drop((session, owner));
+        drop(node);
+        placed.stop().await;
+    }
+}
+
 #[tokio::test]
 async fn a_key_past_the_writer_s_window_is_refused_and_applies_nothing() {
     let (placed, mut session) = opened().await;

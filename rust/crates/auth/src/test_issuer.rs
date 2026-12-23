@@ -26,7 +26,7 @@ pub struct TestIssuer {
 }
 
 impl TestIssuer {
-    /// Logs in the account `subject`, which may read each database. Its proof is asked for again after `proof_age`.
+    /// Logs in the account `subject`, which may read and write each database. Its proof is asked for again after `proof_age`.
     pub async fn login(monotonic: Arc<dyn Monotonic>, wall: Arc<dyn WallClock>, proof_age: Duration) -> (Arc<Self>, Arc<Principal>) {
         let issuer = Arc::new(Self { answer: Mutex::new(IssuerAnswer::Vouches), asked: AtomicUsize::new(0) });
         let config = OidcConfig {
@@ -40,7 +40,7 @@ impl TestIssuer {
             max_proof_age: proof_age,
             accepted_client_credentials: Default::default(),
             rules: Vec::new(),
-            grants: [("subject".into(), [("*".into(), PolicyGrant::rights(RightSet::only(Right::Read)))].into())].into(),
+            grants: [("subject".into(), [("*".into(), PolicyGrant::rights(RightSet::only(Right::Read).with(Right::Write)))].into())].into(),
         };
         let authenticator = Authenticator::open(
             AuthConfig::OpenIdConnect(config), MemoryBudget::new(8 << 20), monotonic,
