@@ -13,9 +13,27 @@
         "keyhome/src/home/commit.rs"
       ],
       "require": {
-        "guarded replacement preserves the floor on its one primary base": "Change::ReplaceThrough\\s+\\{\\s+base,\\s+payload,\\s+generation\\s+\\}\\s+=>\\s+\\{\\s+self\\.replace\\(&path,\\s+base,\\s+payload,\\s+Some\\(generation\\)\\)\\?\\s+\\}[\\s\\S]*?if\\s+!std::ptr::eq\\(self,\\s+base\\.buckets\\)\\s+\\|\\|\\s+!base\\.source\\.names\\(path\\)\\s+\\{\\s+return\\s+Err[\\s\\S]*?if\\s+!base\\.source\\.authoritative\\(\\)\\s+\\{\\s+return\\s+Err[\\s\\S]*?Turn::replace\\(path,\\s+payload,\\s+base\\.revision,\\s+base\\.closed_through,\\s+base\\.tag\\.clone\\(\\),\\s+generation\\)",
-        "only a followed covering revision yields a path receipt": "let\\s+\\(answer,\\s+_\\)\\s+=\\s+self\\.run\\(Turn::close\\(&path,\\s+generation\\)\\)\\.await\\?;\\s+let\\s+followed\\s+=\\s+followed\\(&path,\\s+answer\\)\\?;\\s+Ok\\(Closure\\s+\\{\\s+buckets:\\s+self,\\s+path,\\s+followed\\s+\\}\\)[\\s\\S]*?fn\\s+followed\\(path:\\s+&str,\\s+answer:\\s+Answer\\)\\s+->\\s+Result<Followed>\\s+\\{\\s+let\\s+\\(Answer::Settled\\s+\\{\\s+held:\\s+Some\\(object\\),\\s+\\.\\.\\s+\\}\\s+\\|\\s+Answer::Current\\(object\\)\\)\\s+=\\s+answer\\s+else\\s+\\{\\s+return\\s+Err[\\s\\S]*?Stored::Live\\s+\\{\\s+revision,\\s+closed_through\\s+\\}\\s+=>\\s+\\{\\s+Ok\\(Followed::Live\\s+\\{\\s+revision,\\s+closed_through,\\s+tag:\\s+object\\.tag\\s+\\}\\)\\s+\\}\\s+Stored::Tombstone\\s+=>\\s+Ok\\(Followed::Retired\\),",
-        "confirmation checks scope and follows advances even at the same floor": "async\\s+fn\\s+confirm_closure\\([\\s\\S]*?if\\s+generation\\s+==\\s+0\\s+\\|\\|\\s+!std::ptr::eq\\(self,\\s+closure\\.buckets\\)\\s+\\|\\|\\s+closure\\.path\\s+!=\\s+path\\s+\\{\\s+return\\s+Err[\\s\\S]*?if\\s+generation\\s+>\\s+\\*closed_through\\s+\\{\\s+return\\s+Err[\\s\\S]*?let\\s+reuse\\s+=\\s+!logkeeper_contract::buggify!\\(\"keyhome_confirm_closure_force_follow\",\\s+250\\);\\s+let\\s+\\(answer,\\s+_\\)\\s+=\\s+self\\.run\\(Turn::confirm\\(path,\\s+\\*revision,\\s+\\*closed_through,\\s+tag\\.clone\\(\\),\\s+reuse\\)\\)\\.await\\?;\\s+Ok\\(followed\\(path,\\s+answer\\)\\?\\.state\\(\\)\\)"
+        "guarded replacement preserves the floor on its one primary base": "Change::ReplaceThrough\\s+\\{\\s+base,\\s+payload,\\s+generation\\s+\\}\\s+=>\\s+\\{\\s+self\\.replace\\(&path,\\s+base,\\s+payload,\\s+Some\\(generation\\)\\)\\?\\s+\\}[\\s\\S]*?fn\\s+replace<'a>\\((?:(?!\\n    \\})[\\s\\S])*?let\\s+\\(home,\\s+by\\)\\s+=\\s+\\(self\\.address\\(\\),\\s+base\\.buckets\\.address\\(\\)\\);\\s+match\\s+admission::base\\(home,\\s+by,\\s+base\\.source\\.names\\(path\\),\\s+base\\.source\\.authoritative\\(\\)\\)\\s+\\{\\s+Base::Usable\\s+=>\\s+\\{\\}\\s+Base::Foreign\\s+=>\\s+return\\s+Err\\((?:(?!\\n    \\})[\\s\\S])*?Base::Lagging\\s+=>\\s+\\{\\s+return\\s+Err\\((?:(?!\\n    \\})[\\s\\S])*?\\}\\s+\\}\\s+Turn::replace\\(path,\\s+payload,\\s+base\\.revision,\\s+base\\.closed_through,\\s+base\\.tag\\.clone\\(\\),\\s+generation\\)",
+        "only a followed covering revision yields a path receipt": "pub\\(super\\)\\s+async\\s+fn\\s+close\\(&self,\\s+path:\\s+String,\\s+generation:\\s+u64\\)\\s+\\->\\s+Result<Closure<'_>>\\s+\\{\\s+check_generation\\(generation\\)\\?;\\s+let\\s+\\(answer,\\s+_\\)\\s+=\\s+self\\.run\\(Turn::close\\(&path,\\s+generation\\)\\)\\.await\\?;\\s+let\\s+followed\\s+=\\s+followed\\(&path,\\s+answer\\)\\?;\\s+Ok\\(Closure\\s+\\{\\s+buckets:\\s+self,\\s+path,\\s+followed\\s+\\}\\)\\s+\\}",
+        "confirmation checks scope and follows advances even at the same floor": "async\\s+fn\\s+confirm_closure\\((?:(?!\\n    \\})[\\s\\S])*?let\\s+\\(home,\\s+by\\)\\s+=\\s+\\(self\\.address\\(\\),\\s+closure\\.buckets\\.address\\(\\)\\);\\s+let\\s+\\(revision,\\s+closed_through,\\s+tag\\)\\s+=\\s+match\\s+admission::confirm\\(generation,\\s+home,\\s+by,\\s+&closure\\.path,\\s+path,\\s+closure\\.followed\\.live\\(\\)\\)\\s+\\{\\s+Confirm::Ask\\s+\\{\\s+revision,\\s+closed_through,\\s+tag\\s+\\}\\s+=>\\s+\\(revision,\\s+closed_through,\\s+tag\\),\\s+Confirm::Retired\\s+=>\\s+return\\s+Ok\\(Closed::Retired\\),\\s+Confirm::Uncovered\\s+=>\\s+\\{\\s+return\\s+Err\\((?:(?!\\n    \\})[\\s\\S])*?\\}\\s+Confirm::Foreign\\s+=>\\s+\\{\\s+return\\s+Err\\((?:(?!\\n    \\})[\\s\\S])*?\\}\\s+\\};\\s+(?://[^\\n]*\\n\\s*)*let\\s+reuse\\s+=\\s+!logkeeper_contract::buggify!\\(\"keyhome_confirm_closure_force_follow\",\\s+250\\);\\s+let\\s+\\(answer,\\s+_\\)\\s+=\\s+self\\.run\\(Turn::confirm\\(path,\\s+revision,\\s+closed_through,\\s+tag\\.clone\\(\\),\\s+reuse\\)\\)\\.await\\?;\\s+Ok\\(followed\\(path,\\s+answer\\)\\?\\.state\\(\\)\\)",
+        "only the same open home has the same address": "fn\\s+address\\(&self\\)\\s+\\->\\s+usize\\s+\\{\\s+std::ptr::from_ref\\(self\\)\\.addr\\(\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "keyhome/src/home/answers.rs"
+      ],
+      "require": {
+        "a receipt names what the turn found at the primary, or is an error": "fn\\s+live\\(&self\\)\\s+\\->\\s+Option<\\(u64,\\s+u64,\\s+&Tag\\)>\\s+\\{\\s+match\\s+self\\s+\\{\\s+Self::Live\\s+\\{\\s+revision,\\s+closed_through,\\s+tag\\s+\\}\\s+=>\\s+Some\\(\\(\\*revision,\\s+\\*closed_through,\\s+tag\\)\\),\\s+Self::Retired\\s+=>\\s+None,\\s+\\}\\s+\\}[\\s\\S]*?fn\\s+followed\\(path:\\s+&str,\\s+answer:\\s+Answer\\)\\s+\\->\\s+Result<Followed,\\s+Error>\\s+\\{\\s+let\\s+object\\s+=\\s+match\\s+answer\\s+\\{\\s+Answer::Settled\\s+\\{\\s+held:\\s+Some\\(object\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+object,\\s+Answer::Current\\(object\\)\\s+=>\\s+object,\\s+Answer::Settled\\s+\\{\\s+held:\\s+None,\\s+\\.\\.\\s+\\}\\s+\\|\\s+Answer::Untouched\\s+=>\\s+return\\s+Err\\((?:(?!\\n\\})[\\s\\S])*?\\};\\s+match\\s+object\\.image\\.says\\s+\\{\\s+Stored::Live\\s+\\{\\s+revision,\\s+closed_through\\s+\\}\\s+=>\\s+\\{\\s+Ok\\(Followed::Live\\s+\\{\\s+revision,\\s+closed_through,\\s+tag:\\s+object\\.tag\\s+\\}\\)\\s+\\}\\s+Stored::Tombstone\\s+=>\\s+Ok\\(Followed::Retired\\),\\s+Stored::Damaged\\s+\\|\\s+Stored::Cleared\\s+=>\\s+Err\\(damaged\\(\\)\\),\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "keyhome/src/home/admission.rs"
+      ],
+      "require": {
+        "a base is usable only from this home's primary at its own path": "fn\\s+base\\(home:\\s+usize,\\s+by:\\s+usize,\\s+named:\\s+bool,\\s+authoritative:\\s+bool\\)\\s+\\->\\s+Base\\s+\\{\\s+if\\s+home\\s+!=\\s+by\\s+\\|\\|\\s+!named\\s+\\{\\s+Base::Foreign\\s+\\}\\s+else\\s+if\\s+authoritative\\s+\\{\\s+Base::Usable\\s+\\}\\s+else\\s+\\{\\s+Base::Lagging\\s+\\}\\s+\\}",
+        "a receipt confirms only its own path and home and a generation that it covers": "fn\\s+confirm<T>\\(\\s+generation:\\s+u64,\\s+home:\\s+usize,\\s+by:\\s+usize,\\s+named:\\s+&str,\\s+path:\\s+&str,\\s+live:\\s+Option<\\(u64,\\s+u64,\\s+T\\)>,\\s+\\)\\s+\\->\\s+Confirm<T>\\s+\\{\\s+if\\s+generation\\s+==\\s+0\\s+\\|\\|\\s+home\\s+!=\\s+by\\s+\\|\\|\\s+!\\(named\\s+==\\s+path\\)\\s+\\{\\s+return\\s+Confirm::Foreign;\\s+\\}\\s+match\\s+live\\s+\\{\\s+None\\s+=>\\s+Confirm::Retired,\\s+Some\\(\\(revision,\\s+closed_through,\\s+tag\\)\\)\\s+=>\\s+\\{\\s+if\\s+generation\\s+>\\s+closed_through\\s+\\{\\s+Confirm::Uncovered\\s+\\}\\s+else\\s+\\{\\s+Confirm::Ask\\s+\\{\\s+revision,\\s+closed_through,\\s+tag\\s+\\}\\s+\\}\\s+\\}\\s+\\}\\s+\\}"
       }
     },
     {
@@ -24,7 +42,15 @@
       ],
       "require": {
         "the annex CAS returns the written version or a matching readback": "let\\s+annexed\\s+=\\s+Annexed::over\\(self,\\s+current,\\s+tag,\\s+expected,\\s+annex\\)\\?;\\s+match\\s+self\\.write\\(Write::annex\\(\\&annexed\\),\\s+None\\)\\.await\\?\\s+\\{\\s+CasOutcome::Won\\(\\(\\)\\)\\s+=>\\s+Ok\\(annexed\\.into_record\\(\\)\\.into\\(\\)\\),\\s+CasOutcome::Lost\\(\\(\\)\\)\\s+=>\\s+\\{\\s+let\\s+\\(now,\\s+_\\)\\s+=\\s+self\\.read_head\\(db\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s+Err\\(annex_conflict\\(now\\.into\\(\\)\\)\\.into\\(\\)\\)\\s+\\}\\s*(?://[^\\n]*\\n\\s*)*CasOutcome::Unknown\\s+=>\\s+\\{\\s+let\\s+judge\\s+=\\s+\\|now:\\s+HeadRecord\\|\\s+\\{\\s+let\\s+verdict\\s+=\\s+annexed\\.record\\(\\)\\.settle_annex\\(&now\\);\\s+CasOutcome::from_verdict\\(verdict,\\s+Versioned::from\\(now\\)\\)\\s+\\};\\s+match\\s+settle\\(self\\.read_ambiguous_head\\(db,\\s+None\\),\\s+judge\\)\\.await\\?\\s+\\{\\s+CasOutcome::Won\\(now\\)\\s+=>\\s+Ok\\(now\\),\\s+CasOutcome::Lost\\(now\\)\\s+=>\\s+Err\\(annex_conflict\\(now\\)\\.into\\(\\)\\),\\s+CasOutcome::Unknown\\s+=>\\s+Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),\\s+\\}\\s+\\}",
-        "a Restore handle refuses an annex-only write before reading": "(?s)pub async fn set_annex\\(.*?self\\.scoped_head\\(db\\)\\?;.*?if self\\.view_of\\(db\\)\\.is_some\\(\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}\\s*let \\(current, tag\\) = self\\.read_head\\(db\\)\\.await"
+        "a Restore handle refuses an annex-only write before reading": "pub\\s+async\\s+fn\\s+set_annex\\((?:(?!\\n    \\})[\\s\\S])*?self\\.scoped_head\\(db\\)\\?;\\s+(?://[^\\n]*\\n\\s*)*law::require\\(without_input\\(&self\\.view_of\\(db\\)\\),\\s+Refusal::InvalidBasis\\)\\?;\\s+let\\s+\\(current,\\s+tag\\)\\s+=\\s+self\\.read_head\\(db\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "src/log/slot_rule.rs"
+      ],
+      "require": {
+        "a handle that reads under an input is not without one": "fn\\s+without_input<T>\\(input:\\s+&Option<T>\\)\\s+\\->\\s+bool\\s+\\{\\s+match\\s+input\\s+\\{\\s+None\\s+=>\\s+true,\\s+Some\\(_\\)\\s+=>\\s+false,\\s+\\}\\s+\\}"
       }
     },
     {
@@ -41,7 +67,15 @@
       ],
       "require": {
         "a seal CAS carries the annex chosen by the envelope": "let\\s+nonce\\s+=\\s+current\\.prepare_nonce\\(self\\.heads\\.entropy\\.u128\\(\\)\\?\\)\\.ok_or\\(Refusal::Unreachable\\)\\?;\\s+let\\s+\\(plan,\\s+hot,\\s+fenced_end,\\s+closed,\\s+rolled\\)\\s+=\\s+match\\s+initial\\s+\\{\\s+Planned::Fence\\(segment\\)\\s+=>\\s+\\{[\\s\\S]*?let\\s+holder\\s+=\\s+self\\.segments\\.relinquish\\(\\&segment\\);\\s+let rolled = Rolled::check\\(self, envelope, &segment, holder\\.as_ref\\(\\)\\)\\?;[\\s\\S]*?let record = Proposed::check\\(HeadRecord \\{\\s*db: target\\.clone\\(\\),\\s*feed_key: current\\.feed_key\\.clone\\(\\),\\s*version,\\s*nonce,\\s*head: value,\\s*annex: envelope\\.annex_over\\(&current\\.annex\\),\\s*\\}, current, prepared\\.as_ref\\(\\)\\.map\\(\\|\\(opened, \\.\\.\\)\\| opened\\), envelope, rolled, self\\.verifier\\(\\)\\)\\?;\\s*(?://[^\\n]*\\s*)*let replacement = Replacement::over\\(\\s*standing\\(current\\), tag, record, \\|next: &Proposed\\| standing\\(next\\), closed, keyed, &given,\\s*\\)\\s*\\.ok_or\\(Refusal::Corrupted\\)\\?;\\s*if logkeeper_contract::buggify!\\(\"log_seal_yield_before_cas\", 150\\) \\{\\s*tokio::task::yield_now\\(\\)\\.await;\\s*\\}\\s*(?://[^\\n]*\\s*)*let departed = replacement\\.leave\\(\\);\\s*let\\s+reply\\s+=\\s+self\\.heads\\.put_head\\(HeadPut::Seal\\(&departed\\), Some\\(envelope\\)\\)\\.await;",
-        "a seal runs once at its expected revision and reads back a lost CAS": "(?s)self\\.heads\\.scope\\(\\)\\.before_read\\(envelope\\)\\?;\\s*let view = self\\.heads\\.view_of\\(db\\);\\s*if !law::seal_register_input_admits\\(view\\.is_some\\(\\), envelope\\.register_input\\(\\) == view\\) \\{\\s*return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*let \\(current, tag\\) = self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s*let basis = self\\.heads\\.scope\\(\\)\\.predecessor\\(&current, envelope\\)\\?;\\s*if let Some\\(sealed\\) = self\\.seal_attempt\\(&current, tag, basis, envelope, sent\\)\\.await\\?\\s*\\{\\s*return Ok\\(sealed\\);\\s*\\}.*?match self\\.heads\\.read_head_for\\(db, Some\\(envelope\\)\\)\\.await \\{\\s*Ok\\(Some\\(\\(now, _\\)\\)\\) => Err\\(lost_to\\(envelope\\.expected\\(\\), envelope\\.next\\(\\), now\\)\\.into\\(\\)\\),\\s*Ok\\(None\\) \\| Err\\(Refusal::Unreachable\\) => Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),"
+        "a seal runs once at its expected revision and reads back a lost CAS": "self\\.heads\\.scope\\(\\)\\.before_read\\(envelope\\)\\?;\\s+let\\s+view\\s+=\\s+self\\.heads\\.view_of\\(db\\);\\s+let\\s+same_input\\s+=\\s+law::same\\(&envelope\\.register_input\\(\\),\\s+&view\\);\\s+law::require\\(law::seal_register_input_admits\\(view\\.is_some\\(\\),\\s+same_input\\),\\s+Refusal::InvalidBasis\\)\\?;\\s+(?://[^\\n]*\\n\\s*)*let\\s+\\(current,\\s+tag\\)\\s+=\\s+self\\.heads\\.read_head_for\\(db,\\s+Some\\(envelope\\)\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s+let\\s+basis\\s+=\\s+self\\.heads\\.scope\\(\\)\\.predecessor\\(&current,\\s+envelope\\)\\?;\\s+if\\s+let\\s+Some\\(sealed\\)\\s+=\\s+self\\.seal_attempt\\(&current,\\s+tag,\\s+basis,\\s+envelope,\\s+sent\\)\\.await\\?\\s+\\{\\s+return\\s+Ok\\(sealed\\);\\s+\\}\\s+(?://[^\\n]*\\n\\s*)*let\\s+read\\s+=\\s+self\\.heads\\.read_head_for\\(db,\\s+Some\\(envelope\\)\\)\\.await;\\s+match\\s+lost\\(read\\)\\s+\\{\\s+Lost::To\\(\\(now,\\s+_\\)\\)\\s+=>\\s+Err\\(lost_to\\(envelope\\.expected\\(\\),\\s+envelope\\.next\\(\\),\\s+now\\)\\.into\\(\\)\\),\\s+Lost::Refuse\\(refusal\\)\\s+=>\\s+Err\\(refusal\\.into\\(\\)\\),\\s+Lost::Unknown\\s+=>\\s+Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/log/heads/read_back.rs"
+      ],
+      "require": {
+        "a lost seal names only a head that was read and is otherwise unknown": "fn\\s+lost<T>\\(read:\\s+Result<Option<T>,\\s+Refusal>\\)\\s+\\->\\s+Lost<T>\\s+\\{\\s+match\\s+read\\s+\\{\\s+Ok\\(Some\\(head\\)\\)\\s+=>\\s+Lost::To\\(head\\),\\s+Ok\\(None\\)\\s+\\|\\s+Err\\(Refusal::Unreachable\\)\\s+=>\\s+Lost::Unknown,\\s+Err\\(refusal\\)\\s+=>\\s+Lost::Refuse\\(refusal\\),\\s+\\}\\s+\\}[\\s\\S]*?fn\\s+beaten<T,\\s+F:\\s+FnOnce\\(\\)\\s+\\->\\s+Refusal>\\(judged:\\s+Result<T,\\s+Refusal>,\\s+outrun:\\s+F\\)\\s+\\->\\s+Refusal\\s+\\{\\s+match\\s+judged\\s+\\{\\s+Err\\(refusal\\)\\s+=>\\s+refusal,\\s+Ok\\(_\\)\\s+=>\\s+outrun\\(\\),\\s+\\}\\s+\\}"
       }
     },
     {
@@ -49,8 +83,42 @@
         "src/seal_plan.rs"
       ],
       "require": {
-        "the move target uses the record identity and only Move changes its pool": "(?s)pub fn predecessor\\(&self, record: &HeadRecord, envelope: &SealEnvelope\\) -> ReadResult<SealBasis> \\{\\s*let current = &record\\.db\\.pool;\\s*let mut target = record\\.db\\.clone\\(\\);\\s*match envelope\\.next\\(\\) \\{\\s*Next::Move \\{ to \\} => \\{\\s*if to != self\\.pool \\|\\| to == current \\|\\| to\\.domain != current\\.domain \\{\\s*return Err\\(Refusal::InvalidBasis\\);\\s*\\}\\s*target\\.pool = to\\.clone\\(\\);\\s*\\}\\s*Next::End\\(Ending::Terminal \\{ \\.\\. \\} \\| Ending::Lost \\{ \\.\\. \\}\\) => \\{\\}\\s*_ => self\\.own_pool\\(current\\)\\?,\\s*\\}\\s*let\\s+version\\s+=\\s+Versioned::from\\(record\\.clone\\(\\)\\)\\.seal_over\\(envelope\\.expected\\(\\),\\s*envelope\\.next\\(\\)\\)\\?;.*?Ok\\(SealBasis \\{ version, target \\}\\)",
-        "the resolved end supplies private replacement and parking through the head transition": "law::transition\\(head\\.shape\\(\\),\\s+next\\.shape_with_replication\\(head,\\s+replication\\),\\s+recovered\\)[\\s\\S]*?Recovered::Ran\\(FenceOutcome::Fenced\\(r\\)\\)\\s+=>\\s+law::Recovered::Fenced\\(law::Cut\\s+\\{\\s+through:\\s+r\\.cut\\.through\\.0,\\s+chain:\\s+r\\.cut\\.chain,\\s+\\}\\),\\s+\\};\\s+let\\s+transition\\s+=\\s+admission\\(current,\\s+\\&next,\\s+shape,\\s+replication\\)\\?;[\\s\\S]*?\\(Head::Hot\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\},\\s+Recovered::Ran\\(FenceOutcome::Fenced\\(recovery\\)\\)\\)\\s+=>\\s+\\{\\s+fenced_successor\\(SegmentRef::new\\(genesis\\.clone\\(\\)\\),\\s+transition,\\s+next,\\s+\\*recovery\\)[\\s\\S]*?\\(law::Transition::Install\\s+\\{\\s+base\\s+\\},\\s+Next::Hot\\s+\\{\\s+checkpoint:\\s+None,\\s+last_allowed\\s+\\}\\)\\s+=>\\s+\\{[\\s\\S]*?base:\\s+Lsn\\(base\\),\\s+last_allowed:\\s+seal_cutoff\\(\\*through,\\s+last_allowed\\)\\?,\\s+predecessor:\\s+Box::new\\(predecessor\\),\\s+masking:\\s+\\*last_masking,[\\s\\S]*?\\(law::Transition::Install\\s+\\{\\s+base\\s+\\},\\s+Next::Hot\\s+\\{\\s+checkpoint,\\s+last_allowed\\s+\\}\\)\\s+=>\\s+\\{\\s+let\\s+header\\s+=\\s+segment\\.genesis\\.header\\(\\);\\s+return\\s+Ok\\(Planned::Install\\s+\\{\\s+base:\\s+Lsn\\(base\\),\\s+last_allowed:\\s+seal_cutoff\\(r\\.cut\\.through,\\s+last_allowed\\)\\?,\\s+masking:\\s+r\\.cut\\.last_masking,[\\s\\S]*?law::Transition::Park\\s+\\{\\s+through\\s+\\},\\s+Next::Park\\s+\\{\\s+root,\\s+chain,\\s+last_masking,\\s+\\.\\.\\s+\\},\\s+\\)\\s+=>\\s+\\{\\s+let\\s+through\\s+=\\s+Lsn\\(through\\);\\s+let\\s+masking\\s+=\\s+last_masking\\.max\\(r\\.cut\\.last_masking\\)\\.min\\(through\\);[\\s\\S]*?cut:\\s+Cut\\s+\\{\\s+through,\\s+chain,\\s+last_masking:\\s+masking\\s+\\},"
+        "the move target uses the record identity and only Move changes its pool": "pub\\s+fn\\s+own_pool\\(&self,\\s+pool:\\s+&PoolId\\)\\s+\\->\\s+ReadResult<\\(\\)>\\s+\\{\\s+require\\(self\\.pool\\.same_scope\\(pool\\),\\s+Refusal::NotInScope\\)\\s+\\}[\\s\\S]*?pub\\s+fn\\s+predecessor\\(&self,\\s+record:\\s+&HeadRecord,\\s+envelope:\\s+&SealEnvelope\\)\\s+\\->\\s+ReadResult<SealBasis>\\s+\\{\\s+let\\s+current\\s+=\\s+&record\\.db\\.pool;\\s+let\\s+mut\\s+target\\s+=\\s+record\\.db\\.clone\\(\\);\\s+let\\s+to\\s+=\\s+match\\s+envelope\\.next\\(\\)\\s+\\{\\s+Next::Move\\s+\\{\\s+to\\s+\\}\\s+=>\\s+Some\\(to\\),\\s+_\\s+=>\\s+None,\\s+\\};\\s+let\\s+\\(own,\\s+same\\)\\s+=\\s+\\(to\\s+==\\s+Some\\(self\\.pool\\),\\s+to\\s+==\\s+Some\\(current\\)\\);\\s+match\\s+place\\(goes\\(envelope\\.next\\(\\)\\),\\s+own,\\s+same,\\s+to\\.is_some_and\\(\\|to\\|\\s+to\\.domain\\s+==\\s+current\\.domain\\)\\)\\s+\\{\\s+(?://[^\\n]*\\n\\s*)*Place::Pull\\s+=>\\s+target\\.pool\\s+=\\s+self\\.pool\\.clone\\(\\),\\s+Place::AnyPool\\s+=>\\s+\\{\\}\\s+Place::OwnPool\\s+=>\\s+self\\.own_pool\\(current\\)\\?,\\s+Place::Refused\\s+=>\\s+return\\s+Err\\(Refusal::InvalidBasis\\),\\s+\\}\\s+let\\s+version\\s+=\\s+Versioned::from\\(record\\.clone\\(\\)\\)\\.seal_over\\(envelope\\.expected\\(\\),\\s+envelope\\.next\\(\\)\\)\\?;(?:(?!\\n    \\})[\\s\\S])*?Ok\\(SealBasis\\s+\\{\\s+version,\\s+target\\s+\\}\\)",
+        "the resolved end supplies private replacement and parking through the head transition": "law::transition\\(head\\.shape\\(\\),\\s+next\\.shape_with_replication\\(head,\\s+replication\\),\\s+recovered\\)[\\s\\S]*?let\\s+transition\\s+=\\s+admission\\(current,\\s+&next,\\s+shape\\(&recovered\\),\\s+replication\\)\\?;\\s+match\\s+demand\\(route\\(&current\\.value,\\s+recovered,\\s+transition\\),\\s+Refusal::Corrupted\\)\\?\\s+\\{\\s+Route::Fence\\(genesis\\)\\s+=>\\s+Ok\\(Planned::Fence\\(SegmentRef::new\\(genesis\\.clone\\(\\)\\)\\)\\),\\s+Route::Fenced\\(genesis,\\s+recovery\\)\\s+=>\\s+\\{\\s+fenced_successor\\(SegmentRef::new\\(genesis\\.clone\\(\\)\\),\\s+transition,\\s+next,\\s+\\*recovery\\)\\s+\\}(?:(?!\\n\\})[\\s\\S])*?Route::Parked\\(image\\)\\s+=>\\s+cold_successor\\(image\\.clone\\(\\),\\s+transition,\\s+next\\),[\\s\\S]*?fn\\s+cold_successor\\(image:\\s+ColdImage,\\s+transition:\\s+law::Transition,\\s+next:\\s+Next\\)\\s+\\->\\s+Result<Planned,\\s+Refusal>\\s+\\{\\s+let\\s+step\\s+=\\s+demand\\(cold_step\\(transition,\\s+next\\),\\s+Refusal::Corrupted\\)\\?;\\s+after_cold\\(image,\\s+step,\\s+digest_of\\)\\s+\\}[\\s\\S]*?fn\\s+fenced_successor\\(\\s+segment:\\s+SegmentRef,\\s+transition:\\s+law::Transition,\\s+next:\\s+Next,\\s+recovery:\\s+FenceRecovery,\\s+\\)\\s+\\->\\s+Result<Planned,\\s+Refusal>\\s+\\{\\s+let\\s+step\\s+=\\s+demand\\(hot_step\\(transition,\\s+next\\),\\s+Refusal::Corrupted\\)\\?;\\s+after_fence\\(segment,\\s+step,\\s+recovery,\\s+SegmentGenesis::header,\\s+DbRef::clone,\\s+digest_of\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/seal_plan/new_head.rs"
+      ],
+      "require": {
+        "a woken, replaced or parked head is built from the resolved cut": "fn\\s+after_cold<D:\\s+Fn\\(&Bytes\\)\\s+\\->\\s+Digest32>\\((?:(?!\\n\\})[\\s\\S])*?ColdStep::Wake\\s+\\{\\s+base,\\s+last_allowed\\s+\\}\\s+=>\\s+\\{\\s+let\\s+last_allowed\\s+=\\s+match\\s+cutoff\\(image\\.cut\\.through,\\s+last_allowed,\\s+MAX_SEGMENT_RECORDS\\)\\s+\\{\\s+Ok\\(last\\)\\s+=>\\s+last,\\s+Err\\(refusal\\)\\s+=>\\s+return\\s+Err\\(refusal\\),\\s+\\};\\s+let\\s+masking\\s+=\\s+image\\.cut\\.last_masking;\\s+let\\s+predecessor\\s+=\\s+Box::new\\(woken_from\\(image,\\s+digest\\)\\);\\s+Ok\\(Planned::Install\\s+\\{\\s+base,\\s+last_allowed,\\s+predecessor,\\s+masking\\s+\\}\\)\\s+\\}[\\s\\S]*?pub\\(super\\)\\s+fn\\s+after_fence<H,\\s+C,\\s+D>\\(\\s+segment:\\s+SegmentRef,\\s+step:\\s+HotStep,\\s+r:\\s+FenceRecovery,(?:(?!\\n\\})[\\s\\S])*?let\\s+end\\s+=\\s+r\\.cut\\.through;\\s+let\\s+end_chain\\s+=\\s+r\\.cut\\.chain;\\s+let\\s+end_masking\\s+=\\s+r\\.cut\\.last_masking;\\s+let\\s+cause\\s+=\\s+match\\s+step\\s+\\{\\s+HotStep::Install\\s+\\{\\s+base,\\s+last_allowed,\\s+checkpoint\\s+\\}\\s+=>\\s+\\{\\s+let\\s+last_allowed\\s+=\\s+match\\s+cutoff\\(end,\\s+last_allowed,\\s+MAX_SEGMENT_RECORDS\\)\\s+\\{\\s+Ok\\(last\\)\\s+=>\\s+last,\\s+Err\\(refusal\\)\\s+=>\\s+return\\s+Err\\(refusal\\),\\s+\\};(?:(?!\\n\\})[\\s\\S])*?return\\s+Ok\\(Planned::Install\\s+\\{\\s+base,\\s+last_allowed,\\s+predecessor:\\s+Box::new\\(predecessor\\),\\s+masking:\\s+end_masking,\\s+\\}\\);\\s+\\}\\s+HotStep::Park\\s+\\{\\s+through,\\s+root,\\s+chain,\\s+last_masking\\s+\\}\\s+=>\\s+\\{\\s+let\\s+last_masking\\s+=\\s+Lsn\\(parked_masking\\(last_masking\\.0,\\s+end_masking\\.0,\\s+through\\.0\\)\\);(?:(?!\\n\\})[\\s\\S])*?cut:\\s+HistoryCut\\s+\\{\\s+through,\\s+chain,\\s+last_masking\\s+\\},"
+      }
+    },
+    {
+      "paths": [
+        "src/seal_plan/outcome.rs"
+      ],
+      "require": {
+        "the law and the plan read the cut of the same recovery": "fn\\s+shape\\(recovered:\\s+&Recovered<FenceOutcome>\\)\\s+\\->\\s+law::Recovered\\s+\\{\\s+match\\s+recovered\\s+\\{\\s+Recovered::NotRun\\s+=>\\s+law::Recovered::NotRun,\\s+Recovered::Ran\\(FenceOutcome::NoQuorum\\)\\s+=>\\s+law::Recovered::NoQuorum,\\s+Recovered::Ran\\(FenceOutcome::Lost\\(_,\\s+_\\)\\)\\s+=>\\s+law::Recovered::Lost,\\s+Recovered::Ran\\(FenceOutcome::Fenced\\(r\\)\\)\\s+=>\\s+\\{\\s+law::Recovered::Fenced\\(law::Cut\\s+\\{\\s+through:\\s+r\\.cut\\.through\\.0,\\s+chain:\\s+r\\.cut\\.chain\\s+\\}\\)\\s+\\}\\s+\\}\\s+\\}[\\s\\S]*?fn\\s+route\\(head:\\s+&Head,\\s+recovered:\\s+Recovered<FenceOutcome>,\\s+transition:\\s+Transition\\)\\s+\\->\\s+Option<Route<'_>>\\s+\\{\\s+match\\s+\\(head,\\s+recovered\\)\\s+\\{\\s+\\(Head::Hot\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\},\\s+Recovered::NotRun\\)\\s+=>\\s+\\{\\s+if\\s+fences_first\\(transition\\)\\s+\\{\\s+Some\\(Route::Fence\\(genesis\\)\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\}\\s+\\}\\s+\\(Head::Hot\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\},\\s+Recovered::Ran\\(FenceOutcome::Fenced\\(recovery\\)\\)\\)\\s+=>\\s+\\{\\s+Some\\(Route::Fenced\\(genesis,\\s+recovery\\)\\)\\s+\\}(?:(?!\\n\\})[\\s\\S])*?\\(Head::Cold\\(image\\),\\s+Recovered::NotRun\\)\\s+=>\\s+Some\\(Route::Parked\\(image\\)\\),\\s+_\\s+=>\\s+None,\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/seal_plan/successor_rule.rs"
+      ],
+      "require": {
+        "only a terminal or a lost end may be written from any pool": "fn\\s+goes\\(next:\\s+&Next\\)\\s+\\->\\s+Goes\\s+\\{\\s+match\\s+next\\s+\\{\\s+Next::Move\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Goes::Moves,\\s+Next::End\\(ending\\)\\s+=>\\s+match\\s+ending\\s+\\{\\s+Ending::Terminal\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Ending::Lost\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Goes::Ends,\\s+Ending::Split\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Goes::Stays,\\s+\\},\\s+Next::Hot\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Next::Park\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Goes::Stays,\\s+\\}\\s+\\}",
+        "each step takes its base and its end from the admitted transition": "fn\\s+fences_first\\(transition:\\s+Transition\\)\\s+\\->\\s+bool\\s+\\{\\s+match\\s+transition\\s+\\{\\s+Transition::Fence\\s+=>\\s+true,\\s+_\\s+=>\\s+false,\\s+\\}\\s+\\}[\\s\\S]*?fn\\s+cold_step\\(transition:\\s+Transition,\\s+next:\\s+Next\\)\\s+\\->\\s+Option<ColdStep>\\s+\\{\\s+match\\s+\\(transition,\\s+next\\)\\s+\\{\\s+\\(Transition::Install\\s+\\{\\s+base\\s+\\},\\s+Next::Hot\\s+\\{\\s+checkpoint:\\s+None,\\s+last_allowed\\s+\\}\\)\\s+=>\\s+\\{\\s+Some\\(ColdStep::Wake\\s+\\{\\s+base:\\s+Lsn\\(base\\),\\s+last_allowed\\s+\\}\\)\\s+\\}(?:(?!\\n\\})[\\s\\S])*?_\\s+=>\\s+None,\\s+\\}\\s+\\}[\\s\\S]*?fn\\s+hot_step\\(transition:\\s+Transition,\\s+next:\\s+Next\\)\\s+\\->\\s+Option<HotStep>\\s+\\{\\s+match\\s+\\(transition,\\s+next\\)\\s+\\{(?:(?!\\n\\})[\\s\\S])*?\\(Transition::Install\\s+\\{\\s+base\\s+\\},\\s+Next::Hot\\s+\\{\\s+checkpoint,\\s+last_allowed\\s+\\}\\)\\s+=>\\s+\\{\\s+Some\\(HotStep::Install\\s+\\{\\s+base:\\s+Lsn\\(base\\),\\s+last_allowed,\\s+checkpoint\\s+\\}\\)\\s+\\}\\s+\\(Transition::Park\\s+\\{\\s+through\\s+\\},\\s+Next::Park\\s+\\{\\s+root,\\s+chain,\\s+last_masking,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+\\{\\s+Some\\(HotStep::Park\\s+\\{\\s+through:\\s+Lsn\\(through\\),\\s+root,\\s+chain,\\s+last_masking\\s+\\}\\)\\s+\\}(?:(?!\\n\\})[\\s\\S])*?_\\s+=>\\s+None,\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/seal_plan/admit_rule.rs"
+      ],
+      "require": {
+        "a move pulls only from another pool of the domain into this node's own": "fn\\s+place\\(goes:\\s+Goes,\\s+to_own:\\s+bool,\\s+to_current:\\s+bool,\\s+same_domain:\\s+bool\\)\\s+\\->\\s+Place\\s+\\{\\s+match\\s+goes\\s+\\{\\s+Goes::Moves\\s+=>\\s+if\\s+to_own\\s+&&\\s+!to_current\\s+&&\\s+same_domain\\s+\\{\\s+Place::Pull\\s+\\}\\s+else\\s+\\{\\s+Place::Refused\\s+\\},\\s+Goes::Ends\\s+=>\\s+Place::AnyPool,\\s+Goes::Stays\\s+=>\\s+Place::OwnPool,\\s+\\}\\s+\\}",
+        "a parked masking floor is the later one, never past the end": "fn\\s+parked_masking\\(stated:\\s+u64,\\s+fenced:\\s+u64,\\s+through:\\s+u64\\)\\s+\\->\\s+u64\\s+\\{\\s+let\\s+last\\s+=\\s+if\\s+stated\\s+<\\s+fenced\\s+\\{\\s+fenced\\s+\\}\\s+else\\s+\\{\\s+stated\\s+\\};\\s+if\\s+last\\s+<\\s+through\\s+\\{\\s+last\\s+\\}\\s+else\\s+\\{\\s+through\\s+\\}\\s+\\}"
       }
     },
     {
@@ -58,8 +126,55 @@
         "contract/src/envelope.rs"
       ],
       "require": {
-        "Keep copies the predecessor annex and Set writes the digest-bound bytes": "(?s)pub fn annex_over\\(&self, current: &Bytes\\) -> Bytes \\{\\s*match &self\\.annex \\{\\s*SealAnnex::Keep => current\\.clone\\(\\),\\s*SealAnnex::Set\\(annex\\) => annex\\.clone\\(\\),",
-        "the canonical envelope refuses changed parts under a pinned digest": "(?s)pub const SEAL_ENVELOPE_TAG: &\\[u8\\] = b\"logkeeper/seal-envelope/v4\\\\0\";.*?pub fn bound\\(.*?let envelope = Self \\{\\s*db,\\s*expected,\\s*next,\\s*annex,\\s*roll,\\s*register_input,\\s*move_control,\\s*recovery,\\s*digest,\\s*\\}\\s*\\.bind\\(\\);\\s*if envelope\\.digest == digest \\{\\s*Ok\\(envelope\\)\\s*\\} else \\{\\s*Err\\(Refusal::EnvelopeMismatch.*?fn envelope_digest\\(envelope: &SealEnvelope\\) -> Digest32 \\{\\s*let mut out = SEAL_ENVELOPE_TAG\\.to_vec\\(\\);\\s*put_db\\(&mut out, &envelope\\.db\\);\\s*out\\.extend_from_slice\\(&envelope\\.expected\\.0\\.to_be_bytes\\(\\)\\);\\s*put_next\\(&mut out, &envelope\\.next\\);\\s*match &envelope\\.annex \\{\\s*SealAnnex::Keep => out\\.push\\(0\\),\\s*SealAnnex::Set\\(annex\\) => \\{\\s*out\\.push\\(1\\);\\s*put_bytes\\(&mut out, annex\\);\\s*\\}\\s*\\}\\s*out\\.extend_from_slice\\(SEAL_ROLL_TAG\\);\\s*match envelope\\.roll \\{\\s*None => out\\.push\\(0\\),\\s*Some\\(from\\) => \\{\\s*out\\.push\\(1\\);\\s*out\\.extend_from_slice\\(&from\\.0\\.to_be_bytes\\(\\)\\);\\s*\\}\\s*\\}\\s*out\\.extend_from_slice\\(SEAL_REGISTER_INPUT_TAG\\);\\s*match &envelope\\.register_input \\{\\s*None => out\\.push\\(0\\),\\s*Some\\(input\\) => \\{\\s*out\\.push\\(1\\);\\s*put_bytes\\(&mut out, input\\);\\s*\\}\\s*\\}\\s*out\\.extend_from_slice\\(SEAL_MOVE_CONTROL_TAG\\);\\s*match envelope\\.move_control \\{\\s*None => out\\.push\\(0\\),\\s*Some\\(control\\) => \\{\\s*out\\.push\\(1\\);\\s*out\\.extend_from_slice\\(&control\\);\\s*\\}\\s*\\}\\s*match &envelope\\.recovery \\{\\s*None => out\\.push\\(0\\),\\s*Some\\(held\\) => \\{\\s*out\\.push\\(1\\);\\s*held\\.put\\(&mut out\\);\\s*\\}\\s*\\}\\s*Sha256::digest\\(&out\\)\\.into\\(\\)"
+        "the canonical envelope refuses changed parts under a pinned digest": "pub\\s+const\\s+SEAL_ENVELOPE_TAG:\\s+&\\[u8\\]\\s+=\\s+b\"logkeeper/seal\\-envelope/v4\\\\0\";[\\s\\S]*?pub\\s+fn\\s+bound\\((?:(?!\\n    \\})[\\s\\S])*?let\\s+envelope\\s+=\\s+Self\\s+\\{\\s+db,\\s+expected,\\s+next,\\s+annex,\\s+roll,\\s+register_input,\\s+move_control,\\s+recovery,\\s+digest,\\s+\\}\\s+\\.bind\\(\\);\\s+require\\(digest_eq\\(&envelope\\.digest,\\s+&digest\\),\\s+Refusal::EnvelopeMismatch\\s+\\{\\s+digest:\\s+envelope\\.digest\\s+\\}\\)\\?;\\s+Ok\\(envelope\\)\\s+\\}[\\s\\S]*?fn\\s+bind\\(mut\\s+self\\)\\s+\\->\\s+Self\\s+\\{\\s+self\\.digest\\s+=\\s+envelope_digest\\(&self\\);\\s+self\\s+\\}[\\s\\S]*?const\\s+TAGS:\\s+Tags<'static>\\s+=\\s+Tags\\s+\\{\\s+envelope:\\s+SEAL_ENVELOPE_TAG,\\s+roll:\\s+SEAL_ROLL_TAG,\\s+input:\\s+SEAL_REGISTER_INPUT_TAG,\\s+control:\\s+SEAL_MOVE_CONTROL_TAG,\\s+\\};[\\s\\S]*?fn\\s+envelope_digest\\(envelope:\\s+&SealEnvelope\\)\\s+\\->\\s+Digest32\\s+\\{\\s+sha256\\(\\[&envelope_bytes\\(\\s+&TAGS,\\s+&envelope\\.db,\\s+envelope\\.expected\\.0,\\s+&envelope\\.next,\\s+&envelope\\.annex,\\s+envelope\\.roll,\\s+&envelope\\.register_input,\\s+&envelope\\.move_control,\\s+&envelope\\.recovery,\\s+\\)\\]\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/digest.rs"
+      ],
+      "require": {
+        "a digest hashes every part that it is given": "fn\\s+sha256<const\\s+N:\\s+usize>\\(parts:\\s+\\[&\\[u8\\];\\s+N\\]\\)\\s+\\->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+let\\s+mut\\s+hash\\s+=\\s+Sha256::new\\(\\);\\s+for\\s+part\\s+in\\s+parts\\s+\\{\\s+hash\\.update\\(part\\);\\s+\\}\\s+hash\\.finalize\\(\\)\\.into\\(\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/basis_codec.rs"
+      ],
+      "require": {
+        "a recovered batch enters the canonical bytes whole": "fn\\s+put_tip\\(out:\\s+&mut\\s+Vec<u8>,\\s+tip:\\s+&Option<BatchSeal>\\)\\s+\\{(?:(?!\\n\\})[\\s\\S])*?match\\s+tip\\s+\\{\\s+None\\s+=>\\s+out\\.push\\(0\\),\\s+Some\\(seal\\)\\s+=>\\s+\\{\\s+out\\.push\\(1\\);\\s+seal\\.put\\(out\\);\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/evidence_codec.rs"
+      ],
+      "require": {
+        "a move control enters the canonical bytes whole": "fn\\s+put_digest_option\\(out:\\s+&mut\\s+Vec<u8>,\\s+digest:\\s+&Option<\\[u8;\\s+32\\]>\\)\\s+\\{(?:(?!\\n\\})[\\s\\S])*?match\\s+digest\\s+\\{\\s+None\\s+=>\\s+out\\.push\\(0\\),\\s+Some\\(digest\\)\\s+=>\\s+\\{\\s+out\\.push\\(1\\);\\s+out\\.extend_from_slice\\(digest\\);\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/envelope_codec.rs"
+      ],
+      "require": {
+        "the canonical bytes hold every part of the envelope behind its presence byte": "fn\\s+put_annex\\(out:\\s+&mut\\s+Vec<u8>,\\s+annex:\\s+&SealAnnex\\)\\s+\\{\\s+match\\s+annex\\s+\\{\\s+SealAnnex::Keep\\s+=>\\s+out\\.push\\(0\\),\\s+SealAnnex::Set\\(annex\\)\\s+=>\\s+\\{\\s+out\\.push\\(1\\);\\s+put_bytes\\(out,\\s+annex\\);\\s+\\}\\s+\\}[\\s\\S]*?fn\\s+put_roll\\(out:\\s+&mut\\s+Vec<u8>,\\s+roll:\\s+Option<SegmentId>\\)\\s+\\{\\s+match\\s+roll\\s+\\{\\s+None\\s+=>\\s+out\\.push\\(0\\),\\s+Some\\(from\\)\\s+=>\\s+\\{\\s+out\\.push\\(1\\);\\s+put_word128\\(out,\\s+from\\.0\\);\\s+\\}\\s+\\}[\\s\\S]*?fn\\s+put_input\\(out:\\s+&mut\\s+Vec<u8>,\\s+input:\\s+&Option<Bytes>\\)\\s+\\{\\s+match\\s+input\\s+\\{\\s+None\\s+=>\\s+out\\.push\\(0\\),\\s+Some\\(input\\)\\s+=>\\s+\\{\\s+out\\.push\\(1\\);\\s+put_bytes\\(out,\\s+input\\);\\s+\\}\\s+\\}[\\s\\S]*?pub\\(crate\\)\\s+fn\\s+envelope_bytes\\((?:(?!\\n\\})[\\s\\S])*?let\\s+mut\\s+out\\s+=\\s+Vec::new\\(\\);\\s+out\\.extend_from_slice\\(tags\\.envelope\\);\\s+put_db\\(&mut\\s+out,\\s+db\\);\\s+out\\.extend_from_slice\\(&big_endian::bytes\\(expected\\)\\);\\s+put_next\\(&mut\\s+out,\\s+next\\);\\s+put_annex\\(&mut\\s+out,\\s+annex\\);(?:(?!\\n\\})[\\s\\S])*?out\\.extend_from_slice\\(tags\\.roll\\);\\s+put_roll\\(&mut\\s+out,\\s+roll\\);\\s+out\\.extend_from_slice\\(tags\\.input\\);\\s+put_input\\(&mut\\s+out,\\s+input\\);\\s+out\\.extend_from_slice\\(tags\\.control\\);\\s+put_digest_option\\(&mut\\s+out,\\s+control\\);\\s+put_tip\\(&mut\\s+out,\\s+recovery\\);\\s+out\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/seal_inputs.rs"
+      ],
+      "require": {
+        "Keep copies the predecessor annex and Set writes the digest-bound bytes": "fn\\s+over<C:\\s+Fn\\(&Bytes\\)\\s+\\->\\s+Bytes>\\(&self,\\s+current:\\s+&Bytes,\\s+copy:\\s+C\\)\\s+\\->\\s+Bytes\\s+\\{\\s+match\\s+self\\s+\\{\\s+SealAnnex::Keep\\s+=>\\s+copy\\(current\\),\\s+SealAnnex::Set\\(annex\\)\\s+=>\\s+copy\\(annex\\),\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/envelope.rs"
+      ],
+      "require": {
+        "a seal takes its annex from its envelope over the bytes that it read": "pub\\s+fn\\s+annex_over\\(&self,\\s+current:\\s+&Bytes\\)\\s+\\->\\s+Bytes\\s+\\{\\s+self\\.annex\\.over\\(current,\\s+Bytes::clone\\)\\s+\\}"
       }
     },
     {
@@ -95,7 +210,15 @@
       "require": {
         "a head put under an envelope reaches the register with that envelope": "let\\s+Write\\s+\\{\\s+key,\\s+bytes,\\s+condition\\s+\\}\\s+=\\s+write;\\s+let\\s+reply\\s+=\\s+match\\s+envelope\\s+\\{\\s+Some\\(envelope\\)\\s+=>\\s+self\\.register\\.0\\.put_for_seal\\(\\&key,\\s+bytes\\.into\\(\\),\\s+condition,\\s+envelope\\)\\.await,\\s+None\\s+=>\\s+self\\.register\\.0\\.put_if\\(\\&key,\\s+bytes\\.into\\(\\),\\s+condition\\)\\.await,\\s+\\};\\s+Ok\\(submitted\\(reply\\)\\.map_err\\(register_error\\)\\?\\)",
         "an annex is prepared over the record read in its own pool and put over the tag of that read": "(?s)heads\\.scoped_own_record\\(\\&record\\)\\?;\\s+if\\s+let\\s+Err\\(refusal\\)\\s+=\\s+record\\.prepare_annex\\(expected,\\s+annex\\)\\s+\\{\\s+return\\s+Err\\(Refusal::from_law\\(refusal,\\s+\\&record\\.into\\(\\),\\s+EMPTY_CHAIN\\)\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+record,\\s+tag\\s+\\}\\).*?pub\\(super\\)\\s+fn\\s+annex\\(annexed:\\s+\\&Annexed\\)\\s+\\->\\s+Self\\s+\\{\\s+Self::of\\(\\&annexed\\.record,\\s+Condition::Matches\\(annexed\\.tag\\.clone\\(\\)\\)\\)\\s+\\}",
-        "a proposed head has a fresh nonce, names only the segment that was opened for it and passes its basis check": "if\\s+over\\.prepare_nonce\\(record\\.nonce\\)\\.is_none\\(\\)\\s+\\|\\|\\s+rolled\\.from\\s+!=\\s+envelope\\.roll\\(\\)\\s+\\|\\|\\s+writer_epoch\\(\\&record\\.head\\)\\s+!=\\s+opened\\.map\\(\\|opened\\|\\s+opened\\.segment\\(\\)\\.id\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+check_planned\\(\\&record\\.db,\\s+\\&record\\.head,\\s+verifier\\)\\?;\\s+Ok\\(Self\\(record\\)\\)"
+        "a proposed head has a fresh nonce, names only the segment that was opened for it and passes its basis check": "let\\s+new_nonce\\s+=\\s+over\\.prepare_nonce\\(record\\.nonce\\)\\.is_some\\(\\);\\s+let\\s+opened\\s+=\\s+opened\\.map\\(\\|opened\\|\\s+opened\\.segment\\(\\)\\.id\\);\\s+if\\s+!may_put\\(new_nonce,\\s+rolled\\.from,\\s+envelope\\.roll\\(\\),\\s+writer_epoch\\(&record\\.head\\),\\s+opened\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+check_planned\\(&record\\.db,\\s+&record\\.head,\\s+verifier\\)\\?;\\s+Ok\\(Self\\(record\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/log/heads/put_rule.rs"
+      ],
+      "require": {
+        "a head may be put only with a new nonce, the roll that was asked and the segment that was opened": "fn\\s+same\\(a:\\s+Option<SegmentId>,\\s+b:\\s+Option<SegmentId>\\)\\s+\\->\\s+bool\\s+\\{\\s+match\\s+\\(a,\\s+b\\)\\s+\\{\\s+\\(None,\\s+None\\)\\s+=>\\s+true,\\s+\\(Some\\(a\\),\\s+Some\\(b\\)\\)\\s+=>\\s+a\\.0\\s+==\\s+b\\.0,\\s+_\\s+=>\\s+false,\\s+\\}\\s+\\}[\\s\\S]*?fn\\s+may_put\\(\\s+new_nonce:\\s+bool,\\s+checked:\\s+Option<SegmentId>,\\s+asked:\\s+Option<SegmentId>,\\s+names:\\s+Option<SegmentId>,\\s+opened:\\s+Option<SegmentId>,\\s+\\)\\s+\\->\\s+bool\\s+\\{\\s+new_nonce\\s+&&\\s+same\\(checked,\\s+asked\\)\\s+&&\\s+same\\(names,\\s+opened\\)\\s+\\}"
       }
     },
     {
@@ -103,7 +226,23 @@
         "src/log/heads/put.rs"
       ],
       "require": {
-        "a roll is allowed only from the segment this node wrote, on the proof of the writer it stopped": "let\\s+from\\s+=\\s+envelope\\.roll\\(\\);\\s+if\\s+from\\.is_some_and\\(\\|from\\|\\s+from\\s+!=\\s+segment\\.id\\)\\s+\\|\\|\\s+from\\.is_some\\(\\)\\s+\\&\\&\\s+\\(!Self::own\\(log,\\s+segment\\)\\s+\\|\\|\\s+!holder\\.and_then\\(\\|proof\\|\\s+proof\\.of\\(segment\\.id\\)\\)\\s+\\.is_some_and\\(\\|proof\\|\\s+proof\\.verifies\\(segment\\.id,\\s+\\&segment\\.genesis\\.segment_key\\)\\)\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidBasis\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+from\\s+\\}\\)[\\s\\S]*?segment\\.genesis\\.writer\\s+==\\s+log\\.key\\(\\)\\s+\\&\\&\\s+segment\\.genesis\\.writer_node\\s+==\\s+log\\.node\\(\\)"
+        "a roll is allowed only from the segment this node wrote, on the proof of the writer it stopped": "let\\s+from\\s+=\\s+envelope\\.roll\\(\\);\\s+let\\s+goes_on\\s+=\\s+rolls_on\\(from,\\s+segment\\.id,\\s+Self::own\\(log,\\s+segment\\),\\s+\\|\\|\\s+\\{\\s+Relinquished::given\\(holder,\\s+segment\\.id\\)\\s+\\.is_some_and\\(\\|proof\\|\\s+proof\\.verifies\\(segment\\.id,\\s+&segment\\.genesis\\.segment_key\\)\\)\\s+\\}\\);\\s+law::require\\(goes_on,\\s+Refusal::InvalidBasis\\)\\?;\\s+Ok\\(Self\\s+\\{\\s+from\\s+\\}\\)[\\s\\S]*?fn\\s+own\\(log:\\s+&Log,\\s+segment:\\s+&SegmentRef\\)\\s+\\->\\s+bool\\s+\\{\\s+wrote\\(&segment\\.genesis\\.writer,\\s+segment\\.genesis\\.writer_node\\.0,\\s+&log\\.key\\(\\),\\s+log\\.node\\(\\)\\.0\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/writer/segment_key.rs"
+      ],
+      "require": {
+        "a stopped writer's proof is given for its own segment alone": "fn\\s+for_segment\\(&self,\\s+segment:\\s+SegmentId\\)\\s+\\->\\s+Option<P>\\s+\\{\\s+if\\s+self\\.segment\\.0\\s+==\\s+segment\\.0\\s+\\{\\s+Some\\(self\\.proof\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\}\\s+\\}[\\s\\S]*?fn\\s+given\\(holder:\\s+Option<&Self>,\\s+segment:\\s+SegmentId\\)\\s+\\->\\s+Option<P>\\s+\\{\\s+match\\s+holder\\s+\\{\\s+Some\\(holder\\)\\s+=>\\s+holder\\.for_segment\\(segment\\),\\s+None\\s+=>\\s+None,\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/log/heads/put_rule.rs"
+      ],
+      "require": {
+        "a roll needs its own segment, its own node and the stopped writer's proof together": "fn\\s+rolls_on<H:\\s+FnOnce\\(\\)\\s+\\->\\s+bool>\\(from:\\s+Option<SegmentId>,\\s+head:\\s+SegmentId,\\s+wrote:\\s+bool,\\s+held:\\s+H\\)\\s+\\->\\s+bool\\s+\\{\\s+match\\s+from\\s+\\{\\s+None\\s+=>\\s+true,\\s+Some\\(from\\)\\s+=>\\s+from\\.0\\s+==\\s+head\\.0\\s+&&\\s+wrote\\s+&&\\s+held\\(\\),\\s+\\}\\s+\\}[\\s\\S]*?fn\\s+wrote\\(writer:\\s+&Digest32,\\s+node:\\s+u128,\\s+key:\\s+&Digest32,\\s+own:\\s+u128\\)\\s+\\->\\s+bool\\s+\\{\\s+digest_eq\\(writer,\\s+key\\)\\s+&&\\s+node\\s+==\\s+own\\s+\\}"
       }
     },
     {

@@ -662,8 +662,10 @@ impl Cell {
         if let Some(lifetime) = options.segment_lifetime { config.segment_lifetime = lifetime; }
         if let Some(records) = options.max_segment_records { config.max_segment_records = records; }
         let (home, kms) = self.key_home().await?;
+        let kept_keys = Arc::new(keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms));
+        let pool_keks = Arc::new(rtdb_host::pool_kek::KeyHomePoolKeks::new(Arc::clone(&kept_keys)));
         let segment_keys = Arc::new(CreatedKeys {
-            home: keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms),
+            home: kept_keys,
             created: Arc::clone(&self.created_keys),
         });
         // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
@@ -793,6 +795,7 @@ impl Cell {
             partner: None,
             images: None,
             served: logs.of(&pool).await?,
+            pool_keks,
             asked: AskedWindows::new(Arc::clone(effects.monotonic())),
         });
         tasks.spawn(peer::serve(listener, effects.monotonic().clone(), identity.clone(), Arc::clone(effects.wall()), handler, cancellation.clone()));
@@ -810,7 +813,7 @@ impl Cell {
     /// (`keyhome::SegmentKeys`, a fresh one with nothing cached) from `keys/e2e/db/<db>/seg/<segment>`.
     pub async fn segment_key(&self, pool: &str, db: Db, segment: SegmentId) -> Result<SegmentKey> {
         let (home, kms) = self.key_home().await?;
-        match keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms).segment_key(pool, db.0.as_u128(), segment.0).await {
+        match keyhome::SegmentKeys::new(Arc::clone(home.storage()), kms).segment_key(pool, logkeeper_contract::DbId(db.0.as_u128()), segment).await {
             Ok(key) => Ok(SegmentKey::Present(key)),
             Err(keyhome::Error::Punctured) => Ok(SegmentKey::Retired),
             Err(keyhome::Error::NotFound(_)) => Ok(SegmentKey::Absent),
@@ -1083,7 +1086,7 @@ type SegmentKeyCreation = (SegmentId, [u8; 32]);
 
 /// The key home's segment keys, recording each create on the cell.
 struct CreatedKeys {
-    home: keyhome::SegmentKeys,
+    home: Arc<keyhome::SegmentKeys>,
     created: Arc<std::sync::Mutex<Vec<SegmentKeyCreation>>>,
 }
 

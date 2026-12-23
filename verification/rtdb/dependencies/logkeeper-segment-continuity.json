@@ -10,10 +10,19 @@
     },
     {
       "paths": [
+        "contract/src/genesis_shape.rs"
+      ],
+      "require": {
+        "wake and handover references require a real root in the same database at the admitted cut": "fn\\s+may_carry\\(&self,\\s+cp:\\s+&Checkpoint\\)\\s+->\\s+bool\\s+\\{\\s+cp\\.has_root\\(\\)\\s+&&\\s+cp\\.db\\.same_database\\(&self\\.db\\)\\s+\\}[\\s\\S]*?let\\s+described\\s+=\\s+header\\(self\\);\\s+described\\.well_formed_with_replication\\(replication\\)\\s+&&\\s+self\\.follows_on\\(replication,\\s+name\\)[\\s\\S]*?match\\s+&self\\.predecessor\\s+\\{\\s+Predecessor::Empty\\s+=>\\s+self\\.base\\.0\\s+==\\s+1,\\s+Predecessor::Checkpoint\\(cp\\)\\s+=>\\s+\\{\\s+self\\.may_carry\\(&\\*\\*cp\\)\\s+&&\\s+cp\\.last_masking\\.0\\s+==\\s+self\\.masking_base\\.0\\s+&&\\s+just_below\\(cp\\.through,\\s+self\\.base\\)\\s+\\}\\s+Predecessor::Root\\s+\\{\\s+through,\\s+\\.\\.\\s+\\}\\s+=>\\s+just_below\\(\\*through,\\s+self\\.base\\),\\s+Predecessor::Segment\\s+\\{\\s+id,\\s+base,\\s+end,\\s+members,\\s+seal,\\s+checkpoint,\\s+header,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\{\\s+let\\s+handed_over\\s+=\\s+match\\s+checkpoint\\s+\\{\\s+None\\s+=>\\s+true,\\s+Some\\(cp\\)\\s+=>\\s+self\\.may_carry\\(&\\*\\*cp\\)\\s+&&\\s+cp\\.through\\.0\\s+<=\\s+end\\.0,\\s+\\};\\s+let\\s+closed\\s+=\\s+match\\s+seal\\s+\\{\\s+None\\s+=>\\s+just_below\\(\\*end,\\s+\\*base\\),\\s+Some\\(seal\\)\\s+=>\\s+seal\\.last\\.0\\s+==\\s+end\\.0\\s+&&\\s+base\\.0\\s+<=\\s+end\\.0\\s+&&\\s+seal\\.span_valid\\(\\*base\\),\\s+\\};\\s+if\\s+!handed_over\\s+\\|\\|\\s+!closed\\s+\\|\\|\\s+base\\.0\\s+!=\\s+header\\.base\\.0\\s+\\|\\|\\s+!roster_matches\\(members\\.as_slice\\(\\),\\s+header\\.members\\.as_slice\\(\\)\\)\\s+\\|\\|\\s+!header\\.db\\.same_database\\(&self\\.db\\)\\s+\\|\\|\\s+end\\.0\\s+>\\s+header\\.last_allowed\\.0\\s+\\|\\|\\s+!just_below\\(\\*end,\\s+self\\.base\\)\\s+\\|\\|\\s+base\\.0\\s+==\\s+0\\s+\\|\\|\\s+base\\.0\\s+-\\s+1\\s+>\\s+end\\.0\\s+\\|\\|\\s+!replication\\.accepts_members\\(members\\.as_slice\\(\\)\\)\\s+\\{\\s+return\\s+false;\\s+\\}\\s+let\\s+named\\s+=\\s+name\\(&\\*\\*header\\);\\s+named\\.0\\s+==\\s+id\\.0\\s+\\}\\s+\\}",
+        "a continued segment ends just below the base of its successor": "pub\\(crate\\)\\s+fn\\s+just_below\\(end:\\s+Lsn,\\s+base:\\s+Lsn\\)\\s+->\\s+bool\\s+\\{\\s+base\\.0\\s+>\\s+0\\s+&&\\s+end\\.0\\s+==\\s+base\\.0\\s+-\\s+1\\s+\\}"
+      }
+    },
+    {
+      "paths": [
         "contract/src/genesis.rs"
       ],
       "require": {
-        "wake and handover references require a real root in the same database at the admitted cut": "(?s)Predecessor::Checkpoint\\(cp\\)\\s+=>\\s+\\{\\s+cp\\.has_root\\(\\)\\s+&&\\s+cp\\.db\\.same_database\\(&self\\.db\\)\\s+&&\\s+cp\\.last_masking\\s+==\\s+self\\.masking_base\\s+&&\\s+cp\\.through\\.0\\.checked_add\\(1\\)\\s+==\\s+Some\\(self\\.base\\.0\\)\\s+\\}.*?checkpoint\\s+\\.as_ref\\(\\)\\s+\\.is_none_or\\(\\|c\\|\\s+c\\.has_root\\(\\)\\s+&&\\s+c\\.db\\.same_database\\(&self\\.db\\)\\s+&&\\s+c\\.through\\s+<=\\s+\\*end\\)\\s+&&\\s+self\\.predecessor\\.ends_below\\(self\\.base\\)\\s+&&\\s+base\\.0\\s+>=\\s+1\\s+&&\\s+base\\.0\\s+-\\s+1\\s+<=\\s+end\\.0.*?self\\.header\\(\\)\\.well_formed_with_replication\\(replication\\)\\s+&&\\s+continues"
+        "a genesis is judged by its own header and the real segment identity": "pub\\s+fn\\s+well_formed_with_replication\\(&self,\\s+replication:\\s+crate::Replication\\)\\s+->\\s+bool\\s+\\{\\s+self\\.is_shaped\\(replication,\\s+SegmentGenesis::header,\\s+SegmentHeader::id\\)\\s+\\}"
       }
     },
     {
@@ -21,8 +30,16 @@
         "contract/src/verify.rs"
       ],
       "require": {
-        "fence recovery checks identities under the predecessor segment and returns the certified quorum": "let end = self\\.inspect\\(\\s+id, members, verifier\\.replication\\(\\), predecessor_end, Lsn\\(u64::MAX\\), &chain_base\\(id\\),\\s+None, &crate::identity::check_identity\\(verifier\\),\\s+\\)\\.ok_or\\(Refusal::InvalidFence\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, end\\.quorum\\)\\)",
-        "a certificate checks its quorum against the requested end and chain": "self\\.inspect\\(\\s+id, members, verifier\\.replication\\(\\), predecessor_end, end, &chain_base\\(id\\),\\s+Some\\(\\(end, chain\\)\\), &crate::identity::check_identity\\(verifier\\),\\s+\\)\\.map\\(\\|_\\| \\(\\)\\)\\.ok_or\\(Refusal::InvalidFence\\)"
+        "fence recovery checks identities under the predecessor segment and returns the certified quorum": "let\\s+end\\s+=\\s+demand\\(self\\.inspect\\(\\s+id,\\s+members,\\s+verifier\\.replication\\(\\),\\s+predecessor_end,\\s+Lsn\\(u64::MAX\\),\\s+&chain_base\\(id\\),\\s+None,\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\),\\s+Refusal::InvalidFence\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\),\\s+end\\.chain,\\s+end\\.quorum\\)\\)",
+        "a certificate checks its quorum against the requested end and chain": "unrefused\\(demand\\(self\\.inspect\\(\\s+id,\\s+members,\\s+verifier\\.replication\\(\\),\\s+predecessor_end,\\s+end,\\s+&chain_base\\(id\\),\\s+Some\\(\\(end,\\s+chain\\)\\),\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\),\\s+Refusal::InvalidFence\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "law/src/refusal.rs"
+      ],
+      "require": {
+        "a fence that was not admitted is refused, and a refusal is passed on": "pub\\s+fn\\s+demand<T,\\s+E>\\(held:\\s+Option<T>,\\s+refusal:\\s+E\\)\\s+->\\s+Result<T,\\s+E>\\s+\\{\\s+match\\s+held\\s+\\{\\s+Some\\(value\\)\\s+=>\\s+Ok\\(value\\),\\s+None\\s+=>\\s+Err\\(refusal\\),\\s+\\}\\s+\\}[\\s\\S]*?pub\\s+fn\\s+unrefused<T,\\s+E>\\(answer:\\s+Result<T,\\s+E>\\)\\s+->\\s+Result<\\(\\),\\s+E>\\s+\\{\\s+match\\s+answer\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+Ok\\(\\(\\)\\),\\s+Err\\(refusal\\)\\s+=>\\s+Err\\(refusal\\),\\s+\\}\\s+\\}"
       }
     },
     {
@@ -57,7 +74,15 @@
       ],
       "require": {
         "the member zone is checked on every connection before sending": "let\\s+lease\\s+=\\s+self\\.channel\\(keeper,\\s+body\\.len\\(\\)\\)\\.await\\?;\\s+certified\\(&lease,\\s+keeper,\\s+zone\\)\\?;\\s+let\\s+error\\s+=\\s+match\\s+exchange\\(&lease\\.session\\.sender,\\s+body\\.clone\\(\\)\\)\\.await\\s+\\{",
-        "zone mismatch is a refused transport call": "Some\\(member\\) if \\*member != lease\\.session\\.zone => Err\\(TransportError::ZoneMismatch"
+        "zone mismatch is a refused transport call": "fn\\s+certified\\(lease:\\s+&Lease,\\s+keeper:\\s+KeeperId,\\s+zone:\\s+Option<&Zone>\\)\\s+->\\s+Result<\\(\\),\\s+TransportError>\\s+\\{\\s+match\\s+elsewhere\\(&lease\\.session\\.zone,\\s+zone\\)\\s+\\{\\s+Some\\(member\\)\\s+=>\\s+Err\\(TransportError::ZoneMismatch\\s+\\{\\s+keeper,\\s+member:\\s+member\\.clone\\(\\),\\s+certified:\\s+lease\\.session\\.zone\\.clone\\(\\),\\s+\\}\\),\\s+None\\s+=>\\s+Ok\\(\\(\\)\\),\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "net/src/transport/who.rs"
+      ],
+      "require": {
+        "a member is elsewhere exactly when its zone is not the certified one": "pub\\(super\\)\\s+fn\\s+elsewhere<'a,\\s+Z:\\s+PartialEq>\\(certified:\\s+&Z,\\s+member:\\s+Option<&'a\\s+Z>\\)\\s+->\\s+Option<&'a\\s+Z>\\s+\\{\\s+match\\s+member\\s+\\{\\s+Some\\(zone\\)\\s+=>\\s+if\\s+\\*zone\\s+==\\s+\\*certified\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+Some\\(zone\\)\\s+\\},\\s+None\\s+=>\\s+None,\\s+\\}\\s+\\}"
       }
     },
     {
@@ -65,7 +90,15 @@
         "src/net.rs"
       ],
       "require": {
-        "the TLS port checks the member and maps zone mismatch to unreachable": "(?s)fn call_member\\(.*?logkeeper_net::call_member\\(self\\.transport\\.as_ref\\(\\), \\&member, \\&request\\)\\s*\\.await\\s*\\.map_err\\(port_error\\).*?TransportError::ZoneMismatch \\{ \\.\\. \\} => PortError::Unreachable"
+        "the TLS port checks the member and maps zone mismatch to unreachable": "use\\s+crate::\\{KeeperPort,\\s+PortError,\\s+port_error::port_error\\};[\\s\\S]*?fn\\s+call_member\\((?:(?!\\n    \\}\\n)[\\s\\S])*?logkeeper_net::call_member\\(self\\.transport\\.as_ref\\(\\),\\s+&member,\\s+&request\\)\\s+\\.await\\s+\\.map_err\\(port_error\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/port_error.rs"
+      ],
+      "require": {
+        "a zone mismatch is unreachable to the caller of the port": "pub\\(crate\\)\\s+fn\\s+port_error\\(error:\\s+TransportError\\)\\s+->\\s+PortError\\s+\\{\\s+match\\s+error\\s+\\{\\s+TransportError::TimedOut\\s+=>\\s+PortError::TimedOut,\\s+(?://[^\\n]*\\s+)*TransportError::Unreachable\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+TransportError::Lost\\s+\\|\\s+TransportError::Protocol\\(_\\)\\s+\\|\\s+TransportError::NotMember\\(_\\)\\s+\\|\\s+TransportError::ZoneMismatch\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+PortError::Unreachable,\\s+\\}\\s+\\}"
       }
     },
     {
@@ -73,8 +106,8 @@
         "contract/src/verify.rs"
       ],
       "require": {
-        "a full fence uses the segment identity, cutoff, genesis roster and its own chain seed": "(?s)pub fn check\\([^{]+\\{\\s+let end = self\\.inspect_segment\\(segment, None, verifier\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\), end\\.chain, end\\.quorum\\)\\).*?fn inspect_segment\\([^{]+\\{\\s+segment\\.checked_fence\\(\\s+self, verifier\\.replication\\(\\), request, SegmentGenesis::id, chain_base,\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\)\\.ok_or\\(Refusal::InvalidFence\\)",
-        "only a checked fence with an available recovery source yields its cut": "pub fn check_recovery\\([^{]+\\{\\s+segment\\.recovery_cut\\(\\s*self, verifier\\.replication\\(\\), SegmentGenesis::id, chain_base, &crate::identity::check_identity\\(verifier\\),\\s*\\)\\.ok_or\\(Refusal::InvalidFence\\)"
+        "a full fence uses the segment identity, cutoff, genesis roster and its own chain seed": "pub\\s+fn\\s+check\\(\\s+&self,\\s+segment:\\s+&SegmentRef,\\s+verifier:\\s+&dyn\\s+IdentityVerifier,\\s+\\)\\s+->\\s+ReadResult<\\(Lsn,\\s+Digest32,\\s+bool\\)>\\s+\\{\\s+let\\s+end\\s+=\\s+self\\.inspect_segment\\(segment,\\s+None,\\s+verifier\\)\\?;\\s+Ok\\(\\(Lsn\\(end\\.end\\),\\s+end\\.chain,\\s+end\\.quorum\\)\\)\\s+\\}[\\s\\S]*?fn\\s+inspect_segment\\(\\s+&self,\\s+segment:\\s+&SegmentRef,\\s+request:\\s+Option<\\(Lsn,\\s+&Digest32\\)>,\\s+verifier:\\s+&dyn\\s+IdentityVerifier,\\s+\\)\\s+->\\s+ReadResult<law::FenceEnd>\\s+\\{\\s+demand\\(segment\\.checked_fence\\(\\s+self,\\s+verifier\\.replication\\(\\),\\s+request,\\s+SegmentGenesis::id,\\s+chain_base,\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\),\\s+Refusal::InvalidFence\\)",
+        "only a checked fence with an available recovery source yields its cut": "pub\\s+fn\\s+check_recovery\\(\\s+&self,\\s+segment:\\s+&SegmentRef,\\s+verifier:\\s+&dyn\\s+IdentityVerifier,\\s+\\)\\s+->\\s+ReadResult<SelectedCut>\\s+\\{\\s+demand\\(segment\\.recovery_cut\\(\\s+self,\\s+verifier\\.replication\\(\\),\\s+SegmentGenesis::id,\\s+chain_base,\\s+&crate::identity::check_identity\\(verifier\\),\\s+\\),\\s+Refusal::InvalidFence\\)"
       }
     },
     {
@@ -132,14 +165,6 @@
       ],
       "require": {
         "a cut is selected only from the recovery source of its own fence end": "match end\\.recovery_source\\(\\) \\{\\s*Some\\(source\\) => Some\\(Self \\{ segment, policy, through: Lsn\\(end\\.end\\), chain: end\\.chain, source \\}\\),\\s*None => None,"
-      }
-    },
-    {
-      "paths": [
-        "contract/src/lineage.rs"
-      ],
-      "require": {
-        "a continued segment ends just below the base of its successor": "fn\\s+ends_below\\(&self,\\s+base:\\s+Lsn\\)\\s+\\->\\s+bool\\s+\\{\\s+match\\s+self\\s+\\{\\s+Predecessor::Segment\\s+\\{\\s+end,\\s+\\.\\.\\s+\\}\\s+=>\\s+base\\.0\\s+>\\s+0\\s+&&\\s+end\\.0\\s+==\\s+base\\.0\\s+\\-\\s+1,"
       }
     }
   ]

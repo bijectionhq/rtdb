@@ -191,6 +191,13 @@ Start with a fresh key domain.
 RKX1 retirement is terminal.
 RTDB writes and destroys both copies itself: keyhome writes the primary first and then follows the secondary, and `BucketKeyService` writes and tombstones both buckets.
 A keyhome operation succeeds only once the secondary holds the primary's revision of what it changed, or found already changed, so a retried puncture or retirement finishes a follow an earlier attempt left undone; RTDB writes no keyring into either bucket directly (`PoolLineageKms` writes the pool KEKs it wraps lineage keys under into both buckets itself).
+Each pool has numbered generations of the KEK that wraps its log segments' data keys: the first at `kek/<pool>` and later ones at `kek/<pool>/g<generation>`.
+A node seals under the newest one, and an operator creates the next with `rotate_pool_kek` ([control plane](control-plane.md)).
+A node that cached the old generation seals under it for up to `L_KEY` (30 s) more.
+A rotation protects only segments whose keys are created after it.
+No older segment key is wrapped again and no older KEK is retired, so whoever holds an old KEK and reads the key bucket still opens the older segments.
+The lineage KEK of a pool (`lineage-kek/<cell>/<pool>`) has no generations and no rotation.
+So a rotation alone is not a full answer to a compromised key: wrapping old segment keys again, retiring old KEKs and generations for the lineage KEK are an open design.
 `rtdb-keys` owns the publication keyrings and lineage secrets on the shared Logkeeper bucket port.
 The deployment admits that port only for two distinct, never-versioned key buckets.
 `Keyrings::settle` (through `UnitKeyrings::settle`) reads the primary, follows its revision into the secondary, and answers live or retired only once the secondary holds it; RTDB asks it wherever an answer depends on the recovery region's copy.

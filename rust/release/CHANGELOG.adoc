@@ -53,6 +53,14 @@ Replace every node with a build that advertises `admission.current-revision` fir
 
 A node now needs the cell's registers and keeper time to keep writing, and stops 15 seconds after it loses either.
 
+=== Pool key rotation
+
+The operator requests `read_pool_kek` and `rotate_pool_kek` read and replace the key-encryption key that wraps the data keys of one pool's log segments.
+A rotation names the generation that it replaces, so repeating it after a lost answer changes nothing.
+Control keeps who ordered each rotation and when.
+It protects only segments created after it: older segment keys stay under their old key, and no old key is retired.
+It is therefore not by itself an answer to a leaked key.
+
 === Served revision requirement
 
 A Data call can name the RTDB commits it accepts: `x-rtdb-require: admission.served-revision=<commit>|<commit>`.

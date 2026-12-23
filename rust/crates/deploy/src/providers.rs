@@ -149,6 +149,7 @@ async fn node_providers(
         heads,
         log,
         keeper_verifier,
+        pool_keks: Arc::new(rtdb_host::pool_kek::KeyHomePoolKeks::new(Arc::clone(&segment_keys))),
         segment_keys,
         domain,
         region_recovery,

@@ -32,6 +32,7 @@ pub mod database_runtime;
 mod worker;
 mod follower;
 mod key_births;
+pub mod pool_kek;
 mod firing_authority;
 mod read_demand;
 mod jobs;

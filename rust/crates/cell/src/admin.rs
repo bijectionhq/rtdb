@@ -146,6 +146,15 @@ pub enum Request {
     /// State that the process of exactly `instance` ended, for a data member whose lease expired. `because` says how
     /// that is known. The instance can never join again, and the statement decides no authority.
     SettleMember { pool: Pool, node: NodeId, instance: uuid::Uuid, because: String },
+    /// The newest key-encryption key (KEK) generation of `pool`, and who ordered it.
+    ReadPoolKek { pool: Pool },
+    /// Replace KEK generation `replaces` of `pool`, the newest one, which `read_pool_kek` answers.
+    /// Only segment keys created later are wrapped under the new key, and a node can seal under the old one for up to
+    /// 30 seconds more. Whoever holds the old key and reads the key bucket still opens the older segments, so this alone
+    /// does not answer a leaked key.
+    /// After a lost answer the unchanged request can be sent again: it finishes the same rotation. A generation that is
+    /// neither the newest one nor the one just replaced is refused `rtdb.cell/pool-kek-generation`.
+    RotatePoolKek { pool: Pool, replaces: u32 },
     /// A critical operation interpreted by the installed operator extension.
     Extension(ExtensionPayload),
 }
@@ -154,12 +163,13 @@ impl Request {
     pub(crate) fn mutates(&self) -> bool {
         match self {
             Self::RestorePoints { .. } | Self::Resolve { .. } | Self::ReadQuarantine { .. } | Self::PoolSigner { .. }
-            | Self::ReadStaleWorkBound { .. } | Self::Members { .. } | Self::ReadLostErases { .. } => false,
+            | Self::ReadStaleWorkBound { .. } | Self::Members { .. } | Self::ReadLostErases { .. }
+            | Self::ReadPoolKek { .. } => false,
             Self::Create { .. } | Self::Drop { .. } | Self::Fork { .. }
             | Self::Restore { .. } | Self::Move { .. } | Self::DeclareLoss { .. } | Self::Route { .. }
             | Self::SetHistoryWindow { .. } | Self::EditCensusRegister { .. } | Self::AcceptQuarantine { .. }
             | Self::RotateFounderTrust { .. } | Self::RaiseStaleWorkBound { .. } | Self::SettleMember { .. }
-            | Self::Extension(_) => true,
+            | Self::RotatePoolKek { .. } | Self::Extension(_) => true,
         }
     }
 }
@@ -208,6 +218,19 @@ pub enum Reply {
     Members(PoolPopulation),
     /// The member as it is now settled, with the statement that stands: the first one made.
     MemberSettled { pool: Pool, member: AdvertisedMember },
+    PoolKek {
+        pool: Pool,
+        /// The newest generation. A pool starts at 0, also before it has a key.
+        generation: u32,
+        /// The order that created this generation. Nobody orders generation 0.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        created_by: Option<rtdb_cell_records::records::PoolKekOrder>,
+        /// An order to replace this generation that did not take effect yet. Repeat its request to finish it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        unsettled: Option<rtdb_cell_records::records::PoolKekOrder>,
+    },
+    /// The successor stands in both key buckets. The order says who asked for it first.
+    PoolKekRotated { order: rtdb_cell_records::records::PoolKekOrder },
     Extension(ExtensionPayload),
 }
 
@@ -341,6 +364,14 @@ mod tests {
         assert!(request.mutates());
         assert!(serde_json::from_str::<Request>(r#"{"operation":"settle_member","pool":"p","node":"n","because":"gone"}"#).is_err(),
             "a statement names one instance");
+        let request: Request = serde_json::from_str(r#"{"operation":"read_pool_kek","pool":"p"}"#).unwrap();
+        assert_eq!(request, Request::ReadPoolKek { pool: Pool::new("p") });
+        assert!(!request.mutates());
+        let request: Request = serde_json::from_str(r#"{"operation":"rotate_pool_kek","pool":"p","replaces":0}"#).unwrap();
+        assert_eq!(request, Request::RotatePoolKek { pool: Pool::new("p"), replaces: 0 });
+        assert!(request.mutates());
+        assert!(serde_json::from_str::<Request>(r#"{"operation":"rotate_pool_kek","pool":"p"}"#).is_err(),
+            "a rotation names the generation that it replaces");
     }
 
     #[test]

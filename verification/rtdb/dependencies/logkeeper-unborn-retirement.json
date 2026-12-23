@@ -6,7 +6,31 @@
       ],
       "require": {
         "the retirement receipt is derived from the child, feed key, reservation and decision alone": "pub\\s+fn\\s+receipt\\(\\&self\\)\\s*\\->\\s*UnbornFenceReceipt\\s*\\{\\s*UnbornFenceReceipt\\s*\\{\\s*child:\\s*self\\.child\\.clone\\(\\),\\s*feed_key:\\s*self\\.feed_key\\.clone\\(\\),\\s*reservation:\\s*self\\.reservation,\\s*decision:\\s*self\\.decision,\\s*\\}\\s*\\}",
-        "a stored receipt decodes its tagged fields with nothing left over": "(?s)pub fn decode\\(bytes: &\\[u8\\]\\) -> Option<Self> \\{\\s*let mut input = Cursor\\(bytes\\.strip_prefix\\(RETIRED_UNBORN_TAG\\)\\?\\);\\s*let receipt = Self \\{\\s*child: input\\.db\\(\\)\\?, feed_key: FeedKey::read\\(&mut input\\)\\?,\\s*reservation: input\\.array\\(\\)\\?, decision: input\\.array\\(\\)\\?,\\s*\\};\\s*input\\.0\\.is_empty\\(\\)\\.then_some\\(receipt\\)"
+        "a stored receipt decodes its tagged fields with nothing left over": "pub\\s+fn\\s+decode\\(bytes:\\s+&\\[u8\\]\\)\\s+->\\s+Option<Self>\\s+\\{\\s+Self::read\\(tagged_body\\(RETIRED_UNBORN_TAG,\\s+bytes\\)\\?\\)\\s+\\}\\s+(?://[^\\n]*\\s+)*fn\\s+read\\(body:\\s+&\\[u8\\]\\)\\s+->\\s+Option<Self>\\s+\\{\\s+let\\s+\\(child,\\s+feed_key,\\s+reservation,\\s+decision\\)\\s+=\\s+read_receipt\\(body\\)\\?;\\s+Some\\(Self\\s+\\{\\s+child,\\s+feed_key,\\s+reservation,\\s+decision\\s+\\}\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/head_codec.rs"
+      ],
+      "require": {
+        "the fields of a receipt are read in the order they are written, to the last byte": "out\\.extend_from_slice\\(tag\\);\\s+put_db\\(&mut\\s+out,\\s+child\\);\\s+feed_key\\.put\\(&mut\\s+out\\);\\s+put_raw\\(&mut\\s+out,\\s+reservation\\);\\s+put_raw\\(&mut\\s+out,\\s+decision\\);[\\s\\S]*?pub\\(crate\\)\\s+fn\\s+read_receipt\\(bytes:\\s+&\\[u8\\]\\)\\s+->\\s+Option<\\(DbRef,\\s+FeedKey,\\s+Digest32,\\s+Digest32\\)>\\s+\\{\\s+let\\s+mut\\s+input\\s+=\\s+Cursor\\(bytes\\);\\s+let\\s+child\\s+=\\s+input\\.db\\(\\)\\?;\\s+let\\s+feed_key\\s+=\\s+FeedKey::read\\(&mut\\s+input\\)\\?;(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+reservation\\s+=\\s+input\\.digest\\(\\)\\?;(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+decision\\s+=\\s+input\\.digest\\(\\)\\?;(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+read\\s+=\\s+\\(child,\\s+feed_key,\\s+reservation,\\s+decision\\);\\s+input\\.ended\\(read\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/codec.rs"
+      ],
+      "require": {
+        "a record that something follows is not read": "pub\\(crate\\)\\s+fn\\s+ended<T>\\(&self,\\s+read:\\s+T\\)\\s+->\\s+Option<T>\\s+\\{\\s+if\\s+self\\.0\\.is_empty\\(\\)\\s+\\{\\s+Some\\(read\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "law/src/format_tag.rs"
+      ],
+      "require": {
+        "a body is read only behind its own tag": "pub\\s+fn\\s+tagged_body<'a>\\(tag:\\s+&\\[u8\\],\\s+bytes:\\s+&'a\\s+\\[u8\\]\\)\\s+->\\s+Option<&'a\\s+\\[u8\\]>\\s+\\{\\s+if\\s+bytes\\.len\\(\\)\\s+<\\s+tag\\.len\\(\\)\\s+\\|\\|\\s+!bytes_eq\\(&bytes\\[\\.\\.tag\\.len\\(\\)\\],\\s+tag\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+let\\s+body\\s+=\\s+&bytes\\[tag\\.len\\(\\)\\.\\.\\];(?:(?!\\n\\}\\n)[\\s\\S])*?Some\\(body\\)"
       }
     },
     {
@@ -16,7 +40,15 @@
       "require": {
         "a birth is put over nothing and a seal over the tag that it read": "match\\s+put\\s+\\{\\s+HeadPut::Birth\\(born\\)\\s+=>\\s+\\(born\\.record\\(\\),\\s+Write::birth\\(born\\)\\),\\s+HeadPut::Seal\\(seal\\)\\s+=>\\s+\\(seal\\.record\\(\\),\\s+Write::seal\\(seal\\)\\),\\s+\\};\\s+match\\s+self\\.write\\(write,\\s+envelope\\)\\.await\\?\\s+\\{",
         "birth publishes the initial head by a create-only write": "match\\s+self\\.put_head\\(HeadPut::Birth\\(&born\\),\\s*None\\)\\.await\\?\\s*\\{\\s*CasOutcome::Won\\(\\(\\)\\)\\s*=>\\s*Ok\\(born\\.into_record\\(\\)\\.into\\(\\)\\),\\s*CasOutcome::Lost\\(\\(\\)\\)\\s*=>\\s*\\{\\s*let\\s+_winner\\s*=\\s*self\\.read_head\\(db\\)\\.await\\?;\\s*Err\\(Refusal::Exists.into\\(\\)\\)\\s*\\}\\s*CasOutcome::Unknown\\s*=>\\s*Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),",
-        "unborn retirement occupies the same head key by a create-only write": "(?s)let\\s+receipt\\s+=\\s+order\\.receipt\\(\\);\\s+match\\s+self\\.write\\(Write::unborn\\(self,\\s+\\&receipt\\)\\?,\\s+None\\)\\.await\\?\\s+\\{\\s+CasOutcome::Won\\(\\(\\)\\)\\s+=>\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\),.*?CasOutcome::Lost\\(\\(\\)\\)\\s+\\|\\s+CasOutcome::Unknown\\s+=>\\s+\\{.*?HeadSlot::RetiredUnborn\\(prior\\)\\s+if\\s+prior\\s+==\\s+receipt\\s+=>\\s+CasOutcome::Won\\(prior\\),\\s+other\\s+=>\\s+CasOutcome::Lost\\(other\\),.*?match\\s+settle\\(slot,\\s+judge\\)\\.await\\?\\s+\\{\\s+CasOutcome::Won\\(prior\\)\\s+=>\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(prior\\)\\),\\s+CasOutcome::Lost\\(HeadSlot::Head\\(record\\)\\)\\s+=>\\s+\\{\\s+Ok\\(RetireUnbornOutcome::Occupied\\(record\\)\\)\\s+\\}\\s+CasOutcome::Lost\\(HeadSlot::RetiredUnborn\\(_\\)\\)\\s+=>\\s+\\{\\s+Err\\(Refusal::RetireUnbornConflict\\.into\\(\\)\\)\\s+\\}\\s+CasOutcome::Unknown\\s+=>\\s+Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),"
+        "unborn retirement occupies the same head key by a create-only write": "let\\s+receipt\\s+=\\s+order\\.receipt\\(\\);\\s+match\\s+self\\.write\\(Write::unborn\\(self,\\s+&receipt\\)\\?,\\s+None\\)\\.await\\?\\s+\\{\\s+CasOutcome::Won\\(\\(\\)\\)\\s+=>\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(receipt\\)\\),\\s+(?://[^\\n]*\\s+)*CasOutcome::Lost\\(\\(\\)\\)\\s+\\|\\s+CasOutcome::Unknown\\s+=>\\s+\\{\\s+let\\s+slot\\s+=\\s+match\\s+self\\.read_slot\\(db,\\s+None\\)\\.await\\s+\\{\\s+Ok\\(Some\\(\\(HeadSlot::Head\\(record\\),\\s+_\\)\\)\\)\\s+=>\\s+Slot::Head\\(record\\),\\s+Ok\\(Some\\(\\(HeadSlot::RetiredUnborn\\(prior\\),\\s+_\\)\\)\\)\\s+=>\\s+Slot::Receipt\\(prior\\),\\s+Ok\\(None\\)\\s+\\|\\s+Err\\(_\\)\\s+=>\\s+Slot::Unread,\\s+\\};\\s+match\\s+retired\\(slot,\\s+&receipt,\\s+UnbornFenceReceipt::eq\\)\\s+\\{\\s+Retired::Ours\\(prior\\)\\s+=>\\s+Ok\\(RetireUnbornOutcome::RetiredUnborn\\(prior\\)\\),\\s+Retired::Occupied\\(record\\)\\s+=>\\s+Ok\\(RetireUnbornOutcome::Occupied\\(record\\)\\),\\s+Retired::Conflict\\s+=>\\s+Err\\(Refusal::RetireUnbornConflict\\.into\\(\\)\\),\\s+Retired::Unknown\\s+=>\\s+Err\\(WriteError::unknown\\(UnknownCause::Register\\)\\),\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/log/heads/read_back.rs"
+      ],
+      "require": {
+        "a retired slot is ours only by the very receipt that was sent": "match\\s+slot\\s+\\{\\s+Slot::Unread\\s+=>\\s+Retired::Unknown,\\s+Slot::Head\\(head\\)\\s+=>\\s+Retired::Occupied\\(head\\),\\s+Slot::Receipt\\(receipt\\)\\s+=>\\s+if\\s+same\\(&receipt,\\s+sent\\)\\s+\\{\\s+Retired::Ours\\(receipt\\)\\s+\\}\\s+else\\s+\\{\\s+Retired::Conflict\\s+\\},\\s+\\}"
       }
     },
     {

@@ -137,7 +137,7 @@ impl ScopedHeadRegisters {
 
     pub(super) async fn provision_annex(&self, db: &DbRef) -> Result<(), RegisterError> {
         for kind in [MaintenanceCursor::Retirement, MaintenanceCursor::Orphan] {
-            self.provision_if_absent(&self.cursor_key(db, kind)?, Bytes::from_static(&[0; 16])).await?;
+            self.provision_if_absent(&self.cursor_key(db, kind)?, kind.encode(SegmentId(0)).into()).await?;
         }
         let empty = tagged_json(PREPARATIONS, &SealPreparations::default())?;
         self.provision_if_absent(&preparations_key(db), empty).await?;

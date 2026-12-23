@@ -72,6 +72,8 @@ pub(crate) mod restore_step;
 pub use restore_step::{AdmittedRestore, SuspensionOrder};
 mod reservation_limits;
 pub use reservation_limits::{ReservationLimitEdit, ReservationLimitRecord};
+mod pool_kek;
+pub use pool_kek::{OperatorRequest, PoolKekOrder};
 mod store_admission;
 pub use store_admission::{STORE_ADMISSION_TERM_MICROS, StoreAdmissionEdit, StoreAdmissionRecord};
 pub use drop::{DropHolds, DropOrigin, DropRecord, FenceTold, HoldDecision, HoldStatement, MAX_DROP_CALLER_LABEL_BYTES};
@@ -230,10 +232,12 @@ pub enum ControlFamily {
     DestroyedKeeperStore,
     /// Cell-scoped end of a database whose birth record disposal deleted.
     EndedDatabase,
+    /// Who ordered the replacement of one KEK generation of a pool. Control alone reads and writes it.
+    PoolKekOrder,
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 53] = [
+    pub const ALL: [Self; 54] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -287,6 +291,7 @@ impl ControlFamily {
         Self::PoolSegmentHold,
         Self::DestroyedKeeperStore,
         Self::EndedDatabase,
+        Self::PoolKekOrder,
     ];
 
     /// Constructs a node-create-only [`RegisterFamily`] whose [`GrantClass`] is structurally
@@ -377,6 +382,7 @@ impl ControlFamily {
             Self::PoolSegmentHold => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "pool-segment-hold", 1),
             Self::DestroyedKeeperStore => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::CreateOnly, OWNER, "destroyed-keeper-store", 1),
             Self::EndedDatabase => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "ended-database", 1),
+            Self::PoolKekOrder => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "pool-kek-order", 1),
         }
     }
 

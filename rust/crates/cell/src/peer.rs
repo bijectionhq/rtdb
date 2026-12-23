@@ -154,6 +154,8 @@ pub enum Request {
     ReclaimReceiptBirths { witness: rtdb_cell_records::timing::ForkTimeWitness, limit: u32 },
     /// A node of another data pool asks this pool to arm work of a database that it holds ([`pool_dues`]).
     ArmDues(rtdb_cell_due::asked_dues::AskedDues),
+    /// The control process asks a node for the newest KEK generation of the node's own pool, or to replace it.
+    PoolKek(crate::pool_kek::PoolKekRequest),
 }
 
 /// What one proof of a successor's keys is for. The answer repeats it whole.
@@ -257,6 +259,7 @@ pub enum Answer {
     ScopeJob(HoldCloseOutcome),
     ReceiptBirth(Option<rtdb_cell_records::records::ReceiptBirth>),
     ReceiptBirthsReclaimed { deleted: u64, swept_through_micros: Option<i64> },
+    PoolKek(crate::pool_kek::PoolKekAnswer),
 }
 
 impl Answer {
@@ -303,6 +306,7 @@ fn asks(request: &Request, peer: &Certified) -> Asks {
         Request::Act(act) => Asks::Act { named: act.db().is_some(), forwarded: act.follows_pool_writer() },
         Request::Read(_) => Asks::Read,
         Request::FenceRecovery(_) | Request::PartnerRecovery(_) => Asks::Recovery,
+        Request::PoolKek(_) => Asks::PoolKey,
         // Any data pool's node may be the designated one. The holder admits only its cell's designated pool.
         Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } => Asks::Image,
     }
@@ -906,6 +910,21 @@ mod tests {
             assert!(admits(&pool.scope, &control, &request));
             assert!(!admits(&pool.scope, &pool, &request));
             assert!(!admits(&control.scope, &control, &request));
+        }
+    }
+
+    #[test]
+    fn only_control_asks_a_pool_for_its_kek() {
+        use crate::pool_kek::PoolKekRequest;
+
+        let (pool, other, control) = (certified("pool-a"), certified("pool-b"), certified(CONTROL_POOL));
+        for asked in [PoolKekRequest::Newest, PoolKekRequest::Replace { from: 0 }] {
+            let request = Request::PoolKek(asked);
+            assert!(admits(&pool.scope, &control, &request));
+            assert!(!admits(&pool.scope, &pool, &request));
+            assert!(!admits(&pool.scope, &other, &request));
+            assert!(!admits(&control.scope, &control, &request));
+            assert!(!admits(&certified(KEEPERS_POOL).scope, &control, &request));
         }
     }
 

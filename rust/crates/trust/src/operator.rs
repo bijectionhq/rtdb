@@ -93,6 +93,8 @@ pub enum OperatorTarget {
     Move { name: String, to_pool: String },
     Route { name: String, pool: String },
     PoolSigner { name: String, pool: String },
+    /// The key-encryption key generations of one pool.
+    PoolKek { pool: String },
     Extension { family: String },
 }
 
@@ -134,7 +136,7 @@ fn operator_grant(operation: &OperatorOperation) -> bool {
         | OperatorTarget::FounderTrust | OperatorTarget::Founder { .. } | OperatorTarget::FenceLineage { .. }
         | OperatorTarget::Create { .. } | OperatorTarget::Fork { .. } | OperatorTarget::Database { .. }
         | OperatorTarget::Quarantine { .. } | OperatorTarget::Move { .. } | OperatorTarget::Route { .. }
-        | OperatorTarget::PoolSigner { .. } | OperatorTarget::Extension { .. } => true,
+        | OperatorTarget::PoolSigner { .. } | OperatorTarget::PoolKek { .. } | OperatorTarget::Extension { .. } => true,
     }
 }
 

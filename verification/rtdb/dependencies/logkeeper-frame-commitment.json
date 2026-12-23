@@ -6,8 +6,25 @@
       ],
       "require": {
         "a root request authenticates the checkpoint evidence first": "let\\s+reference\\s+=\\s+self\\.requested\\(\\s+\\|candidate\\|\\s+candidate\\.verify_evidence\\(verifier\\),\\s+CheckpointError::RootUnavailable,\\s+\\)\\?;\\s+Ok\\(RootRequest\\s+\\{\\s+reference,\\s+verifier\\s+\\}\\)",
-        "completion supplies the original reference and both stored verifiers": "if\\s+fetched\\.accepts\\(\\s+&self\\.reference,\\s+crate::root_digest,\\s+\\|stored\\|\\s+stored\\.verify_evidence\\(self\\.verifier\\)\\.is_ok\\(\\),\\s+\\|certificate\\|\\s+certificate\\.verify_recorded\\(self\\.verifier\\)\\.is_ok\\(\\),\\s+\\)\\s+\\{\\s+Ok\\(fetched\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(CheckpointError::RootMismatch\\)\\s+\\}",
-        "a lost basis verifies its recorded certificate before its durable point": "(?s)if\\s+let\\s+Self::Lost\\s+\\{\\s+certificate,\\s+\\.\\.\\s+\\}\\s+=\\s+self\\s+\\{\\s+certificate\\.verify_recorded\\(verifier\\)\\?;\\s+\\}.*?pub\\s+fn\\s+verify_recorded\\(&self,\\s+verifier:\\s+&dyn\\s+IdentityVerifier\\)\\s+->\\s+ReadResult<\\(\\)>\\s+\\{\\s+self\\.recorded\\(\\s+verifier\\.replication\\(\\),\\s+&crate::identity::check_identity\\(verifier\\),\\s+Refusal::InvalidFence,\\s+Refusal::UnprovenLoss,\\s+Refusal::InvalidBasis,\\s+\\)"
+        "completion supplies the original reference and both stored verifiers": "pub\\s+fn\\s+finish\\(self,\\s+fetched:\\s+FetchedRoot\\)\\s+->\\s+Result<FetchedRoot,\\s+CheckpointError>\\s+\\{\\s+require\\(fetched\\.accepts\\(\\s+&self\\.reference,\\s+crate::root_digest,\\s+\\|stored\\|\\s+stored\\.verify_evidence\\(self\\.verifier\\)\\.is_ok\\(\\),\\s+\\|certificate\\|\\s+certificate\\.verify_recorded\\(self\\.verifier\\)\\.is_ok\\(\\),\\s+\\),\\s+CheckpointError::RootMismatch\\)\\?;\\s+Ok\\(fetched\\)\\s+\\}",
+        "a lost basis verifies its recorded certificate before its durable point": "self\\.certified\\(\\|certificate\\|\\s+certificate\\.verify_recorded\\(verifier\\)\\)\\?;\\s+let\\s+at\\s+=\\s+Stated\\s+\\{\\s+db,\\s+through,\\s+chain,\\s+last_masking\\s+\\};\\s+self\\.behind\\(&at,\\s+root,\\s+crate::root_digest,\\s+fork_chain,\\s+Refusal::InvalidBasis\\)\\?\\s+\\.asked\\(\\|checkpoint\\|\\s+Ok\\(checkpoint\\.request\\(verifier\\)\\?\\)\\)\\s+\\}[\\s\\S]*?pub\\s+fn\\s+verify_recorded\\(&self,\\s+verifier:\\s+&dyn\\s+IdentityVerifier\\)\\s+->\\s+ReadResult<\\(\\)>\\s+\\{\\s+self\\.recorded\\(\\s+verifier\\.replication\\(\\),\\s+&crate::identity::check_identity\\(verifier\\),\\s+Refusal::InvalidFence,\\s+Refusal::UnprovenLoss,\\s+Refusal::InvalidBasis,\\s+\\)"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/basis_cut.rs"
+      ],
+      "require": {
+        "the certificate of a lost basis decides, and a basis stands only at the stated cut": "fn\\s+is_empty\\(&self\\)\\s+->\\s+bool\\s+\\{\\s+self\\.through\\.0\\s+==\\s+0\\s+&&\\s+digest_eq\\(self\\.chain,\\s+&EMPTY_CHAIN\\)\\s+&&\\s+self\\.last_masking\\.0\\s+==\\s+0\\s+\\}[\\s\\S]*?fn\\s+is_cut_of\\(&self,\\s+cp:\\s+&Checkpoint\\)\\s+->\\s+bool\\s+\\{\\s+cp\\.db\\.same_database\\(self\\.db\\)\\s+&&\\s+cp\\.through\\.0\\s+==\\s+self\\.through\\.0\\s+&&\\s+digest_eq\\(&cp\\.chain,\\s+self\\.chain\\)\\s+&&\\s+cp\\.last_masking\\.0\\s+==\\s+self\\.last_masking\\.0\\s+\\}[\\s\\S]*?if\\s+!cp\\.has_root\\(\\)\\s+\\|\\|\\s+!self\\.is_cut_of\\(cp\\)\\s+\\{\\s+return\\s+false;\\s+\\}\\s+match\\s+bytes\\s+\\{\\s+None\\s+=>\\s+true,\\s+Some\\(bytes\\)\\s+=>\\s+cp\\.names_with\\(bytes,\\s+digest\\),\\s+\\}[\\s\\S]*?let\\s+masking\\s+=\\s+if\\s+parent\\.last_masking\\.0\\s+<\\s+cap\\.0\\s+\\{\\s+parent\\.last_masking\\.0\\s+\\}\\s+else\\s+\\{\\s+cap\\.0\\s+\\};\\s+if\\s+!parent\\.has_root\\(\\)\\s+\\|\\|\\s+!parent\\.db\\.in_domain\\(&self\\.db\\.pool\\)\\s+\\|\\|\\s+cap\\.0\\s+>\\s+parent\\.through\\.0\\s+\\|\\|\\s+self\\.through\\.0\\s+!=\\s+cap\\.0\\s+\\|\\|\\s+self\\.last_masking\\.0\\s+!=\\s+masking\\s+\\{\\s+return\\s+false;\\s+\\}\\s+let\\s+chain\\s+=\\s+fork\\(parent,\\s+cap\\);\\s+digest_eq\\(&chain,\\s+self\\.chain\\)[\\s\\S]*?match\\s+self\\s+\\{\\s+RootBasis::Lost\\s+\\{\\s+certificate,\\s+\\.\\.\\s+\\}\\s+=>\\s+verified\\(certificate\\),\\s+_\\s+=>\\s+Ok\\(\\(\\)\\),\\s+\\}[\\s\\S]*?Behind::Nothing\\s+=>\\s+at\\.is_empty\\(\\),\\s+Behind::Own\\(cp\\)\\s+=>\\s+at\\.is_own\\(\\*cp,\\s+bytes,\\s+digest\\),\\s+Behind::Parent\\(parent\\)\\s+=>\\s+match\\s+self\\s+\\{\\s+RootBasis::Fork\\s+\\{\\s+cap,\\s+\\.\\.\\s+\\}\\s+=>\\s+at\\.is_fork\\(\\*parent,\\s+\\*cap,\\s+fork\\),\\s+RootBasis::Lost\\s+\\{\\s+durable:\\s+DurablePoint::Fork\\s+\\{\\s+cap,\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\s+=>\\s+at\\.is_fork\\(\\*parent,\\s+\\*cap,\\s+fork\\),\\s+_\\s+=>\\s+false,\\s+\\},\\s+\\};\\s+if\\s+fits\\s+\\{\\s+Ok\\(point\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(refused\\)\\s+\\}",
+        "a request keeps whether its basis is the database's own or its fork parent's": "Behind::Own\\(cp\\)\\s+=>\\s+match\\s+request\\(cp\\)\\s+\\{\\s+Ok\\(held\\)\\s+=>\\s+Ok\\(Some\\(BasisOf::Own\\(held\\)\\)\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(error\\),\\s+\\},\\s+Behind::Parent\\(cp\\)\\s+=>\\s+match\\s+request\\(cp\\)\\s+\\{\\s+Ok\\(held\\)\\s+=>\\s+Ok\\(Some\\(BasisOf::Parent\\(held\\)\\)\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(error\\),\\s+\\},[\\s\\S]*?RootBasis::Empty\\s+=>\\s+Behind::Nothing,\\s+RootBasis::Checkpoint\\(cp\\)\\s+=>\\s+Behind::Own\\(&\\*\\*cp\\),\\s+RootBasis::Fork\\s+\\{\\s+parent,\\s+\\.\\.\\s+\\}\\s+=>\\s+Behind::Parent\\(&\\*\\*parent\\),\\s+RootBasis::Lost\\s+\\{\\s+durable,\\s+\\.\\.\\s+\\}\\s+=>\\s+match\\s+durable\\s+\\{\\s+DurablePoint::Empty\\s+=>\\s+Behind::Nothing,\\s+DurablePoint::Checkpoint\\(cp\\)\\s+=>\\s+Behind::Own\\(&\\*\\*cp\\),\\s+DurablePoint::Fork\\s+\\{\\s+parent,\\s+\\.\\.\\s+\\}\\s+=>\\s+Behind::Parent\\(&\\*\\*parent\\),\\s+\\},"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/named_basis.rs"
+      ],
+      "require": {
+        "a genesis shows every checkpoint that it takes over": "pub\\(crate\\)\\s+fn\\s+handed\\(&self\\)\\s+->\\s+Option<&Checkpoint>\\s+\\{\\s+match\\s+self\\s+\\{\\s+Predecessor::Segment\\s+\\{\\s+checkpoint:\\s+Some\\(cp\\),\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(cp\\),\\s+_\\s+=>\\s+None,\\s+\\}\\s+\\}[\\s\\S]*?pub\\(crate\\)\\s+fn\\s+inherits\\(&self\\)\\s+->\\s+Inherits<'_>\\s+\\{\\s+match\\s+self\\s+\\{\\s+Predecessor::Empty\\s+=>\\s+Inherits::Nothing,\\s+Predecessor::Checkpoint\\(cp\\)\\s+=>\\s+Inherits::Checkpoint\\(cp\\),\\s+Predecessor::Root\\s+\\{\\s+digest,\\s+through,\\s+chain,\\s+basis\\s+\\}\\s+=>\\s+\\{\\s+let\\s+same\\s+=\\s+match\\s+basis\\.checkpoint\\(\\)\\s+\\{\\s+Some\\(cp\\)\\s+=>\\s+digest_eq\\(&cp\\.root,\\s+digest\\),\\s+None\\s+=>\\s+true\\s+\\};\\s+if\\s+same\\s+\\{\\s+Inherits::Root\\s+\\{\\s+through:\\s+\\*through,\\s+chain,\\s+basis\\s+\\}\\s+\\}\\s+else\\s+\\{\\s+Inherits::Conflict\\s+\\}\\s+\\}\\s+Predecessor::Segment\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Inherits::Segment\\(self\\.handed\\(\\)\\),\\s+\\}\\s+\\}"
       }
     },
     {
@@ -31,11 +48,75 @@
         "contract/src/roles.rs"
       ],
       "require": {
-        "split release checks the enclosing basis and resolves a successor-owned request": "(?s)match\\s+basis\\.request\\(successor,\\s+\\*through,\\s+chain,\\s+current\\.genesis\\.masking_base,\\s+None,\\s+verifier\\)\\s+\\{\\s+Ok\\(Some\\(request\\)\\)\\s+=>\\s+named\\.push\\(request\\),\\s+Ok\\(None\\)\\s+=>\\s+\\{\\}\\s+Err\\(_\\)\\s+=>\\s+return\\s+None,.*?match\\s+head\\.value\\.basis_request\\(successor,\\s+verifier\\)\\s+\\{\\s+Ok\\(Some\\(request\\)\\)\\s+=>\\s+named\\.push\\(request\\),\\s+Ok\\(None\\)\\s+=>\\s+\\{\\}\\s+Err\\(_\\)\\s+=>\\s+return\\s+None,.*?if\\s+!names_parent\\s+\\{\\s+for\\s+basis\\s+in\\s+named\\s+\\{\\s+if\\s+let\\s+BasisRequest::Own\\(request\\)\\s+=\\s+basis\\s+&&\\s+request\\.reference\\(\\)\\.db\\.same_database\\(successor\\)\\s+&&\\s+request\\.resolve\\(fetch\\)\\.await\\.is_ok\\(\\)\\s+\\{\\s+own_basis\\s+=\\s+true;",
-        "verification resolves the request with its own lookup and separates misses from outages": "match roots\\.fetch_root\\(self\\.reference\\(\\)\\)\\.await \\{\\s+RootLookup::Found\\(root\\) => self\\.finish\\(root\\),\\s+RootLookup::Absent => Err\\(CheckpointError::RootAbsent\\),\\s+RootLookup::Unavailable => Err\\(CheckpointError::RootUnavailable\\),\\s+\\}\\s+\\}\\s+\\}\\s+impl Checkpoint \\{[^{}]+\\{\\s+self\\.request\\(verifier\\)\\?\\.resolve\\(roots\\)\\.await\\s+\\}",
-        "the signed path uses the original entire packet and exact position": "(?s)pub\\s+fn\\s+authenticated_position\\(.*?self\\.validate_origin\\(origin,\\s+verifier\\)\\?;\\s+if\\s+pos\\s+<\\s+self\\.at\\(\\)\\s+\\|\\|\\s+pos\\s+>\\s+self\\.last\\(\\)\\s+\\{\\s+return\\s+Err\\(Refusal::InvalidBasis\\);\\s+\\}\\s+if\\s+!self\\.packet_matches\\(origin,\\s+batch\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Corrupted\\);\\s+\\}\\s+batch\\.commit\\(pos\\)\\.ok_or\\(Refusal::Corrupted\\)\\s+\\}.*?fn\\s+packet_matches\\(&self,\\s+origin:\\s+&SegmentRef,\\s+batch:\\s+&PlainBatch\\)\\s+->\\s+bool\\s+\\{\\s+self\\.authentic_packet\\(\\s+&batch\\.seal\\(\\),\\s+origin\\.genesis\\.base,\\s+origin\\.genesis\\.last_allowed,\\s+origin\\.id,\\s+&origin\\.genesis\\.segment_key,\\s+crate::chain_base,\\s+crate::sign::verify_signature,\\s+\\)",
-        "an installed cut cannot split the packet or substitute a batch": "(?s)let\\s+Some\\(at\\)\\s+=\\s+claim\\.lookup\\(end\\)\\s+else\\s+\\{\\s+return\\s+settlement\\(claim\\.at_cut\\(end,\\s+false\\),\\s+end,\\s+None\\);\\s+\\};\\s+let\\s+batch\\s+=\\s+segments\\.plain_batch\\(origin,\\s+at\\)\\.await\\?;\\s+if\\s+!claim\\.packet_matches\\(origin,\\s+&batch\\)\\s+\\{\\s+return\\s+settlement\\(claim\\.at_cut\\(end,\\s+false\\),\\s+end,\\s+Some\\(batch\\)\\);\\s+\\}.*?match\\s+cursor\\.toward\\(&packet\\)\\s+\\{.*?if\\s+!cursor\\.accepts_previous\\(.*?Step::Reached\\s+=>\\s+return\\s+settlement\\(claim\\.at_cut\\(end,\\s+true\\),\\s+end,\\s+Some\\(batch\\)\\),\\s+Step::Conflict\\s+=>\\s+return\\s+Err\\(Refusal::Equivocated\\s+\\{",
-        "a live claim is admitted only through a quorum-held packet and never excluded": "(?s)async fn settle_live\\(.*?Err\\(Refusal::NotFound\\) => \\{\\s+return settlement\\(\\s+law::settle_append\\(law::AppendEvidence::Live\\(law::LiveQuorum::Short\\), self\\.at\\(\\)\\.0, self\\.last\\(\\)\\.0\\),.*?let quorum = if !self\\.packet_matches\\(origin, &batch\\) \\{\\s+law::LiveQuorum::Foreign\\s+\\} else \\{\\s+match segments\\.recovery_bound\\(origin, &batch\\.seal\\(\\)\\)\\.await \\{\\s+Ok\\(bound\\) if bound == batch\\.seal\\(\\) => law::LiveQuorum::Own,\\s+Ok\\(_\\) \\| Err\\(Refusal::Unreachable\\) => law::LiveQuorum::Short,.*?law::settle_append\\(law::AppendEvidence::Live\\(quorum\\), self\\.at\\(\\)\\.0, self\\.last\\(\\)\\.0\\)"
+        "split release checks the enclosing basis and resolves a successor-owned request": "let\\s+head\\s+=\\s+heads\\.public_head\\(successor\\)\\.await\\.ok\\(\\)\\.flatten\\(\\)\\?;\\s+let\\s+mut\\s+bases\\s+=\\s+Rerooting::ask\\(successor,\\s+parent\\);\\s+match\\s+head\\.opens\\(\\)\\s+\\{\\s+Opens::Segment\\(on\\)\\s+=>\\s+\\{\\s+let\\s+mut\\s+walk\\s+=\\s+HeadWalk::descend\\(on,\\s+successor,\\s+verifier\\)\\.ok\\(\\)\\?;\\s+loop\\s+\\{\\s+let\\s+genesis\\s+=\\s+&walk\\.current\\(\\)\\.genesis;\\s+match\\s+genesis\\.predecessor\\.inherits\\(\\)\\s+\\{\\s+Inherits::Conflict\\s+=>\\s+return\\s+None,\\s+Inherits::Nothing\\s+=>\\s+break,\\s+Inherits::Root\\s+\\{\\s+through,\\s+chain,\\s+basis\\s+\\}\\s+=>\\s+\\{\\s+let\\s+basis\\s+=\\s+basis\\.request\\(successor,\\s+through,\\s+chain,\\s+genesis\\.masking_base,\\s+None,\\s+verifier\\)\\.ok\\(\\)\\?;\\s+bases\\s+=\\s+bases\\.name\\(basis,\\s+RootRequest::database\\);\\s+break;\\s+\\}\\s+Inherits::Checkpoint\\(cp\\)\\s+=>\\s+\\{\\s+bases\\s+=\\s+bases\\.name\\(Some\\(BasisOf::Own\\(cp\\.request\\(verifier\\)\\.ok\\(\\)\\?\\)\\),\\s+RootRequest::database\\);\\s+break;\\s+\\}\\s+Inherits::Segment\\(Some\\(cp\\)\\)\\s+=>\\s+\\{\\s+bases\\s+=\\s+bases\\.name\\(Some\\(BasisOf::Own\\(cp\\.request\\(verifier\\)\\.ok\\(\\)\\?\\)\\),\\s+RootRequest::database\\);\\s+\\}\\s+Inherits::Segment\\(None\\)\\s+=>\\s+\\{\\}\\s+\\}\\s+walk\\.previous\\(segments,\\s+verifier\\)\\.await\\.ok\\(\\)\\?;\\s+\\}\\s+\\}\\s+Opens::AtRest\\(head\\)\\s+=>\\s+\\{\\s+let\\s+basis\\s+=\\s+head\\.value\\.basis_request\\(successor,\\s+verifier\\)\\.ok\\(\\)\\?;\\s+bases\\s+=\\s+bases\\.name\\(basis,\\s+RootRequest::database\\);\\s+\\}\\s+\\}\\s+(?://[^\\n]*\\s+)*loop\\s+\\{\\s+let\\s+\\(request,\\s+rest\\)\\s+=\\s+bases\\.ask_next\\(\\)\\?;\\s+match\\s+rest\\.fetched\\(&request\\.resolve\\(fetch\\)\\.await\\)\\s+\\{\\s+Rerooted::Released\\(released\\)\\s+=>\\s+return\\s+Some\\(released\\),\\s+Rerooted::Ask\\(rest\\)\\s+=>\\s+bases\\s+=\\s+rest,\\s+\\}\\s+\\}",
+        "verification resolves the request with its own lookup and separates misses from outages": "async\\s+fn\\s+resolve\\(self,\\s+roots:\\s+&dyn\\s+RootFetch\\)\\s+->\\s+Result<FetchedRoot,\\s+CheckpointError>\\s+\\{\\s+let\\s+answer\\s+=\\s+roots\\.fetch_root\\(self\\.reference\\(\\)\\)\\.await;\\s+self\\.finish\\(answer\\.found\\(CheckpointError::RootAbsent,\\s+CheckpointError::RootUnavailable\\)\\?\\)\\s+\\}\\s+\\}\\s+impl\\s+Checkpoint\\s+\\{\\s+(?://[^\\n]*\\s+)*pub\\s+async\\s+fn\\s+verify\\(\\s+&self,\\s+verifier:\\s+&dyn\\s+IdentityVerifier,\\s+roots:\\s+&dyn\\s+RootFetch,\\s+\\)\\s+->\\s+Result<FetchedRoot,\\s+CheckpointError>\\s+\\{\\s+self\\.request\\(verifier\\)\\?\\.resolve\\(roots\\)\\.await\\s+\\}",
+        "the signed path uses the original entire packet and exact position": "pub\\s+fn\\s+authenticated_position\\(\\s+&self,\\s+origin:\\s+&SegmentRef,\\s+batch:\\s+&PlainBatch,\\s+pos:\\s+Lsn,\\s+verifier:\\s+&dyn\\s+IdentityVerifier,\\s+\\)\\s+->\\s+ReadResult<Digest32>\\s+\\{\\s+self\\.validate_origin\\(origin,\\s+verifier\\)\\?;\\s+require\\(pos\\.within\\(self\\.at\\(\\),\\s+self\\.last\\(\\)\\),\\s+Refusal::InvalidBasis\\)\\?;\\s+require\\(self\\.packet_matches\\(origin,\\s+batch\\),\\s+Refusal::Corrupted\\)\\?;\\s+demand\\(batch\\.commit\\(pos\\),\\s+Refusal::Corrupted\\)\\s+\\}\\s+(?://[^\\n]*\\s+)*fn\\s+packet_matches\\(&self,\\s+origin:\\s+&SegmentRef,\\s+batch:\\s+&PlainBatch\\)\\s+->\\s+bool\\s+\\{\\s+self\\.seal_matches\\(origin,\\s+&batch\\.seal\\(\\)\\)\\s+\\}\\s+(?://[^\\n]*\\s+)*fn\\s+seal_matches\\(&self,\\s+origin:\\s+&SegmentRef,\\s+seal:\\s+&BatchSeal\\)\\s+->\\s+bool\\s+\\{\\s+self\\.authentic_packet\\(\\s+seal,\\s+origin\\.genesis\\.base,\\s+origin\\.genesis\\.last_allowed,\\s+origin\\.id,\\s+&origin\\.genesis\\.segment_key,\\s+crate::chain_base,\\s+crate::sign::verify_signature,\\s+\\)\\s+\\}",
+        "an installed cut cannot split the packet or substitute a batch": "let\\s+genesis\\s+=\\s+&self\\.origin\\.genesis;\\s+let\\s+mut\\s+step\\s+=\\s+CutWalk::start\\(claim,\\s+self\\.end,\\s+self\\.tip\\);\\s+loop\\s+\\{\\s+let\\s+\\(at,\\s+walk\\)\\s+=\\s+match\\s+step\\s+\\{\\s+CutStep::Read\\(at,\\s+walk\\)\\s+=>\\s+\\(at,\\s+walk\\),\\s+CutStep::Settled\\(settled,\\s+packet\\)\\s+=>\\s+\\{\\s+return\\s+demand\\(AppendSettlement::judged\\(settled,\\s+self\\.end,\\s+packet\\),\\s+Refusal::Corrupted\\);\\s+\\}\\s+CutStep::Unrecorded\\s+=>\\s+return\\s+Err\\(Refusal::EndUnrecorded\\),\\s+CutStep::Broken\\s+=>\\s+return\\s+Err\\(Refusal::Corrupted\\),\\s+CutStep::Conflict\\s+\\{\\s+held,\\s+sent\\s+\\}\\s+=>\\s+\\{\\s+return\\s+Err\\(Refusal::Equivocated\\s+\\{\\s+held:\\s+Some\\(Box::new\\(held\\)\\),\\s+sent:\\s+Box::new\\(sent\\)\\s+\\}\\);\\s+\\}\\s+\\};\\s+let\\s+batch\\s+=\\s+segments\\.plain_batch\\(self\\.origin,\\s+at\\)\\.await\\?;\\s+let\\s+seal\\s+=\\s+batch\\.seal\\(\\);\\s+step\\s+=\\s+walk\\.take\\(\\s+claim,\\s+batch,\\s+seal,\\s+\\|seal\\|\\s+claim\\.seal_matches\\(self\\.origin,\\s+seal\\),\\s+\\|after,\\s+before\\|\\s+after\\.accepts_previous\\(\\s+before,\\s+genesis\\.base,\\s+genesis\\.last_allowed,\\s+self\\.origin\\.id,\\s+&genesis\\.segment_key,\\s+crate::chain_base,\\s+crate::sign::verify_signature,\\s+\\),\\s+\\);\\s+\\}",
+        "a live claim is admitted only through a quorum-held packet and never excluded": "async\\s+fn\\s+settle_live\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+batch\\s+=\\s+unless_absent\\(segments\\.plain_batch\\(origin,\\s+self\\.at\\(\\)\\)\\.await\\)\\?;\\s+let\\s+held\\s+=\\s+self\\.judge_held\\(\\s+batch\\.as_ref\\(\\)\\.map\\(PlainBatch::seal\\),\\s+origin\\.genesis\\.base,\\s+origin\\.genesis\\.last_allowed,\\s+origin\\.id,\\s+&origin\\.genesis\\.segment_key,\\s+crate::chain_base,\\s+crate::sign::verify_signature,\\s+\\);\\s+let\\s+quorum\\s+=\\s+match\\s+held\\s+\\{\\s+(?://[^\\n]*\\s+)*Held::Known\\(quorum\\)\\s+=>\\s+quorum,\\s+Held::Corroborate\\(packet\\)\\s+=>\\s+recovered_quorum\\(segments\\.recovery_bound\\(origin,\\s+&packet\\)\\.await,\\s+&packet\\)\\?,\\s+\\};\\s+demand\\(AppendSettlement::judged\\(\\s+law::settle_append\\(law::AppendEvidence::Live\\(quorum\\),\\s+self\\.at\\(\\)\\.0,\\s+self\\.last\\(\\)\\.0\\),\\s+Lsn\\(0\\),\\s+batch,\\s+\\),\\s+Refusal::Corrupted\\)"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/settle_path.rs"
+      ],
+      "require": {
+        "a packet at a live claim is the claim's own only under its signature, and none leaves it short": "match\\s+held\\s+\\{\\s+Some\\(seal\\)\\s+=>\\s+\\{\\s+if\\s+self\\.authentic_packet\\(&seal,\\s+base,\\s+cutoff,\\s+segment,\\s+key,\\s+initial,\\s+verify\\)\\s+\\{\\s+Held::Corroborate\\(seal\\)\\s+\\}\\s+else\\s+\\{\\s+Held::Known\\(LiveQuorum::Foreign\\)\\s+\\}\\s+\\}\\s+None\\s+=>\\s+Held::Known\\(LiveQuorum::Short\\),\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/feed_path.rs"
+      ],
+      "require": {
+        "only a recovery that keeps the claim's very packet makes the quorum its own": "pub\\(crate\\)\\s+fn\\s+unless_absent<T>\\(answer:\\s+Result<T,\\s+Refusal>\\)\\s+->\\s+Result<Option<T>,\\s+Refusal>\\s+\\{\\s+match\\s+answer\\s+\\{\\s+Ok\\(packet\\)\\s+=>\\s+Ok\\(Some\\(packet\\)\\),\\s+Err\\(Refusal::NotFound\\)\\s+=>\\s+Ok\\(None\\),\\s+Err\\(refusal\\)\\s+=>\\s+Err\\(refusal\\),\\s+\\}\\s+\\}[\\s\\S]*?match\\s+recovered\\s+\\{\\s+Ok\\(kept\\)\\s+=>\\s+if\\s+same_seal\\(&kept,\\s+sent\\)\\s+\\{\\s+Ok\\(LiveQuorum::Own\\)\\s+\\}\\s+else\\s+\\{\\s+Ok\\(LiveQuorum::Short\\)\\s+\\},\\s+Err\\(Refusal::Unreachable\\)\\s+=>\\s+Ok\\(LiveQuorum::Short\\),\\s+Err\\(refusal\\)\\s+=>\\s+Err\\(refusal\\),\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/held_terminal.rs"
+      ],
+      "require": {
+        "two seals are the same only in every field and the signature": "pub\\(crate\\)\\s+fn\\s+same_seal\\(a:\\s+&BatchSeal,\\s+b:\\s+&BatchSeal\\)\\s+->\\s+bool\\s+\\{\\s+let\\s+same\\s+=\\s+a\\.last\\.0\\s+==\\s+b\\.last\\.0\\s+&&\\s+a\\.previous_last\\.0\\s+==\\s+b\\.previous_last\\.0\\s+&&\\s+a\\.commit\\.0\\s+==\\s+b\\.commit\\.0\\s+&&\\s+digest_eq\\(&a\\.previous,\\s+&b\\.previous\\)\\s+&&\\s+digest_eq\\(&a\\.chain,\\s+&b\\.chain\\)\\s+&&\\s+digest_eq\\(&a\\.plain_root,\\s+&b\\.plain_root\\)\\s+&&\\s+digest_eq\\(&a\\.signature\\.0,\\s+&b\\.signature\\.0\\);(?:(?!\\n\\}\\n)[\\s\\S])*?same\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/cut_walk.rs"
+      ],
+      "require": {
+        "the walk from the cut admits only the claim's own packet, reached over checked links": "match\\s+claim\\.lookup\\(end\\)\\s+\\{\\s+Some\\(at\\)\\s+=>\\s+CutStep::Read\\(at,\\s+Self\\s+\\{\\s+end,\\s+tip,\\s+own:\\s+None\\s+\\}\\),\\s+None\\s+=>\\s+CutStep::Settled\\(claim\\.at_cut\\(end,\\s+false\\),\\s+None\\),\\s+\\}[\\s\\S]*?if\\s+!claimed\\(&seal\\)\\s+\\{\\s+return\\s+CutStep::Settled\\(claim\\.at_cut\\(end,\\s+false\\),\\s+Some\\(packet\\)\\);\\s+\\}\\s+match\\s+tip\\s+\\{\\s+Some\\(tip\\)\\s+=>\\s+Own\\s+\\{\\s+packet,\\s+seal,\\s+cursor:\\s+\\*tip\\s+\\},\\s+None\\s+=>\\s+return\\s+CutStep::Unrecorded,\\s+\\}\\s+\\}\\s+Some\\(own\\)\\s+=>\\s+\\{\\s+if\\s+!follows\\(&own\\.cursor,\\s+&seal\\)\\s+\\{\\s+return\\s+CutStep::Broken;\\s+\\}\\s+Own\\s+\\{\\s+packet:\\s+own\\.packet,\\s+seal:\\s+own\\.seal,\\s+cursor:\\s+seal\\s+\\}\\s+\\}\\s+\\};\\s+match\\s+own\\.cursor\\.toward\\(&own\\.seal\\)\\s+\\{\\s+Step::Earlier\\(at\\)\\s+=>\\s+CutStep::Read\\(at,\\s+Self\\s+\\{\\s+end,\\s+tip,\\s+own:\\s+Some\\(own\\)\\s+\\}\\),\\s+Step::Reached\\s+=>\\s+CutStep::Settled\\(claim\\.at_cut\\(end,\\s+true\\),\\s+Some\\(own\\.packet\\)\\),\\s+Step::Conflict\\s+=>\\s+CutStep::Conflict\\s+\\{\\s+held:\\s+own\\.cursor,\\s+sent:\\s+own\\.seal\\s+\\},\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/append_settlement.rs"
+      ],
+      "require": {
+        "a settlement admits only with the packet, and nothing corrupted settles": "match\\s+settled\\s+\\{\\s+law::AppendSettled::Excluded\\s+=>\\s+Some\\(Self::Excluded\\s+\\{\\s+through\\s+\\}\\),\\s+law::AppendSettled::Undecided\\s+=>\\s+Some\\(Self::Undecided\\),\\s+law::AppendSettled::Admitted\\s+=>\\s+match\\s+batch\\s+\\{\\s+Some\\(packet\\)\\s+=>\\s+Some\\(Self::Admitted\\(packet\\)\\),\\s+None\\s+=>\\s+None,\\s+\\},\\s+law::AppendSettled::Lost\\s+\\|\\s+law::AppendSettled::Corrupted\\s+=>\\s+None,\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/positions.rs"
+      ],
+      "require": {
+        "a position is of a packet only from its first to its last": "pub\\(crate\\)\\s+fn\\s+within\\(self,\\s+first:\\s+Lsn,\\s+last:\\s+Lsn\\)\\s+->\\s+bool\\s+\\{\\s+first\\.0\\s+<=\\s+self\\.0\\s+&&\\s+self\\.0\\s+<=\\s+last\\.0\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/dead_key.rs"
+      ],
+      "require": {
+        "a basis of the parent bars the release, and only a fetched basis of the successor's own gives it": "if\\s+law::split_successor_releases\\(read,\\s+names_parent,\\s+own_basis\\)\\s+\\{\\s+Some\\(Self\\s+\\{\\s+successor:\\s+successor\\.clone\\(\\),\\s+parent:\\s+parent\\.clone\\(\\)\\s+\\}\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\}[\\s\\S]*?Self\\s+\\{\\s+successor:\\s+successor\\.clone\\(\\),\\s+parent:\\s+parent\\.clone\\(\\),\\s+barred:\\s+false,\\s+own:\\s+Vec::new\\(\\)\\s+\\}[\\s\\S]*?let\\s+\\(own,\\s+request\\)\\s+=\\s+match\\s+basis\\s+\\{\\s+BasisOf::Own\\(request\\)\\s+=>\\s+\\(true,\\s+request\\),\\s+BasisOf::Parent\\(request\\)\\s+=>\\s+\\(false,\\s+request\\),\\s+\\};\\s+let\\s+db\\s+=\\s+database\\(&request\\);\\s+let\\s+barred\\s+=\\s+barred\\s+\\|\\|\\s+db\\.same_database\\(&parent\\);\\s+if\\s+own\\s+&&\\s+db\\.same_database\\(&successor\\)\\s+\\{\\s+asked\\.push\\(request\\);\\s+\\}\\s+Self\\s+\\{\\s+successor,\\s+parent,\\s+barred,\\s+own:\\s+asked\\s+\\}[\\s\\S]*?if\\s+barred\\s+\\|\\|\\s+own\\.len\\(\\)\\s+==\\s+0\\s+\\{\\s+return\\s+None;\\s+\\}\\s+let\\s+request\\s+=\\s+own\\.remove\\(0\\);\\s+Some\\(\\(request,\\s+Self\\s+\\{\\s+successor,\\s+parent,\\s+barred,\\s+own\\s+\\}\\)\\)[\\s\\S]*?let\\s+own_basis\\s+=\\s+match\\s+fetched_root\\s+\\{\\s+Ok\\(_\\)\\s+=>\\s+true,\\s+Err\\(_\\)\\s+=>\\s+false\\s+\\};\\s+match\\s+Released::witness\\(&self\\.successor,\\s+&self\\.parent,\\s+true,\\s+self\\.barred,\\s+own_basis\\)\\s+\\{\\s+Some\\(released\\)\\s+=>\\s+Rerooted::Released\\(released\\),\\s+None\\s+=>\\s+Rerooted::Ask\\(self\\),\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "law/src/acceptance.rs"
+      ],
+      "require": {
+        "a successor releases its parent only when it was read, names no parent and has a basis of its own": "pub\\s+fn\\s+split_successor_releases\\(read:\\s+bool,\\s+names_parent:\\s+bool,\\s+own_basis:\\s+bool\\)\\s+->\\s+bool\\s+\\{\\s+read\\s+&&\\s+!names_parent\\s+&&\\s+own_basis\\s+\\}"
       }
     },
     {
@@ -44,8 +125,24 @@
       ],
       "require": {
         "point and ordered paths share the span checked tree": "(?s)let\\s+tree\\s+=\\s+seal\\.project\\(&commits,\\s+Projection::Tree,\\s+&leaf,\\s+&node\\)\\?;.*?Some\\(self\\.path_at_index\\(self\\.seal\\.plain_index\\(at\\)\\?\\)\\).*?\\(0\\.\\.self\\.commits\\.len\\(\\)\\)\\.map\\(\\|index\\|\\s+self\\.path_at_index\\(index\\)\\).*?PlainCommitmentPath::collect\\(&self\\.tree,\\s+self\\.commits\\.len\\(\\),\\s+index\\)",
-        "the signed leaf hashes the position and commitment": "fn\\s+leaf\\(at:\\s+Lsn,\\s+commit:\\s+\\&Digest32\\)\\s+\\->\\s+Digest32\\s+\\{\\s+let\\s+mut\\s+hash\\s+=\\s+Sha256::new\\(\\);\\s+hash\\.update\\(b\"logkeeper/plain\\-leaf/v1\\\\0\"\\);\\s+hash\\.update\\(at\\.0\\.to_be_bytes\\(\\)\\);\\s+hash\\.update\\(commit\\);\\s+hash\\.finalize\\(\\)\\.into\\(\\)\\s+\\}",
-        "the opening checks signature position and signed root": "(?s)pub\\s+fn\\s+verifies_plain_commitment_with_replication\\(.*?self\\.opens_plain_commitment\\(at,\\s+commit,\\s+path\\)\\s+&&\\s+genesis\\.well_formed_with_replication\\(replication\\)\\s+&&\\s+self\\.verifies_in\\(\\s+genesis\\.base,\\s+genesis\\.last_allowed,\\s+genesis\\.id\\(\\),\\s+&genesis\\.segment_key,\\s+crate::chain_base,\\s+crate::sign::verify_signature,\\s+\\)"
+        "the signed leaf hashes the position and commitment": "const\\s+PLAIN_LEAF_TAG:\\s+&\\[u8\\]\\s+=\\s+b\"logkeeper/plain-leaf/v1\\\\0\";[\\s\\S]*?fn\\s+leaf\\(at:\\s+Lsn,\\s+commit:\\s+&Digest32\\)\\s+->\\s+Digest32\\s+\\{\\s+sha256\\(\\[PLAIN_LEAF_TAG,\\s+&big_endian::bytes\\(at\\.0\\),\\s+commit\\]\\)\\s+\\}",
+        "the opening checks signature position and signed root": "pub\\s+fn\\s+verifies_plain_commitment_with_replication\\((?:(?!\\n    \\}\\n)[\\s\\S])*?answered\\(&self\\.proves_plain_commitment\\(genesis,\\s+at,\\s+commit,\\s+path,\\s+replication\\)\\)\\s+\\}\\s+(?://[^\\n]*\\s+)*fn\\s+proves_plain_commitment\\(\\s+&self,\\s+genesis:\\s+&SegmentHeader,\\s+at:\\s+Lsn,\\s+commit:\\s+&Digest32,\\s+path:\\s+&PlainCommitmentPath,\\s+replication:\\s+crate::Replication,\\s+\\)\\s+->\\s+Option<\\(\\)>\\s+\\{\\s+granted\\(self\\.opens_plain_commitment\\(at,\\s+commit,\\s+path\\)\\)\\?;\\s+granted\\(genesis\\.well_formed_with_replication\\(replication\\)\\)\\?;\\s+granted\\(self\\.verifies_in\\(\\s+genesis\\.base,\\s+genesis\\.last_allowed,\\s+genesis\\.id\\(\\),\\s+&genesis\\.segment_key,\\s+crate::chain_base,\\s+crate::sign::verify_signature,\\s+\\)\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "law/src/refusal.rs"
+      ],
+      "require": {
+        "a check that does not hold refuses, and one that found nothing is no answer": "pub\\s+fn\\s+demand<T,\\s+E>\\(held:\\s+Option<T>,\\s+refusal:\\s+E\\)\\s+->\\s+Result<T,\\s+E>\\s+\\{\\s+match\\s+held\\s+\\{\\s+Some\\(value\\)\\s+=>\\s+Ok\\(value\\),\\s+None\\s+=>\\s+Err\\(refusal\\),\\s+\\}\\s+\\}[\\s\\S]*?pub\\s+fn\\s+require<E>\\(holds:\\s+bool,\\s+refusal:\\s+E\\)\\s+->\\s+Result<\\(\\),\\s+E>\\s+\\{\\s+if\\s+holds\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(refusal\\)\\s+\\}\\s+\\}[\\s\\S]*?pub\\s+fn\\s+granted\\(holds:\\s+bool\\)\\s+->\\s+Option<\\(\\)>\\s+\\{\\s+if\\s+holds\\s+\\{\\s+Some\\(\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\}\\s+\\}[\\s\\S]*?pub\\s+fn\\s+answered<T>\\(answer:\\s+&Option<T>\\)\\s+->\\s+bool\\s+\\{\\s+match\\s+answer\\s+\\{\\s+Some\\(_\\)\\s+=>\\s+true,\\s+None\\s+=>\\s+false,\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/digest.rs"
+      ],
+      "require": {
+        "a digest hashes every part that it is given, in order": "pub\\(crate\\)\\s+fn\\s+sha256<const\\s+N:\\s+usize>\\(parts:\\s+\\[&\\[u8\\];\\s+N\\]\\)\\s+->\\s+\\[u8;\\s+32\\]\\s+\\{\\s+let\\s+mut\\s+hash\\s+=\\s+Sha256::new\\(\\);\\s+for\\s+part\\s+in\\s+parts\\s+\\{\\s+hash\\.update\\(part\\);\\s+\\}\\s+hash\\.finalize\\(\\)\\.into\\(\\)\\s+\\}"
       }
     },
     {
@@ -70,7 +167,15 @@
         "keeper/src/core/history.rs"
       ],
       "require": {
-        "a captured plan is opened by the plaintext root of its own seal": "batches::opened_plan\\(seal,\\s+plan,\\s+read_commits,\\s+BatchSeal::matches_plain_slice\\)"
+        "a captured plan is opened by the plaintext root of its own seal": "pub\\(crate\\)\\s+fn\\s+open_plan\\(\\s+seal:\\s+&BatchSeal,\\s+plan:\\s+Result<CommitsPlan,\\s+SegRefusal>,\\s+\\)\\s+->\\s+Result<Vec<Digest32>,\\s+SegRefusal>\\s+\\{\\s+cold::open_plan\\(seal,\\s+plan,\\s+BatchSeal::matches_plain_slice\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "keeper/src/core/history/cold.rs"
+      ],
+      "require": {
+        "a plan read from the cold store is opened with the root it was given": "pub\\(crate\\)\\s+fn\\s+open_plan<C,\\s+R>\\(\\s+seal:\\s+&BatchSeal,\\s+plan:\\s+Result<Plan<C>,\\s+SegRefusal>,\\s+root:\\s+R,\\s+\\)\\s+->\\s+Result<Vec<Digest32>,\\s+SegRefusal>\\s+where\\s+C:\\s+Paged,\\s+R:\\s+Fn\\(&BatchSeal,\\s+&\\[Digest32\\]\\)\\s+->\\s+bool,\\s+\\{\\s+batches::opened_plan\\(seal,\\s+plan,\\s+C::page_in,\\s+root\\)\\s+\\}"
       }
     },
     {
@@ -78,7 +183,15 @@
         "keeper/src/core/release.rs"
       ],
       "require": {
-        "a drop is decided only on a fenced slot whose own key this keeper read as retired": "if\\s+!live\\.fenced\\(\\)\\s+\\{\\s+return\\s+refused\\(SegRefusal::NotFenced\\);\\s+\\}\\s+let\\s+Some\\(leave\\)\\s+=\\s+retired_key::droppable\\(\\s*id,\\s+live\\.genesis\\.predecessor_end\\(\\),\\s+live\\.accepted\\(\\),\\s+key,\\s+\\|name\\|\\s+\\*name\\s+==\\s+key_name\\(live\\),\\s*\\)\\s+else\\s+\\{\\s+return\\s+refused\\(SegRefusal::KeyNotRetired\\);\\s+\\};\\s+let\\s+state\\s+=\\s+live\\.state\\(\\);\\s+let\\s+mut\\s+events\\s+=\\s+Vec::new\\(\\);\\s+if\\s+let\\s+Err\\(refusal\\)\\s+=\\s+self\\.record_drop\\(leave,\\s+&mut\\s+events\\)\\s+\\{\\s+return\\s+refused\\(refusal\\);\\s+\\}\\s+\\(SegReply::State\\(state\\),\\s+events\\)"
+        "a drop is decided only on a fenced slot whose own key this keeper read as retired": "fn\\s+key_name\\(live:\\s+&Live\\)\\s+->\\s+SegmentKeyName\\s+\\{\\s+let\\s+db\\s+=\\s+&live\\.genesis\\.db;\\s+SegmentKeyName\\s+\\{\\s+domain:\\s+db\\.pool\\.domain\\.clone\\(\\),\\s+db:\\s+db\\.db,\\s+segment:\\s+live\\.id\\s+\\}\\s+\\}\\s+fn\\s+dropping\\(live:\\s+&Live\\)\\s+->\\s+Dropping<SegmentKeyName,\\s+SegState>\\s+\\{\\s+Dropping\\s+\\{\\s+key:\\s+key_name\\(live\\),\\s+before:\\s+live\\.genesis\\.predecessor_end\\(\\),\\s+accepted:\\s+live\\.accepted\\(\\),\\s+fenced:\\s+live\\.fenced\\(\\),\\s+state:\\s+live\\.state\\(\\),\\s+\\}\\s+\\}[\\s\\S]*?let\\s+id\\s+=\\s+incoming\\.caller\\(\\)\\.id\\(\\);\\s+let\\s+slot\\s+=\\s+slot::live\\(&self\\.slots,\\s+id\\)\\.map\\(dropping\\);\\s+let\\s+mut\\s+events\\s+=\\s+Vec::new\\(\\);\\s+retired_key::drop_asked\\(id,\\s+slot,\\s+key,\\s+\\|leave\\|\\s+self\\.record_drop\\(leave,\\s+&mut\\s+events\\)\\)\\s+\\.map_or_else\\(refused,\\s+\\|\\(state,\\s+\\(\\)\\)\\|\\s+\\(SegReply::State\\(state\\),\\s+events\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "keeper/src/core/retired_key.rs"
+      ],
+      "require": {
+        "an open slot is never dropped, and one with records only with the key that its genesis names": "let\\s+loses_nothing\\s+=\\s+accepted\\.0\\s+==\\s+before\\.0\\s+\\|\\|\\s+match\\s+key\\s+\\{\\s+Some\\(key\\)\\s+=>\\s+law::same\\(&key\\.0,\\s+own\\),\\s+None\\s+=>\\s+false,\\s+\\};\\s+if\\s+loses_nothing\\s+\\{\\s+Some\\(Leave\\(id\\)\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\}[\\s\\S]*?if\\s+!fenced\\s+\\{\\s+return\\s+Err\\(SegRefusal::NotFenced\\);\\s+\\}\\s+match\\s+leave\\s+\\{\\s+Some\\(leave\\)\\s+=>\\s+Ok\\(leave\\),\\s+None\\s+=>\\s+Err\\(SegRefusal::KeyNotRetired\\),\\s+\\}[\\s\\S]*?let\\s+Some\\(slot\\)\\s+=\\s+slot\\s+else\\s+\\{\\s+return\\s+Err\\(SegRefusal::NotFound\\)\\s+\\};\\s+let\\s+leave\\s+=\\s+match\\s+released\\(slot\\.fenced,\\s+droppable\\(id,\\s+slot\\.before,\\s+slot\\.accepted,\\s+key,\\s+&slot\\.key\\)\\)\\s+\\{\\s+Ok\\(leave\\)\\s+=>\\s+leave,\\s+Err\\(refusal\\)\\s+=>\\s+return\\s+Err\\(refusal\\),\\s+\\};(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+done\\s+=\\s+record\\(leave\\);(?:(?!\\n\\}\\n)[\\s\\S])*?match\\s+done\\s+\\{\\s+Ok\\(events\\)\\s+=>\\s+Ok\\(\\(slot\\.state,\\s+events\\)\\),\\s+Err\\(refusal\\)\\s+=>\\s+Err\\(refusal\\),\\s+\\}"
       }
     },
     {
@@ -129,7 +242,8 @@
       ],
       "require": {
         "completion checks the requested reference and independent stored witness": "let\\s+Some\\(cp\\)\\s+=\\s+self\\.stored\\(\\)\\s+else\\s+\\{\\s+return\\s+false;\\s+\\};\\s+if\\s+!key\\.matches_parts\\(&cp\\.db,\\s+cp\\.through,\\s+&cp\\.chain,\\s+&cp\\.root,\\s+cp\\.last_masking\\)\\s+\\|\\|\\s+!cp\\.names_with\\(&self\\.bytes,\\s+digest\\)\\s+\\{\\s+return\\s+false;\\s+\\}\\s+if\\s+let\\s+RootBasis::Lost\\s+\\{\\s+certificate,\\s+\\.\\.\\s+\\}\\s+=\\s+&self\\.basis\\s+\\{\\s+if\\s+!loss\\(certificate\\)\\s+\\{\\s+return\\s+false;\\s+\\}\\s+\\}\\s+witness\\(cp\\)",
-        "the fetched reference comes from its own decoded checkpoint and root bytes": "(?s)let\\s+cp\\s+=\\s+self\\.basis\\.checkpoint\\(\\)\\?;\\s+if\\s+self\\.db\\s+==\\s+cp\\.db\\s+&&\\s+self\\.through\\.0\\s+==\\s+cp\\.through\\.0\\s+&&\\s+digest_eq\\(&self\\.chain,\\s+&cp\\.chain\\)\\s+\\{\\s+Some\\(cp\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\}.*?let\\s+cp\\s+=\\s+self\\.stored\\(\\)\\?;\\s+if\\s+!cp\\.names_with\\(&self\\.bytes,\\s+digest\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+Some\\(cp\\.reference\\(\\)\\)"
+        "the fetched reference comes from its own decoded checkpoint and root bytes": "(?s)let\\s+cp\\s+=\\s+self\\.basis\\.checkpoint\\(\\)\\?;\\s+if\\s+self\\.db\\s+==\\s+cp\\.db\\s+&&\\s+self\\.through\\.0\\s+==\\s+cp\\.through\\.0\\s+&&\\s+digest_eq\\(&self\\.chain,\\s+&cp\\.chain\\)\\s+\\{\\s+Some\\(cp\\)\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\}.*?let\\s+cp\\s+=\\s+self\\.stored\\(\\)\\?;\\s+if\\s+!cp\\.names_with\\(&self\\.bytes,\\s+digest\\)\\s+\\{\\s+return\\s+None;\\s+\\}\\s+Some\\(cp\\.reference\\(\\)\\)",
+        "a lookup answers a root only when it found one, and keeps a miss apart from an outage": "fn\\s+found<E>\\(self,\\s+absent:\\s+E,\\s+unavailable:\\s+E\\)\\s+->\\s+Result<FetchedRoot,\\s+E>\\s+\\{\\s+match\\s+self\\s+\\{\\s+RootLookup::Found\\(root\\)\\s+=>\\s+Ok\\(root\\),\\s+RootLookup::Absent\\s+=>\\s+Err\\(absent\\),\\s+RootLookup::Unavailable\\s+=>\\s+Err\\(unavailable\\),\\s+\\}\\s+\\}"
       }
     },
     {

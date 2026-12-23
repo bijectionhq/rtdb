@@ -404,6 +404,7 @@ struct NodeSettings {
     log_client: Arc<logkeeper::Log>,
     access: rtdb_cell::head_access::HeadAccess,
     own_log: rtdb_log::PoolLog,
+    pool_keks: Arc<dyn rtdb_cell::pool_kek::PoolKeks>,
     recovery_coverage: Option<Arc<dyn rtdb_keys::family_head::recovery::cell::CellCoverageRead>>,
     /// A source Cell's recovery shipping on every node: its held images, and on the Cell's one designated recovery
     /// node, the pass coordination, the bucket lifecycle and a partner Cell's import plane.
@@ -692,8 +693,8 @@ impl AdapterIngress for PoolGrpc {
 /// [`HostDriver`]. The node serves once its listeners are bound and its member record names its peer address.
 pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders, supervision: Supervision) -> Result<(HostHandle, HostDriver)> {
     let NodeProviders {
-        effects, cloudwatch, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, domain,
-        region_recovery, network,
+        effects, cloudwatch, identity, certification, registers: store, heads, log, keeper_verifier, segment_keys, pool_keks,
+        domain, region_recovery, network,
     } = providers;
     // The node presents its own identity to clients; the certification held below keeps it renewed.
     let client_tls = Arc::new(identity.client_listener_config()?);
@@ -762,7 +763,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     };
     let follower_read_target = follower_read_target.unwrap_or(DEFAULT_FOLLOWER_READ_TARGET);
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, access, own_log, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, access, own_log, pool_keks, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
         recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
@@ -1197,6 +1198,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         member_routes,
         grpc: grpc.map(|grpc| grpc as Arc<dyn AdapterIngress>), roots_rotated, membership, partner, images,
         served: settings.own_log.clone(),
+        pool_keks: settings.pool_keks,
         asked: AskedWindows::new(Arc::clone(effects.monotonic())),
     });
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));

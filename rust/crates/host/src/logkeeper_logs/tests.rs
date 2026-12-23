@@ -61,11 +61,11 @@ async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
     let path = format!("db/{:032x}/seg/{:032x}", source.db.0, first.0);
     let stored = home.read(&path).await.unwrap().unwrap();
     let mut legacy = stored.payload().to_vec();
-    assert_eq!(legacy[0], 4);
-    legacy[0] = 2;
+    assert_eq!(legacy[0], 5);
+    legacy[0] = 4;
     home.commit(&path, keyhome::Change::Replace { base: &stored, payload: &legacy }).await.unwrap();
     let reopened = keyhome::SegmentKeys::new(home, kms);
-    assert!(matches!(reopened.segment_key(source.pool.name.as_str(), source.db.0, first.0).await,
+    assert!(matches!(reopened.segment_key(source.pool.name.as_str(), source.db, first).await,
         Err(keyhome::Error::Unsupported(_))));
 }
 
@@ -146,7 +146,7 @@ async fn segment_key_reconciliation_requires_the_exact_tombstone_even_when_the_k
 async fn neither_sweep_can_redirect_an_unretired_alias_to_a_tombstoned_key() {
     let home = test_key_home().await;
     let db = logkeeper_contract::DbId(7);
-    let canonical = keyhome::seg_path(db.0, 10);
+    let canonical = keyhome::seg_path(db, logkeeper_contract::SegmentId(10));
     home.commit(&canonical, keyhome::Change::Retire).await.unwrap();
     home.commit(&canonical.replace('a', "A"), keyhome::Change::Create(b"other")).await.unwrap();
     let port = SegmentKeyHome(home);

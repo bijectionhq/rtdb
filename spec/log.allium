@@ -573,8 +573,9 @@ value SegmentGenesis {
 -- A writer reseal can reprepare only after an annex-only displacement of the same logical head.
 -- After sixteen such displacements the reseal refuses Busy with no seal installed, and returns the writer only if it sent no fence or genesis request.
 -- Ordinary start_node starts primary retirement discovery independently of any database wake.
--- The bound domain has one inclusive big-endian u128 at head-annex/<domain>/retirement-directory.
--- Absence starts at zero even before birth. Malformed bytes restart under their observed tag.
+-- The bound domain has one inclusive lower bound at head-annex/<domain>/retirement-directory.
+-- A stored bound begins with its format version and names its scan, and the register refuses to store any other bytes.
+-- Absence starts at zero even before birth. Malformed bytes, and those of another version or scan, restart under their observed tag.
 -- After the discovered database gets a bounded turn, conditionally install its successor, wrapping at MAX.
 -- An empty suffix can install zero without a turn. A failed LIST cannot advance the position.
 -- A stale sibling can lose, and an unanswered write may land. Reopen reads the shared position again.

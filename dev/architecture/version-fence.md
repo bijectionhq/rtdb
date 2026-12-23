@@ -29,11 +29,15 @@ The shell `format-tags` binds each reader below to its tag.
 | Upload token | `rtdb/<leaf>-upload/v1` for the leaves `azure`, `fs`, `gcs`, `memory` and `s3` | `blob` `UploadToken::body` | invalid upload token |
 | Fork upload token | `rtdb/<leaf>-fork-upload/v1` for the same leaves | `blob` `ForkUploadToken::body` | invalid fork handle |
 | Scan fragment | `rtdb/scan-fragment/v1` | `query-scan` `ScanFragment::decode_wire` | `FRAGMENT_DECODE` |
+| Retirement and orphan scan positions, retirement directory | `LKSCAN` 1, then the scan | Logkeeper `MaintenanceCursor::decode`, `read_directory_position`; `log` `put_cursor` and `put_directory` store nothing else | the position is not used |
 | Restore version pointer | `rtdb/restore-version/v1` | `reclaim-ledger` `receipt_seals::restore_marker` | malformed seal pack |
 
 A fork upload token is kept in the `fork-staging` register, so an attempt that was staged before the tags cannot be drained.
 Only tests were found to call the codec of a scan fragment.
 The names of an annex control record and a progress record digest the tag with the body.
+The layout of a scan position is Logkeeper's, and RTDB writes and checks it only through Logkeeper's functions.
+A retirement directory in the earlier layout is replaced on the next turn.
+A database's own position in that layout is never read or replaced, so each process scans that database from its own place until the database is created again.
 
 ## Formats with their own version
 
@@ -95,7 +99,3 @@ These bytes have no version of their own. The object that holds them has one, an
 | TLS services | ALPN `rtdb-maintenance/1`, `rtdb-adapter/1`, `rtdb-pool-http2/1`, `rtdb-shard/1`, `rtdb-membership/4`, `rtdb-jobs/1`, `rtdb-cache/1` |
 | gRPC | the package in the method path: `rtdb.data.v1`, `rtdb.cell.v1`, `rtdb.peer.v1` and the others in `rust/proto` |
 | Pool feed position | `rtdb/pool-feed-pos/v1`, `rtdb/pool-feed-pos/v2` |
-
-## Open
-
-- The retirement and orphan scan positions hold sixteen untagged bytes. Logkeeper has versioned them, and RTDB takes the change with its next Logkeeper pin.

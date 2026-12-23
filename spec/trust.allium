@@ -700,6 +700,25 @@ rule GrantRootEditsRequireNamedOperators {
         cell.roots = cell.roots.apply(transition)
 }
 
+rule PoolKekRotationNamesWhatItReplaces {
+    -- An operator replaces the newest key-encryption key (KEK) generation of one data pool, which wraps the data keys of the pool's log segments.
+    -- Control refuses a pool without a storage domain binding, a reserved pool, and a generation that is neither the newest one nor the one just replaced.
+    -- Control records the order before a node may create the successor: the pool, both generations, the operator and the time.
+    -- A node of that pool creates the successor in both key buckets, since Control holds no right to create a KEK.
+    -- A node takes this request only from Control and only for its own pool.
+    -- The first order of a generation stands, and the first request that is told of the successor settles it.
+    -- After a node or Control ended in between, a repeat by any operator finds or finishes the same successor and settles the order.
+    -- A rotation wraps no existing segment key again and retires no KEK, so it alone does not answer a compromised key.
+    when: PoolKekRotationRequested(operator, pool, replaces)
+    requires: operator.certificate.class == operator_identity and operator.certificate.cell == pool.cell
+        and pool.storage_domain != null and (pool.kek_generation == replaces or pool.kek_generation == replaces + 1)
+
+    ensures:
+        pool.kek_generation = replaces + 1
+        pool.kek_order(replaces).ordered_by != null
+        pool.kek_order(replaces).settled_by != null
+}
+
 rule AssignmentRootIsRegisteredAtGenesis {
     -- The cell's first root is its deployment's: the deployment names the public half of the cell's KMS assignment key, and a control process registers it as the `assignment` root, with the cell as its coverage and every right as its ceiling, under its own live control-pool tenure.
     -- Genesis happens once, while the cell has published no root set: a later start, a concurrent control replica or a changed deployment key registers nothing, a removed root stays removed, and the root rotates in-band under its current key.

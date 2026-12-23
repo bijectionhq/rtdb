@@ -1429,6 +1429,75 @@ async fn admin_create_provisions_the_kernel_only_on_the_commissioned_database() 
     control_run.await.unwrap().unwrap();
 }
 
+/// A node dies after it created the successor and before Control recorded that. The order stands from before, so the
+/// repeat of the request finishes that rotation and starts no second one.
+#[tokio::test]
+async fn an_operator_replaces_a_pool_kek_once_however_often_the_request_is_repeated() {
+    use rtdb_cell::{admin::{Reply, Request}, peer};
+    use rtdb_cell_records::records::ControlRecords;
+    use rtdb_store::register::Pool;
+    use rtdb_value::error::{ConflictKind, IncorrectKind, Kind};
+
+    let media = media();
+    let (records, cell, pool) = (ControlRecords::new(media.registers.clone()), Cell::new(MEMORY_CELL), Pool::new("pool-a"));
+    let (control, control_driver) = assemble(media.embedded_control_spec(), media.control_providers().await.unwrap()).await.unwrap();
+    let control_run = tokio::spawn(control_driver.run());
+    let cache = tempfile::tempdir().unwrap();
+    let node = hosted_node_spec(&media, cache.path(), "cell");
+    let (node, node_driver) = assemble(node, media.providers(pool.as_str()).await.unwrap()).await.unwrap();
+    let node_run = tokio::spawn(node_driver.run());
+    let address = tokio::time::timeout(Duration::from_secs(45), control.lifecycle().serving()).await.unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(45), node.lifecycle().serving()).await.unwrap().unwrap();
+    let address = peer::advertised(&address.operator.unwrap(), None).unwrap();
+    let ((operator, _), (other, _)) = (operator_dialer(&media, "tester"), operator_dialer(&media, "other"));
+    let read = || Request::ReadPoolKek { pool: pool.clone() };
+    let rotate = |replaces| Request::RotatePoolKek { pool: pool.clone(), replaces };
+    let moved = Kind::Conflict(ConflictKind::Conflict);
+
+    assert_eq!(operator.request_admin(&address, read()).await.unwrap(),
+        Reply::PoolKek { pool: pool.clone(), generation: 0, created_by: None, unsettled: None });
+    for unknown in ["pool-z", rtdb_identity::CONTROL_POOL] {
+        let refused = operator.request_admin(&address, Request::RotatePoolKek { pool: Pool::new(unknown), replaces: 0 }).await.unwrap_err();
+        assert!(matches!(refused.kind, Kind::Incorrect(IncorrectKind::Invalid) | Kind::Forbidden(_)), "{unknown}: {refused:?}");
+        assert_eq!(records.pool_kek_order(&cell, &Pool::new(unknown), 0).await.unwrap(), None);
+    }
+    assert_eq!(operator.request_admin(&address, rotate(1)).await.unwrap_err().kind, moved);
+    assert_eq!(records.pool_kek_order(&cell, &pool, 1).await.unwrap(), None, "a refused generation leaves no order");
+
+    // The node created the successor and died, so its answer never reached Control.
+    let lost = records.order_pool_kek(&cell, &pool, 0, "earlier", 5).await.unwrap();
+    let keys = media.key_home.segment_keys().await.unwrap();
+    assert_eq!(keys.rotate_pool_kek(pool.as_str(), 0).await.unwrap(), keyhome::Rotation::Replaced { by: 1 });
+    assert_eq!(operator.request_admin(&address, read()).await.unwrap(),
+        Reply::PoolKek { pool: pool.clone(), generation: 1, created_by: Some(lost.clone()), unsettled: None });
+    let finished = operator.request_admin(&address, rotate(0)).await.unwrap();
+    let Reply::PoolKekRotated { order } = &finished else { panic!("expected the finished rotation: {finished:?}") };
+    assert_eq!((order.replaced, order.successor, &order.ordered), (0, 1, &lost.ordered));
+    assert!(order.settled.as_ref().is_some_and(|settled| settled.by.ends_with(".tester")), "{order:?}");
+    assert_eq!(other.request_admin(&address, rotate(0)).await.unwrap(), finished);
+    assert_eq!(keys.pool_kek_generation(pool.as_str()).await.unwrap(), 1, "a repeat rotates nothing");
+
+    // A rotation that Control orders itself, and then an outdated generation.
+    let Reply::PoolKekRotated { order } = other.request_admin(&address, rotate(1)).await.unwrap()
+        else { panic!("expected a new rotation") };
+    assert_eq!((order.replaced, order.successor), (1, 2));
+    assert!(order.ordered.by.ends_with(".other"));
+    assert_eq!(operator.request_admin(&address, rotate(0)).await.unwrap_err().kind, moved);
+
+    // Two rotations stand and Control never heard of the first. Its refusal of the outdated repeat settles that order.
+    records.order_pool_kek(&cell, &pool, 2, "earlier", 6).await.unwrap();
+    for from in [2, 3] {
+        keys.rotate_pool_kek(pool.as_str(), from).await.unwrap();
+    }
+    assert_eq!(operator.request_admin(&address, rotate(2)).await.unwrap_err().kind, moved);
+    assert!(records.pool_kek_order(&cell, &pool, 2).await.unwrap().unwrap().settled.is_some());
+
+    node.shutdown();
+    node_run.await.unwrap().unwrap();
+    control.shutdown();
+    control_run.await.unwrap().unwrap();
+}
+
 #[tokio::test]
 async fn assemble_refuses_mismatched_role_and_providers() {
     let media = media();

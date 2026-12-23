@@ -1766,7 +1766,7 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
         &'a self, domain: &'a logkeeper_contract::DomainId, bytes: Bytes, condition: Condition,
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
-            if bytes.len() != 16 { return Err(malformed()); }
+            if logkeeper::locator::read_directory_position(&bytes).is_none() { return Err(malformed()); }
             self.store.put_if(&self.directory_key(domain)?, bytes, condition).await
         })
     }
@@ -1786,12 +1786,12 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
             let key = self.cursor_key(db, kind)?;
-            if condition == Condition::Absent || !kind.valid_payload(&bytes) { return Err(malformed()); }
+            if condition == Condition::Absent || kind.decode(&bytes).is_none() { return Err(malformed()); }
             // Equal cursor values can recur. Read-back cannot identify the winning reservation.
             #[cfg(feature = "sim")]
             let last = match kind {
-                MaintenanceCursor::Retirement => u128::from_be_bytes(bytes.as_ref().try_into().map_err(|_| malformed())?)
-                    .checked_sub(1).map(SegmentId),
+                MaintenanceCursor::Retirement => kind.decode(&bytes)
+                    .and_then(|(lower, _)| lower.0.checked_sub(1)).map(SegmentId),
                 MaintenanceCursor::Orphan => None,
             };
             let tag = self.store.put_if(&key, bytes, condition).await?;
@@ -2576,11 +2576,16 @@ mod tests {
         let a = open();
         let b = open();
         assert_eq!(a.get_directory(&domain).await.unwrap(), None);
-        let next = Bytes::copy_from_slice(&7u128.to_be_bytes());
+        let position = |lower| Bytes::from(logkeeper::locator::directory_position(lower));
+        let next = position(7);
         let tag = a.put_directory(&domain, next.clone(), Condition::Absent).await.unwrap();
         assert_eq!(b.get_directory(&other).await.unwrap(), None);
         assert!(b.put_directory(&domain, Bytes::new(), Condition::Matches(tag.clone())).await.is_err());
-        let zero = Bytes::from_static(&[0; 16]);
+        let zero = position(0);
+        // The number alone, which version 0 stored, and the position of another scan.
+        for other in [Bytes::from_static(&[0; 16]), MaintenanceCursor::Retirement.encode(SegmentId(0)).into()] {
+            assert_eq!(b.put_directory(&domain, other, Condition::Matches(tag.clone())).await, Err(malformed()));
+        }
         b.put_directory(&domain, zero.clone(), Condition::Matches(tag.clone())).await.unwrap();
         assert_eq!(a.put_directory(&domain, next, Condition::Matches(tag)).await, Err(RegisterError::Lost));
         assert_eq!(open().get_directory(&domain).await.unwrap().unwrap().0, zero);
@@ -2589,7 +2594,7 @@ mod tests {
     #[test]
     fn only_the_orphan_slot_accepts_a_bounded_link_checkpoint() {
         use logkeeper::HeadRegister;
-        use logkeeper_contract::NoRoots;
+        use logkeeper_contract::{NoRoots, OrphanWalk};
         use MaintenanceCursor::{Orphan, Retirement};
 
         with_scoped_cell(async |cell| {
@@ -2598,21 +2603,29 @@ mod tests {
             let (log, registers) = cell.scoped_handle(1, Arc::new(NoRoots), |_| Ok(None));
             let cold = log.birth(&db, Birth::empty(db.db, Bytes::new())).await.unwrap();
             let seal = SealEnvelope::new(&db, cold.version, Next::Hot { checkpoint: None, last_allowed: None });
-            let (head, writer) = log.seal(seal).await.unwrap().into_parts();
+            let (_, writer) = log.seal(seal).await.unwrap().into_parts();
+            let writer = writer.unwrap();
+            let older = writer.segment().clone();
+            let writer = writer.reseal(None).await.unwrap();
+            let head = writer.installed_head();
             // The adapter admits shape only. Logkeeper checks the binding against the fresh page.
-            let mut payload = vec![0; 73];
-            payload[55] = 1;
-            writer.unwrap().segment().genesis.header().put(&mut payload);
-            let payload = Bytes::from(payload);
+            let mut walk = OrphanWalk::start(writer.segment(), head.version, &[SegmentId(7)]).unwrap();
+            walk.probed(None);
+            let (_, chain) = walk.save(SegmentId(0), None, &older).unwrap();
+            let payload = |chain: &[u8]| Bytes::from(MaintenanceCursor::encode_orphan(SegmentId(0), chain));
+            let (cut_short, payload) = (payload(&chain[..chain.len() - 1]), payload(&chain));
             let (zero, tag) = registers.get_cursor(&db, Orphan).await.unwrap().unwrap();
             let (_, retirement) = registers.get_cursor(&db, Retirement).await.unwrap().unwrap();
+            for other in [Bytes::from_static(&[0; 16]), zero.clone()] {
+                assert_eq!(registers.put_cursor(&db, Retirement, other, Condition::Matches(retirement.clone())).await, Err(malformed()));
+            }
             assert_eq!(registers.put_cursor(&db, Retirement, payload.clone(), Condition::Matches(retirement)).await, Err(malformed()));
-            assert_eq!(registers.put_cursor(&db, Orphan, payload.slice(..73), Condition::Matches(tag.clone())).await, Err(malformed()));
+            assert_eq!(registers.put_cursor(&db, Orphan, cut_short, Condition::Matches(tag.clone())).await, Err(malformed()));
             let saved = registers.put_cursor(&db, Orphan, payload.clone(), Condition::Matches(tag.clone())).await.unwrap();
             assert_eq!(registers.put_cursor(&db, Orphan, zero.clone(), Condition::Matches(tag)).await, Err(RegisterError::Lost));
             assert_eq!(registers.get_cursor(&db, Orphan).await.unwrap().unwrap().0, payload);
             registers.put_cursor(&db, Orphan, zero, Condition::Matches(saved)).await.unwrap();
-            assert_eq!(registers.read(&db, None).await.unwrap().head, head);
+            assert_eq!(&registers.read(&db, None).await.unwrap().head, head);
         });
     }
 
@@ -2720,7 +2733,8 @@ mod tests {
         registers.put_if(&key, cold.bytes().into(), Condition::Absent).await.unwrap();
         let head = registers.get(&key).await.unwrap();
         let (zero, tag) = registers.get_cursor(&db, Retirement).await.unwrap().unwrap();
-        let next = Bytes::copy_from_slice(&9u128.to_be_bytes());
+        assert_eq!(Retirement.decode(&zero), Some((SegmentId(0), None)), "a birth starts the scan at zero");
+        let next = Bytes::from(Retirement.encode(SegmentId(9)));
         registers.put_cursor(&db, Retirement, next.clone(), Condition::Matches(tag.clone())).await.unwrap();
         assert_eq!(registers.put_cursor(&db, Retirement, zero.clone(), Condition::Matches(tag)).await, Err(RegisterError::Lost));
 

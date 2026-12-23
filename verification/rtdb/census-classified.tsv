@@ -187,6 +187,7 @@ rust/crates/cell-records/src/records/keeper_release.rs	release_pool_segments	she
 rust/crates/cell-records/src/records/names.rs	loss_record	shell	one read of the declared loss
 rust/crates/cell-records/src/records/names.rs	route_name_to	shell	passes the call to bind_route_name with the directory's authority; open callees: bind_route_name (this file)
 rust/crates/cell-records/src/records/names.rs	succeed_route	shell	passes the call to bind_route_name with the authority of the succession; open callees: bind_route_name (this file)
+rust/crates/cell-records/src/records/pool_kek.rs	pool_kek_order	shell	one read of the order
 rust/crates/cell-records/src/records/principal_receipt_births.rs	receipt_birth	shell	reads the birth between the two claims of the owner; claim decides; open callees: claim (this file), read_birth (this file)
 rust/crates/cell-records/src/records/principal_receipt_births.rs	receipt_birth_floor	shell	takes the lower bound of the snapshot
 rust/crates/cell-records/src/records/quarantine.rs	forget_quarantine	shell	one delete of the quarantine
@@ -237,6 +238,9 @@ rust/crates/cell/src/control.rs	revoke_principal	shell	revokes the principal and
 rust/crates/cell/src/control.rs	rotate_grant_root	shell	data_pool and require_live_node decide; then the desk rotates and the roots are pushed; open callees: require_live_node (this file), rotate_grant_root (cell/src/peer/control_client.rs), push_grant_roots (this file)
 rust/crates/cell/src/control/balancer.rs	class_tenures	shell	names the family of the class tenures
 rust/crates/cell/src/control/fence_recovery.rs	admit_fence_operator	shell	operator::authorize decides over the claims that the records read; open callees: try_from (cell/src/peer.rs), claim_with_terminal_revocations (cell-records/src/records/terminal_principal_revocations.rs), authorize (cell/src/lifecycle/desk/admission.rs)
+rust/crates/cell/src/control/pool_kek.rs	newest_pool_kek	shell	one question and its answer; open callees: ask_pool_kek (this file)
+rust/crates/cell/src/control/pool_kek.rs	ask_pool_kek	shell	asks the ranked nodes in turn; the retry class of a refusal decides whether to go on
+rust/crates/cell/src/control/pool_kek.rs	read_pool_kek	shell	reads the generation and the two orders next to it; log_pool refuses an unknown pool
 rust/crates/cell/src/control/reclamation.rs	run_reclamation	shell	runs the reclamation as a job until it is stopped
 rust/crates/cell/src/control/store_admission.rs	store_admission	shell	passes the call to read_store_admission
 rust/crates/cell/src/databases.rs	reader_database	shell	passes the id to the opener
@@ -775,6 +779,7 @@ rust/crates/host/src/metrics/trace.rs	encode_trace_response	shell	one prost enco
 rust/crates/host/src/metrics/trace.rs	stats	shell	three atomic loads; open callees: load (host/src/logging/template.rs)
 rust/crates/host/src/node_assembly.rs	open	shell	builds the budget of the options and passes the call to open_with_memory
 rust/crates/host/src/otlp.rs	into_bytes	shell	keeps the reservation with the bytes
+rust/crates/host/src/pool_kek.rs	answer	shell	passes the request to keyhome::SegmentKeys and renames its answer
 rust/crates/host/src/process.rs	accept_cell_ingress	shell	hands the stream to the server
 rust/crates/host/src/process.rs	admit_family_member	shell	passes the call to the pool reads of the agent, which decide; open callees: agent (this file)
 rust/crates/host/src/process.rs	admit_routed_family	shell	passes the call to the pool reads of the agent, which decide; open callees: agent (this file)

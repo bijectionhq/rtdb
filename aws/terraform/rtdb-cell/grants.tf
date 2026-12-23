@@ -31,8 +31,9 @@
 #   db/<db>/seg/<segment>                        a Logkeeper segment's data key  node: create-only (the sealer, at
 #                                                K_S (IDEAL §0.1), wrapped under  genesis); read (writers, readers);
 #                                                its pool's KEK                  delete (the dropper, when S drops)
-#   kek/<pool>                                   a pool's key-encryption key     node: create-only (first node of
-#                                                                                the pool); read
+#   kek/<pool>, kek/<pool>/g<generation>         a pool's key-encryption keys    node: create-only (first node of
+#                                                                                the pool, then a node that Control
+#                                                                                asks to rotate); read
 #   lineage-kek/<cell>/<pool>                    a pool's lineage KEK            node: create-only; workers: read
 #   due-signing/v1/<cell>/<pool>/<version>       a pool's due signing key        control: create-only; pool nodes: read
 #   <database id>/<generation>                   token keys (BucketKeyService)   node: create-only

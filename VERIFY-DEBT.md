@@ -40,7 +40,7 @@ Every push to `main` is preceded by a manual `dev/check-static.sh` run.
   Both lockfiles were edited by hand: `zeroize` lists no `serde`, and `rtdb-deploy` lists `rtdb-auth`. Check them with `cargo metadata --locked`. A `serde` that returns there names a dependency that enables the feature again.
   `cargo check --locked --workspace --all-targets`, then `cargo test --locked -p rtdb-outbound -p rtdb-deploy -p rtdb-auth -p rtdb-identity -p rtdb-keys -p rtdb-lineage -p rtdb-writer -p rtdb-flight-sql`.
   The lineage secret now comes back as a `DataKey`, and the credential key of Flight sessions, the simulation's key seed and the token file's text are zeroed. An invalid AWS token file is reported by line and column, because the parser's own text can quote a value.
-  This workspace still pins a Logkeeper whose `keyhome` can put the raw answer of a failed KMS `Decrypt` in an error message. Logkeeper `c3ca0a18d` closes it: move the pin with the version-fence change that its `VERIFY-DEBT.md` asks for.
+  The Logkeeper pin `3d88539e59` contains `c3ca0a18d`, which keeps the raw answer of a failed KMS `Decrypt` out of the error messages of `keyhome`.
   Not zeroed: `ring`'s and `rcgen`'s own keys, the SDK's response buffers and the environment map of `SecretRef::Env`.
   A refused `ALTER USER .. WITH PASSWORD` printed its password in the refusal, by reading; the statement no longer keeps it. The capability chain of a PostgreSQL start is a `Zeroizing`.
   Run the tests of `rtdb-sql-syntax`, `rtdb-sql` and `rtdb-pgwire`; both lockfiles got `zeroize` for `rtdb-pgwire` by hand.
@@ -831,6 +831,33 @@ Bisect skip list for the final pass: these commits do not compile on their own.
 
 ## Incoming
 
+- fix(log)!: the Logkeeper pin moves from `31200199ba` to `3d88539e59`, about 500 commits. By reading only. Nothing was compiled, tested or proved.
+  Both lock files were edited by hand: the revision, `zeroize` under `logkeeper-net`, and `rand_core` gone from `ed25519-dalek`. Cargo must confirm them (`cargo metadata --locked` in the root and in `bench`). Then run `python3 dev/check-logkeeper-pin.py`.
+  Stored bytes change in one place. The retirement and orphan scan positions and the retirement directory now begin with `LKSCAN`, a version and their scan, and RTDB writes and checks them only through Logkeeper's functions. `dev/architecture/version-fence.md` lists them. The bytes of an earlier position never pass for a new one. A directory starts over. A database's own position stays unused, so an existing store has to be created again to share its scan.
+  Calls that changed: the segment keys and paths of `keyhome` take `DbId` and `SegmentId`, `MaintenanceCursor::valid_payload` became `decode`, and `rotate_pool_kek` names the generation that it replaces.
+  A comparison of the public items by a text script found no other call that breaks. It reads names and signatures, not types, so the compiler decides. Look first at the types that became aliases of generic ones: `Sealed`, `Edge`, `RangeId`, `ViewChanges`, `FeedKeyRange`, `AdvanceStream`, `OwnerCursor`, `BuildStanding`, `ListError`, `TransportError`, `WireStep` and the `Held` of `keyhome`.
+  Run the build of the whole workspace with all targets, then in `rtdb-log` `directory_survives_reopen_without_a_head_and_rejects_stale_siblings`, `only_the_orphan_slot_accepts_a_bounded_link_checkpoint` and `replaying_birth_preserves_independent_sweep_reservations`, in `rtdb-host` the tests of `logkeeper_logs`, and the simulation sweeps that lose a cursor's reply.
+  Two tests did not fit the earlier pin either, by reading. `segment_key_listing_authenticates_the_wrapping_pool_across_moves` expected envelope version 4 where Logkeeper writes 5. `only_the_orphan_slot_accepts_a_bounded_link_checkpoint` built a link in an older layout, and now takes one from Logkeeper's own walk.
+  The patterns of `verification/rtdb/dependencies/logkeeper-*.json` and their mutants follow this pin, see the next entry.
+  Of the Lean modules that RTDB imports from Logkeeper only `Logkeeper.Budget` changed, by a comment and a new theorem. Build the Lean estate and the areas that use Logkeeper's contracts at the new pin.
+  Owed runs: `python3 tools/crate-graph/persisted.py --write` for the name of the scan position, and `python3 tools/crate-graph/production_features.py`, which now also refuses the Logkeeper feature `faults`.
+
+- test(verification): the Logkeeper source rules name the code of Logkeeper `3d88539e`.
+  50 patterns had stopped matching, because Logkeeper moved decisions into small functions of their own. Each one pins its call site now, and 68 new rule names pin the functions that decide.
+  The control `mute` of `receipt_lifetime` names the line of `Lease::expire` that exists.
+  By reading, every property still holds. Two scratch scripts match all patterns at `3d88539e` and reject every mutant. The repository's checker, the tests and Verus were not run.
+  Run first `python3 verification/rtdb/shell_gate.py --logkeeper-root <checkout of 3d88539e>`, then the same with `--selftest`.
+  Then run the areas `append_groups`, `own_cut`, `packet_cover`, `receipt_lifetime`, `restore_pages` and `segment_collection` with `--logkeeper-objects`, because the sources they mount changed.
+
+- feat(control)!: an operator can replace the KEK that wraps a pool's segment keys. The admin requests `read_pool_kek` and `rotate_pool_kek` are new. Before, `keyhome::SegmentKeys::rotate_pool_kek` had no caller, so every pool stayed at generation 0.
+  By reading only. Nothing was compiled, tested or proved, and `dev/check-static.sh` was not run.
+  It compiles only from the Logkeeper pin `3d88539e59` on, which the entry above takes.
+  Control refuses an unknown or reserved pool and a generation that is neither the newest one nor the one just replaced. It records the order in the new register family `pool-kek-order` before it asks a node, so a node or Control that ends in between leaves an unsettled order, and a repeat finishes it.
+  First `cargo test --locked -p rtdb-host --lib an_operator_replaces_a_pool_kek_once_however_often_the_request_is_repeated`. Then `only_an_unanswered_key_home_is_asked_again` in `rtdb-host`, `the_first_order_of_a_generation_stands_and_the_first_settlement_too` in `rtdb-cell-records`, `only_control_asks_a_pool_for_its_kek` and the tests of `admin` and `control::administration` in `rtdb-cell`, and the IAM tests of `rtdb-deploy`, which walk every register family. The family is in a class that Control alone holds, so no grant and no rendered policy should change.
+  Then the Verus area `ask_step` with its new control `a_pool_replaces_a_pool_key`, whose diagnostic is a prediction.
+  Owed runs: `python3 tools/crate-graph/persisted.py --write` for the new names, and `verification/rtdb/census.py` for the new files.
+  A rotation protects only segments created after it, so it is not by itself an answer to a leaked key. Open design: wrap old segment keys again, retire old KEKs, and give the lineage KEK generations.
+
 - refactor(typed): the maintained top-k windows lose `invalidate_erasure`, which production never called.
   An erase reaches them through `MaintainedRankedState::step_page` and `handle_erasure`, which clear every leg with `invalidate_with`.
   No behaviour changes. A new case of `fused_aliases_probe_native_ids_and_repair_in_ordinary_rank_order` steps an `Erased` event through a fused, joined state.
@@ -883,7 +910,7 @@ Bisect skip list for the final pass: these commits do not compile on their own.
   Written by inspection only. Nothing was compiled, tested, proved or linted, and `census.tsv` was not regenerated.
   Run `python3 verification/rtdb/census.py`, the shell checks with their mutants (`format-tags`, `shared-reach`, `restore-scales`), the Verus areas `format_tag`, `page_reach`, `physical_admission`, `erase_mark` and `system_time` with their controls, and `cargo test --locked -p rtdb-value -p rtdb-log -p rtdb-unit-store -p rtdb-erase-ledger -p rtdb-erasure -p rtdb-reclaim-ledger -p rtdb-writer -p rtdb-cell`.
   Every object of these kinds written before this commit is refused, so an existing store has to be created again.
-  The next Logkeeper pin at or after `938ae0279` versions the two scan positions. It changes `log/src/scoped_head.rs` `put_directory` and `put_cursor` with their raw sixteen-byte tests, `scoped_head/annex_records.rs` `provision_annex`, which writes sixteen zero bytes for both cursors, and the pass-through in `log/src/seat.rs`.
+  The scan positions got their version with the Logkeeper pin `3d88539e59`.
 - feat(verify): crates refuse unsafe code, and a register names the files that hold some.
   Only `verification/unsafe_sites.py --list` ran, which refuses nothing. Nothing was compiled, tested, linted or proved.
   Run `python3 -B verification/unsafe_sites.py --self-test`, `python3 -B verification/unsafe_sites.py`, `cargo clippy --locked --workspace --all-targets --all-features` on Linux and macOS, `cargo test --locked -p rtdb-observe -p rtdb-ffi -p rtdb-format -p rtdb-effects`, every Verus area whose sources include a changed file, `python3 verification/rtdb/census.py --check` and `dev/check-static.sh`.

@@ -1,5 +1,5 @@
 {
-  "summary": "Which process may send which request to another one of its cell. A data pool gets nothing from another data pool but dues and recovery images, a process whose certificate sends no acts only keeps its own claims, Control takes no database act, only Control orders a recovery or a new root, and a handoff comes from the writer that the head names. That the handler of a request does no more than its kind says is read from the source.",
+  "summary": "Which process may send which request to another one of its cell. A data pool gets nothing from another data pool but dues and recovery images, a process whose certificate sends no acts only keeps its own claims, Control takes no database act, only Control orders a recovery, a new pool key or a new root, and a handoff comes from the writer that the head names. That the handler of a request does no more than its kind says is read from the source.",
   "caller_sources": [
     "rust/crates/cell/src/peer.rs"
   ],
@@ -56,6 +56,23 @@
           "file": "rust/crates/cell/src/peer/ask_step.rs",
           "find": "!own_control && same_pool && by_writer,\n        Asks::PoolWork",
           "replace": "!own_control && same_pool,\n        Asks::PoolWork"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/ask_step.rs",
+          "function": "may_ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pool_replaces_a_pool_key": {
+      "defect": "A data pool orders a new key-encryption key of a pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/ask_step.rs",
+          "find": "        Asks::PoolKey => own_data && from_control,",
+          "replace": "        Asks::PoolKey => own_data,"
         }
       ],
       "expect": [

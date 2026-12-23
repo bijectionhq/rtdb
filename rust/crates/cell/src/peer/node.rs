@@ -70,6 +70,8 @@ pub struct NodeHandler {
     pub partner: Option<Arc<crate::lifecycle::region_recovery::partner::PartnerRecovery>>,
     /// A source Cell's recovery images of the databases whose writer seat this node holds.
     pub images: Option<Arc<crate::lifecycle::region_recovery::shipping::HeldImages>>,
+    /// The KEK generations of the node's own pool, which only Control asks for.
+    pub pool_keks: Arc<dyn crate::pool_kek::PoolKeks>,
     /// How much work each other pool asked this node to arm.
     pub asked: peer::pool_dues::AskedWindows,
 }
@@ -212,6 +214,13 @@ impl Handler for NodeHandler {
                 )),
             },
             Request::PartnerRecovery(_) => Answer::refused(&peer::unauthenticated()),
+            Request::PoolKek(request) if peer.scope.is_control() => {
+                match self.pool_keks.answer(self.node.pool(), request).await {
+                    Ok(answer) => Answer::PoolKek(answer),
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            Request::PoolKek(_) => Answer::refused(&peer::unauthenticated()),
             Request::ShipRecoveryImage(shipment) => match &self.images {
                 Some(images) if images.admits(&peer) => match images.ship(&shipment).await {
                     Ok(cut) => Answer::RecoveryImageShipped(cut),
@@ -374,7 +383,7 @@ impl Handler for FollowerHandler {
             Request::SealHandoff { .. } | Request::ProbeKeys(_)
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_)
             | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. }
-            | Request::OpenServedClaims | Request::KeepServedClaim { .. } | Request::ArmDues(_) => {
+            | Request::OpenServedClaims | Request::KeepServedClaim { .. } | Request::ArmDues(_) | Request::PoolKek(_) => {
                 Answer::refused(&Anomaly::from_code(rtdb_cell_records::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
@@ -400,7 +409,7 @@ impl Handler for AnalyticalReaderHandler {
             Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_)
             | Request::PartnerRecovery(_) | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. }
             | Request::Maintain { .. } | Request::RunScopeJob { .. } | Request::RootsRotated { .. }
-            | Request::OpenServedClaims | Request::KeepServedClaim { .. } | Request::ArmDues(_) => {
+            | Request::OpenServedClaims | Request::KeepServedClaim { .. } | Request::ArmDues(_) | Request::PoolKek(_) => {
                 Answer::refused(&Anomaly::from_code(
                     rtdb_cell_records::errors::FOLLOWER_READS,
                     "A stateless analytical reader serves only Flight SQL reads at pinned cuts",

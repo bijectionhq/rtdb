@@ -66,7 +66,7 @@
         "rust/crates/host/src/logkeeper_logs.rs"
       ],
       "require": {
-        "reconciliation follows only an exact observed tombstone to both regions": "let path = keyhome::seg_path\\(db\\.0, segment\\.0\\);\\s*match self\\.0\\.follow_retirement\\(&path\\)\\.await \\{\\s*Ok\\(true\\) => KeyTombstone::Retired,\\s*Ok\\(false\\) \\| Err\\(_\\) => KeyTombstone::Pending,"
+        "reconciliation follows only an exact observed tombstone to both regions": "let path = keyhome::seg_path\\(db, segment\\);\\s*match self\\.0\\.follow_retirement\\(&path\\)\\.await \\{\\s*Ok\\(true\\) => KeyTombstone::Retired,\\s*Ok\\(false\\) \\| Err\\(_\\) => KeyTombstone::Pending,"
       }
     },
     {

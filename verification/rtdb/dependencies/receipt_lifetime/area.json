@@ -855,7 +855,7 @@
       "mutate": [
         {
           "file": "verification/rtdb/dependencies/receipt_lifetime/lease.rs",
-          "find": "if crate::witness_passed(floor, self.fence)",
+          "find": "if crate::witness_passed(now.floor, self.fence)",
           "replace": "if crate::witness_passed(None, self.fence)"
         }
       ],

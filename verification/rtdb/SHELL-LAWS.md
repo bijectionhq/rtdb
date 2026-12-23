@@ -6686,3 +6686,35 @@ These anchors were located by source inspection at `f8a2d88a`, and `shell_gate.p
 | `row-addresses` · filtering preserves the original receipt rather than renumbering the addresses | RETIRED with the filter. | Every address keeps the receipt it was signed with, because nothing rebuilds the list. |
 | `placed-typed-reads` · owner authority decodes the place from the signed key and propagates errors | RETIRED. Only tests filtered sections by an owner's places. | The cell window of a holder read (`IndexSections::retaining`) stays. |
 | `answer-owners` · empty, stale and mixed-cut unions refuse before mask combination | RETIRED. Only tests joined the sections of two owners. | `IndexSections::union` and `EraseMask::union` are deleted, and `require_read_owner` still refuses a head that is not the single owner. |
+
+## Logkeeper dependency rebind at `3d88539e` (checkpoints, frames, segments, splits, unborn ends)
+
+Between `31200199` and `3d88539e` Logkeeper moved many decisions of its shells into small functions with Verus contracts.
+27 laws of five manifests no longer located. Every property still holds, and every law keeps its key.
+Where a decision moved, one law pins the call and a new law pins the function, so that neither can change alone.
+The seat roll and restorable floor manifests are rebound separately.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| A checkpoint verifies only over the stored root that its request found. Verification separates misses from outages. | Rebound to `RootLookup::found`. | `RootRequest::resolve` hands the found root to `finish`. A new law pins that only a found root is an answer. |
+| A seal's own checkpoint is fetched with the inputs, and so is the basis of a parked head. | Rebound to `admit_rule::check` and `successor_rule`. | New laws pin that only a declared loss may go without a fetched root, that its checkpoint is then the end which the hot genesis records, and that a parked head is the one whose basis is fetched. |
+| The durable point of a loss is fetched before its End can be committed. | Rebound to `birth::rooted`. | A new law refuses a checkpoint of another database and never skips one. |
+| Completion supplies the original reference and both stored verifiers. The opening checks signature position and signed root. | Rebound to `require` and `granted`. | A new law pins these helpers of `law/src/refusal.rs`, with a control for each. |
+| A lost basis verifies its recorded certificate before its durable point. | Rebound to `RootBasis::certified` and `RootBasis::behind`. | A new law pins the cut that each basis must state. |
+| Split release checks the enclosing basis and resolves a successor-owned request. | Rebound to `Rerooting`. | New laws pin that a basis of the parent bars the release for good, that only a fetched basis of the successor's own gives it, how a genesis shows its checkpoints, and `split_successor_releases`. |
+| The signed path uses the original entire packet and exact position. | Rebound to `Lsn::within` and `seal_matches`. | The span test has its own law. |
+| An installed cut cannot split the packet or substitute a batch. | Rebound to `CutWalk`. | New laws pin the walk (own packet first, checked links after) and `AppendSettlement::judged`. |
+| A live claim is admitted only through a quorum-held packet and never excluded. | Rebound to `judge_held` and `recovered_quorum`. | New laws pin both, and `same_seal` over every field and the signature. |
+| The signed leaf hashes the position and commitment. | Rebound to `digest::sha256` over a list of parts. | A new law pins that every part is hashed. |
+| A captured plan is opened by the plaintext root of its own seal. | Rebound to `cold::open_plan`. | A new law pins that the cold path passes the root check on. |
+| A drop is decided only on a fenced slot whose own key this keeper read as retired. | Rebound to `retired_key::drop_asked`. | `dropping` takes the key name, the ends and the fence from the live slot. A new law pins the decision. |
+| Wake and handover references require a real root in the same database at the admitted cut. | Rebound to `genesis_shape.rs`. | The law now also pins the handed-over checkpoint, the closed seal and the segment identity. |
+| A continued segment ends just below the base of its successor. | Rebound from `Predecessor::ends_below` to `just_below`. | No production code calls `ends_below` any more, so a law on it would guard nothing. |
+| Fence recovery, a certificate, a full fence and a recovery cut each pass their own identities, chain seed and cutoff. | Rebound to `demand` and `unrefused`. | A new law pins both helpers. |
+| Zone mismatch is a refused transport call, and unreachable to the caller of the port. | Rebound to `elsewhere` and `src/port_error.rs`. | New laws pin the comparison and the mapping. |
+| The split end codec reads and writes only an ordered digest per child. The terminal split end keeps the pairs from its decision. | Rebound to `put_split`, `read_split`, `cold_step`, `hot_step`, `after_cold` and `after_fence`. | These laws had no control. `test_logkeeper_keeps_the_digest_of_every_split_successor` gives them eight. |
+| A stored receipt decodes its tagged fields with nothing left over. | Rebound to `read_receipt`, `tagged_body` and `Cursor::ended`. | One law for each, each with a control. |
+| Unborn retirement occupies the same head key by a create-only write. | Rebound to `read_back::retired`. | A new law pins that only the very receipt that was sent counts as ours. |
+
+The control `mute` of the dependency area `receipt_lifetime` named a line of `lease.rs` that neither revision holds.
+It now names the line in `Lease::expire` that both hold.

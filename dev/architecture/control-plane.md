@@ -1465,6 +1465,22 @@ The control roster drops expired replicas at its next write, so the control pool
 A member that is missing is not known to have stopped, and a later one can still join.
 An answer can therefore name a process on an old build, and never decides whether that build may still act.
 The population lists no keeper: the Logkeeper commit linked into RTDB is not the one a keeper runs.
+
+The operator JSON request `read_pool_kek` answers the newest key-encryption key (KEK) generation of one pool, and `rotate_pool_kek` replaces it.
+The KEK wraps the data keys of the pool's log segments, and [storage](storage.md) says what a rotation protects.
+A rotation names the pool and the generation that it replaces (`replaces`), which `read_pool_kek` answered.
+Control refuses a pool without a storage domain binding (`rtdb.directory/pool-domain`) and a reserved pool.
+It asks a live node of that pool for the newest generation, and refuses `rtdb.cell/pool-kek-generation` when `replaces` is neither that one nor the one before it.
+Then it rechecks the permit and writes the order into its own register family `pool-kek-order`: the pool, both generations, the authenticated operator and the time.
+Only after that does it ask a node over the peer channel (`Request::PoolKek`), because the key bucket lets a data node create a KEK and Control none.
+A node takes the request only from Control and only for its own pool.
+If a node gives no answer, Control asks the next live one, at most three in all, since every node finds or finishes the same successor.
+The answer settles the order with the operator and the time of the request that was answered.
+A node can end after it created the KEK, and Control can end before it settled the order.
+The order then stands unsettled and already names who asked, and nodes already seal under the new KEK.
+Repeating the request, by any operator, answers the same generation, creates nothing and settles the order.
+The first order of a generation stays, so a repeat never replaces who asked first.
+A repeat that comes after a later rotation is refused with the newest generation, and settles the older order.
 Drain acknowledges acceptance by the node supervisor, which owns graceful shutdown and its deadline.
 For a flush Control passes the configured account credential and the operator's observed source address to the node.
 The node checks the configured account and database Control grant before resolving the name in its pool.

@@ -5,7 +5,15 @@
         "contract/src/roles.rs"
       ],
       "require": {
-        "a checkpoint verifies only over the stored root that its request found": "RootLookup::Found\\(root\\)\\s+=>\\s+self\\.finish\\(root\\),\\s+RootLookup::Absent\\s+=>\\s+Err\\(CheckpointError::RootAbsent\\),\\s+RootLookup::Unavailable\\s+=>\\s+Err\\(CheckpointError::RootUnavailable\\),[\\s\\S]*?Result<FetchedRoot,\\s+CheckpointError>\\s+\\{\\s+self\\.request\\(verifier\\)\\?\\.resolve\\(roots\\)\\.await\\s+\\}"
+        "a checkpoint verifies only over the stored root that its request found": "async\\s+fn\\s+resolve\\(self,\\s+roots:\\s+&dyn\\s+RootFetch\\)\\s+->\\s+Result<FetchedRoot,\\s+CheckpointError>\\s+\\{\\s+let\\s+answer\\s+=\\s+roots\\.fetch_root\\(self\\.reference\\(\\)\\)\\.await;\\s+self\\.finish\\(answer\\.found\\(CheckpointError::RootAbsent,\\s+CheckpointError::RootUnavailable\\)\\?\\)\\s+\\}\\s+\\}\\s+impl\\s+Checkpoint\\s+\\{\\s+(?://[^\\n]*\\s+)*pub\\s+async\\s+fn\\s+verify\\(\\s+&self,\\s+verifier:\\s+&dyn\\s+IdentityVerifier,\\s+roots:\\s+&dyn\\s+RootFetch,\\s+\\)\\s+->\\s+Result<FetchedRoot,\\s+CheckpointError>\\s+\\{\\s+self\\.request\\(verifier\\)\\?\\.resolve\\(roots\\)\\.await\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/root_fetch.rs"
+      ],
+      "require": {
+        "a lookup answers a root only when it found one, and keeps a miss apart from an outage": "fn\\s+found<E>\\(self,\\s+absent:\\s+E,\\s+unavailable:\\s+E\\)\\s+->\\s+Result<FetchedRoot,\\s+E>\\s+\\{\\s+match\\s+self\\s+\\{\\s+RootLookup::Found\\(root\\)\\s+=>\\s+Ok\\(root\\),\\s+RootLookup::Absent\\s+=>\\s+Err\\(absent\\),\\s+RootLookup::Unavailable\\s+=>\\s+Err\\(unavailable\\),\\s+\\}\\s+\\}"
       }
     },
     {
@@ -13,7 +21,7 @@
         "contract/src/named_checkpoint.rs"
       ],
       "require": {
-        "a named checkpoint had its root fetched before the head was asked": "Self::confirm_past\\(checkpoint,\\s+&\\[\\],\\s+heads,\\s+segments,\\s+verifier,\\s+fetch\\)\\.await\\s+\\}[\\s\\S]*?checkpoint\\.verify\\(verifier,\\s+fetch\\)\\.await\\?;\\s+let\\s+head\\s+=\\s+heads\\.public_head\\(\\&checkpoint\\.db\\)\\.await\\?\\.ok_or\\(Refusal::NotFound\\)\\?;\\s+checkpoint\\.named_past\\(head,\\s+segments,\\s+unheld,\\s+verifier\\)\\.await\\?;\\s+Ok\\(Self\\(checkpoint\\)\\)"
+        "a named checkpoint had its root fetched before the head was asked": "Self::confirm_past\\(checkpoint,\\s+&\\[\\],\\s+heads,\\s+segments,\\s+verifier,\\s+fetch\\)\\.await\\s+\\}[\\s\\S]*?checkpoint\\.verify\\(verifier,\\s+fetch\\)\\.await\\?;\\s+let\\s+head\\s+=\\s+demand\\(heads\\.public_head\\(&checkpoint\\.db\\)\\.await\\?,\\s+Refusal::NotFound\\)\\?;\\s+checkpoint\\.named_past\\(head,\\s+segments,\\s+unheld,\\s+verifier\\)\\.await\\?;\\s+Ok\\(Self\\(checkpoint\\)\\)"
       }
     },
     {
@@ -21,9 +29,34 @@
         "src/seal_plan.rs"
       ],
       "require": {
-        "a seal's own checkpoint is fetched with the inputs, and so is the basis of a parked head": "pub\\s+async\\s+fn\\s+check_seal_inputs\\((?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+fetched_root\\s+=\\s+match\\s+\\(given\\(next\\),\\s+\\&current\\.value\\)\\s+\\{\\s+\\(Some\\(cp\\),\\s+_\\)\\s+if\\s+!cp\\.db\\.same_database\\(db\\)\\s+=>\\s+return\\s+Err\\(Refusal::InvalidBasis\\),\\s+\\(Some\\(cp\\),\\s+Head::Hot\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\}\\)\\s+if\\s+matches!\\(next,\\s+Next::End\\(Ending::Lost\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\&\\&\\s+records_replaced\\(genesis,\\s+cp\\)\\s+=>\\s+\\{\\s+cp\\.verify_evidence\\(verifier\\)\\?;\\s+None\\s+\\}\\s+\\(Some\\(cp\\),\\s+_\\)\\s+=>\\s+Some\\(cp\\.verify\\(verifier,\\s+roots\\)\\.await\\?\\.bytes\\),\\s+\\(None,\\s+_\\)\\s+=>\\s+None,\\s+\\};\\s+if\\s+let\\s+Head::Cold\\(_\\)\\s+=\\s+\\&current\\.value\\s+\\{\\s+current\\.value\\.verify_basis\\(db,\\s+verifier,\\s+roots\\)\\.await\\?;\\s+\\}\\s+Ok\\(fetched_root\\)",
-        "the inputs of a seal name every checkpoint that a caller can give": "fn\\s+given\\(next:\\s+\\&Next\\)\\s+\\->\\s+Option<\\&Checkpoint>\\s+\\{\\s+match\\s+next\\s+\\{\\s+Next::Hot\\s+\\{\\s+checkpoint,\\s+\\.\\.\\s+\\}\\s+=>\\s+checkpoint\\.as_ref\\(\\),\\s+Next::End\\(Ending::Lost\\s+\\{\\s+durable,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+durable\\.as_ref\\(\\),\\s+_\\s+=>\\s+None,\\s+\\}\\s+\\}",
-        "the durable point of a loss is fetched before its End can be committed": "pub\\s+async\\s+fn\\s+finish\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+durable\\s+=\\s+self\\.covering\\(durable\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?Some\\(checkpoint\\.verify\\(verifier,\\s+roots\\)\\.await\\?\\.bytes\\)(?:(?!\\n    \\}\\n)[\\s\\S])*?Ok\\(self\\.head\\(durable,\\s+root\\)\\)"
+        "a seal's own checkpoint is fetched with the inputs, and so is the basis of a parked head": "pub\\s+async\\s+fn\\s+check_seal_inputs\\((?:(?!\\n\\}\\n)[\\s\\S])*?require\\(reaches_base\\(&current\\.value,\\s+next\\),\\s+Refusal::InvalidBasis\\)\\?;\\s+let\\s+carried\\s+=\\s+given\\(next\\);\\s+let\\s+replaced\\s+=\\s+replaces\\(&current\\.value,\\s+carried,\\s+SegmentGenesis::replaced_end,\\s+Checkpoint::eq\\);\\s+let\\s+carried\\s+=\\s+carried\\.map\\(\\|cp\\|\\s+\\(cp,\\s+cp\\.db\\.same_database\\(db\\)\\)\\);\\s+let\\s+fetched_root\\s+=\\s+match\\s+check\\(carried,\\s+declares_loss\\(next\\),\\s+replaced\\)\\s+\\{\\s+Check::Nothing\\s+=>\\s+None,\\s+Check::Foreign\\s+=>\\s+return\\s+Err\\(Refusal::InvalidBasis\\),\\s+Check::Evidence\\(cp\\)\\s+=>\\s+\\{\\s+cp\\.verify_evidence\\(verifier\\)\\?;\\s+None\\s+\\}\\s+Check::Root\\(cp\\)\\s+=>\\s+Some\\(cp\\.verify\\(verifier,\\s+roots\\)\\.await\\?\\.bytes\\),\\s+\\};\\s+if\\s+let\\s+Some\\(parked\\)\\s+=\\s+starts_from\\(&current\\.value\\)\\s+\\{\\s+parked\\.verify_basis\\(db,\\s+verifier,\\s+roots\\)\\.await\\?;\\s+\\}\\s+Ok\\(fetched_root\\)",
+        "the durable point of a loss is fetched before its End can be committed": "pub\\s+async\\s+fn\\s+finish\\((?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s+durable\\s+=\\s+self\\.covering\\(durable\\)\\?;\\s+let\\s+root\\s+=\\s+match\\s+birth::rooted\\(durable\\.point\\(\\),\\s+db\\)\\?\\s+\\{\\s+Some\\(checkpoint\\)\\s+=>\\s+Some\\(checkpoint\\.verify\\(verifier,\\s+roots\\)\\.await\\?\\.bytes\\),\\s+None\\s+=>\\s+None,\\s+\\};\\s+Ok\\(self\\.head\\(durable,\\s+root,\\s+fork_chain\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/seal_plan/birth.rs"
+      ],
+      "require": {
+        "every checkpoint that a loss ends at is given for its root, and one of another database is refused": "pub\\(super\\)\\s+fn\\s+rooted<'a>\\(point:\\s+&'a\\s+DurablePoint,\\s+db:\\s+&DbRef\\)\\s+->\\s+Result<Option<&'a\\s+Checkpoint>,\\s+Refusal>\\s+\\{\\s+match\\s+point\\.checkpoint\\(\\)\\s+\\{\\s+Some\\(checkpoint\\)\\s+=>\\s+\\{\\s+if\\s+checkpoint\\.db\\.same_database\\(db\\)\\s+\\{\\s+Ok\\(Some\\(checkpoint\\)\\)\\s+\\}\\s+else\\s+\\{\\s+Err\\(Refusal::InvalidBasis\\)\\s+\\}\\s+\\}\\s+None\\s+=>\\s+Ok\\(None\\),\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/seal_plan/successor_rule.rs"
+      ],
+      "require": {
+        "the inputs of a seal name every checkpoint that a caller can give": "fn\\s+given\\(next:\\s+&Next\\)\\s+->\\s+Option<&Checkpoint>\\s+\\{\\s+match\\s+next\\s+\\{\\s+Next::Hot\\s+\\{\\s+checkpoint,\\s+\\.\\.\\s+\\}\\s+=>\\s+checkpoint\\.as_ref\\(\\),\\s+Next::End\\(Ending::Lost\\s+\\{\\s+durable,\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+durable\\.as_ref\\(\\),\\s+_\\s+=>\\s+None,\\s+\\}\\s+\\}",
+        "a checkpoint goes without a root only as the end that the hot genesis records": "fn\\s+is_replaced_end<S:\\s+Fn\\(&Checkpoint,\\s+&Checkpoint\\)\\s+->\\s+bool>\\(\\s+ended:\\s+Option<Checkpoint>,\\s+given:\\s+&Checkpoint,\\s+same:\\s+S,\\s+\\)\\s+->\\s+bool\\s+\\{\\s+match\\s+ended\\s+\\{\\s+Some\\(end\\)\\s+=>\\s+!given\\.has_root\\(\\)\\s+&&\\s+same\\(&end,\\s+given\\),\\s+None\\s+=>\\s+false,\\s+\\}\\s+\\}[\\s\\S]*?pub\\(super\\)\\s+fn\\s+declares_loss\\(next:\\s+&Next\\)\\s+->\\s+bool\\s+\\{\\s+match\\s+next\\s+\\{\\s+Next::End\\(Ending::Lost\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+true,\\s+_\\s+=>\\s+false,\\s+\\}\\s+\\}[\\s\\S]*?pub\\(super\\)\\s+fn\\s+replaces<(?:(?!\\n\\}\\n)[\\s\\S])*?match\\s+\\(head,\\s+carried\\)\\s+\\{\\s+\\(Head::Hot\\s+\\{\\s+genesis,\\s+\\.\\.\\s+\\},\\s+Some\\(given\\)\\)\\s+=>\\s+\\{\\s+let\\s+end\\s+=\\s+ended\\(genesis\\);(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+replaced\\s+=\\s+is_replaced_end\\(end,\\s+given,\\s+same\\);(?:(?!\\n\\}\\n)[\\s\\S])*?replaced\\s+\\}\\s+_\\s+=>\\s+false,\\s+\\}",
+        "a parked head is the one whose own basis is fetched": "pub\\(super\\)\\s+fn\\s+starts_from\\(head:\\s+&Head\\)\\s+->\\s+Option<&Head>\\s+\\{\\s+match\\s+head\\s+\\{\\s+Head::Cold\\(_\\)\\s+=>\\s+Some\\(head\\),\\s+Head::Hot\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+None,\\s+\\}\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/seal_plan/admit_rule.rs"
+      ],
+      "require": {
+        "only a declared loss may carry a checkpoint whose root is not fetched": "pub\\(super\\)\\s+fn\\s+check<C>\\(carried:\\s+Option<\\(C,\\s+bool\\)>,\\s+declares_loss:\\s+bool,\\s+replaced:\\s+bool\\)\\s+->\\s+Check<C>\\s+\\{\\s+match\\s+carried\\s+\\{\\s+None\\s+=>\\s+Check::Nothing,\\s+Some\\(\\(_,\\s+false\\)\\)\\s+=>\\s+Check::Foreign,\\s+Some\\(\\(checkpoint,\\s+true\\)\\)\\s+=>\\s+\\{\\s+if\\s+declares_loss\\s+&&\\s+replaced\\s+\\{\\s+Check::Evidence\\(checkpoint\\)\\s+\\}\\s+else\\s+\\{\\s+Check::Root\\(checkpoint\\)\\s+\\}\\s+\\}\\s+\\}\\s+\\}"
       }
     },
     {

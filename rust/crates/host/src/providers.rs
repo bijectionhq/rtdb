@@ -59,6 +59,8 @@ pub struct NodeProviders {
     pub keeper_verifier: Arc<dyn IdentityVerifier>,
     /// Where the log client keeps each segment's data key.
     pub segment_keys: Arc<dyn SegmentKeys>,
+    /// The KEK generations that wrap those data keys, which Control may read and rotate through this node.
+    pub pool_keks: Arc<dyn rtdb_cell::pool_kek::PoolKeks>,
     /// The pool's storage domain media.
     pub domain: DomainMedia,
     pub region_recovery: Option<rtdb_cell::lifecycle::region_recovery::NodeRecoveryPorts>,

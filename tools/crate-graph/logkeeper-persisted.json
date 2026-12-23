@@ -1,5 +1,5 @@
 {
-  "revision": "31200199baa64d3d66fa51ceb4315d24385baa5d",
+  "revision": "3d88539e597123cf0e3a9431196005e6671b61a4",
   "names": {
     "key.prefix": [
       "dir/",
@@ -11,6 +11,7 @@
     "wire.literal": [
       "logkeeper LOG_FORMAT=34",
       "logkeeper STORE_VERSION=19",
+      "logkeeper scan position=LKSCAN 1",
       "logkeeper segment wire=0xCD",
       "logkeeper-retired-key",
       "logkeeper/drop/v1",

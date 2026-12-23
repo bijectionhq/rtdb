@@ -28,6 +28,8 @@ pub(crate) fn operation(request: &Request) -> OperatorOperation {
         Request::SettleMember { pool, node, .. } =>
             OperatorTarget::Node { pool: pool.as_str().to_owned(), node: node.as_str().to_owned() },
         Request::PoolSigner { name, pool } => OperatorTarget::PoolSigner { name: name.clone(), pool: pool.as_str().to_owned() },
+        Request::ReadPoolKek { pool } | Request::RotatePoolKek { pool, .. } =>
+            OperatorTarget::PoolKek { pool: pool.as_str().to_owned() },
         Request::Extension(payload) => OperatorTarget::Extension { family: payload.family().to_owned() },
     };
     OperatorOperation { target, effect, request: digest(request) }
@@ -80,6 +82,10 @@ mod tests {
         assert_eq!(settle(1).target, OperatorTarget::Node { pool: "blue".into(), node: "n".into() });
         assert_eq!(settle(1).effect, OperatorEffect::Write);
         assert_ne!(settle(1).request, settle(2).request, "the permit covers one exact instance");
+        let rotate = |replaces| super::operation(&Request::RotatePoolKek { pool: Pool::new("blue"), replaces });
+        assert_eq!((rotate(0).target, rotate(0).effect), (OperatorTarget::PoolKek { pool: "blue".into() }, OperatorEffect::Write));
+        assert_ne!(rotate(0).request, rotate(1).request, "the permit covers one generation");
+        assert_eq!(super::operation(&Request::ReadPoolKek { pool: Pool::new("blue") }).effect, OperatorEffect::Read);
         let accept = Request::AcceptQuarantine { name: "orders".into(), db: Db(uuid::Uuid::from_u128(9)), seal: vec![1] };
         assert_eq!(super::operation(&accept).target, OperatorTarget::Quarantine {
             name: "orders".into(), database: Some(*uuid::Uuid::from_u128(9).as_bytes()),

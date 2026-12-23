@@ -50,7 +50,8 @@ OPERATOR is --trust FILE and either --identity-url URL --identity-ca FILE (the i
 An admin JSON request is one of {\"operation\":\"create\",\"name\":N,\"pool\":P} (window_secs, tenant_grants), drop (writer_epoch, holds), fork\n\
 (tier, window_secs), restore (holds, keep_undone), move (to_pool), declare_loss (keepers, replaced, terminated, statement, confirmed, holds, retry_key),\n\
 route, set_history_window (window_secs, bounded by the pool's HistoryPolicy)\n\
-resolve, restore_points, pool_signer (pool), members (pool) or settle_member (pool, node, instance, because); see `admin::Request`.\n\
+resolve, restore_points, pool_signer (pool), members (pool), settle_member (pool, node, instance, because),\n\
+read_pool_kek (pool) or rotate_pool_kek (pool, replaces); see `admin::Request`.\n\
 drop needs three steps in this order. Suspend the database with the Suspend call of rtdb.cell.v1. Then look at its legal\n\
 holds. Then send drop with writer_epoch, the epoch in the suspension receipt, and holds, what the owner of the holds\n\
 decided. A none_stands or released decision carries fence, the position of the fence cut in the same receipt, or null for a\n\
@@ -129,6 +130,13 @@ is listed as ended, with who said so. The first statement stays. It decides no a
 to settle. Before the first statement, every process of the pool and every ingress and control replica of the cell must\n\
 run a build that has this command, and none may go back to an older one after it. The command does not check this. An\n\
 older build cannot read the ended record, so it cannot establish that writer's absence, which fence recovery needs.\n\
+read_pool_kek answers the newest generation of the key-encryption key that wraps a pool's segment keys, and who ordered it.\n\
+rotate_pool_kek replaces the generation that replaces names, which must be the newest one. After a lost answer send the same\n\
+request again: it finishes the same rotation and starts no second one. Any other generation is refused with\n\
+rtdb.cell/pool-kek-generation. A rotation protects only log segments created after it, and a node can seal under the old key\n\
+for 30 seconds more.\n\
+It wraps no older segment key again, retires no old key and leaves the pool's lineage key alone. So it does not by itself answer a\n\
+leaked key: whoever holds the old one and can read the key bucket still reads the older segments.\n\
 read_stale_work_bound names a founder database UUID and reads its declaration and revision.\n\
 raise_stale_work_bound names founder, expected_revision, bound_micros and retry_key. The key is a JSON array of 32\n\
 byte values. The first eight encode the big-endian Unix millisecond issue time. The rest are the fixed caller nonce.\n\

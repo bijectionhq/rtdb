@@ -22,12 +22,14 @@ pub fn control_takes_no_act(from: PoolOf, same_pool: bool, writes: bool, asks: A
     assert(admitted ==> asks is Records || asks is Routes);
 }
 
-/// Nobody but Control orders a recovery or tells a pool of new roots.
+/// Nobody but Control orders a recovery or a new pool key, or tells a pool of new roots.
 pub fn only_control_orders_a_recovery(own: PoolOf, from: PoolOf, same_pool: bool, writes: bool, version: u64)
     requires !(from is Control),
 {
     let recovers = may_ask(own, from, same_pool, writes, Asks::Recovery);
     assert(!recovers);
+    let replaces_key = may_ask(own, from, same_pool, writes, Asks::PoolKey);
+    assert(!replaces_key);
     let rotates = may_ask(own, from, same_pool, writes, Asks::Roots { version });
     assert(!rotates);
 }

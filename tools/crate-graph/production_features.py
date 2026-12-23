@@ -30,7 +30,7 @@ REPO = Path(__file__).resolve().parents[2]
 # Every artifact RTDB ships: the `rtdb` binary and the embedding library.
 PRODUCTION_ROOTS = ("rtdb-cli", "rtdb-ffi")
 SIM_FEATURES = frozenset({
-    "sim", "sim-wire", "buggify", "deterministic", "dst", "sancov",
+    "sim", "sim-wire", "buggify", "faults", "deterministic", "dst", "sancov",
     "test-support", "test-fixtures", "test-util", "testing", "test-key",
 })
 TEST_PACKAGES = frozenset({"logkeeper-testkit", "rtdb-typed-memory", "rtdb-conformance"})

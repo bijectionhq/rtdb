@@ -2,10 +2,18 @@
   "checks": [
     {
       "paths": [
-        "contract/src/head.rs"
+        "contract/src/head_codec.rs"
       ],
       "require": {
-        "the split end codec reads and writes only an ordered digest per child": "for\\s+\\(child,\\s+filter_digest\\)\\s+in\\s+successors\\s+\\{\\s+put_db\\(\\&mut\\s+out,\\s+child\\);\\s+out\\.extend_from_slice\\(filter_digest\\);\\s+\\}[\\s\\S]*?for\\s+_\\s+in\\s+0\\.\\.count\\s+\\{\\s+let\\s+child\\s+=\\s+input\\.db\\(\\)\\?;\\s+let\\s+filter_digest:\\s+Digest32\\s+=\\s+input\\.array\\(\\)\\?;\\s+successors\\.push\\(\\(child,\\s+filter_digest\\)\\);\\s+\\}"
+        "the split end codec reads and writes only an ordered digest per child": "EndCause::Split\\s+\\{\\s+successors\\s+\\}\\s+=>\\s+\\{\\s+out\\.push\\(4\\);\\s+put_split\\(out,\\s+successors\\);\\s+\\}[\\s\\S]*?fn\\s+read_split\\(input:\\s+&mut\\s+Cursor<'_>\\)\\s+->\\s+Option<Vec<\\(DbRef,\\s+Digest32\\)>>\\s+\\{(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+total\\s+=\\s+input\\.len\\(\\)\\?;\\s+let\\s+mut\\s+successors:\\s+Vec<\\(DbRef,\\s+Digest32\\)>\\s+=\\s+Vec::new\\(\\);\\s+let\\s+mut\\s+at\\s+=\\s+0usize;(?:(?!\\n\\}\\n)[\\s\\S])*?while\\s+at\\s+<\\s+total\\s+\\{(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+child\\s+=\\s+input\\.db\\(\\)\\?;(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+filter\\s+=\\s+input\\.digest\\(\\)\\?;\\s+let\\s+read\\s+=\\s+\\(child,\\s+filter\\);(?:(?!\\n\\}\\n)[\\s\\S])*?successors\\.push\\(read\\);\\s+at\\s+\\+=\\s+1;\\s+\\}(?:(?!\\n\\}\\n)[\\s\\S])*?Some\\(successors\\)\\s+\\}[\\s\\S]*?4\\s+=>\\s+EndCause::Split\\s+\\{\\s+successors:\\s+read_split\\(input\\)\\?\\s+\\},[\\s\\S]*?EndCause::Split\\s+\\{\\s+successors\\s+\\}\\s+=>\\s+\\{\\s+successors\\.len\\(\\)\\s+<=\\s+MAX_SPLIT_SUCCESSORS\\s+&&\\s+valid_split_successors\\(db,\\s+successors\\)\\s+\\}[\\s\\S]*?let\\s+fitting\\s+=\\s+fits\\(&head,\\s+&db,\\s+&feed_key\\)\\s+&&\\s+annex\\.len\\(\\)\\s+<=\\s+MAX_HEAD_ANNEX;(?:(?!\\n\\}\\n)[\\s\\S])*?if\\s+!fitting\\s+\\{\\s+return\\s+None;\\s+\\}\\s+input\\.ended\\(out\\)"
+      }
+    },
+    {
+      "paths": [
+        "contract/src/envelope_codec.rs"
+      ],
+      "require": {
+        "each split successor is written as the child and then its digest, in order": "pub\\(crate\\)\\s+fn\\s+put_split\\(out:\\s+&mut\\s+Vec<u8>,\\s+successors:\\s+&\\[\\(DbRef,\\s+Digest32\\)\\]\\)\\s+\\{(?:(?!\\n\\}\\n)[\\s\\S])*?put_len\\(out,\\s+successors\\.len\\(\\)\\);\\s+let\\s+mut\\s+at\\s+=\\s+0usize;(?:(?!\\n\\}\\n)[\\s\\S])*?while\\s+at\\s+<\\s+successors\\.len\\(\\)\\s+\\{(?:(?!\\n\\}\\n)[\\s\\S])*?put_db\\(out,\\s+&successors\\[at\\]\\.0\\);\\s+out\\.extend_from_slice\\(&successors\\[at\\]\\.1\\);(?:(?!\\n\\}\\n)[\\s\\S])*?at\\s+\\+=\\s+1;\\s+\\}"
       }
     },
     {
@@ -13,7 +21,23 @@
         "src/seal_plan.rs"
       ],
       "require": {
-        "the terminal split end keeps the ordered digest pairs from its decision": "(?s)fn cold_successor\\b.*?Next::End\\(Ending::Split \\{ successors, \\.\\. \\}\\),\\s*\\) => EndCause::Split \\{ successors \\},.*?fn fenced_successor\\b.*?Next::End\\(Ending::Split \\{ successors, \\.\\. \\}\\),\\s*\\) => \\(EndCause::Split \\{ successors \\}, None, NO_ROOT, r\\.cut\\.last_masking\\),"
+        "the terminal split end keeps the ordered digest pairs from its decision": "fn\\s+cold_successor\\(image:\\s+ColdImage,\\s+transition:\\s+law::Transition,\\s+next:\\s+Next\\)\\s+->\\s+Result<Planned,\\s+Refusal>\\s+\\{\\s+let\\s+step\\s+=\\s+demand\\(cold_step\\(transition,\\s+next\\),\\s+Refusal::Corrupted\\)\\?;\\s+after_cold\\(image,\\s+step,\\s+digest_of\\)\\s+\\}\\s+fn\\s+fenced_successor\\(\\s+segment:\\s+SegmentRef,\\s+transition:\\s+law::Transition,\\s+next:\\s+Next,\\s+recovery:\\s+FenceRecovery,\\s+\\)\\s+->\\s+Result<Planned,\\s+Refusal>\\s+\\{\\s+let\\s+step\\s+=\\s+demand\\(hot_step\\(transition,\\s+next\\),\\s+Refusal::Corrupted\\)\\?;\\s+after_fence\\(segment,\\s+step,\\s+recovery,\\s+SegmentGenesis::header,\\s+DbRef::clone,\\s+digest_of\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/seal_plan/successor_rule.rs"
+      ],
+      "require": {
+        "a split step takes its successors from the request as they are": "pub\\(super\\)\\s+fn\\s+cold_step\\(transition:\\s+Transition,\\s+next:\\s+Next\\)\\s+->\\s+Option<ColdStep>\\s+\\{(?:(?!\\n\\}\\n)[\\s\\S])*?\\(Transition::End\\s+\\{\\s+kind:\\s+EndKind::Split,\\s+\\.\\.\\s+\\},\\s+Next::End\\(Ending::Split\\s+\\{\\s+successors,\\s+\\.\\.\\s+\\}\\)\\)\\s+=>\\s+\\{\\s+Some\\(ColdStep::End\\(EndCause::Split\\s+\\{\\s+successors\\s+\\}\\)\\)\\s+\\}[\\s\\S]*?pub\\(super\\)\\s+fn\\s+hot_step\\(transition:\\s+Transition,\\s+next:\\s+Next\\)\\s+->\\s+Option<HotStep>\\s+\\{(?:(?!\\n\\}\\n)[\\s\\S])*?\\(Transition::End\\s+\\{\\s+kind:\\s+EndKind::Split,\\s+\\.\\.\\s+\\},\\s+Next::End\\(Ending::Split\\s+\\{\\s+successors,\\s+\\.\\.\\s+\\}\\)\\)\\s+=>\\s+\\{\\s+Some\\(HotStep::Split\\s+\\{\\s+successors\\s+\\}\\)\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "src/seal_plan/new_head.rs"
+      ],
+      "require": {
+        "the end that a split commits holds the successors of its step": "pub\\(super\\)\\s+fn\\s+after_cold<(?:(?!\\n\\}\\n)[\\s\\S])*?ColdStep::End\\(cause\\)\\s+=>\\s+Ok\\(Planned::Commit\\(Head::End\\s+\\{\\s+end:\\s+image\\.cut\\.through,\\s+chain:\\s+image\\.cut\\.chain,\\s+last_masking:\\s+image\\.cut\\.last_masking,\\s+root:\\s+Some\\(image\\.root\\),\\s+basis:\\s+image\\.basis,\\s+cause,\\s+\\}\\)\\),\\s+\\}\\s+\\}[\\s\\S]*?pub\\(super\\)\\s+fn\\s+after_fence<(?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+end\\s+=\\s+r\\.cut\\.through;\\s+let\\s+end_chain\\s+=\\s+r\\.cut\\.chain;\\s+let\\s+end_masking\\s+=\\s+r\\.cut\\.last_masking;(?:(?!\\n\\}\\n)[\\s\\S])*?HotStep::Split\\s+\\{\\s+successors\\s+\\}\\s+=>\\s+EndCause::Split\\s+\\{\\s+successors\\s+\\},\\s+\\};\\s+let\\s+cp\\s+=\\s+closing\\(db,\\s+named,\\s+r,\\s+NO_ROOT,\\s+end_masking\\);\\s+Ok\\(Planned::Commit\\(Head::End\\s+\\{\\s+end,\\s+root:\\s+None,\\s+chain:\\s+end_chain,\\s+basis:\\s+RootBasis::Checkpoint\\(Box::new\\(cp\\)\\),\\s+cause,\\s+last_masking:\\s+end_masking,\\s+\\}\\)\\)"
       }
     }
   ]

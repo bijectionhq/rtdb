@@ -157,7 +157,7 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
     ) -> logkeeper_contract::BoxFuture<'_, KeyTombstone> {
         Box::pin(async move {
             // This is the pinned Logkeeper locator. The wrapping pool can change after Move.
-            let path = keyhome::seg_path(db.0, segment.0);
+            let path = keyhome::seg_path(db, segment);
             match self.0.follow_retirement(&path).await {
                 Ok(true) => KeyTombstone::Retired,
                 Ok(false) | Err(_) => KeyTombstone::Pending,
@@ -168,16 +168,16 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
     fn unretired(
         &self, db: logkeeper_contract::DbId,
     ) -> logkeeper_contract::BoxFuture<'_, Result<Vec<logkeeper_contract::SegmentId>>> {
-        use logkeeper_contract::{Refusal, SegmentId};
+        use logkeeper_contract::Refusal;
 
         Box::pin(async move {
-            let prefix = keyhome::seg_prefix(db.0);
+            let prefix = keyhome::seg_prefix(db);
             let paths = self.0.unretired(&prefix).await.map_err(|error| rtdb_log::log_error(match error {
                 keyhome::Error::Denied { operation, object } => Refusal::StorageDenied { operation, object },
                 _ => Refusal::Unreachable,
             }))?;
             paths.iter().map(|path| {
-                keyhome::parse_canonical_segment_name(&prefix, path).map(SegmentId)
+                keyhome::parse_canonical_segment_name(&prefix, path)
                     .ok_or_else(|| rtdb_log::log_error(Refusal::Corrupted))
             }).collect()
         })
@@ -189,11 +189,11 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
         after: Option<logkeeper_contract::SegmentId>,
         limit: usize,
     ) -> logkeeper_contract::BoxFuture<'_, Result<UnretiredSegmentPage>> {
-        use logkeeper_contract::{Refusal, SegmentId};
+        use logkeeper_contract::Refusal;
 
         Box::pin(async move {
-            let prefix = keyhome::seg_prefix(db.0);
-            let after_path = after.map(|segment| keyhome::seg_path(db.0, segment.0));
+            let prefix = keyhome::seg_prefix(db);
+            let after_path = after.map(|segment| keyhome::seg_path(db, segment));
             let page = self
                 .0
                 .unretired_page(&prefix, after_path.as_deref(), limit)
@@ -205,7 +205,7 @@ impl SegmentKeyReconciliation for SegmentKeyHome {
                     _ => Refusal::Unreachable,
                 }))?;
             let parse_seg = |path: &str| {
-                keyhome::parse_canonical_segment_name(&prefix, path).map(SegmentId)
+                keyhome::parse_canonical_segment_name(&prefix, path)
                     .ok_or_else(|| rtdb_log::log_error(Refusal::Corrupted))
             };
             let segments = page.paths.iter().map(|path| parse_seg(path)).collect::<Result<Vec<_>>>()?;

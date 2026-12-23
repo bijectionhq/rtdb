@@ -1,5 +1,5 @@
 -- allium: 3
--- Logkeeper admits only segment key envelope v3, which records and authenticates the wrapping pool.
+-- Logkeeper admits only segment key envelope v5, which records and authenticates the wrapping pool.
 -- A database-wide listing spans its pools in the same domain and each key retains its own wrapping pool.
 -- Orphan collection keeps the parked predecessor and follows a moved edge for covered deletion.
 -- Unreadable moved targets or split successors prevent coverage from being established.

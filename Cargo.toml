@@ -93,15 +93,15 @@ rtdb-trust = { path = "rust/crates/trust" }
 # Logkeeper e52a9bea09 and later name a 10 s read timeout on their S3 and KMS clients. The AWS transport of RTDB applies
 # that to the head of a response only from RTDB 6077436a9e on. Before it, the timeout also cut every object body, so do
 # not move this pin past e52a9bea09 in a tree without 6077436a9e.
-logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "31200199baa64d3d66fa51ceb4315d24385baa5d" }
-logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "31200199baa64d3d66fa51ceb4315d24385baa5d" }
-logkeeper-durable = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "31200199baa64d3d66fa51ceb4315d24385baa5d" }
-logkeeper-law = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "31200199baa64d3d66fa51ceb4315d24385baa5d" }
-logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "31200199baa64d3d66fa51ceb4315d24385baa5d", default-features = false }
-logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "31200199baa64d3d66fa51ceb4315d24385baa5d" }
-logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "31200199baa64d3d66fa51ceb4315d24385baa5d" }
-logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "31200199baa64d3d66fa51ceb4315d24385baa5d" }
-keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "31200199baa64d3d66fa51ceb4315d24385baa5d" }
+logkeeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "3d88539e597123cf0e3a9431196005e6671b61a4" }
+logkeeper-contract = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "3d88539e597123cf0e3a9431196005e6671b61a4" }
+logkeeper-durable = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "3d88539e597123cf0e3a9431196005e6671b61a4" }
+logkeeper-law = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "3d88539e597123cf0e3a9431196005e6671b61a4" }
+logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "3d88539e597123cf0e3a9431196005e6671b61a4", default-features = false }
+logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "3d88539e597123cf0e3a9431196005e6671b61a4" }
+logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "3d88539e597123cf0e3a9431196005e6671b61a4" }
+logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "3d88539e597123cf0e3a9431196005e6671b61a4" }
+keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "3d88539e597123cf0e3a9431196005e6671b61a4" }
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-cell-due = { path = "rust/crates/cell-due" }
 rtdb-cell-membership = { path = "rust/crates/cell-membership" }

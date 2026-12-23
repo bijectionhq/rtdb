@@ -10,6 +10,7 @@ pub(crate) mod administration;
 mod fence_recovery;
 pub use fence_recovery::CensusDrop;
 mod partner_node;
+mod pool_kek;
 mod reclamation;
 mod store_admission;
 use std::num::NonZeroU64;
@@ -1172,6 +1173,8 @@ impl ControlPlane {
                 ).await?;
                 Ok(Reply::MemberSettled { pool, member })
             }
+            Request::ReadPoolKek { pool } => self.read_pool_kek(&pool, budget).await,
+            Request::RotatePoolKek { pool, replaces } => self.rotate_pool_kek(operator, &pool, replaces, budget).await,
             Request::RestorePoints { name } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };

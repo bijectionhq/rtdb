@@ -43,6 +43,8 @@ pub(super) enum Asks {
     Read,
     /// For recovery work that only Control orders.
     Recovery,
+    /// For the newest generation of the pool's key-encryption key, or a new one.
+    PoolKey,
     /// For the image of a database, or a new one. The receiver checks further that the sender is the designated pool.
     Image,
 }
@@ -63,6 +65,7 @@ pub(super) open spec fn actor_may_ask(own: PoolOf, from: PoolOf, same_pool: bool
         Asks::Act { named, forwarded } => !(own is Control) && named && (from is Control || (same_pool && forwarded)),
         Asks::Read => !(own is Control) && (from is Control || same_pool),
         Asks::Recovery => !(own is Control) && from is Control,
+        Asks::PoolKey => own is Data && from is Control,
         Asks::Image => !(own is Control) && from is Data,
     }
 }
@@ -112,6 +115,7 @@ pub(super) fn may_ask(own: PoolOf, from: PoolOf, same_pool: bool, writes: bool, 
         Asks::Act { named, forwarded } => !own_control && named && (from_control || (same_pool && forwarded)),
         Asks::Read => !own_control && (from_control || same_pool),
         Asks::Recovery => !own_control && from_control,
+        Asks::PoolKey => own_data && from_control,
         Asks::Image => !own_control && from_data,
     }
 }
