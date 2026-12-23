@@ -542,6 +542,17 @@ Other errors that say that a node is stopping have the state `57P01` too, where 
 * A cursor of the C ABI that belongs to a transaction answers `rtdb.session/serialization-failure` once an erase overtook the transaction, and no longer `rtdb/erased-since-basis`.
 * Closing a session of the C ABI with an open transaction no longer answers an error. The transaction is rolled back.
 
+=== A native change feed goes on over a row with a long history
+
+`Changes` read every earlier version of a row to find the image before a change, up to 8 MiB for one commit.
+Past that it answered `RESOURCE_EXHAUSTED` at the same cursor on each retry, so the feed stood still and lost nothing.
+It now reads only the versions that still stood before the change.
+A row whose valid time begins at its commit, as an SQL row does without `_valid_from`, still reads its whole history.
+
+Two answers change.
+A change is no longer split at the bounds of versions that an older change had already replaced.
+A reader of labels gets no closing entry for a row whose readable version was replaced earlier: he got that entry when it was replaced.
+
 === A withdrawn account ends a running native answer
 
 Each frame of a native `Query` and `Changes` asked again for the grant or the capability chain of the caller, but not for an account that an identity provider vouches for.

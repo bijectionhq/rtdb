@@ -1477,6 +1477,8 @@ entity EmbeddedTypedFeedPage {
     -- Each receipt names the writer's database, commit and event ordinal and can be stored in the same append as consumer effects.
     -- R113. A delete carries the selected predecessor image from the last version of each valid-time slice it removes.
     -- Scoped SQL Changes uses the batch's version to select the declaration governing its images.
+    -- A change of a row is told from the versions that stood at the commit before it, so the history behind them bounds no feed.
+    -- A reader of labels is told that a row went only where a version that he could read still stood.
     -- The embedded feed differs from the hosted one on purpose in the lines below, and where another line of this file names one engine. Any other difference in what a follower comes to hold is a defect.
     -- An event whose own image an erase took names its row and shows no image. A hosted event page gives such a put as an erased address, and a hosted whole-commit page names the row.
     -- To a reader of labels such a put is a plain delete of each image that it ended and that he reads. The hosted feed shows him no image there, and tells him by the marker of the erase, which he gets where he could read an earlier put of the row.

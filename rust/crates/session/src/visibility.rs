@@ -111,7 +111,7 @@ impl ServingScope {
             let projected = storage.projected(head, memory, &self.labels, batch.cut).await?;
             if batch.cut.basis.position() <= source.floor || projected.position() <= after || projected.position() > upper { continue; }
             let writes = &batch.writes;
-            let before = storage.point_histories(
+            let before = storage.standing_rows(
                 head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
                 CHANGE_IMAGE_READ_BYTES, &scope,
             ).await?;
@@ -121,7 +121,7 @@ impl ServingScope {
                 let visible = |event: &StoredEvent| {
                     event_visible(head, &write.table, batch.cut.basis, event, &self.labels)
                 };
-                let before = before.point(&write.table, write.event.iid)?;
+                let before = before.of(&write.table, write.event.iid)?;
                 let mut visible_before: Vec<_> = table_images(head, &write.table, batch.cut.basis, before).cloned().collect();
                 let mut has_readable_predecessor = false;
                 for event in &mut visible_before {

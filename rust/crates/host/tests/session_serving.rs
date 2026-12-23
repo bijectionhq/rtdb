@@ -479,6 +479,55 @@ async fn a_scoped_feed_closes_a_row_that_a_delete_or_a_new_label_takes_away() {
     assert_eq!(rows(&arrived), [(1, vec![(EntityId::Integer(2), false, true)])]);
 }
 
+/// Every commit writes the same row again, and together its versions hold more than one change group may read. Negative
+/// control: with the whole history read for the image before, both pages are refused as out of memory.
+#[tokio::test]
+async fn a_change_page_of_a_row_with_a_long_history_reads_only_what_stood_before() {
+    use rtdb_database::feeds::CHANGE_IMAGE_READ_BYTES;
+    use rtdb_value::labels::LabelScope;
+
+    const VERSIONS: u64 = 1_200;
+    let (_cell, _clock, writer, seat) = clocked_writer().await;
+    let cancel = CancellationToken::new();
+    let title = |version: u64| format!("{version:08}{}", "x".repeat(8 << 10));
+    assert!(VERSIONS * (8 << 10) > CHANGE_IMAGE_READ_BYTES);
+    let mut declared = write(1, "declaration", None);
+    declared.then = CatalogEffect::Declare {
+        table: TableRef::new("public", "notes"), change: fixtures::fold::label_visibility("label"),
+    }.into();
+    let declared = writer.write().transact(declared.into(), &cancel).await.unwrap().basis;
+    for version in 1..=VERSIONS {
+        let mut next = write(1, &title(version), None);
+        next.key = rtdb_value::retry_identity::RetryIdentity::perpetual([&[2; 8][..], &version.to_be_bytes()].concat()).unwrap();
+        let RowEffect::Put { rows, .. } = &mut next.then.rows[0] else { unreachable!() };
+        rows[0].valid = Some(Interval::ALL.into());
+        rows[0].cells.insert("label".into(), Cell::Value(Value::Binary(vec![1])));
+        writer.write().transact(next.into(), &cancel).await.unwrap();
+        if version % 400 == 0 { seat.maintenance().retained_root(None).await.unwrap(); }
+    }
+
+    let scope = ServingScope {
+        labels: LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::from([vec![1]]) },
+        receipt_namespace: [7; 32], hold: None,
+    };
+    let request = |database: [u8; 16], after: u64| Changes {
+        tables: BTreeSet::new(), after: Some(Basis::new(database, after)), until: None,
+        order: ChangeOrder::Ascending, images: ChangeImages::Both, limit: 2, wait: Duration::ZERO,
+    };
+    for behind in [1, 300] {
+        let version = VERSIONS - behind + 1;
+        let whole = writer.feed().changes(request(declared.database_id(), declared.position() + version - 1), &cancel).await.unwrap();
+        // The scope counts no declaration, so its positions are the versions.
+        let line = scope.labels.main_read_database_id(declared.database_id());
+        let scoped = writer.feed().changes_scoped(request(line, version - 1), &scope, &cancel).await.unwrap().page;
+        for page in [&whole, &scoped] {
+            let [closed, opened] = page.groups[0].rows.as_slice() else { panic!("one closure and one opening") };
+            assert_eq!(closed.before.as_ref().unwrap()["title"], Value::Utf8(title(version - 1)), "{behind} behind");
+            assert_eq!(opened.after.as_ref().unwrap()["title"], Value::Utf8(title(version)), "{behind} behind");
+        }
+    }
+}
+
 /// An erase leaves no image to show, so it ends the feed of each reader who may hold the row, with the answer an expired
 /// cursor gets, after the changes before it are delivered. A scope that never could read the row reads on and learns of no
 /// erase, and a feed from genesis holds nothing. Negative control: with `erase_end` answering none, the first scope and the

@@ -177,7 +177,7 @@ impl<'a> BatchOrder<'a> {
 }
 
 /// Appends the change rows of one written event of `id`, slicing its valid interval at every boundary
-/// of `before`, the entity's history visible at the previous cut (newest first). A slice one of `later`, the events the
+/// of `before`, the entity's versions that stood at the previous cut (newest first). A slice one of `later`, the events the
 /// same batch wrote after it, also covers is that event's to report: a batch closes and opens each instant at most once.
 /// A put whose `_expires` has passed at the batch's own time opens nothing and shows no image: a row the sweep removes,
 /// or a write replaces after its expiry, still closes, so a mirror drops it.
@@ -527,14 +527,14 @@ pub async fn change_page(source: ChangeSource<'_>, request: &Changes, scope: &Re
             next = Some(batch.cut.basis.position());
             break;
         }
-        let before = source.storage.point_histories(
+        let before = source.storage.standing_rows(
             source.head, batch.previous, writes.iter().map(|write| (write.table.clone(), write.event.iid)),
             CHANGE_IMAGE_READ_BYTES, scope,
         ).await?;
         let mut rows = Vec::new();
         let order = BatchOrder::of(writes.iter().copied());
         for write in writes {
-            let previous = before.point(&write.table, write.event.iid)?;
+            let previous = before.of(&write.table, write.event.iid)?;
             // The declaration of this commit judges the images that it replaces too, and it admitted the write.
             let previous: Vec<_> = table_images(source.head, &write.table, batch.cut.basis, previous).cloned().collect();
             let mut written = write.event.clone();

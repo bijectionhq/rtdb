@@ -143,6 +143,18 @@ impl DatabaseFiles {
         Ok(PointHistories(reads))
     }
 
+    /// What stood of each of `entities` at `cut`: all that a change there can replace. A row that every commit writes again
+    /// keeps its whole history, so a feed reads this and not [`Self::point_histories`].
+    pub async fn standing_rows(
+        &self, head: &CapturedHead, cut: Cut, entities: impl IntoIterator<Item = (TableRef, Iid)>, bytes: u64, scope: &ReaderScope,
+    ) -> Result<StandingRows> {
+        let keys = entities.into_iter().map(|(table, iid)| ReadKey::Believed { table, iid }).collect();
+        let mut reads = self.read_with_limit(head.fold(), &keys, cut, bytes).await?;
+        reads.leave_dropped(|table| head.fold().meta.shown_from(table, cut.basis.version()));
+        reads.project_point_redactions(|table| scope.for_table(crate::visibility::visibility_at_cut(head, table, cut.basis).is_some()));
+        Ok(StandingRows(reads))
+    }
+
     /// One observed view shares the captured read's cache, admission and cancellation.
     /// No storage counters enter a change frame or a restricted reader's diagnostics.
     fn feed_storage(&self, scope: &ReaderScope, kind: &'static str) -> (Arc<BufferPool>, FeedObservation) {
@@ -293,6 +305,13 @@ impl DatabaseFiles {
     ) -> Result<()> {
         persisted::visit_full_trie_events(&self.0, memory, cancellation, slug, trie, visit).await
     }
+}
+
+/// The versions of some rows that stood at one cut, newest first.
+pub struct StandingRows(ReadSet);
+
+impl StandingRows {
+    pub fn of(&self, table: &TableRef, iid: Iid) -> Result<&[StoredEvent]> { self.0.believed(table, iid) }
 }
 
 /// Entity histories retained for a feed.
