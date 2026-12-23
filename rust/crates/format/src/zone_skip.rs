@@ -2,8 +2,8 @@
 //!
 //! A skipped page loses its rows silently, so a page is skipped only where no row in it can answer. The law
 //! `a_skipped_page_has_no_answer` in `verification/verus/zone_skip` says that over the rows themselves: a page that
-//! describes its rows ([`describes`]) and is skipped holds none that [`answers`] the question. The writer of the summary
-//! owes the description. An opened page may still hold no answer.
+//! describes its rows ([`describes`]) and is skipped holds none that [`answers`] the question. `page_facts` makes such a
+//! summary. An opened page may still hold no answer.
 
 #![allow(unexpected_cfgs)]
 
@@ -63,7 +63,7 @@ pub ghost struct Row<U, L> {
     pub from: int,
     pub to: int,
     pub erased_at: Option<u64>,
-    pub units: Set<U>,
+    pub units: Seq<U>,
     pub label: Option<L>,
 }
 

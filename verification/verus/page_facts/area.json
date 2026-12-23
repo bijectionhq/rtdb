@@ -1,0 +1,98 @@
+{
+  "summary": "The summary of a page describes every row that its writer saw, whichever way the rows were read (PageFold), and its flags read back as they were written (flags_of, facts_of). So a page that is passed over has no row that answers the read, with the label test discharged from the marks, the slots or the stems of its labels.",
+  "caller_sources": [
+    "rust/crates/format/src/lib.rs",
+    "rust/crates/format/src/zone_map.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_facts::PageFold::still_covers": "rust/crates/format/src/page_facts.rs",
+    "proof::page_facts::PageFold::new": "rust/crates/format/src/page_facts.rs",
+    "proof::page_facts::PageFold::is_empty": "rust/crates/format/src/page_facts.rs",
+    "proof::page_facts::PageFold::observe": "rust/crates/format/src/page_facts.rs",
+    "proof::page_facts::PageFold::marks": "rust/crates/format/src/page_facts.rs",
+    "proof::page_facts::PageFold::finish": "rust/crates/format/src/page_facts.rs",
+    "proof::page_facts::flags_of": "rust/crates/format/src/page_facts.rs",
+    "proof::page_facts::facts_of": "rust/crates/format/src/page_facts.rs",
+    "proof::page_facts::a_held_tag_is_named": "rust/crates/format/src/page_facts.rs",
+    "proof::page_facts::marks_only_grow": "rust/crates/format/src/page_facts.rs",
+    "proof::page_facts::each_flag_reads_back": "rust/crates/format/src/page_facts.rs",
+    "proof::laws::marks_that_miss": "verification/verus/page_facts/laws.rs",
+    "proof::laws::a_page_skipped_by_its_marks_has_no_answer": "verification/verus/page_facts/laws.rs",
+    "proof::laws::a_page_skipped_by_its_slots_has_no_answer": "verification/verus/page_facts/laws.rs",
+    "proof::laws::a_page_skipped_by_its_stems_has_no_answer": "verification/verus/page_facts/laws.rs",
+    "proof::laws::a_summary_reads_back": "verification/verus/page_facts/laws.rs"
+  },
+  "controls": {
+    "a_page_ends_with_its_last_row": {
+      "defect": "The latest end is that of the last row seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "if last > self.last { self.last = last; }",
+          "replace": "self.last = last;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "function": "observe",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "an_unlabelled_row_goes_unsaid": {
+      "defect": "A page with an unlabelled row says that each row has a label.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "None => { self.labelled = false; }",
+          "replace": "None => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "function": "observe",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_unit_of_the_first_row_is_common": {
+      "defect": "The units of the first row are taken for those of every row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "else { self.common.shared(units) };",
+          "replace": "else { Stems::of(self.common.as_slice()) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "function": "observe",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_place_reads_as_an_empty_page": {
+      "defect": "The flag of an empty page is read from the bit for places.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "find": "        empty: flags & FLAG_EMPTY_PAGE != 0,",
+          "replace": "        empty: flags & FLAG_PLACE_LABELS != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_facts.rs",
+          "function": "facts_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

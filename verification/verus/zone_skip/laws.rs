@@ -18,10 +18,10 @@ proof fn a_closed_slot(slots: u64, closed: u64, slot: u64)
 /// The read answers for its closed units and its labels: a tag that it calls closed is the tag of closed units only, a
 /// closed slot is the slot of a closed unit, and labels that it says are missed are on no row it may see. The slots and
 /// tags are names, so two units of one tag would break the first of these.
-fn a_skipped_page_has_no_answer<U, L, C: Fn(&UnitTag) -> bool, M: Fn() -> bool>(
+pub fn a_skipped_page_has_no_answer<U, L, C: Fn(&UnitTag) -> bool, M: Fn() -> bool>(
     page: &PageFacts, asked: &Asked, closes: C, misses: M,
     names: Ghost<Names<U>>, rows: Ghost<Seq<Row<U, L>>>, question: Ghost<Question<U, L>>,
-)
+) -> (out: ZoneMapDecision)
     requires
         describes(*page, names@, rows@),
         asked.window == question@.window, asked.epoch == question@.epoch,
@@ -33,6 +33,7 @@ fn a_skipped_page_has_no_answer<U, L, C: Fn(&UnitTag) -> bool, M: Fn() -> bool>(
             ==> question@.closed.contains(unit),
         call_ensures(misses, (), true) ==> question@.allowed matches Some(allowed) && forall|i: int, label: L|
             0 <= i < rows@.len() && (#[trigger] rows@[i]).label == Some(label) ==> !#[trigger] allowed.contains(label),
+    ensures !(out is MayMatch) ==> forall|i: int| 0 <= i < rows@.len() ==> !answers(#[trigger] rows@[i], question@),
 {
     let out = decide(page, asked, closes, misses);
     proof {
@@ -58,6 +59,7 @@ fn a_skipped_page_has_no_answer<U, L, C: Fn(&UnitTag) -> bool, M: Fn() -> bool>(
             }
         }
     }
+    out
 }
 
 /// A page that says nothing of its rows is always opened, whatever is asked.

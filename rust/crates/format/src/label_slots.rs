@@ -66,6 +66,22 @@ pub open spec fn marks_in(stems: Seq<Tag>, bits: u128, count: int) -> u64
     }
 }
 
+proof fn one_more_tag(tags: Seq<Tag>, at: int, other: Seq<u8>)
+    requires 0 <= at < tags.len(),
+    ensures holds(tags.take(at + 1), other) == (holds(tags.take(at), other) || other == tags[at]@),
+{
+    let (seen, now) = (tags.take(at), tags.take(at + 1));
+    if holds(seen, other) {
+        let i = choose|i: int| 0 <= i < seen.len() && (#[trigger] seen[i])@ == other;
+        assert(now[i]@ == other);
+    }
+    if holds(now, other) {
+        let i = choose|i: int| 0 <= i < now.len() && (#[trigger] now[i])@ == other;
+        if i < at { assert(seen[i]@ == other); }
+    }
+    if other == tags[at]@ { assert(now[at]@ == other); }
+}
+
 /// A tag stands at one place only.
 pub proof fn one_place(stems: Seq<Tag>, i: int, j: int)
     requires ascends(stems), 0 <= i < stems.len(), 0 <= j < stems.len(), stems[i]@ == stems[j]@,
@@ -286,6 +302,71 @@ impl Stems {
         }
     }
 
+    /// The distinct ones of `tags`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.well(),
+        forall|other: Seq<u8>| #[trigger] holds(out.list(), other) == holds(tags@, other),
+    ))]
+    pub fn of(tags: &[Tag]) -> Self {
+        let mut stems = Self::new();
+        let mut at = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= tags@.len(), stems.well(),
+                forall|other: Seq<u8>| #[trigger] holds(stems.list(), other) == holds(tags@.take(at as int), other),
+            decreases tags@.len() - at,
+        ))]
+        while at < tags.len() {
+            stems.insert(tags[at]);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|other: Seq<u8>| #[trigger] holds(stems.list(), other) == holds(tags@.take(at + 1), other) by {
+                    one_more_tag(tags@, at as int, other);
+                }
+            }
+            at += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(tags@.take(at as int) =~= tags@); }
+        stems
+    }
+
+    /// The tags that are here and among `tags`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.well(),
+        ensures
+            out.well(),
+            forall|other: Seq<u8>| #[trigger] holds(out.list(), other) == (holds(self.list(), other) && holds(tags@, other)),
+    ))]
+    pub fn shared(&self, tags: &[Tag]) -> Self {
+        let mut stems = Self::new();
+        let mut at = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                at <= tags@.len(), self.well(), stems.well(),
+                forall|other: Seq<u8>| #[trigger] holds(stems.list(), other)
+                    == (holds(self.list(), other) && holds(tags@.take(at as int), other)),
+            decreases tags@.len() - at,
+        ))]
+        while at < tags.len() {
+            let found = self.find(&tags[at]).is_some();
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(found == holds(self.list(), tags@[at as int]@)); }
+            if found { stems.insert(tags[at]); }
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|other: Seq<u8>| #[trigger] holds(stems.list(), other)
+                    == (holds(self.list(), other) && holds(tags@.take(at + 1), other)) by {
+                    one_more_tag(tags@, at as int, other);
+                }
+            }
+            at += 1;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(tags@.take(at as int) =~= tags@); }
+        stems
+    }
+
     /// Whether both sides have a tag.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.well(), other.well(),
@@ -459,6 +540,8 @@ mod tests {
         assert!(Stems::admit(vec![ordered[0], ordered[0]]).is_none());
         assert!(Stems::admit(vec![ordered[1], ordered[0]]).is_none());
         assert!(Stems::admit(Vec::new()).is_some());
+        assert_eq!(Stems::of(&[ordered[2], ordered[0], ordered[2]]).as_slice(), [ordered[0], ordered[2]]);
+        assert_eq!(Stems::of(&ordered).shared(&[ordered[3], tag(9, 9), ordered[1], ordered[3]]).as_slice(), [ordered[1], ordered[3]]);
     }
 
     #[test]

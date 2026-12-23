@@ -10,7 +10,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_value::{
     error::{Anomaly, Result},
-    time::EventOp,
+    time::{EventHeader, EventOp},
     unit_digest::UnitDigest,
     value::Value,
 };
@@ -21,31 +21,19 @@ use crate::{
     event::{EncodedEvent, EventRef, StoredEvent, StoredOperation, encoded_units},
     field,
     label_slots::{Dictionary, Slots, Stems, WIDTH},
+    page_facts::{PageFold, Seen, facts_of, flags_of},
     tag_marks::{Tag as Stem, joined, marks_of, meet, tag_mark},
     zone_skip::{Asked, PageFacts, UnitTag, decide},
 };
 
+pub use crate::page_facts::{
+    FLAG_ALL_ROWS_UNIT_BOUND, FLAG_EMPTY_PAGE, FLAG_EXACT_UNIT_BITSET, FLAG_HAS_ALL_ERASED_BEFORE_EPOCH,
+    FLAG_HAS_UNLABELED_OR_CONTROL, FLAG_PLACE_LABELS, FLAG_SINGLE_UNIT_TAG,
+};
 pub use crate::zone_skip::ZoneMapDecision;
 
 /// Fixed serialized width of one [`PageZoneMap`] entry in `RTDBDIR3`.
 pub const PAGE_ZONE_MAP_LEN: usize = 57;
-
-/// Page carries `all_erased_before_epoch = Some(..)`.
-pub const FLAG_HAS_ALL_ERASED_BEFORE_EPOCH: u8 = 0x01;
-/// Page contains at least one row without an explicit label/place, or a non-Put control event
-/// (`Delete`, `Erase`, `Redacted`). Clearance pruning conservatively admits such pages so there
-/// are never false negatives on deletes, erases, or public rows.
-pub const FLAG_HAS_UNLABELED_OR_CONTROL: u8 = 0x02;
-/// Every row on the page carries at least one erasure-unit attachment.
-pub const FLAG_ALL_ROWS_UNIT_BOUND: u8 = 0x04;
-/// Bits in `erasure_unit_bloom` are exact collision-free interned slot IDs (`0..64`).
-pub const FLAG_EXACT_UNIT_BITSET: u8 = 0x08;
-/// Page holds zero rows.
-pub const FLAG_EMPTY_PAGE: u8 = 0x10;
-/// Every row on the page shares a common erasure unit committed via `single_unit_salted_tag`.
-pub const FLAG_SINGLE_UNIT_TAG: u8 = 0x20;
-/// `label_bloom_or_bitset` hashes row `_place` bytes (`label_column == None`) rather than an IFC visibility column.
-pub const FLAG_PLACE_LABELS: u8 = 0x40;
 
 const KNOWN_FLAGS: u8 = FLAG_HAS_ALL_ERASED_BEFORE_EPOCH
     | FLAG_HAS_UNLABELED_OR_CONTROL
@@ -635,16 +623,10 @@ impl PageZoneMap {
 
     /// What this summary says of all rows of its page.
     fn facts(&self) -> PageFacts {
-        PageFacts {
-            empty: self.is_empty(),
-            first: self.min_valid_from,
-            last: self.max_valid_to,
-            erased_before: self.all_erased_before_epoch,
-            bound: self.flags & FLAG_ALL_ROWS_UNIT_BOUND != 0,
-            slots: (self.flags & FLAG_EXACT_UNIT_BITSET != 0).then_some(self.erasure_unit_bloom),
-            common: self.single_unit_salted_tag,
-            labelled: self.flags & FLAG_HAS_UNLABELED_OR_CONTROL == 0,
-        }
+        facts_of(
+            self.flags, self.min_valid_from, self.max_valid_to, self.all_erased_before_epoch, self.erasure_unit_bloom,
+            self.single_unit_salted_tag,
+        )
     }
 
     /// Returns `true` iff this page may contain rows matching `filter`.
@@ -762,11 +744,8 @@ enum LabelClauseMask {
     Overflow(Stems),
 }
 
-fn ordered(tags: impl IntoIterator<Item = Stem>) -> Stems {
-    let mut stems = Stems::new();
-    for tag in tags { stems.insert(tag); }
-    stems
-}
+/// Tags in byte order are each put at the end.
+fn ordered(tags: BTreeSet<Stem>) -> Stems { Stems::of(&tags.into_iter().collect::<Vec<_>>()) }
 
 impl CompiledLabelLattice {
     fn new(pages: Vec<Stems>) -> Self {
@@ -915,95 +894,47 @@ impl IndexedZoneMaps {
 /// Incremental builder that folds events from one page into a [`PageZoneMap`].
 pub struct PageZoneMapBuilder {
     zone_map_salt: [u8; 32],
-    row_count: usize,
+    fold: PageFold,
     labels: BTreeSet<Stem>,
-    label_bloom_or_bitset: u64,
     erasure_unit_bloom: u64,
-    min_valid_from: i64,
-    max_valid_to: i64,
-    has_unlabeled_or_control: bool,
-    all_rows_unit_bound: bool,
+    /// The column that the first row's label was read from.
     label_column: Option<String>,
-    common_units: Option<BTreeSet<[u8; 32]>>,
 }
 
 impl PageZoneMapBuilder {
     pub fn new(zone_map_salt: &[u8; 32]) -> Self {
         Self {
-            zone_map_salt: *zone_map_salt,
-            row_count: 0,
-            labels: BTreeSet::new(),
-            label_bloom_or_bitset: 0,
-            erasure_unit_bloom: 0,
-            min_valid_from: i64::MAX,
-            max_valid_to: i64::MIN,
-            has_unlabeled_or_control: false,
-            all_rows_unit_bound: true,
+            zone_map_salt: *zone_map_salt, fold: PageFold::new(), labels: BTreeSet::new(), erasure_unit_bloom: 0,
             label_column: None,
-            common_units: None,
         }
-    }
-
-    fn begin_row(&mut self, label_column: Option<&str>) {
-        if self.row_count == 0 {
-            self.label_column = label_column.map(str::to_owned);
-        } else if self.label_column.as_deref() != label_column {
-            self.has_unlabeled_or_control = true;
-        }
-        self.row_count += 1;
     }
 
     pub fn observe_event(&mut self, event: &StoredEvent, label_column: Option<&str>) {
-        self.begin_row(label_column);
-        if matches!(event.operation, StoredOperation::Erase) {
-            self.min_valid_from = i64::MIN;
-            self.max_valid_to = i64::MAX;
-        } else {
-            self.min_valid_from = self.min_valid_from.min(event.valid_time.lower().0);
-            self.max_valid_to = self.max_valid_to.max(event.valid_time.upper().0);
-        }
-
-        let StoredOperation::Put(cells) = &event.operation else {
-            // A delete names its units for an erasure scan. It never makes the page skippable for a closed unit: a skip
-            // would drop the delete and uncover what it removed.
-            if let StoredOperation::Delete(units) = &event.operation {
-                for unit in units.iter() { self.mark_unit(&UnitDigest::of(unit).0); }
-            }
-            self.has_unlabeled_or_control = true;
-            self.all_rows_unit_bound = false;
-            self.common_units = Some(BTreeSet::new());
-            return;
-        };
-
-        // 1. Extract label or place bytes.
-        let label_bytes: Option<&[u8]> = if let Some(col) = label_column {
-            cells.get(col).and_then(value_as_label_bytes)
-        } else {
-            let explicit_place = cells.get("_place").and_then(value_as_label_bytes);
-            explicit_place.or_else(|| {
+        let label = event.operation.document().and_then(|cells| match label_column {
+            Some(column) => cells.get(column).and_then(value_as_label_bytes),
+            None => cells.get("_place").and_then(value_as_label_bytes).or_else(|| {
                 let raw_key = match cells.get("_id") {
                     Some(Value::Binary(bytes) | Value::FixedSizeBinary(bytes)) => bytes.as_slice(),
                     _ => event.entity_key.as_deref()?,
                 };
-                let (place, _) = rtdb_value::place::split_key(raw_key)?;
-                (!place.is_empty()).then_some(place)
-            })
-        };
-
-        self.record_label(label_bytes);
-
-        // 2. Extract erasure unit digests from `_units`.
-        let mut row_units = BTreeSet::<[u8; 32]>::new();
-        if let Some(Value::List(list) | Value::FixedSizeList(list)) = cells.get("_units") {
-            for item in list.iter() {
-                if let Value::Binary(bytes) | Value::FixedSizeBinary(bytes) = item.as_ref() {
-                    let digest = UnitDigest::of(bytes).0;
-                    self.mark_unit(&digest);
-                    row_units.insert(digest);
+                place_of(raw_key)
+            }),
+        });
+        let mut units = Vec::new();
+        match &event.operation {
+            StoredOperation::Put(cells) => {
+                if let Some(Value::List(list) | Value::FixedSizeList(list)) = cells.get("_units") {
+                    for item in list.iter() {
+                        if let Value::Binary(bytes) | Value::FixedSizeBinary(bytes) = item.as_ref() {
+                            units.push(UnitDigest::of(bytes).0);
+                        }
+                    }
                 }
             }
+            StoredOperation::Delete(held) => units.extend(held.iter().map(|unit| UnitDigest::of(unit).0)),
+            StoredOperation::Erase | StoredOperation::Redacted => {}
         }
-        self.record_row_units(row_units);
+        self.observe(event.header(), label_column, label, &units);
     }
 
     /// Zero-copy observation of one borrowed [`EventRef`] directly from an [`EventBatch`].
@@ -1030,80 +961,47 @@ impl PageZoneMapBuilder {
         label_column: Option<&str>,
         units: &[UnitDigest],
     ) {
-        self.begin_row(label_column);
         let header = event.header();
-        if header.op == EventOp::Erase {
-            self.min_valid_from = i64::MIN;
-            self.max_valid_to = i64::MAX;
-        } else {
-            self.min_valid_from = self.min_valid_from.min(header.valid_time.lower().0);
-            self.max_valid_to = self.max_valid_to.max(header.valid_time.upper().0);
-        }
-
         if header.op != EventOp::Put {
-            for unit in event.delete_units().into_iter().flat_map(encoded_units) {
-                self.mark_unit(&UnitDigest::of(unit).0);
-            }
-            self.has_unlabeled_or_control = true;
-            self.all_rows_unit_bound = false;
-            self.common_units = Some(BTreeSet::new());
-            return;
+            let units: Vec<Stem> = event.delete_units().into_iter().flat_map(encoded_units)
+                .map(|unit| UnitDigest::of(unit).0).collect();
+            return self.observe(header, label_column, None, &units);
         }
-
-        let label_bytes: Option<&[u8]> = if let Some(col) = label_column {
-            event
-                .put_column(col)
-                .and_then(|(field, array, row)| arrow_cell_as_label_bytes(rtdb_columnar::ArrowCell { field, array, row }))
-        } else {
-            let explicit_place = event
+        let label = match label_column {
+            Some(column) => event
+                .put_column(column)
+                .and_then(|(field, array, row)| arrow_cell_as_label_bytes(rtdb_columnar::ArrowCell { field, array, row })),
+            None => event
                 .put_column("_place")
-                .and_then(|(field, array, row)| arrow_cell_as_label_bytes(rtdb_columnar::ArrowCell { field, array, row }));
-            explicit_place.or_else(|| {
-                let raw_key = event
-                    .put_column("_id")
-                    .and_then(|(field, array, row)| (rtdb_columnar::ArrowCell { field, array, row }).binary())
-                    .or_else(|| event.physical_entity_key())?;
-                let (place, _) = rtdb_value::place::split_key(raw_key)?;
-                (!place.is_empty()).then_some(place)
-            })
+                .and_then(|(field, array, row)| arrow_cell_as_label_bytes(rtdb_columnar::ArrowCell { field, array, row }))
+                .or_else(|| {
+                    let raw_key = event
+                        .put_column("_id")
+                        .and_then(|(field, array, row)| (rtdb_columnar::ArrowCell { field, array, row }).binary())
+                        .or_else(|| event.physical_entity_key())?;
+                    place_of(raw_key)
+                }),
         };
-        self.record_label(label_bytes);
+        let units: Vec<Stem> = units.iter().map(|unit| unit.0).collect();
+        self.observe(header, label_column, label, &units);
+    }
 
-        let mut row_units = BTreeSet::<[u8; 32]>::new();
+    /// One row, whatever it was read from. A delete names its units for an erasure scan only. A label from another column
+    /// than the first row's counts as none.
+    fn observe(&mut self, header: EventHeader, label_column: Option<&str>, label: Option<&[u8]>, units: &[Stem]) {
+        if self.fold.is_empty() { self.label_column = label_column.map(str::to_owned); }
         for unit in units {
-            self.mark_unit(&unit.0);
-            row_units.insert(unit.0);
+            self.erasure_unit_bloom = joined(self.erasure_unit_bloom, unit_bit(&self.zone_map_salt, unit));
         }
-        self.record_row_units(row_units);
-    }
-
-    fn mark_unit(&mut self, digest: &[u8; 32]) {
-        self.erasure_unit_bloom = joined(self.erasure_unit_bloom, unit_bit(&self.zone_map_salt, digest));
-    }
-
-    fn record_label(&mut self, label_bytes: Option<&[u8]>) {
-        match label_bytes {
-            Some(bytes) if !bytes.is_empty() => {
-                let stem = label_stem(&self.zone_map_salt, bytes);
-                self.label_bloom_or_bitset = joined(self.label_bloom_or_bitset, tag_mark(&stem));
-                self.labels.insert(stem);
-            }
-            _ => {
-                self.has_unlabeled_or_control = true;
-            }
-        }
-    }
-
-    fn record_row_units(&mut self, row_units: BTreeSet<[u8; 32]>) {
-        if row_units.is_empty() {
-            self.all_rows_unit_bound = false;
-            self.common_units = Some(BTreeSet::new());
-        } else {
-            match &mut self.common_units {
-                None => self.common_units = Some(row_units),
-                Some(common) => common.retain(|digest| row_units.contains(digest)),
-            }
-        }
+        let label = label.filter(|label| !label.is_empty() && self.label_column.as_deref() == label_column)
+            .map(|label| label_stem(&self.zone_map_salt, label));
+        let seen = match header.op {
+            EventOp::Put => Seen::Put { label: label.as_ref(), units },
+            EventOp::Delete | EventOp::Redacted => Seen::Control,
+            EventOp::Erase => Seen::Erase,
+        };
+        self.fold.observe(header.valid_time.lower().0, header.valid_time.upper().0, seen);
+        self.labels.extend(label);
     }
 
     pub fn finish_indexed(mut self) -> IndexedPage {
@@ -1112,36 +1010,25 @@ impl PageZoneMapBuilder {
     }
 
     pub fn finish(self) -> PageZoneMap {
-        if self.row_count == 0 {
+        if self.fold.is_empty() {
             return PageZoneMap::empty();
         }
-        let mut flags = 0u8;
-        if self.has_unlabeled_or_control {
-            flags |= FLAG_HAS_UNLABELED_OR_CONTROL;
-        }
-        if self.all_rows_unit_bound {
-            flags |= FLAG_ALL_ROWS_UNIT_BOUND;
-        }
-        if self.label_column.is_none() {
-            flags |= FLAG_PLACE_LABELS;
-        }
-        let single_unit_salted_tag = self
-            .common_units
-            .and_then(|common| common.into_iter().next())
-            .map(|digest| salted_unit_tag(&self.zone_map_salt, &digest));
-        if single_unit_salted_tag.is_some() {
-            flags |= FLAG_SINGLE_UNIT_TAG;
-        }
+        let page = self.fold.finish(|unit| salted_unit_tag(&self.zone_map_salt, unit));
         PageZoneMap {
-            label_bloom_or_bitset: self.label_bloom_or_bitset,
+            label_bloom_or_bitset: self.fold.marks(),
             erasure_unit_bloom: self.erasure_unit_bloom,
-            all_erased_before_epoch: None,
-            min_valid_from: self.min_valid_from,
-            max_valid_to: self.max_valid_to,
-            flags,
-            single_unit_salted_tag,
+            all_erased_before_epoch: page.erased_before,
+            min_valid_from: page.first,
+            max_valid_to: page.last,
+            flags: flags_of(&page, self.label_column.is_none()),
+            single_unit_salted_tag: page.common,
         }
     }
+}
+
+fn place_of(raw_key: &[u8]) -> Option<&[u8]> {
+    let (place, _) = rtdb_value::place::split_key(raw_key)?;
+    (!place.is_empty()).then_some(place)
 }
 
 fn arrow_cell_as_label_bytes<'a>(cell: rtdb_columnar::ArrowCell<'a>) -> Option<&'a [u8]> {
