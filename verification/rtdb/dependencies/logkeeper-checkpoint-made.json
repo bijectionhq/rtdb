@@ -64,7 +64,7 @@
         "src/log/heads/seal.rs"
       ],
       "require": {
-        "a seal checks its inputs before it fences or commits": "\\A(?:(?!fence_round\\()[\\s\\S])*?let\\s+fetched_root\\s+=\\s+check_seal_inputs\\(db,\\s+&observed,\\s+&next,\\s+self\\.verifier\\(\\),\\s+roots\\.as_ref\\(\\)\\)\\.await\\?;[\\s\\S]*?self\\.segments\\.fence_round\\("
+        "a seal checks its inputs before it fences or commits": "\\A(?:(?!fence_round|close_hot\\(|relinquish)[\\s\\S])*?fn\\s+cleared\\(\\s+&self,\\s+current:\\s+&HeadRecord,\\s+envelope:\\s+&SealEnvelope,\\s+fenced:\\s+Option<&SegmentRef>,\\s+\\)\\s+->\\s+ReadResult<Cleared>\\s+\\{(?:(?!fence_round|close_hot\\(|relinquish)[\\s\\S])*?Ok\\(Cleared\\s+\\{\\s+nonce\\s+\\}\\)(?![\\s\\S]*Ok\\(Cleared)(?:(?!fence_round|close_hot\\(|relinquish)[\\s\\S])*?async\\s+fn\\s+close_hot\\(\\s+&self,\\s+_:\\s+&Cleared,\\s+current:\\s+&HeadRecord,[\\s\\S]*?self\\.segments\\.fence_round\\([\\s\\S]*?async\\s+fn\\s+seal_attempt\\((?:(?!fence_round|close_hot\\(|relinquish)[\\s\\S])*?let\\s+fetched_root\\s+=\\s+check_seal_inputs\\(db,\\s+&observed,\\s+&next,\\s+self\\.verifier\\(\\),\\s+roots\\.as_ref\\(\\)\\)\\.await\\?;(?:(?!fence_round|close_hot\\(|relinquish)[\\s\\S])*?let\\s+cleared\\s+=\\s+self\\.cleared\\(current,\\s+envelope,\\s+initial\\.fenced\\(\\)\\)\\?;(?:(?!fence_round|close_hot\\(|relinquish)[\\s\\S])*?self\\.close_hot\\(&cleared,\\s+current,\\s+envelope,\\s+&segment,\\s+sent\\)\\.await\\?;[\\s\\S]*?self\\.heads\\.put_head\\("
       }
     }
   ]

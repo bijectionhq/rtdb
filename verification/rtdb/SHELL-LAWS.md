@@ -6719,6 +6719,27 @@ The seat roll and restorable floor manifests are rebound separately.
 The control `mute` of the dependency area `receipt_lifetime` named a line of `lease.rs` that neither revision holds.
 It now names the line in `Lease::expire` that both hold.
 
+## Logkeeper dependency rebind at `190d51250` (seals, fences, walks to a cut, appends)
+
+Between `3d88539e` and `190d51250` Logkeeper gave the steps of a seal types of their own and moved more choices into functions with Verus contracts.
+18 laws of five manifests no longer located. Every property still holds, and every law keeps its key.
+
+| Prior law | Disposition | Binding and mutation controls |
+| --- | --- | --- |
+| A seal checks its inputs before it fences or commits. | Rebound to `Cleared` and `close_hot`. | Only `cleared` makes a `Cleared`, after `check_seal_inputs`. The function that stops the writer and fences takes one. New controls take the parameter away and stop the writer first. |
+| An installed cut cannot split the packet or substitute a batch. The walk from the cut admits only the claim's own packet, reached over checked links. | Rebound to `CutWalk::start`, which keeps both checks for the entire walk. | New controls weaken the check of a link, and exchange it in the middle of a walk. |
+| A seal CAS carries the annex chosen by the envelope. | Rebound to `Cleared::nonce`, `Closed` and `Replacement::leave(prepared)`. | A new control writes the nonce of the old record. |
+| The move target uses the record identity and only Move changes its pool. A move pulls only from another pool of the domain into this node's own. | Rebound to `Pools`. | `place` compares the pools itself. A new law pins that only a Move names a pool. |
+| The hot seal prepares its fresh segment and key before the register CAS. Prepare waits for the segment key before it can return ready. | Rebound to `Prepared<Fresh>`. | The controls are the same. |
+| A successful writer install follows the won CAS. The losing CAS keeps the prepared key and returns head moved. Only the head this process's own CAS installed is an election. | Rebound to `settle` and its answers `Won`, `Lost` and `Open`. | The first had no control and has two now. New controls lose the fence of an unused segment, and take an unknown put for a lost one. |
+| A plan after a fence takes the recovery of the round that was just sent. | Rebound to `close_hot` and `Closed`. | A new control plans without the recovery. |
+| A roll seal admits only its exact Hot predecessor on the record read. | Rebound to `require` and `moves_to`. | The controls are the same. |
+| Only the last of four rounds settles with a quorum. | Rebound. `Rounds` also keeps why the last round failed. | The control is the same. |
+| Recovery verifies its certificate against the chosen segment chain and end. | Rebound to one `tip`, held or recovered. | The control is the same. |
+| An append acknowledges only after a quorum has accepted its batch. | Rebound to `front::next` and `proven`. | An append behind a failed one is refused in `front::next` now. A new law pins that, and another that votes which do not verify prove nothing. |
+| A segment key is held only once its create was answered inside the lease. | Rebound to `key_span::stored`. | A new law pins that a lapse is an error. |
+| A birth takes an empty slot and a seal the tag of the head that it leaves. | Rebound. `Departed` has one more parameter. | The controls are the same. |
+
 ## Laws of the retired place handoff
 
 No owner hands a place to another one, and the functions that carried its state had no caller.
