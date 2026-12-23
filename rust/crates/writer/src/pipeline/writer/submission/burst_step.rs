@@ -131,3 +131,6 @@ pub(super) fn sends_again(ends: &[Ended], rewinds: bool, resent: bool, stopped: 
     }
     rewinds || (!resent && !stopped)
 }
+
+#[cfg(test)]
+mod tests;

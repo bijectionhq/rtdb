@@ -1,6 +1,6 @@
 {
   "crate": "rtdb-pool-feed",
-  "export": "following::tests::the_transitions_are_written_for_tlc",
+  "export": ["following::tests::the_transitions_are_written_for_tlc"],
   "baseline": "Following.cfg",
   "controls": {
     "FollowingControlDeaf.cfg": "Temporal properties were violated",

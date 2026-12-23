@@ -2,7 +2,7 @@
 
 usage: TLA2TOOLS_JAR=<tla2tools.jar> check.py [actor ...]
 
-An actor is a directory here with `<actor>.tla`, its configurations and `cases.json`: the crate and the test that write
+An actor is a directory here with `<actor>.tla`, its configurations and `cases.json`: the crate and the tests that write
 the transitions, the baseline that must hold, and for each control the text of the violation that TLC must report.
 """
 
@@ -21,11 +21,13 @@ ROOT = HERE.parents[1]
 
 def export(cases, directory):
     subprocess.run(
-        ["cargo", "test", "--locked", "-p", cases["crate"], "--lib", "--", "--exact", cases["export"]],
+        ["cargo", "test", "--locked", "-p", cases["crate"], "--lib", "--", "--exact", *cases["export"]],
         cwd=ROOT, env={**os.environ, "RTDB_TLA_EXPORT": str(directory)}, check=True,
     )
-    if not list(directory.glob("*.tla")):
-        raise ValueError(f"{cases['export']} wrote no module")
+    # Each test writes one module. A renamed test runs nothing and still passes.
+    written = len(list(directory.glob("*.tla")))
+    if written != len(cases["export"]):
+        raise ValueError(f"{cases['export']} wrote {written} modules")
 
 
 def run_tlc(jar, directory, actor, config, violation):

@@ -9,7 +9,8 @@
 //!
 //! A cut that blocks intake is itself a source, so the writer that hears no submission always hears the cut's end.
 //!
-//! `verification/verus/writer_turns` proves the step, and `verification/tla/Turns` checks its liveness.
+//! `verification/verus/writer_turns` proves the step, `verification/tla/Turns` checks its liveness, and `verification/tla/Handover`
+//! checks it together with the burst, the log and the next writer.
 
 #![allow(unexpected_cfgs)]
 
