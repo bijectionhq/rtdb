@@ -27,7 +27,10 @@ use {
 use rtdb_value::timestamp::Timestamp;
 use uuid::Uuid;
 
-use super::{ErasureIncident, PrimarySuccessors, content::FileContent, data_key, line_step, retractions::ViewVersions};
+use super::{
+    ErasureIncident, PrimarySuccessors, content::FileContent, data_key, line_step,
+    retractions::{Unseen, ViewVersions, section_objects}, unseen::Shown,
+};
 use crate::{ErasureStorage, progress::EraseEvidence};
 use super::super::collection;
 
@@ -245,6 +248,8 @@ pub(super) struct Visited {
     /// The files searched by unit for versions that no entry names, each with the version that such a version lies below
     /// ([`Erased::unnamed_files`]).
     pub(super) unnamed: BTreeMap<ObjectName, u64>,
+    /// The files whose index sections can name a version that no retained root shows.
+    pub(super) unseen: Unseen,
 }
 
 impl Erased<'_> {
@@ -298,6 +303,52 @@ impl Erased<'_> {
         Ok(unnamed)
     }
 
+    /// What each retained root of `members` shows of each file with index sections, for every table of which some root hides
+    /// stored versions. A merge can have left the row of such a version out, and then neither an entry nor a unit finds what
+    /// a section still says of it.
+    ///
+    /// Reads start at the root's read floor or at a pin or hold below it, as the merges that leave the rows of a dropped
+    /// table out assume. A root without metadata does not say what it shows, so the pass is refused and the erase stays open.
+    async fn unseen_versions(&self, plan: &ErasePlan<'_>, members: &[&Member]) -> Result<Unseen> {
+        let mut unseen = Unseen::default();
+        if self.closed_units.is_empty() { return Ok(unseen); }
+        let mut roots = Vec::new();
+        for member in members {
+            for catalog in plan.retained_catalogs(member).await? {
+                let head = plan.storage.open_head(&catalog)?;
+                roots.push((catalog, head));
+            }
+        }
+        let dead_below = |catalog: &BoundedCatalog, head: &DbHead, table: &TableRef| {
+            let floor = catalog.fold().read_floor();
+            let first_read = [head.oldest_pin(), head.oldest_scoped_hold_floor()].into_iter().flatten().fold(floor, |first, held| first.min(held));
+            head.dead_below(table, first_read).map_or(0, |below| below.0)
+        };
+        let mut tables = BTreeSet::new();
+        for (catalog, head) in &roots {
+            let Some(head) = head else { continue };
+            for table in catalog.table_catalog().tables().keys() {
+                if !tables.contains(table) && (!head.fork_caps().is_empty() || dead_below(catalog, head, table) > 0) {
+                    tables.insert(table.clone());
+                }
+            }
+        }
+        for table in &tables {
+            for (catalog, head) in &roots {
+                for file in catalog.erasure_tries(table).await?.files() {
+                    if section_objects(&file.descriptor).next().is_none() { continue; }
+                    let head = head.as_ref()
+                        .ok_or_else(|| Anomaly::from_code(crate::errors::ERASE_JOB, "A root records no fold metadata"))?;
+                    unseen.add(table, file, Shown {
+                        from: dead_below(catalog, head, table),
+                        to: head.inherited_file_cap(table, file.capped_at).map_or(u64::MAX, |cap| cap.position),
+                    });
+                }
+            }
+        }
+        Ok(unseen.settled())
+    }
+
     /// The tables outside the unit index of which a stored file may hold a version that carries a closed unit. The decision of
     /// an erase finds rows through that index alone, so no ledger entry names such a version. An earlier build let a native
     /// write attach units there.
@@ -324,6 +375,8 @@ impl Erased<'_> {
         let mut tables = self.subjects.table_refs();
         let unnamed = self.unnamed_files(plan, members).await?;
         tables.extend(unnamed.keys().cloned());
+        let unseen = self.unseen_versions(plan, members).await?;
+        tables.extend(unseen.tables().cloned());
         if !self.closed_units.is_empty() {
             let held = rtdb_typed::model::legal_hold_definition().table;
             tables.insert(held.table_ref());
@@ -356,7 +409,7 @@ impl Erased<'_> {
                 }
             }
         }
-        Ok(Visited { tables: tables.into_iter().collect(), unnamed: unnamed.into_values().flatten().collect() })
+        Ok(Visited { tables: tables.into_iter().collect(), unnamed: unnamed.into_values().flatten().collect(), unseen })
     }
 
     /// The sketch pages `catalog` names that may hold an erased value, as the [`crate::footprint::SketchLocator`]
@@ -508,7 +561,7 @@ impl<'a> SegmentPages<'a> {
         unnamed: &BTreeMap<ObjectName, u64>,
     ) -> Result<ViewVersions<'cuts>> {
         let mut view = ViewVersions::over(sources);
-        if self.closed_units.is_empty() || tries.files().iter().all(|file| file.descriptor.sections.is_empty()) { return Ok(view); }
+        if self.closed_units.is_empty() || tries.files().iter().all(|file| section_objects(&file.descriptor).next().is_none()) { return Ok(view); }
         for file in tries.files() {
             if data_key(&file.descriptor)?.is_none() { continue; }
             let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);

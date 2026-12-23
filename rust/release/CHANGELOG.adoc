@@ -100,12 +100,14 @@ A purge receipt that an earlier build issued for an erase by unit proves nothing
 
 * rows of a table that was dropped, or of an earlier table of the same name,
 * versions that a restore in place had undone,
-* rows of a table outside `app` and `sys`.
+* rows of a table outside `app` and `sys`,
+* the index entry with which a row ended, where a restore had undone the row or its table was dropped. Its key holds the indexed values, and it could stay after the row itself was gone.
 
 No old receipt can be made good.
 Once every process runs this release, erase the unit again in a new request with a new retry key: the old key only returns the old answer.
 The new erase is recorded although the unit is closed and no row that shows carries it.
 It has its own position, deadline and receipt, and that receipt covers these rows in the database and in its forks. Keep it in place of the old one.
+For the index entries one erase by unit after the upgrade is enough, whatever its unit: it takes every entry that no kept root shows, because nothing says any more which unit such an entry belonged to.
 
 === Changed bytes
 

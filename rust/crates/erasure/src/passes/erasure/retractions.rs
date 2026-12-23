@@ -5,38 +5,70 @@
 //! that an entry names is looked for in every section by that name. One that only its unit names is known to the file that
 //! holds it alone, so the files of a view are read first and their sections after them.
 
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_catalog::proto::publication;
 use rtdb_fold_core::erasure::EraseMark;
-use rtdb_fold_persisted::persisted::HeldVersions;
+use rtdb_fold_persisted::{catalog::CatalogFile, persisted::HeldVersions};
 use rtdb_index::projection::VersionId;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{error::Result, id::Iid, timestamp::Timestamp};
+use rtdb_value::{error::Result, id::{Iid, TableRef}, object::ObjectName, timestamp::Timestamp};
 
-use super::{line_step, plan::{SourceCut, SourceCuts}};
+use super::{line_step, plan::{SourceCut, SourceCuts}, unseen::{Shown, hidden, may_hide}};
+
+/// The object of each index section beside `file`: those written with it, and those that a backfill built later. A failed
+/// backfill has none.
+pub(super) fn section_objects(file: &publication::File) -> impl Iterator<Item = &publication::PhysicalObject> {
+    use publication::index_backfill::Outcome;
+
+    file.sections.iter().filter_map(|held| held.object.as_ref())
+        .chain(file.index_backfills.iter().filter(|backfill| matches!(backfill.outcome, Some(Outcome::Runs(_))))
+            .flat_map(publication::IndexBackfill::objects))
+}
+
+/// What the retained roots show of one file, and the bounds of the versions that its sections can name. Every entry of a
+/// section is of its generation or a later one.
+struct Roots {
+    shown: Vec<Shown>,
+    oldest: u64,
+    newest: u64,
+}
+
+/// Passive: the files whose sections can name a version that no retained root shows, each with what every root shows of it.
+#[derive(Default)]
+pub(super) struct Unseen(BTreeMap<(TableRef, ObjectName), Roots>);
+
+impl Unseen {
+    /// Adds what one retained root shows of `file`.
+    pub(super) fn add(&mut self, table: &TableRef, file: &CatalogFile, shown: Shown) {
+        let roots = self.0.entry((table.clone(), file.meta.object.name))
+            .or_insert_with(|| Roots { shown: Vec::new(), oldest: u64::MAX, newest: 0 });
+        let generations = file.descriptor.sections.iter().map(|held| held.generation)
+            .chain(file.descriptor.index_backfills.iter().map(|backfill| backfill.generation));
+        roots.oldest = generations.map(|generation| generation.unwrap_or(0)).fold(roots.oldest, u64::min);
+        roots.newest = roots.newest.max(file.capped_at.0);
+        if !roots.shown.contains(&shown) { roots.shown.push(shown); }
+    }
+
+    /// Leaves out each file whose sections name only versions that some root shows. Every root was added before.
+    pub(super) fn settled(mut self) -> Self {
+        self.0.retain(|_, roots| may_hide(&roots.shown, roots.oldest, roots.newest));
+        self
+    }
+
+    pub(super) fn tables(&self) -> impl Iterator<Item = &TableRef> { self.0.keys().map(|(table, _)| table) }
+
+    /// What the roots show of the file, or nothing where its sections need no search.
+    pub(super) fn of(&self, table: &TableRef, file: ObjectName) -> &[Shown] {
+        self.0.get(&(table.clone(), file)).map_or(&[], |roots| roots.shown.as_slice())
+    }
+}
 
 /// Passive: versions of the files of one view, each with the version line that it counts on.
 pub(super) struct ViewVersions<'a> {
     lines: &'a SourceCuts,
     files: Vec<(SourceCut, Arc<HeldVersions>)>,
-}
-
-/// These versions as the sections beside the files of one line name them: those of each file with the last version that its
-/// line and this one share.
-pub(super) struct LineVersions<'a>(Vec<(Option<u64>, &'a HeldVersions)>);
-
-impl LineVersions<'_> {
-    /// Whether an entry that names `version` names one of these. Another line gives the same number to another commit past
-    /// their fork, and that one's row can stand.
-    pub(super) fn names(&self, version: &VersionId) -> bool {
-        let mark = EraseMark { time: Timestamp(version.system_from), version: version.version, ordinal: version.ordinal };
-        self.0.iter().any(|(shared, held)| {
-            line_step::means_one_commit(*shared, version.version)
-                && held.versions.get(&Iid(version.iid)).is_some_and(|versions| versions.contains(&mark))
-        })
-    }
 }
 
 impl<'a> ViewVersions<'a> {
@@ -47,18 +79,50 @@ impl<'a> ViewVersions<'a> {
         if !versions.versions.is_empty() { self.files.push((source, versions)); }
     }
 
-    /// What the sections beside the files of the line `source` must not name.
-    pub(super) fn on(&self, source: SourceCut) -> Result<LineVersions<'_>> {
-        let files = self.files.iter().map(|(line, versions)| Ok((self.lines.shared(*line, source)?, versions.as_ref())));
-        Ok(LineVersions(files.collect::<Result<_>>()?))
+    /// These versions and those that no retained root shows, for one file of which the roots show `shown`.
+    pub(super) fn beside<'v>(&'v self, shown: &'v [Shown]) -> Beside<'v> { Beside { view: self, shown } }
+}
+
+/// What the index sections beside one file must not name.
+pub(super) struct Beside<'a> {
+    view: &'a ViewVersions<'a>,
+    shown: &'a [Shown],
+}
+
+/// The same as the sections name it, whose entries count on the line of the file: the versions of each file of the view with
+/// the last version that its line and this one share, and what the roots show of the file.
+pub(super) struct LineVersions<'a> {
+    files: Vec<(Option<u64>, &'a HeldVersions)>,
+    shown: &'a [Shown],
+}
+
+impl LineVersions<'_> {
+    /// Whether an entry that names `version` goes. Another line gives the same number to another commit past their fork, and
+    /// that one's row can stand.
+    pub(super) fn names(&self, version: &VersionId) -> bool {
+        let mark = EraseMark { time: Timestamp(version.system_from), version: version.version, ordinal: version.ordinal };
+        hidden(self.shown, version.version) || self.files.iter().any(|(shared, held)| {
+            line_step::means_one_commit(*shared, version.version)
+                && held.versions.get(&Iid(version.iid)).is_some_and(|versions| versions.contains(&mark))
+        })
+    }
+}
+
+impl<'a> Beside<'a> {
+    /// What the sections beside a file of the line `source` must not name.
+    pub(super) fn on(&self, source: SourceCut) -> Result<LineVersions<'a>> {
+        let view = self.view;
+        let files = view.files.iter().map(|(line, versions)| Ok((view.lines.shared(*line, source)?, versions.as_ref())));
+        Ok(LineVersions { files: files.collect::<Result<_>>()?, shown: self.shown })
     }
 
-    /// Whether a section beside `file` that still opens names one of these versions, asserted or retracted.
+    /// Whether a section beside `file` that still opens names one of these versions, asserted or retracted. The patch of a
+    /// file drops each section that a backfill built, so one of those needs no rewrite of its own.
     pub(super) async fn named_beside(&self, store: &UnitStore, file: &publication::File, source: SourceCut) -> Result<bool> {
-        if self.files.is_empty() { return Ok(false) }
+        if self.view.files.is_empty() && self.shown.is_empty() { return Ok(false) }
         let named = self.on(source)?;
-        for held in &file.sections {
-            let Some((key, _, _)) = super::sealed_object(held.object.as_ref())? else { continue };
+        for object in section_objects(file) {
+            let Some((key, _, _)) = super::sealed_object(Some(object))? else { continue };
             match store.read_object(&key, ObjectRead::Whole).await {
                 Ok(bytes) => {
                     let section = rtdb_index::section::Section::decode(&bytes)?;

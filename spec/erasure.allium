@@ -1156,6 +1156,10 @@ invariant ReplacedRegionIsOutstanding {
 -- Such a version is found in a file of one version line and named beside a file of another, so its number counts only through the last version that both lines read of one ancestor. Past it the same number is another commit, whose key stays.
 -- The audit also asks the stored rows alone: a section must name no version whose row in the same view holds no image. It asks neither the ledger nor a unit for this, and it reads the files whose unit filter admits a closed unit. A version whose row a merge already dropped is not found this way.
 -- This search passes over a page whose leaf counts an id for each row, because it holds images alone. The search by unit refuses a page that it reads and that holds a row without an image where the leaf counts none, as a corrupt object with its key.
+-- An erase by unit also takes every section entry whose version no retained root of the issuer or a descendant shows: a restore undid it, or a drop of its table lies before every read. A merge may have left its row out, and then nothing says which unit it carried, so such an entry goes whatever its unit was.
+-- An entry whose version some retained root shows stays. That root still stores the row, and the row says whose it is.
+-- The pass and the audit ask the same decision, over the sections of hot files, of archived runs and of backfills. A root that does not say what it shows refuses the pass, and the receipt stays open.
+-- Only a file is opened whose sections can name such a version by its cap, its table's drop and the generations of its sections. A database without a restore, a fork or a drop opens none for this.
 -- A section attached to a file after its build is dropped where the file holds an event of a subject at any time and the build was planned before the erase: a child can end an inherited version after the erase and before it applies the mask.
 -- Pruning removes nothing for an erase. A merge drops a masked version before it decides what the horizon drops, and a patch replaces it where no merge runs.
 -- The content audit checks exact versions independently of the planning filter.

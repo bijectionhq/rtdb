@@ -522,7 +522,7 @@ impl<'a> EraseSwap<'a> {
         let reading: Vec<&Member> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
         let sources = SourceCuts::read(self.storage.store().as_ref(), issuer, members).await?
             .ordering(&self.storage, issuer, erased.position, members, family)?;
-        let super::plan::Visited { tables, unnamed } = erased.tables(&plan, &reading).await?;
+        let super::plan::Visited { tables, unnamed, unseen } = erased.tables(&plan, &reading).await?;
         self.fold_chains(issuer, &due, members, &tables).await?;
         let routers = super::plan::retired_router_sections(subjects);
         let scope = plan.outside_reach(issuer, members, &subtree, &tables).await?;
@@ -584,6 +584,7 @@ impl<'a> EraseSwap<'a> {
                         }
                         let Some((original, seal, sealed_pages)) = data_object(descriptor, self.storage.incidents())? else { continue };
                         let source = sources.bind(file.source_catalog)?;
+                        let retracted = retracted.beside(unseen.of(table, file.meta.object.name));
                         let index = pages.at(catalog, source);
                         let subjects = source.subjects(subjects);
                         let trie = CatalogTrie::published(descriptor)?;

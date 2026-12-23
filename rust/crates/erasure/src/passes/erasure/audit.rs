@@ -20,7 +20,7 @@ use super::{
     SUCCESSOR_CHAIN, condemned_by, corrupt, data_key, data_object, sealed_object,
     content::FileContent,
     patch::{SectionKeys, read_metadata_patch},
-    retractions::ViewVersions,
+    retractions::{Unseen, ViewVersions, section_objects},
     plan::{ErasePlan, Erased, Member, RootsRead, SourceCut, SourceCuts, in_subtree},
 };
 use crate::ErasureStorage;
@@ -52,7 +52,7 @@ pub struct EraseAudit {
     /// Sketch pages that still open and may hold an erased value, which no root outside the subtree names.
     pub sketch_pages: usize,
     /// Index sections a database of the subtree reads beside a file that still hold an entry or retraction naming an
-    /// erased version, or a version whose row holds no image in the same view.
+    /// erased version, a version whose row holds no image in the same view, or one that no retained root shows.
     pub index_sections: usize,
     /// Files of an erased table whose catalog record, which no puncture reaches, carries bytes a value derives outside
     /// the file's sealed units: valid-time bounds finer than the catalog's grain, or a search record naming more than its
@@ -263,18 +263,15 @@ impl<'a> ContentAudit<'a> {
     ///
     /// It asks the rows as they are stored, and neither the ledger nor a unit: a version that only its unit named, or that a
     /// restore undid, has no other name once its row was emptied. The files read are those whose unit filter admits a closed
-    /// unit. One that an older merge already dropped has no row left to ask. Each file is recorded clean with the exact
-    /// sections that it was held against, so a view with another section is read again.
+    /// unit. One that an older merge already dropped has no row left to ask, and [`Self::named_unseen`] asks for it. Each
+    /// file is recorded clean with the exact sections that it was held against, so a view with another section is read again.
     pub(super) async fn named_without_image(
         &mut self, store: &UnitStore, table: &TableRef, slug: &TableSlug, tries: &TableTries, sources: &SourceCuts,
     ) -> Result<BTreeSet<String>> {
-        if self.closed_units.is_empty() || tries.files().iter().all(|file| file.descriptor.sections.is_empty()) { return Ok(BTreeSet::new()); }
-        let mut sections = Sha256::new();
-        for held in tries.files().iter().flat_map(|file| &file.descriptor.sections) {
-            let Some((key, _, _)) = super::sealed_object(held.object.as_ref())? else { continue };
-            sections.update(rtdb_store::sha256(key.as_str().as_bytes()));
+        if self.closed_units.is_empty() || tries.files().iter().all(|file| section_objects(&file.descriptor).next().is_none()) {
+            return Ok(BTreeSet::new());
         }
-        let sections = rtdb_value::ordered_hex::hex_bytes(&sections.finalize());
+        let sections = sections_digest(tries.files().iter().map(|file| file.descriptor.as_ref()))?;
         let mut emptied = ViewVersions::over(sources);
         let mut read = Vec::new();
         for file in tries.files() {
@@ -290,11 +287,43 @@ impl<'a> ContentAudit<'a> {
         }
         let mut naming = BTreeSet::new();
         for file in tries.files() {
-            if emptied.named_beside(store, &file.descriptor, sources.bind(file.source_catalog)?).await? {
+            if emptied.beside(&[]).named_beside(store, &file.descriptor, sources.bind(file.source_catalog)?).await? {
                 naming.insert(file.descriptor.trie_key().to_owned());
             }
         }
         if naming.is_empty() { self.pending.extend(read); }
+        Ok(naming)
+    }
+
+    /// The files of this view of `table` beside which an index section names a version that no retained root shows. It needs
+    /// no stored row, so it finds what is left of a row that a merge left out. A file is recorded clean with its sections and
+    /// with what the roots show of it.
+    pub(super) async fn named_unseen(
+        &mut self, store: &UnitStore, table: &TableRef, tries: &TableTries, sources: &SourceCuts, unseen: &Unseen,
+    ) -> Result<BTreeSet<String>> {
+        let none = ViewVersions::over(sources);
+        let mut naming = BTreeSet::new();
+        for file in tries.files() {
+            let shown = unseen.of(table, file.meta.object.name);
+            if shown.is_empty() { continue; }
+            let (source, trie) = (sources.bind(file.source_catalog)?, CatalogTrie::published(&file.descriptor)?);
+            let mut roots = Sha256::new();
+            for root in shown {
+                roots.update(root.from.to_be_bytes());
+                roots.update(root.to.to_be_bytes());
+            }
+            let name = format!("unseen:{}:{}:{}", source.audit_name(table, &trie.metadata_key()),
+                sections_digest(std::iter::once(file.descriptor.as_ref()))?, rtdb_value::ordered_hex::hex_bytes(&roots.finalize()));
+            let read = match self.known(&name) {
+                Some(known) => known,
+                None if !self.admit() => break,
+                None => {
+                    let holds = none.beside(shown).named_beside(store, &file.descriptor, source).await?;
+                    self.settle(name, holds, section_objects(&file.descriptor).count())
+                }
+            };
+            if read == Read::Holds { naming.insert(file.descriptor.trie_key().to_owned()); }
+        }
         Ok(naming)
     }
 
@@ -303,6 +332,16 @@ impl<'a> ContentAudit<'a> {
     pub(super) async fn file_clean(&mut self, table: &TableRef, slug: &TableSlug, file: &publication::File) -> Result<bool> {
         Ok(self.data_file(table, slug, file, SourceCut::same_line_fixture(self.subjects.version), None).await? == Read::Clean)
     }
+}
+
+/// One name for the exact index sections beside `files`.
+fn sections_digest<'f>(files: impl Iterator<Item = &'f publication::File>) -> Result<String> {
+    let mut sections = Sha256::new();
+    for object in files.flat_map(section_objects) {
+        let Some((key, _, _)) = super::sealed_object(Some(object))? else { continue };
+        sections.update(rtdb_store::sha256(key.as_str().as_bytes()));
+    }
+    Ok(rtdb_value::ordered_hex::hex_bytes(&sections.finalize()))
 }
 
 /// Whether `file`'s catalog record carries bytes a value derives outside the sealed units an erase punctures: valid-time
@@ -400,7 +439,7 @@ impl<'a> ErasureAudit<'a> {
             .ordering(&self.storage, erased.issuer, erased.position, &members, family)?;
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
         let reading: Vec<_> = members.iter().filter(|member| subtree.contains(&member.database)).collect();
-        let super::plan::Visited { tables, unnamed } = erased.tables(&plan, &reading).await?;
+        let super::plan::Visited { tables, unnamed, unseen } = erased.tables(&plan, &reading).await?;
         let routers = super::plan::retired_router_sections(erased.subjects);
         let scope = plan.outside_reach(erased.issuer, &members, &subtree, &tables).await?;
         let mut sketches = BTreeSet::new();
@@ -469,6 +508,8 @@ impl<'a> ErasureAudit<'a> {
                         }
                     }
                     let naming = content.named_without_image(self.storage.store().as_ref(), table, &slug, &tries, &sources).await?;
+                    sectioned.extend(naming.into_iter().map(|trie_key| (table.clone(), trie_key)));
+                    let naming = content.named_unseen(self.storage.store().as_ref(), table, &tries, &sources, &unseen).await?;
                     sectioned.extend(naming.into_iter().map(|trie_key| (table.clone(), trie_key)));
                 }
             }

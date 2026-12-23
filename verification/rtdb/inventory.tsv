@@ -4055,6 +4055,14 @@ verification/verus/confirmed_prefix/laws.rs	-	verus	keep	r-w1-core	When a publis
 verification/verus/confirmed_prefix/laws.rs	confirmed_prefix	verus	keep	r-w1-core	When a published prefix answers a fresh read without the writer.	design	active
 verification/verus/confirmed_prefix/proof.rs	-	verus	keep	r-w1-core	When a published prefix answers a fresh read without the writer.	design	active
 verification/verus/confirmed_prefix/proof.rs	confirmed_prefix	verus	keep	r-w1-core	When a published prefix answers a fresh read without the writer.	design	active
+rust/crates/erasure/src/passes/erasure/unseen.rs	unseen_entry	verus	keep	r-w7-erase	an index entry goes with an erase by unit only where no retained root shows its version	design	active
+rust/crates/erasure/src/passes/erasure/retractions.rs	unseen_entry	verus	keep	r-w7-erase	an index entry goes with an erase by unit only where no retained root shows its version	design	active
+verification/verus/unseen_entry/area.json	-	verus	keep	r-w7-erase	an index entry goes with an erase by unit only where no retained root shows its version	design	active
+verification/verus/unseen_entry/area.json	unseen_entry	verus	keep	r-w7-erase	an index entry goes with an erase by unit only where no retained root shows its version	design	active
+verification/verus/unseen_entry/laws.rs	-	verus	keep	r-w7-erase	an index entry goes with an erase by unit only where no retained root shows its version	design	active
+verification/verus/unseen_entry/laws.rs	unseen_entry	verus	keep	r-w7-erase	an index entry goes with an erase by unit only where no retained root shows its version	design	active
+verification/verus/unseen_entry/proof.rs	-	verus	keep	r-w7-erase	an index entry goes with an erase by unit only where no retained root shows its version	design	active
+verification/verus/unseen_entry/proof.rs	unseen_entry	verus	keep	r-w7-erase	an index entry goes with an erase by unit only where no retained root shows its version	design	active
 rust/crates/maintenance/src/compact/offload_step.rs	cold_offload	verus	keep	r-w7-erase	the runs that may leave the hot catalog: none that a rewrite is owed or can fall due for	design	active
 rust/crates/maintenance/src/jobs/domain.rs	cold_offload	verus	keep	r-w7-erase	the runs that may leave the hot catalog: none that a rewrite is owed or can fall due for	design	active
 verification/verus/cold_offload/area.json	-	verus	keep	r-w7-erase	the runs that may leave the hot catalog: none that a rewrite is owed or can fall due for	design	active

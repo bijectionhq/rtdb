@@ -7856,6 +7856,166 @@ async fn stored_in(cell: &Cell, writer: &WriterCore, tables: &[TableRef], unit: 
 }
 
 /// The versions of the adapter table that the erase entry of `database` at `position` names.
+/// Runs the compactions that the root offers until none is left, except each that would read a file that is `spared`.
+async fn compact_except(cell: &Cell, writer: &mut WriterCore, spared: impl Fn(&rtdb_fold_persisted::catalog::CatalogFile) -> bool) {
+    use rtdb_maintenance::jobs::{JobBuilder, JobReply};
+
+    let cancellation = tokio_util::sync::CancellationToken::new();
+    for _ in 0..8 {
+        let tries = writer.head().catalog().tries(&adapter_table().table_ref()).await.unwrap();
+        let spared: BTreeSet<_> = tries.files().iter().filter(|file| spared(file)).map(|file| file.meta.object.name).collect();
+        let mut landed = false;
+        for request in cell.jobs.compaction_requests(DATABASE, writer.flush_read().job_root().unwrap()).await.unwrap() {
+            let Some(built) = cell.jobs.build(&request, &cancellation).await.unwrap() else { continue };
+            if built.publication().inputs.iter().any(|input| spared.contains(input)) { continue; }
+            writer.flush_writer().accept_job(&request, JobReply::Built(built)).await.unwrap();
+            landed = true;
+        }
+        if !landed { return; }
+    }
+    panic!("compaction did not run out");
+}
+
+/// Erases `UNIT` where a section still names `version` and no stored row does. The audit finds the key by itself before the
+/// purge, and the purge takes it.
+async fn purges_the_key_of_a_row_that_is_gone(cell: &Cell, root: &mut WriterCore, epoch: u64, retry: u8, version: u64) {
+    assert_eq!(stored_with_unit(cell, root, UNIT).await, 0, "a merge left the row out");
+    assert!(versions_named_by_sections(cell, root).await.contains(&version), "the retraction stayed beside the other file");
+    let erase = submission(cell, root, retry, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    root.forks().retained_root(None).await.unwrap();
+
+    let position = newest_erase(root, DATABASE).await;
+    let audits = rtdb_erasure::ErasureAudit::over(&cell.passes).audit_erasures(DATABASE).await.unwrap();
+    assert!(audits[&position].index_sections > 0, "{:?}", audits[&position]);
+    purge_newest(cell, root).await;
+    assert!(!versions_named_by_sections(cell, root).await.contains(&version), "the retraction's key holds the erased value");
+}
+
+fn indexed_by_value() -> rtdb_typed::model::TableDef {
+    use rtdb_typed::model::{IndexDef, IndexKind};
+
+    let mut definition = adapter_definition();
+    definition.indexes.push(IndexDef { name: "by_value".into(), kind: IndexKind::Ordered { columns: vec!["value".into()] } });
+    definition
+}
+
+/// Unrun. A merge left out the row of the undone version before the erase, and the file with its retraction still waits for
+/// its own rewrite.
+#[tokio::test]
+async fn a_purge_takes_the_retraction_of_an_undone_version_whose_row_a_merge_left_out() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut root = cell.writer(DATABASE, 1).await;
+    let epoch = root.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000_000);
+    let kept = submission(&cell, &root, 1, vec![], vec![adapter::Mutation::Define(indexed_by_value()), put_value(b"kept", b"value")]);
+    let kept = submit(&mut root, epoch, kept).await;
+    let undone = submission(&cell, &root, 2, vec![], vec![put_unit(b"undone", b"secret", UNIT)]);
+    let undone = submit(&mut root, epoch, undone).await.basis.position();
+    root.flush_writer().flush().await.unwrap().unwrap();
+    compact_except(&cell, &mut root, |_| false).await;
+    let ended = submission(&cell, &root, 3, vec![], vec![delete(b"undone")]);
+    assert!(matches!(submit(&mut root, epoch, ended).await.adapter, Some(Evidence::Applied { .. })));
+    root.flush_writer().flush().await.unwrap().unwrap();
+    root.forks().restore_to(kept.system_time).await.unwrap();
+    root.set_history_window(Duration::from_micros(1)).await.unwrap();
+
+    for (key, at) in [(31, 11_000_000), (32, 12_000_000), (33, 13_000_000), (34, 14_000_000)] {
+        cell.at(at);
+        publish_root(&mut root, key).await;
+        compact_except(&cell, &mut root, |file| file.first.0 > undone).await;
+    }
+    collect_all(&cell).await;
+    purges_the_key_of_a_row_that_is_gone(&cell, &mut root, epoch, 4, undone).await;
+    assert!(versions_named_by_sections(&cell, &root).await.contains(&kept.basis.position()), "the entry of a row that stands is kept");
+}
+
+/// Unrun. The row lies in a hot file and the event that ended it in an archived run when the table is dropped. The hot file
+/// is rewritten without the row, and no merge rewrites the archived run.
+#[tokio::test]
+async fn a_purge_takes_the_retraction_of_a_dropped_table_s_row_out_of_an_archived_run() {
+    use rtdb_maintenance::jobs::{JobBuilder, JobKind};
+
+    const DAY: i64 = 86_400_000_000;
+    let table = adapter_table().table_ref();
+    for defined_again in [false, true] {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut root = cell.writer(DATABASE, 1).await;
+        root.set_history_window(Duration::from_secs(90 * 86_400)).await.unwrap();
+        let epoch = root.writes().adapter_writer().await.unwrap().epoch;
+        cell.at(10 * DAY);
+        let first = submission(&cell, &root, 1, vec![], vec![adapter::Mutation::Define(indexed_by_value()), put_unit(b"row", b"secret", UNIT)]);
+        let first = submit(&mut root, epoch, first).await.basis.position();
+        for (retry, day, value) in [(2, 11, b"next"), (3, 25, b"last")] {
+            cell.at(day * DAY);
+            let put = submission(&cell, &root, retry, vec![], vec![put_value(b"row", value)]);
+            assert!(matches!(submit(&mut root, epoch, put).await.adapter, Some(Evidence::Applied { .. })));
+        }
+        root.flush_writer().flush().await.unwrap().unwrap();
+        cell.at(60 * DAY);
+        let fresh = submission(&cell, &root, 4, vec![], vec![put_value(b"other", b"fresh")]);
+        assert!(matches!(submit(&mut root, epoch, fresh).await.adapter, Some(Evidence::Applied { .. })));
+        cell.at(60 * DAY + 120_000_000);
+        root.flush_writer().flush().await.unwrap().unwrap();
+
+        // The run with the row stays warm, so the archive takes the run with the next version alone.
+        let unit = rtdb_value::unit_digest::UnitDigest::of(UNIT);
+        compact_except(&cell, &mut root, |file| file.meta.level > 0 && file.descriptor.may_contain_units([unit]).unwrap()).await;
+        let request = cell.jobs.cold_offload_requests(DATABASE, root.flush_read().job_root().unwrap()).await.unwrap().into_iter()
+            .find(|request| matches!(&request.job, JobKind::ColdOffload { table: offered } if *offered == table)).unwrap();
+        let reply = cell.jobs.build_reply(&request, &tokio_util::sync::CancellationToken::new()).await.unwrap();
+        assert_eq!(root.flush_writer().accept_job(&request, reply).await.unwrap(), Some(rtdb_catalog::Decision::Applied));
+        assert!(stored_with_unit(&cell, &root, UNIT).await > 0, "the row itself is not archived");
+
+        root.set_history_window(Duration::from_micros(1)).await.unwrap();
+        cell.at(61 * DAY);
+        let drop = submission(&cell, &root, 5, vec![], vec![drop_adapter_table()]);
+        assert!(matches!(submit(&mut root, epoch, drop).await.adapter, Some(Evidence::Applied { .. })));
+        if defined_again {
+            let define = submission(&cell, &root, 6, vec![], vec![adapter::Mutation::Define(indexed_by_value()), put_value(b"row", b"later")]);
+            assert!(matches!(submit(&mut root, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+        }
+        for (key, seconds) in [(31, 10), (32, 20), (33, 30), (34, 40)] {
+            cell.at(61 * DAY + seconds * 1_000_000);
+            publish_root(&mut root, key).await;
+            compact_except(&cell, &mut root, |_| false).await;
+        }
+        collect_all(&cell).await;
+        purges_the_key_of_a_row_that_is_gone(&cell, &mut root, epoch, 7, first).await;
+        if defined_again { assert_eq!(adapter_rows(&root).await, [(b"row".to_vec(), b"later".to_vec())]); }
+    }
+}
+
+/// Unrun. An older root still shows both undone versions, so their rows say whose they are: the entry of the erased unit goes
+/// and that of the other unit stays.
+#[tokio::test]
+async fn a_purge_keeps_the_entry_of_another_unit_while_a_retained_root_shows_it() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut root = cell.writer(DATABASE, 1).await;
+    let epoch = root.writes().adapter_writer().await.unwrap().epoch;
+    let kept = submission(&cell, &root, 1, vec![], vec![adapter::Mutation::Define(indexed_by_value()), put_value(b"kept", b"value")]);
+    let kept = submit(&mut root, epoch, kept).await;
+    let erased = submission(&cell, &root, 2, vec![], vec![put_unit(b"erased", b"secret", UNIT)]);
+    let erased = submit(&mut root, epoch, erased).await.basis.position();
+    let other = submission(&cell, &root, 3, vec![], vec![put_unit(b"other", b"shown", OTHER_UNIT)]);
+    let other = submit(&mut root, epoch, other).await.basis.position();
+    root.forks().retained_root(None).await.unwrap();
+    let ended = submission(&cell, &root, 4, vec![], vec![delete(b"erased"), delete(b"other")]);
+    assert!(matches!(submit(&mut root, epoch, ended).await.adapter, Some(Evidence::Applied { .. })));
+    root.forks().retained_root(None).await.unwrap();
+    root.forks().restore_to(kept.system_time).await.unwrap();
+
+    let erase = submission(&cell, &root, 5, vec![], vec![erase_unit(UNIT)]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    root.forks().retained_root(None).await.unwrap();
+    purge_newest(&cell, &root).await;
+    let named = versions_named_by_sections(&cell, &root).await;
+    assert!(!named.contains(&erased) && named.contains(&other), "{named:?}");
+}
+
 async fn named_versions(writer: &WriterCore, database: Uuid, position: u64) -> Vec<u64> {
     let (_, subjects) = rtdb_erase_ledger::erase_ledger::subjects(writer.store.as_ref(), &writer.options.domain, database, position).await.unwrap();
     subjects.versions_of(&adapter_table().table_ref()).into_iter().flat_map(|rows| rows.values()).flatten().map(|mark| mark.version).collect()
