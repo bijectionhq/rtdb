@@ -477,8 +477,8 @@ rust/crates/database/src/read_capture.rs	admit	shell	opens the cut and passes th
 rust/crates/database/src/read_capture.rs	exact	shell	passes the basis to resolve as an exact selector; open callees: resolve (this file)
 rust/crates/database/src/read_capture.rs	into_capture	shell	passes the read to DatabaseCapture::from_read
 rust/crates/database/src/read_capture.rs	open_admitted	shell	passes the selector to admit
-rust/crates/database/src/read_capture.rs	opened	shell	puts the masks on the head
-rust/crates/database/src/read_capture.rs	opened_as_owner	shell	passes the masks to admit_lineage_erasures, which decides; open callees: admit_lineage_erasures (fold-persisted/src/head.rs)
+rust/crates/database/src/read_capture.rs	opened	shell	passes the masks to for_readers, which decides
+rust/crates/database/src/read_capture.rs	opened_as_owner	shell	admit_lineage_erasures and for_readers decide; open callees: admit_lineage_erasures (fold-persisted/src/head.rs)
 rust/crates/database/src/read_capture.rs	order_time	shell	takes the order time of the row fold at the cut; open callees: row_fold (fold-persisted/src/read.rs)
 rust/crates/database/src/read_capture.rs	pin_register	shell	passes the witnessed time to pin_register
 rust/crates/database/src/read_capture.rs	read_budget	shell	passes the memory to analytical_budget; open callees: analytical_budget (database/src/read_files.rs)
@@ -1547,6 +1547,8 @@ rust/crates/unit-store/src/unit_store.rs	read_for_recovery	shell	reads one objec
 rust/crates/unit-store/src/unit_store.rs	seal_of	shell	takes the seal of header_of; open callees: header_of (this file)
 rust/crates/unit-store/src/unit_store.rs	sealed_family	shell	KeyFamily::of and sealed decide; open callees: of (unit-store/src/unit_name.rs)
 rust/crates/unit-store/src/unit_store.rs	with_read_context	shell	passes the call to with_read_context_source; open callees: with_read_context_source (this file)
+rust/crates/value/src/settle.rs	join_line	shell	logkeeper_law::join_line decides
+rust/crates/value/src/settle.rs	record_at	shell	logkeeper_law::record_at decides
 rust/crates/wire/src/admission.rs	encode_write_admission	shell	one prost encoding of the converted admission
 rust/crates/wire/src/admission.rs	try_from	shell	passes the version and payload to from_versioned, which decides; open callees: from_versioned (value/src/admission.rs)
 rust/crates/wire/src/error_codec.rs	encode_code	shell	builds the anomaly and passes it to encode_anomaly; open callees: encode_anomaly (this file)
