@@ -3069,6 +3069,8 @@ class ControlPlaneShellTests(ShellCase):
              "expired(crate::jobs::file_horizon(file), Some(retry_floor))", "expired(crate::jobs::file_horizon(file), None)"),
             ("the seated pass rechecks the root and tenure before settling",
              "let more = owed || work.rewrite_pending;", "let more = owed;"),
+            ("the seated pass rechecks the root and tenure before settling",
+             "seat.writer().apply_lineage_masks().await?;\n        seat.writer().flush().await?;", "seat.writer().flush().await?;"),
             ("future horizons rearm above the pacing floor", "at: target.max(floor)", "at: floor"),
             ("the maintenance fire reserves before dispatch and settles its successor",
              "timers.retime_fire(&claim.work, now, at.max(now), Attempt::Succeeded)", "timers.settle(&claim.work, now)"),

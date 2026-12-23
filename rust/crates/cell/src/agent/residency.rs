@@ -769,6 +769,8 @@ impl NodeServing {
             return Ok(MaintenanceProgress::Done);
         }
         let cancellation = seat.bind_maintenance()?;
+        // Nothing else records an ancestor's erase in a fork that stays awake. Its feeds name the erase from this record on.
+        seat.writer().apply_lineage_masks().await?;
         seat.writer().flush().await?;
         // A new witness may be unavailable even while a prior folded floor
         // permits compaction. Run that pass before asking for more time.

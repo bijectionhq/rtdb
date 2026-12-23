@@ -1254,7 +1254,7 @@ entity SealedSnapshotRead {
 -- An erase makes one exception: a page can hide an erased image without naming its key, and the marker of the erase, which names the key or its range, comes at the version of the erase.
 -- An erase that names a row leaves its marker at the version of the ledger entry that hides the row, whatever path it came by: by row, by exact version, by range or table, or while the database is suspended (`RTDB.Read.ErasedCopy`).
 -- An erase by unit whose rows are owed hides them at once, and their markers come with the later entries that name them.
--- An erase of an ancestor hides at once too, and its markers come with the record that reflects it.
+-- An erase of an ancestor hides at once too, and its markers come with the record that reflects it: at the next maintenance pass of an awake fork, and for a quiet or parked one at the visit that the erase itself arms.
 -- An expiry is no erase: the sweep writes a delete, which is an event of the feed.
 -- Until the reader passes that version it can still hold the erased row. The marker is after the erased image, but it can be before the put or the delete that ended the image.
 -- An erase and a drop of the table do take events away, a restore takes those of the versions that it undoes, and a filtered fork those of the rows that its filter leaves out.
