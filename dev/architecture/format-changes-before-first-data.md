@@ -122,8 +122,12 @@ These are leftovers. A decoder reads each of them today only to refuse it:
 
 With new databases no old record can meet a decoder, so the refusal by hand can go, and an unknown family or field is refused in the general way.
 The anchor place in a request is no leftover: a native client names it, and a recorded request stores it.
-The owner corrections in `text_epochs.proto` (`TextEpochsSnapshot` 8 and 9, and the record `TextSamplePublished`) have no writer in production, by reading alone.
-A head and a replay still decode them, so they go only with the reset, after a search has shown that nothing writes them.
+The owner corrections go too: `TextEpochsSnapshot` 8 and 9, `ErasureSnapshot` 6 (`settled_corrections`) and the record `TextSamplePublished`.
+Their writers came on 2026-12-10, and the last callers in production went on 2026-12-13 (`5dc3964398`, `e0e7935039`, `a84d5fbc74`), so no database of a supported format, the first of which is `db9b5d302f`, holds them.
+This is from the history and by reading; nothing was run.
+They wait for the reset, because a changed proto changes the descriptor digest that every root admits.
+With them go the partials in `text_epochs.rs`, `text_sample.rs`, `OwnerPartial` in `rtdb-text-epochs`, the partial branches in `rtdb-tx` (`text_erase.rs`, `index_derive.rs`, `typed/derive.rs`), and the shell rules `partials-sum` and `kept-settlement`.
+To check first: a `PlaceEpochs` without source records also counts as held as partials, and not every path through a restore was traced.
 
 ## The order
 

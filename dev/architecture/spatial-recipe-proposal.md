@@ -37,7 +37,7 @@
 
 ## What users see
 
-- Until the switch: the answers of today, including the rare missed shape, no refusal, and more section bytes and derivation work on each write.
+- Until the switch: the answers of today, including the rare missed shape (`spec/spatial.allium` says so), no refusal, and more section bytes and derivation work on each write.
 - At the switch: the missed shapes appear.
   A shape's place in leaf order can move, so an open continuation of a typed region read over shapes should be refused as expired and started again; points keep their places.
 - If the held branch lands alone instead: every spatial section read of a table with a cold archive refuses until the archive is redone.

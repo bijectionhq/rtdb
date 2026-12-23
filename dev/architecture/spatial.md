@@ -117,6 +117,7 @@ Each admitted row has its own geometry allowance.
 The footprint covers the sought ranges that can still change the page, including empty ranges (`SpatialProbe::settle`).
 With a lookahead these are a distance read's leaves within the lookahead's distance, or a region's leaves through the lookahead's cell, because no row ranked past a standing lookahead can enter the page or end its continuation.
 A change of the lookahead itself lies in the kept leaves and rechecks the read.
+Over a geometry column a distance read keeps every leaf that it sought, because the stored cover of a shape can lack the cell of its nearest part.
 A region page cut at its candidate bound keeps the leaves through the cut, and a short page keeps every sought range.
 The cover is made of cells, so a row a little past the lookahead can still recheck.
 Vector pages have no such bound: a flat posting carries a one-bit code and no distance, and the reported examined count includes every ranked candidate.

@@ -4091,6 +4091,44 @@ fn a_spatial_answer_guard_replays_the_scored_page_after_its_logical_cursor() {
 }
 
 #[test]
+fn a_live_distance_page_over_shapes_depends_on_every_leaf_that_it_sought() {
+    use rtdb_geometry::{Coords, Geometry, GeometrySpace, Kind};
+    use rtdb_typed::{model::F64, query::SpatialArea};
+
+    let scope = ReaderScope::Unrestricted;
+    for (ty, expected) in [(ColumnType::Geometry, true), (ColumnType::Point, false)] {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.columns.push(ColumnDef { name: "place".into(), ty: ty.clone(), nullable: true, backfill: None });
+        def.indexes = vec![IndexDef {
+            name: "by_place".into(), kind: IndexKind::Spatial { column: "place".into(), partition_fields: Vec::new() },
+        }];
+        let at = |id: u8, lon: f64| {
+            let Mutation::Put { table, mut row } = put(id, "place", b"unit/subject") else { unreachable!() };
+            let value = if ty == ColumnType::Point { Value::Point { lon: F64(lon), lat: F64(0.0) } } else {
+                Value::Geometry(Geometry::new(Kind::Point, Coords::Point([lon, 0.0]), GeometrySpace::wgs84_xy()).wkb())
+            };
+            row.columns.insert("place".into(), Term::Value(value));
+            Mutation::Put { table, row }
+        };
+        apply(&mut db, 1, vec![Mutation::Define(def)]);
+        apply(&mut db, 2, vec![at(1, 1.0), at(2, 2.0), at(3, 3.0), at(4, 9.0)]);
+        let query = Query {
+            shape: Shape::Spatial {
+                index: "by_place".into(), area: SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) },
+                project: Projection::All, limit: 2, after: None,
+            },
+            ..text()
+        };
+        let read = complete(db.read(&[query], None, &scope, 1 << 20, Timestamp(9), None)).unwrap();
+        let interest = db.register_witness(&read.witnesses[0].clone().unwrap(), &scope).unwrap();
+        // Row 4 stands in the ring that found the page and past its lookahead, row 3.
+        apply(&mut db, 3, vec![at(4, 9.1)]);
+        assert_eq!(db.witness_changes(&interest, &scope, Timestamp(9)).unwrap().is_some(), expected, "{ty:?}");
+    }
+}
+
+#[test]
 fn a_live_spatial_page_wakes_for_its_rows_and_lookahead_and_for_nothing_ranked_past_it() {
     use rtdb_typed::{model::F64, query::SpatialArea};
 

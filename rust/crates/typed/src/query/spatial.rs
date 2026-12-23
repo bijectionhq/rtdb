@@ -263,8 +263,11 @@ impl<'a> SpatialProbe<'a> {
     /// them. A page with a lookahead depends on no row ranked past it: while the lookahead stands, such a row can neither
     /// enter the page nor decide whether it resumes, and a change of the lookahead itself lies within the kept leaves. A
     /// region page that ended at `cut` depends on no leaf after it. Any other page is short, so every sought leaf can fill it.
+    /// A distance read over shapes keeps all of them too. The stored cover of a shape can lack the cell of its nearest part,
+    /// so a shape on the page, or one that can enter it, can post only in leaves farther out than the lookahead.
     pub(crate) fn settle<R: Clone>(&mut self, window: &RankedWindow<'_, R>, cut: Option<&RankedPosition>) -> bool {
         let Some(bound) = cut.map(|cut| Rank { score: cut.score, cell: cut.cell }).or_else(|| window.lookahead()) else { return false };
+        if self.shapes && !self.area.is_region() { return false; }
         self.leaves = if self.area.is_region() {
             clip(std::mem::take(&mut self.leaves), Some(LeafRange { first: 0, last: bound.cell }))
         } else {
