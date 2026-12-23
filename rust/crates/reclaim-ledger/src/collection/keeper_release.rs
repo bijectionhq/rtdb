@@ -248,7 +248,7 @@ impl CollectionRecords<'_> {
         for object in self.store.list(Some(&ObjectKey::new(KEEPER_RELEASE_PREFIX)?)).await? {
             let database = object.key.as_str().strip_prefix(KEEPER_RELEASE_PREFIX)
                 .and_then(|rest| rest.strip_prefix('/')?.split_once('/'))
-                .and_then(|(database, _)| super::parse_simple_uuid(database))
+                .and_then(|(database, _)| rtdb_value::ordered_hex::parse_simple_uuid(database))
                 .ok_or_else(|| bad_key(&object.key, "invalid keeper release database"))?;
             match CollectionKey::parse(&object.key, database)? {
                 CollectionKey::KeeperRelease { pool: named, .. } if named == pool => keys.push((database, object.key)),

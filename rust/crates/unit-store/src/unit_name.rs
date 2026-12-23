@@ -112,26 +112,19 @@ pub fn exclusive_database(key: &ObjectKey) -> Option<uuid::Uuid> {
         if let Some(after) = tail.strip_prefix("adapter-seals/")
             && let Some((db_seg, _)) = after.split_once('/')
         {
-            return parse_simple_uuid(db_seg);
+            return rtdb_value::ordered_hex::parse_simple_uuid(db_seg);
         }
         if let Some(after) = tail.strip_prefix("erase-ledger/") {
             let mut segments = after.split('/');
             if let Some(first) = segments.next() {
-                if let Some(owner) = parse_simple_uuid(first) {
+                if let Some(owner) = rtdb_value::ordered_hex::parse_simple_uuid(first) {
                     return Some(owner);
                 }
                 if let Some(second) = segments.next() {
-                    return parse_simple_uuid(second);
+                    return rtdb_value::ordered_hex::parse_simple_uuid(second);
                 }
             }
         }
     }
     None
-}
-
-fn parse_simple_uuid(text: &str) -> Option<uuid::Uuid> {
-    if text.len() != 32 || !text.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
-        return None;
-    }
-    uuid::Uuid::try_parse(text).ok()
 }

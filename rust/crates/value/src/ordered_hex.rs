@@ -34,6 +34,11 @@ pub fn parse_hex_bytes<const N: usize>(text: &str) -> Option<[u8; N]> {
     fixed::decode_bytes(text.as_bytes())
 }
 
+/// The id that a key writes as its 32 lowercase digits. An id has this one spelling in a key, so no key names it twice.
+pub fn parse_simple_uuid(text: &str) -> Option<uuid::Uuid> {
+    parse_hex_bytes(text).map(uuid::Uuid::from_bytes)
+}
+
 pub fn parse_lex_hex(value: &str) -> Result<u64> {
     let Some((length, digits)) = value.split_at_checked(1).filter(|_| value.bytes().all(|byte| byte.is_ascii_hexdigit())) else {
         return Err(invalid_storage_key(value));
@@ -65,5 +70,15 @@ mod tests {
             assert_eq!(parse_hex_bytes::<4>(text), None, "{text}");
         }
         assert_eq!(parse_hex_bytes::<0>(""), Some([]));
+    }
+
+    #[test]
+    fn an_id_has_one_spelling_in_a_key() {
+        let id = uuid::Uuid::from_u128(0x00ab_0000_0000_4000_8000_0000_0000_00cd);
+        let text = id.simple().to_string();
+        assert_eq!(parse_simple_uuid(&text), Some(id));
+        for other in [id.to_string(), text.to_uppercase(), format!("{{{text}}}"), format!("+{}", &text[1..])] {
+            assert_eq!(parse_simple_uuid(&other), None, "{other}");
+        }
     }
 }

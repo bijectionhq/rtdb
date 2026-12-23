@@ -41,7 +41,7 @@ use rtdb_keys::{
 };
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, ordered_hex, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -553,19 +553,8 @@ impl MaskingMarks {
 }
 
 fn parse_hex_position(segment: &str, key: &ObjectKey) -> Result<u64> {
-    if segment.len() != 16 {
-        return Err(corrupt(format!("Erase-ledger key {} has a malformed position segment", key.as_str())));
-    }
-    u64::from_str_radix(segment, 16)
-        .map_err(|_| corrupt(format!("Erase-ledger key {} has a non-hex position segment", key.as_str())))
-}
-
-fn parse_simple_uuid(segment: &str, key: &ObjectKey) -> Result<Uuid> {
-    if segment.len() != 32 || !segment.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(corrupt(format!("Erase-ledger key {} has a malformed database segment", key.as_str())));
-    }
-    Uuid::try_parse(segment)
-        .map_err(|_| corrupt(format!("Erase-ledger key {} has an invalid database id", key.as_str())))
+    ordered_hex::parse_u64_hex16(segment)
+        .ok_or_else(|| corrupt(format!("Erase-ledger key {} has a malformed position segment", key.as_str())))
 }
 
 /// Where the erase job records, for each of `issuer`'s erases, that its keyring swap punctured, and under it each
@@ -648,7 +637,8 @@ impl PunctureKey {
         let position = parse_hex_position(parts.next().unwrap_or_default(), key)?;
         match (parts.next(), parts.next()) {
             (None, None) => Ok(Self::Base { position }),
-            (Some(database), None) => Ok(Self::Logged { position, database: parse_simple_uuid(database, key)? }),
+            (Some(database), None) => ordered_hex::parse_simple_uuid(database).map(|database| Self::Logged { position, database })
+                .ok_or_else(|| corrupt(format!("Erase-ledger key {} has a malformed database segment", key.as_str()))),
             _ => Err(corrupt(format!("Unexpected extra segment in punctured key {}", key.as_str()))),
         }
     }

@@ -37,7 +37,7 @@ use rtdb_store::ObjectRead;
 use rtdb_store::register::{
     decode_envelope, encode_envelope, TaggedSettlement, WriteId,
 };
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, ordered_hex::parse_simple_uuid};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -82,13 +82,6 @@ pub use trim::TrimRefusal;
 /// Lowercase hex encoding helper used for fixed-width storage key segments.
 pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-fn parse_simple_uuid(text: &str) -> Option<Uuid> {
-    if text.len() != 32 || !text.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
-        return None;
-    }
-    Uuid::try_parse(text).ok()
 }
 
 fn bad_key(key: &ObjectKey, detail: &str) -> Anomaly {

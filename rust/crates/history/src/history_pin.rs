@@ -616,7 +616,7 @@ pub fn account_charge<'a>(
 /// The refusal of a pin that would take its account past its quota, naming the account and the refused pin.
 pub fn account_refusal(account: PinAccount, holder: &str) -> Anomaly {
     Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::PinAccount)).code(), "Pin account full")
-        .with_context("pin-account", account.id.iter().map(|byte| format!("{byte:02x}")).collect::<String>().into())
+        .with_context("pin-account", rtdb_value::ordered_hex::hex_bytes(&account.id).into())
         .with_context("pin-quota", i64::from(account.quota).into())
         .with_context("pin", holder.into())
 }
@@ -624,10 +624,7 @@ pub fn account_refusal(account: PinAccount, holder: &str) -> Anomaly {
 /// The quota account a capacity refusal names, if the pin register refused over an account's quota.
 pub fn refused_account(refusal: &Anomaly) -> Option<[u8; 32]> {
     if refusal.limit() != Some(LimitKind::PinAccount) { return None; }
-    let hex = refusal.context.get("pin-account")?.as_str()?;
-    let bytes = (0..hex.len()).step_by(2).map(|at| hex.get(at..at + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok()))
-        .collect::<Option<Vec<u8>>>()?;
-    bytes.try_into().ok()
+    rtdb_value::ordered_hex::parse_hex_bytes(refusal.context.get("pin-account")?.as_str()?)
 }
 
 /// Replays a cursor enrollment or a move of that same generation in the shared pin register.

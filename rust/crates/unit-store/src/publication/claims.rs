@@ -3,7 +3,7 @@
 use bytes::Bytes;
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use rtdb_keys::names::{KeyringId, LineageId};
-use rtdb_value::{coord::{Version, WriterEpoch}, decimal20, ordered_hex::{Hex16, hex_bytes as hex, parse_hex_bytes, parse_u64_hex16}};
+use rtdb_value::{coord::{Version, WriterEpoch}, decimal20, ordered_hex::{Hex16, hex_bytes as hex, parse_hex_bytes, parse_simple_uuid, parse_u64_hex16}};
 use uuid::Uuid;
 
 use crate::{passthrough::Passthrough, unit_name::exclusive_database, unit_store::UnitStore};
@@ -94,13 +94,6 @@ fn parse_ring(text: &str) -> Option<Option<KeyringId>> {
         lineage: LineageId(parse_hex_bytes(lineage)?),
         keyring: parse_hex_bytes(keyring)?,
     }))
-}
-
-fn parse_simple_uuid(text: &str) -> Option<Uuid> {
-    if text.len() != 32 || !text.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) {
-        return None;
-    }
-    Uuid::try_parse(text).ok()
 }
 
 /// Proof ticket returned by the create-only publication claim write.
