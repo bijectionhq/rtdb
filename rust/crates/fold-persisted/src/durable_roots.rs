@@ -1827,7 +1827,9 @@ pub async fn put_birth_root(
     let parent = birth.parent();
     require_birth_open(store, child, parent).await?;
     let settled = birth_object(store, child).await?.is_some_and(|birth| birth.object() == cold.object());
-    if !settled && matches!(root, ColdRoot::Imported(_)) { require_birth_source(store, child, &root, &cold.basis).await?; }
+    if !settled && matches!(root, ColdRoot::Imported(_) | ColdRoot::Empty { lost: Some(_), .. }) {
+        require_birth_source(store, child, &root, &cold.basis).await?;
+    }
     let version = match birth.begins() {
         Begins::At(version) => version,
         // The birth object is published only after the selected version is written to the child's manifest.
@@ -1926,9 +1928,13 @@ fn borrowed_catalog(child: Uuid, root: &ColdRoot) -> Option<(Uuid, u64, [u8; 32]
 }
 
 /// Requires that something other than `child`'s own reference still keeps the catalog `child` borrows: the parent's root
-/// register or an open fork edge, or for a successor of a database that never flushed, that database's own birth.
+/// register or an open fork edge, or for a successor of a database that never flushed, that database's own birth. The
+/// successor of an empty database borrows no catalog and is compared with that birth too.
 /// None of these holds a root again once it let the root go, so a refusal here is final for this catalog.
 async fn require_birth_source(store: &UnitStore, child: Uuid, root: &ColdRoot, basis: &RootBasis) -> Result<()> {
+    if let ColdRoot::Empty { lost: Some(lost), custody_edep, .. } = root {
+        return registered_empty_loss(store, *lost, *custody_edep).await;
+    }
     if borrowed_catalog(child, root).is_none() { return Ok(()); }
     match root {
         ColdRoot::Fork(fork) => match fork.cut {
@@ -1949,12 +1955,16 @@ async fn require_birth_source(store: &UnitStore, child: Uuid, root: &ColdRoot, b
 trait HandedOn: PartialEq + Sized {
     fn witnessed(&self) -> HeadWitness;
 
+    fn dependency(&self) -> Option<u64>;
+
     /// This root as the birth of the successor of `lost`, with the fields that `successor` states of its own birth.
     fn handed_on(self, lost: Uuid, successor: &Self) -> Self;
 }
 
 impl HandedOn for ForkRoot {
     fn witnessed(&self) -> HeadWitness { HeadWitness(self.witnessed_floor) }
+
+    fn dependency(&self) -> Option<u64> { self.custody_edep }
 
     fn handed_on(self, lost: Uuid, successor: &Self) -> Self {
         Self {
@@ -1967,6 +1977,8 @@ impl HandedOn for ForkRoot {
 impl HandedOn for ImportedRoot {
     fn witnessed(&self) -> HeadWitness { HeadWitness(self.witnessed_floor) }
 
+    fn dependency(&self) -> Option<u64> { self.custody_edep }
+
     fn handed_on(self, lost: Uuid, successor: &Self) -> Self {
         Self {
             lost: Some(lost), custody_edep: successor.custody_edep, witnessed_floor: successor.witnessed_floor, ..self
@@ -1975,12 +1987,23 @@ impl HandedOn for ImportedRoot {
 }
 
 /// Requires `successor` to be `inherited`, the birth root of `lost`, as a declared loss hands it on, with a witnessed floor
-/// that is not below the inherited one.
+/// and a custody dependency that are not below the inherited ones. The dependency of a birth stands in its root alone, so a
+/// reader of the successor would never learn of a lower one: it takes what the root says.
 fn require_handed_on<R: HandedOn>(inherited: R, lost: Uuid, successor: &R) -> Result<()> {
-    if successor.witnessed().covers(inherited.witnessed()) && inherited.handed_on(lost, successor) == *successor {
+    if successor.witnessed().covers(inherited.witnessed()) && successor.dependency() >= inherited.dependency()
+        && inherited.handed_on(lost, successor) == *successor
+    {
         return Ok(());
     }
     Err(retained::unregistered())
+}
+
+/// Requires `lost` to be born empty with a custody dependency that is not above `dependency`, the one of its successor.
+async fn registered_empty_loss(store: &UnitStore, lost: Uuid, dependency: Option<u64>) -> Result<()> {
+    match birth_object(store, lost).await?.map(|image| image.decode()).transpose()? {
+        Some(ColdRoot::Empty { custody_edep: inherited, .. }) if dependency >= inherited => Ok(()),
+        _ => Err(retained::unregistered()),
+    }
 }
 
 /// Requires `successor` to be the birth of a successor of `lost`, an imported database that still reads the catalog its
@@ -3380,6 +3403,58 @@ pub(crate) mod tests {
             let (high_imp_succ_cold, _) = put_unflushed_loss_successor(store.as_ref(), imp_high, imp_high_succ, witnessed, None).await.unwrap();
             let ColdRoot::Imported(high_succ_imp) = high_imp_succ_cold.decode().unwrap() else { unreachable!() };
             assert_eq!(high_succ_imp.witnessed_floor, Some(higher));
+        }
+
+        #[tokio::test]
+        async fn a_loss_successor_cannot_be_born_below_the_custody_dependency_of_the_lost_birth() {
+            use crate::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, ImportedRoot, RootBasis, publication, put_birth_root, put_unflushed_loss_successor};
+            use rtdb_reclaim_ledger::collection::CollectionRecords;
+            use rtdb_value::timestamp::Timestamp;
+
+            let [parent, lost_fork, lost_empty] = [30, 31, 32].map(Uuid::from_u128);
+            let (store, log, writer) = seven_records(parent).await;
+            let store = store.as_ref();
+            let witnessed = rtdb_log::KeeperTime::new(&log).witness().await.unwrap();
+            let root = root_at(7, 3);
+            let checkpoint = certified(writer.as_ref(), &root);
+            publication::put_root(store, parent, 1, &root, checkpoint.clone()).await.unwrap();
+            CollectionRecords::new(store).write_root_register(parent, 1, [(7, [3; 32])], None).await.unwrap();
+            let fork = ForkRoot {
+                parent, at: 7, frontier: Version(7), root: [3; 32], cut: ForkCut::Head, depth: 1,
+                window: crate::meta::DEFAULT_HISTORY_WINDOW, birth_time: Timestamp(10), terms: terms(),
+                filtered: None, shared: None, owed: Vec::new(), custody_edep: Some(9), witnessed_floor: None,
+            };
+            let on_parent = RootBasis::Fork { parent: Box::new(checkpoint), cap: Lsn(7) };
+            let imported = ImportedRoot { custody_edep: Some(9), ..imported() };
+            let empty = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW, terms()).unwrap()
+                .with_birth_custody_edep(Some(9)).unwrap();
+            inherit(store, REPLACEMENT).await;
+            let births = [
+                (lost_fork, ColdImage::of(&ColdRoot::Fork(fork), on_parent).unwrap()),
+                (REPLACEMENT, ColdImage::of(&ColdRoot::Imported(imported), RootBasis::Empty).unwrap()),
+                (lost_empty, empty),
+            ];
+            let mut fresh = (40..).map(Uuid::from_u128);
+            for (lost, birth) in births {
+                put_birth_root(store, lost, &birth, None).await.unwrap();
+                let (successor, _) = put_unflushed_loss_successor(store, lost, fresh.next().unwrap(), witnessed, Some(4)).await.unwrap();
+                let stated = |dependency| {
+                    let mut root = successor.decode().unwrap();
+                    match &mut root {
+                        ColdRoot::Empty { custody_edep, .. } => *custody_edep = dependency,
+                        ColdRoot::Fork(fork) => fork.custody_edep = dependency,
+                        ColdRoot::Imported(imported) => imported.custody_edep = dependency,
+                        ColdRoot::Root(_) => unreachable!("a birth is no root"),
+                    }
+                    ColdImage::of(&root, successor.basis.clone()).unwrap()
+                };
+                assert_eq!(stated(Some(9)).root, successor.root, "the greater of the two dependencies is handed on");
+                for lower in [None, Some(8)] {
+                    let refused = put_birth_root(store, fresh.next().unwrap(), &stated(lower), Some(witnessed)).await;
+                    assert_eq!(refused.unwrap_err().code, crate::errors::BASIS_RETIRED, "{lower:?}");
+                }
+                put_birth_root(store, fresh.next().unwrap(), &stated(Some(10)), Some(witnessed)).await.unwrap();
+            }
         }
     }
 

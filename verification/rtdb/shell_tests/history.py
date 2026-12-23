@@ -1326,6 +1326,10 @@ class HistoryShellTests(ShellCase):
             ("retained rechecks preserve the intersection before using a checkpoint",
              "Selection::Object(digest) => RootNamed::Object(*digest),",
              "Selection::Object(_) => RootNamed::Catalog(self.digest),"),
+            ("the successor of an unflushed loss is born with no custody dependency below the one of the lost birth",
+             " && successor.dependency() >= inherited.dependency()", ""),
+            ("the successor of an unflushed loss is born with no custody dependency below the one of the lost birth",
+             "custody_edep: inherited, .. }) if dependency >= inherited =>", "custody_edep: inherited, .. }) if inherited.is_none() || dependency >= inherited =>"),
         ):
             self.check_rejected_replacements("registered-retained-roots", law, original, (mutant,))
 

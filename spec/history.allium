@@ -1638,6 +1638,7 @@ invariant AlignedBirth {
 -- Format 7 lineage manifests emit a fresh non-nil per-write identity on every CAS so returning to an earlier logical manifest never aliases object bytes or ETags.
 -- Before adopting a loss successor the writer authenticates the retained tail beyond the surviving point and refuses a retired record or critical frame.
 -- A custody dependency recorded by a birth joins the new stream at its first version.
+-- The dependency of a birth stands in its root alone. So the successor of a loss that no root of the lost database covers is born only with a dependency that is not below the one of the lost birth, whether that one was empty, a fork or an import.
 -- Restore rewinds the register to the surviving cut and joins the admitted client cover when the marker lands.
 -- Mask covers follow the admitted lineage and remain outside the restored register.
 
