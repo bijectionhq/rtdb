@@ -71,6 +71,11 @@ ENUMS = {
     "Needed": ("RTDB.Query.Semantics.Needed", (), {
         "Existence": (".existence", ()), "RowSet": (".rowSet", ()), "Rows": (".rows", ()),
     }),
+    "ApplyKind": ("RTDB.Query.Semantics.ApplyKind", (), {
+        "Inner": (".inner", ()), "Left": (".left", ()), "Single": (".single", ()), "Semi": (".semi", ()),
+        "Anti": (".anti", ()), "Mark": (".mark", ()), "Scalar": (".scalar", ()), "Exists": (".present", ()),
+        "Pull": (".pull", ()), "PullMany": (".pullMany", ()), "LeftUnnest": (".leftUnnest", ()),
+    }),
     "Preserved": ("RTDB.Query.OuterJoin.Preserved", (), {
         "Neither": (".neither", ()), "Left": (".left", ()), "Right": (".right", ()), "Both": (".both", ()),
     }),

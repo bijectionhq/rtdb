@@ -145,14 +145,7 @@ impl JoinKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-/// Evaluates the dependent relation for each input row with apply-local argument bindings.
-/// Scalar and Pull reject multiple dependent rows; Scalar, Pull, and PullMany yield null on no rows.
-pub enum ApplyKind {
-    Inner, Left, Single, Semi, Anti, Mark, Scalar, Exists, Pull, PullMany,
-    /// Left Apply with page-batched expansion of a captured list when the reached layouts are compatible.
-    LeftUnnest,
-}
+pub use crate::apply_push::ApplyKind;
 
 impl ApplyKind {
     pub fn result_schema(self, input: &Schema, dependent: &Schema, output: Option<&Field>) -> Result<Schema> {

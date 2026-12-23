@@ -2057,6 +2057,110 @@ theorem applied_where (source : κ → List β) (p : κ → Truth) (l : List κ)
       have dropped : select p (a :: rest) = select p rest := List.filter_cons_of_neg h
       rw [gone, dropped] <;> rfl
 
+/-! ### The moves of a selection beneath an apply
+
+`applyAnswer` is the answer of an apply of any kind, with the cells it does not emit absent. It is `none` where a kind
+that takes one dependent row at most refuses a second one. -/
+
+/-- Rust `rtdb-plan` `ApplyKind`. -/
+inductive ApplyKind where
+  | inner
+  | left
+  | single
+  | semi
+  | anti
+  | mark
+  | scalar
+  | present
+  | pull
+  | pullMany
+  | leftUnnest
+
+/-- Whether the kind refuses a second dependent row. -/
+def ApplyKind.refuses : ApplyKind → Bool
+  | .single => true
+  | .scalar => true
+  | .pull => true
+  | _ => false
+
+/-- What an input row's dependent rows give: a dependent row or none, and a truth. `truth` is the row's mark. -/
+def ApplyKind.cells (kind : ApplyKind) (rows : List β) (truth : Truth) : List (Option β × Truth) :=
+  match kind with
+  | .inner => rows.map fun b => (some b, none)
+  | .semi => if rows.isEmpty then [] else [(none, none)]
+  | .anti => if rows.isEmpty then [(none, none)] else []
+  | .mark => [(none, truth)]
+  | .present => [(none, some !rows.isEmpty)]
+  | _ => if rows.isEmpty then [(none, none)] else rows.map fun b => (some b, none)
+
+def applyAnswer (kind : ApplyKind) (source : κ → List β) (truth : κ → Truth) (l : List κ) :
+    Option (List (κ × Option β × Truth)) :=
+  if (kind.refuses && l.any fun a => decide (1 < (source a).length)) = true then none
+  else some (applied (fun a => kind.cells (source a) (truth a)) l)
+
+/-- Whether a selection on the input's columns (`true`) or on the dependent's moves beneath the apply.
+Rust `apply_push::selection_moves`. -/
+def ApplyKind.selectionMoves : ApplyKind → Bool → Bool
+  | .inner, _ => true
+  | .left, outer => outer
+  | .semi, outer => outer
+  | .anti, outer => outer
+  | .present, outer => outer
+  | .mark, outer => outer
+  | _, _ => false
+
+theorem selection_on_apply_input (kind : ApplyKind) (moves : kind.selectionMoves true = true) (source : κ → List β)
+    (truth : κ → Truth) (p : κ → Truth) (l : List κ) :
+    (applyAnswer kind source truth l).map (select fun x => p x.1) = applyAnswer kind source truth (select p l) := by
+  have takes_all : kind.refuses = false := by
+    cases kind <;> first | rfl | simp [ApplyKind.selectionMoves] at moves
+  unfold applyAnswer
+  rw [takes_all]
+  simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, Option.map_some]
+  exact congrArg some (applied_where _ p l)
+
+/-- A predicate on the dependent's columns, which an absent row makes unknown. -/
+def onDependent (p : β → Truth) (x : κ × Option β × Truth) : Truth := x.2.1.bind p
+
+theorem selection_on_apply_dependent (kind : ApplyKind) (moves : kind.selectionMoves false = true) (source : κ → List β)
+    (truth : κ → Truth) (p : β → Truth) (l : List κ) :
+    (applyAnswer kind source truth l).map (select (onDependent p)) =
+      applyAnswer kind (fun a => select p (source a)) truth l := by
+  have inner : kind = .inner := by
+    cases kind <;> first | rfl | simp [ApplyKind.selectionMoves] at moves
+  subst inner
+  have each : ∀ l : List κ, select (onDependent p) (applied (fun a => ApplyKind.inner.cells (source a) (truth a)) l) =
+      applied (fun a => ApplyKind.inner.cells (select p (source a)) (truth a)) l := by
+    intro l
+    induction l with
+    | nil => rfl
+    | cons a rest ih =>
+      have split : ∀ cells : κ → List (Option β × Truth),
+          applied cells (a :: rest) = ((cells a).map fun cell => (a, cell)) ++ applied cells rest := fun _ => rfl
+      have mine : select (onDependent p) (((source a).map fun b => (some b, (none : Truth))).map fun cell => (a, cell)) =
+          ((select p (source a)).map fun b => (some b, (none : Truth))).map fun cell => (a, cell) :=
+        (RTDB.Query.Operators.select_project (onDependent p) (fun cell => (a, cell)) _).trans
+          (congrArg (List.map fun cell => (a, cell))
+            (RTDB.Query.Operators.select_project (fun cell => onDependent p (a, cell)) (fun b => (some b, (none : Truth)))
+              (source a)))
+      rw [split, split, select_append, ih]
+      exact congrArg (· ++ _) mine
+  unfold applyAnswer
+  simp only [ApplyKind.refuses, Bool.false_and, Bool.false_eq_true, ↓reduceIte, Option.map_some]
+  exact congrArg some (each l)
+
+/-- A selection beneath a scalar subquery can leave out the row that the subquery refuses. -/
+theorem a_selection_hides_a_refusal :
+    applyAnswer .scalar (fun _ : Bool => [(), ()]) (fun _ => none) [true] = none ∧
+      applyAnswer .scalar (fun _ : Bool => [(), ()]) (fun _ => none) (select (fun a => some !a) [true]) = some [] :=
+  ⟨rfl, rfl⟩
+
+/-- A selection beneath the dependent of a left apply makes an input row without a dependent row. -/
+theorem a_dependent_selection_makes_a_row :
+    (applyAnswer .left (fun _ : Unit => [()]) (fun _ => none) [()]).map (select (onDependent fun _ => some false)) = some [] ∧
+      applyAnswer .left (fun _ : Unit => select (fun _ => some false) [()]) (fun _ => none) [()] = some [((), none, none)] :=
+  ⟨rfl, rfl⟩
+
 theorem filter_beneath_unnest (source : κ → List β) (p : κ → Truth) (keep : κ → Bool)
     (kept : ∀ a, admits (p a) = true → keep a = true) (rows : List κ) :
     Same .sequence (select (fun x : κ × β => p x.1) (applied source (rows.filter keep)))
@@ -2190,6 +2294,8 @@ end KeyFilter
 #print axioms filter_beneath_groups
 #print axioms a_filter_by_spelling_splits_a_group
 #print axioms applied_where
+#print axioms selection_on_apply_input
+#print axioms selection_on_apply_dependent
 #print axioms filter_beneath_unnest
 #print axioms filter_beneath_append
 #print axioms filter_beneath_union

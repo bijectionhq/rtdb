@@ -39,6 +39,7 @@ pub use parameters::{BoundParameters, Fixed, ParameterIndex, ParameterSlot};
 pub use side_index::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, attach_claims, select_claim};
 pub use explain::{ExplainMode, ExplainPlan, explain_analyze_schema};
 
+mod apply_push;
 mod decorrelate;
 mod join_push;
 mod optimize;

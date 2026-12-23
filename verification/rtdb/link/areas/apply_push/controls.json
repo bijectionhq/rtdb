@@ -1,0 +1,16 @@
+[
+  {
+    "name": "a_mark_keeps_its_selection",
+    "file": "rust/crates/plan/src/apply_push.rs",
+    "find": "kind is Exists || kind is Mark)",
+    "replace": "kind is Exists)",
+    "theorem": "link_selection_moves"
+  },
+  {
+    "name": "a_dependent_selection_moves_beneath_any_apply",
+    "file": "rust/crates/plan/src/apply_push.rs",
+    "find": "(outer && (kind is Left",
+    "replace": "(true && (kind is Left",
+    "theorem": "link_selection_moves"
+  }
+]

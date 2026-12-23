@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
-use super::{Ids, join_push, row_need::{self, Needed}, with_children};
+use super::{Ids, apply_push, join_push, row_need::{self, Needed}, with_children};
 
 pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
     stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || decorrelate_at(relation, ids))
@@ -1181,9 +1181,8 @@ fn filter_over(input: Arc<Relation>, conjuncts: Vec<Expr>, ids: &mut Ids) -> Res
 fn filter_over_at(input: Arc<Relation>, conjuncts: Vec<Expr>, ids: &mut Ids) -> Result<Arc<Relation>> {
     match input.node() {
         RelationNode::Apply { input: outer, dependent, arguments, kind, output } => {
-            let pushable = matches!(kind, ApplyKind::Inner | ApplyKind::Left | ApplyKind::Semi | ApplyKind::Anti | ApplyKind::Exists | ApplyKind::Mark);
-            let (pushed, kept) = split_pushable(conjuncts, outer.schema(), pushable);
-            let (dep_pushed, mut kept) = split_pushable(kept, dependent.schema(), *kind == ApplyKind::Inner);
+            let (pushed, kept) = split_pushable(conjuncts, outer.schema(), apply_push::selection_moves(*kind, true));
+            let (dep_pushed, mut kept) = split_pushable(kept, dependent.schema(), apply_push::selection_moves(*kind, false));
             let outer = if pushed.is_empty() { decorrelate(Arc::clone(outer), ids)? } else { filter_over(Arc::clone(outer), pushed, ids)? };
             let dependent = if dep_pushed.is_empty() { decorrelate(Arc::clone(dependent), ids)? } else { filter_over(Arc::clone(dependent), dep_pushed, ids)? };
             if let Some(output) = output && movable(&dependent)
