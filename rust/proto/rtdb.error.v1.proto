@@ -5,6 +5,7 @@ import "google/protobuf/duration.proto";
 import "google/protobuf/empty.proto";
 
 // Whether the operation may have taken effect before failing (DEVIATIONS Amendment 9).
+// NOT_APPLIED does not speak of an earlier send of a keyed write that is still on its way.
 enum OutcomeEffect {
   OUTCOME_EFFECT_UNSPECIFIED = 0;
   OUTCOME_EFFECT_NOT_APPLIED = 1;

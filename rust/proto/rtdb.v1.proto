@@ -191,6 +191,16 @@ message TransactRequest {
   string database = 12;
   rtdb.admission.v1.ClientAdmissionTag client_admission_tag = 13;
   // Typed retry identity. Every retry sends the same RetryKey.
+  // A refusal with NOT_APPLIED speaks of the send that it answers and of every send that the log held at that moment. An
+  // earlier send under the key that was never answered can still apply. Example: call 1 times out and call 2 under the same
+  // key is refused NOT_APPLIED. Call 1 can still be applied after that, so a caller that now sends the same intent under a
+  // new key can have it applied twice.
+  // Until each send under the key is answered, send the same request again. A caller that wants to give the intent up closes
+  // the key instead: it sends another request with the same retry_key, database and anchor, with one of the original ops, no
+  // guards, and window.before_micros = 0. A Receipt whose outcome is refused with rtdb/window-expired says that the
+  // original was not applied and never will be, however late it arrives. The refusal rtdb/idempotency-key says that the
+  // original was decided first, and the original sent again returns that decision. Any other answer, rtdb/key-expired too,
+  // settles nothing, so close the key before its horizon.
   RetryKey retry_key = 14;
 }
 // The locality value a request's receipt is anchored at, under the locality

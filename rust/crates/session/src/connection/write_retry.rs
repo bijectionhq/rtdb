@@ -225,7 +225,8 @@ fn wrong_receipt() -> Anomaly {
 }
 
 /// The end of a write that failed before it was sent. Under a client key an earlier call can have applied the same write,
-/// and its rows can be why this one fails. The key is asked for after the failure, so a miss shows that they were not.
+/// and its rows can be why this one fails. The key is asked for after the failure, and a miss shows that no send which the
+/// log held by then did it. It says nothing of an earlier send that is still on its way (`NotAppliedHoldsForItsSend`).
 pub(super) async fn failed_unsent(
     writer: &dyn Writer, key: &crate::txn::SubmissionKey, namespace: &[u8; 32], error: Anomaly, cancellation: &CancellationToken,
 ) -> Anomaly {

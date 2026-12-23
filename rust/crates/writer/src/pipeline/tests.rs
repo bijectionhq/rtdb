@@ -6268,6 +6268,45 @@ async fn a_key_whose_receipt_compaction_dropped_stays_refused_through_reopen_for
 }
 
 #[tokio::test]
+async fn a_closed_native_key_never_takes_its_original_even_after_the_closing_receipt_is_dropped() {
+    use rtdb_tx::errors::{IDEMPOTENCY_KEY, KEY_EXPIRED};
+    use rtdb_tx::transaction_api::settlement::Outcome;
+
+    let closing = |original: &GuardedWrite| {
+        let mut request = original.clone();
+        request.window = Window { not_before: None, before: Some(Timestamp(0)) };
+        request
+    };
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    cell.at(1_000_000);
+    let mut writer = cell.writer(DATABASE, 1).await;
+
+    let landed = until(put(1, 1, "landed first"), 2_000_000);
+    let decided = writer.apply_transaction(&landed).await.unwrap();
+    assert_eq!(writer.apply_transaction(&closing(&landed)).await.unwrap_err().code, IDEMPOTENCY_KEY);
+    assert_eq!(writer.apply_transaction(&landed).await.unwrap(), Receipt { replayed: true, ..decided });
+
+    let delayed = until(put(2, 2, "still on its way"), 2_000_000);
+    let closed = writer.apply_transaction(&closing(&delayed)).await.unwrap();
+    assert!(matches!(&closed.outcome, Outcome::Refused { error } if error.code.name == "rtdb/window-expired"), "{closed:?}");
+    assert_eq!(writer.apply_transaction(&delayed).await.unwrap_err().code, IDEMPOTENCY_KEY);
+
+    writer.flush_writer().flush().await.unwrap();
+    cell.at(3_000_000);
+    writer.apply_transaction(&put(3, 3, "witnessed")).await.unwrap();
+    writer.apply_transaction(&put(4, 4, "folds the witness")).await.unwrap();
+    for key in [10, 20, 30] {
+        drain(&cell, DATABASE, &mut writer, key).await;
+    }
+    drop(writer);
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let head = writer.db_log.head().await.unwrap();
+    assert_eq!(writer.apply_transaction(&delayed).await.unwrap_err().code, KEY_EXPIRED);
+    assert_eq!(writer.db_log.head().await.unwrap(), head, "the original decided nothing");
+}
+
+#[tokio::test]
 async fn timed_write_deadline_is_judged_at_ordering_in_one_record_without_terminal_slot() {
     use rtdb_tx::transaction_api::settlement::Outcome;
 

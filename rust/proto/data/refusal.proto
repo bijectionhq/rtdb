@@ -517,11 +517,15 @@ message Refusal {
   // same request again under the same key with a chain that admits it. A replay (LIFECYCLE_MODE_REPLAY_ONLY) orders nothing,
   // and NOT_APPLIED on its answer says that the reason is what RTDB knows of the order now.
   // NOT_APPLIED without recorded_cut speaks up to this decision only: an attempt still in flight may be ordered later.
+  // Example: call 1 under a key times out and call 2 under it is refused NOT_APPLIED. Call 1 can still be applied after
+  // that, so a caller that now sends the same intent under a new key can have it applied twice.
   // Only recorded_cut closes the key, so a caller with an unanswered attempt settles it on a recorded refusal.
   // A caller that knows no other exchange used the key can settle it on appended_nothing instead.
   // Any other caller can close the key itself: it sends another request under it, with one mutation and with
   // within.before_micros = 0. The answer OutsideWindow (SIDE_LATE) with a recorded_cut says that the original was not applied
   // and never will be. KeyConflict says that the original was decided first, and an exact retry returns that decision.
+  // Any other answer, KeyExpired too, settles nothing. A closed key stays closed however late the original arrives: from
+  // the key's horizon on, or once a perpetual key's answer lapsed, it is refused KeyExpired and never decided.
   // RTDB sets EFFECT_NOT_APPLIED or EFFECT_MAY_HAVE_APPLIED on every emitted
   // Refusal; EFFECT_UNSPECIFIED is never emitted.
   enum Effect {
