@@ -504,6 +504,43 @@ mod tests {
     }
 
     #[test]
+    fn a_page_of_narrow_floats_decimals_times_or_durations_is_never_excluded_wrongly() {
+        use rtdb_value::{decimal_text::DecimalValue, logical::TimeUnit::{Millisecond, Nanosecond, Second}};
+        let decimal = |unscaled: i128, scale| Value::Decimal(DecimalValue {
+            unscaled: unscaled.to_be_bytes().to_vec(), precision: 38, scale, bit_width: 128,
+        });
+        let families = [
+            vec![
+                Value::Null, Value::F32(0.1), Value::F64(0.1), Value::F64(f64::from(0.1_f32)), Value::F32(f32::NAN), Value::F32(-0.0),
+                Value::I64((1 << 53) + 1), Value::F64(9_007_199_254_740_992.0), decimal(1, 1), decimal(-1, 1), decimal((1 << 53) + 1, 0),
+                decimal(i128::from(i64::MAX) * 10 + 5, 1),
+            ],
+            vec![
+                Value::Null, Value::Time { value: 43_200, unit: Second, bit_width: 32 },
+                Value::Time { value: 43_200_000_000_001, unit: Nanosecond, bit_width: 64 },
+                Value::Time { value: 43_200_000_000_000, unit: Nanosecond, bit_width: 64 },
+            ],
+            vec![
+                Value::Null, Value::Duration { value: -1, unit: Second }, Value::Duration { value: -1_000, unit: Millisecond },
+                Value::Duration { value: i64::MAX, unit: Nanosecond }, Value::Duration { value: i64::MAX - 1, unit: Nanosecond },
+            ],
+        ];
+        for values in &families {
+            for op in [BinaryOp::Eq, BinaryOp::Lt, BinaryOp::LtEq, BinaryOp::Gt, BinaryOp::GtEq] {
+                for value in values.iter().filter(|value| !matches!(value, Value::Null)) {
+                    for (index, first) in values.iter().enumerate() {
+                        for second in &values[index..] {
+                            let cells = [first.clone(), second.clone()];
+                            let (kept, accepted) = verdicts(op, &cells, value, ZoneId::utc());
+                            assert!(kept || !accepted, "{op:?} {value:?} over {cells:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_bound_excludes_only_what_the_full_comparison_excludes() {
         use rtdb_value::logical::TimeUnit::{Microsecond, Nanosecond, Second};
         let utc = ZoneId::utc();
@@ -844,7 +881,7 @@ mod tests {
             });
             let mut scan = make_scan(vec![Expr::binary(BinaryOp::Eq, field.expression(), edge)]);
             scan.columns = vec![field];
-            let test = PageTest::for_scan(&scan, seed, eval_const).await.unwrap();
+            let test = PageTest::for_scan(&scan, seed, ZoneId::utc(), eval_const).await.unwrap();
             assert!(matches!(test, PageTest::Always));
         }
 
@@ -854,7 +891,7 @@ mod tests {
             values: vec![Expr::Literal(Value::Binary(b"place-b".to_vec())), Expr::Literal(Value::Binary(b"place-c".to_vec()))],
             negated: false,
         }]);
-        let in_test = PageTest::for_scan(&in_scan, seed, eval_const).await.unwrap();
+        let in_test = PageTest::for_scan(&in_scan, seed, ZoneId::utc(), eval_const).await.unwrap();
         assert!(!in_test.matches(&leaves[0]).unwrap());
         assert!(in_test.matches(&leaves[1]).unwrap());
         assert!(!in_test.matches_zone_map(&zm_a, &salt));
@@ -866,7 +903,7 @@ mod tests {
             left: Box::new(place_col.expression()),
             right: Box::new(Expr::Literal(Value::Binary(b"place-a".to_vec()))),
         }]);
-        let gt_test = PageTest::for_scan(&gt_scan, seed, eval_const).await.unwrap();
+        let gt_test = PageTest::for_scan(&gt_scan, seed, ZoneId::utc(), eval_const).await.unwrap();
         assert!(!gt_test.matches(&leaves[0]).unwrap());
         assert!(gt_test.matches(&leaves[1]).unwrap());
 
@@ -879,7 +916,7 @@ mod tests {
                 Value::Binary(b"unit-3".to_vec()),
             ]))),
         }]);
-        let units_test = PageTest::for_scan(&units_scan, seed, eval_const).await.unwrap();
+        let units_test = PageTest::for_scan(&units_scan, seed, ZoneId::utc(), eval_const).await.unwrap();
         assert!(!units_test.matches(&leaves[0]).unwrap());
         assert!(units_test.matches(&leaves[1]).unwrap());
         assert!(!units_test.matches_zone_map(&zm_a, &salt));
