@@ -3,8 +3,8 @@
 //! - [`SnapshotToken`] encodes `(database_id, cut_position, cap)` sealed to principal and history via
 //!   [`SessionStateKeyring`], with no server state, no clock, no time zone, and no temporal selectors.
 //! - [`issue`] takes `&CommittedCapture`, so issuing a token over an overlaid capture is unrepresentable.
-//! - [`redeem`] yields `ReadSelector { floor: session_floor, point: ReadPoint::Exact(cut), cap }` for normal
-//!   cell admission, recomputing shard placement at that cut.
+//! - [`SnapshotToken::to_selector`] yields `ReadSelector { floor: session_floor, point: ReadPoint::Exact(cut), cap }`
+//!   for normal cell admission, recomputing shard placement at that cut.
 //!
 //! SQL has no offset page continuation. A continuation that resumes a read must seal the family mask it captured or
 //! re-admit the mask at redemption; an offset over `(cut, offset)` alone would resume under a mask the first page
@@ -83,34 +83,6 @@ pub fn issue(
     ))
 }
 
-/// Opens a sealed SQL snapshot token and converts it to a [`ReadSelector`] for cell admission.
-pub fn redeem(
-    token: &str,
-    expected_database_id: [u8; 16],
-    principal: &str,
-    expected_history: [u8; 32],
-    session_floor: Option<Basis>,
-    keyring: &SessionStateKeyring,
-) -> Result<ReadSelector> {
-    let payload = open_snapshot_token(token, expected_database_id, principal, expected_history, keyring)?;
-    Ok(payload.to_selector(session_floor))
-}
-
-/// Opens and verifies a sealed SQL snapshot token without server state.
-pub fn open_snapshot_token(
-    token: &str,
-    expected_database_id: [u8; 16],
-    principal: &str,
-    expected_history: [u8; 32],
-    keyring: &SessionStateKeyring,
-) -> Result<SnapshotToken> {
-    let payload = authenticated_snapshot(token, expected_database_id, principal, keyring)?;
-    if payload.history != expected_history {
-        return Err(invalid_token("SQL snapshot token does not match database history"));
-    }
-    Ok(payload)
-}
-
 /// Authenticates the token's database and principal before exact-cut admission.
 /// The serving attachment checks the history of the admitted cut before use.
 pub(crate) fn authenticated_snapshot(
@@ -176,7 +148,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn snapshot_token_round_trips_and_enforces_principal_database_and_history() {
+    async fn snapshot_token_round_trips_with_its_history_and_enforces_principal_and_database() {
         let db_id = [9u8; 16];
         let history = [0xAA; 32];
         let basis = Basis::new(db_id, 1);
@@ -200,23 +172,20 @@ mod tests {
         let token = issue(&capture, "xtdb", "alice", history, &ring, None).unwrap();
 
         let floor = Some(basis);
-        let selector = redeem(&token, db_id, "alice", history, floor, &ring).unwrap();
-        assert_eq!(selector, ReadSelector {
+        let opened = authenticated_snapshot(&token, db_id, "alice", &ring).unwrap();
+        assert_eq!(opened.history, history, "the attachment compares the history of the cut it admits");
+        assert_eq!(opened.to_selector(floor), ReadSelector {
             floor,
             point: ReadPoint::Exact(basis),
             cap,
         });
 
         assert_eq!(
-            redeem(&token, db_id, "bob", history, None, &ring).unwrap_err().code.name,
+            authenticated_snapshot(&token, db_id, "bob", &ring).unwrap_err().code.name,
             "rtdb.session/invalid-snapshot-token"
         );
         assert_eq!(
-            redeem(&token, [1u8; 16], "alice", history, None, &ring).unwrap_err().code.name,
-            "rtdb.session/invalid-snapshot-token"
-        );
-        assert_eq!(
-            redeem(&token, db_id, "alice", [0xBB; 32], None, &ring).unwrap_err().code.name,
+            authenticated_snapshot(&token, [1u8; 16], "alice", &ring).unwrap_err().code.name,
             "rtdb.session/invalid-snapshot-token"
         );
     }
