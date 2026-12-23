@@ -5,6 +5,7 @@ mod adapter_read;
 #[cfg(any(test, feature = "test-support"))]
 pub use adapter_read::engine_equivalence;
 mod adapter_changes;
+mod definitions;
 mod page_start;
 pub mod events {
     //! Feed positions and address-only markers exchanged with the typed read and placed runtimes.
@@ -15,7 +16,8 @@ mod follower_read;
 pub use rtdb_typed::changes::{Coverage, Reach};
 pub use feed::{BatchOrder, ChangeGroup, ChangeImages, ChangeKind, ChangeOrder, ChangePage, ChangeRow, ChangeSource, Changes, CHANGE_IMAGE_READ_BYTES, append_change_rows, change_page, cursor_expired};
 pub use adapter_read::{AdapterReadDelivery, AdapterReadEvidence, AdapterReadGrant, AdapterRows, ScanPage, plan_join_order_at, read_definition, read_typed};
-pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, ExpiredRestore, LineClock, MissedRestores, read_adapter_changes, read_adapter_owner_changes, read_adapter_changes_from_floor, read_sealed_registry_window};
+pub use definitions::{FeedDefinition, read_feed_definition};
+pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, applied_position, ExpiredRestore, LineClock, MissedRestores, read_adapter_changes, read_adapter_owner_changes, read_adapter_changes_from_floor, read_sealed_registry_window};
 pub use adapter_changes::{KeyedOwnerPage, KeyedOwnerReceipt, KeyedOwnerWindow, read_keyed_lane_owner_page, read_keyed_owner_touches};
 pub use follower_read::MultiFollowerProgress;
 pub(crate) use adapter_read::{TypedReadOptions, capture_indexed_interest, read_strict_scan_at, read_typed_at, registry_definitions};

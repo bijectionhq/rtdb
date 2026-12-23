@@ -3189,7 +3189,7 @@ class TransactionShellTests(ShellCase):
             ("a typed change read drops a row expired at its batch's time",
              "if visible && selects(after) && row(after).live_at(at) {", "if visible && selects(after) {"),
             ("the hosted change projection takes its batch time from the touch position",
-             "row.shared_selection(touch.visible, time.0, &def.def, touch.masked_before)", "row.shared_selection(touch.visible, 0, &def.def, touch.masked_before)"),
+             "row.shared_selection(touch.visible, time.0, def.map(|def| &def.def), touch.masked_before)", "row.shared_selection(touch.visible, 0, def.map(|def| &def.def), touch.masked_before)"),
             ("the hosted change projection takes its batch time from the touch position",
              "times.get(&touch.at).ok_or_else(incomplete)?", "times.get(&read.after).ok_or_else(incomplete)?"),
             ("a before image must also be live at the batch's time",

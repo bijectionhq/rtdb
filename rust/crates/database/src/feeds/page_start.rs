@@ -42,6 +42,20 @@ impl PageStart {
         }
     }
 
+    /// Where the page ends at the latest, so that it holds versions of one table: not past `end`, and before the commit
+    /// `drop`, unless the page starts there.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out <= end,
+        forall|at: u64| #[trigger] is_within(at, self.after, out, self.inside) ==> is_within(at, self.after, end, self.inside),
+        self.inside || self.after < u64::MAX ==> (
+            (forall|at: u64| #[trigger] is_within(at, self.after, out, self.inside) ==> at < drop)
+            || (forall|at: u64| #[trigger] is_within(at, self.after, out, self.inside) ==> drop <= at)),
+    ))]
+    pub(super) fn holds_until(self, drop: u64, end: u64) -> u64 {
+        let first = self.first();
+        if first < drop && drop <= end { drop - 1 } else { end }
+    }
+
     /// How far the page may read. A version after the cursor is in reach if the reader asked for it, the head holds it, no
     /// copy in it is hidden until a later record, and it lies within the `most` versions of one page.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
@@ -74,6 +88,8 @@ mod tests {
         assert_eq!(PageStart { after: u64::MAX, inside: false }.first(), u64::MAX);
         assert!(PageStart { after: 0, inside: false }.is_empty() && !PageStart { after: 0, inside: true }.is_empty());
         assert!(event.finishes(Some(7)) && !event.finishes(Some(8)) && !commit.finishes(Some(7)));
+        assert_eq!((commit.holds_until(8, 20), event.holds_until(8, 20)), (20, 7), "a page that starts at a drop reads the table after it");
+        assert_eq!((commit.holds_until(10, 20), commit.holds_until(21, 20), commit.holds_until(5, 20)), (9, 20, 20));
         assert_eq!(commit.reach(None, 20, 30, 5), 12);
         assert_eq!(commit.reach(None, 20, 30, u64::MAX), 20);
         assert_eq!(commit.reach(Some(9), 20, 30, 5), 9);

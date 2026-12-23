@@ -19,7 +19,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Bound, sync::Arc};
 use rtdb_format::event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, is_writer_change_key, writer_change_key};
 use rtdb_fold_persisted::persisted::{feed_iid_bounds, feed_put_key};
 use rtdb_fold_persisted::{history::{AddressCoverage, IndexHead, NamedLine}, sections::{KeyedRowAddress, RowAddresses}};
-use super::{cursor_expired, events::{Access, EventPosition, Marker, admits_reader}, page_start::PageStart};
+use super::{cursor_expired, definitions::add_schema_touches, events::{Access, EventPosition, Marker, admits_reader}, page_start::PageStart};
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, Keep, KeySelector, PriorImage, WriterChangeCursor, EraseNotice, ErasedRow, IntervalErase, IntervalErases, PastRestore, change_before_images, erase_notice, keep, lanes::Lane, prior_images}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
 use crate::read_capture::CapturedHead;
@@ -47,6 +47,8 @@ pub enum AdapterChange {
     ErasedRemoval,
     /// An erase of `[key, end)`: of the key alone, or with no key and no end of the whole table.
     Erase { end: Option<Vec<u8>> },
+    /// The commit defined, redefined or dropped the table. It names no row.
+    Schema,
 }
 
 /// One key's touch at its position, with the feed kernel's admission of it: whether the reading scope may see this
@@ -111,7 +113,7 @@ impl AdapterChangesRequest {
         Ok(self.image(cells))
     }
 
-    fn retains_event(&self, at: u64, receipt: [u8; 32]) -> bool {
+    pub(super) fn retains_event(&self, at: u64, receipt: [u8; 32]) -> bool {
         rtdb_typed::changes::owed(at, self.after, self.after_event.map(|after| receipt >= after))
     }
 
@@ -422,10 +424,11 @@ pub async fn read_adapter_changes_from_floor(
         through = position.at.0;
         through_time = time(through).await?;
     }
-    let touches = match collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, &nomination, &time, head.fold(), None).await {
+    let mut touches = match collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, &nomination, &time, head.fold(), None).await {
         Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return expired_floor(&FeedHistory::from_head(head), seen, &time).await,
         touches => touches?,
     };
+    add_schema_touches(head, storage, request, page_end(through, frontier), |_| true, &mut budget, &mut touches).await?;
     let markers = read_address_markers(index, request, through, frontier, &touches, &mut budget, None)?;
     let times = page_times(&touches, &markers, through, through_time, &time).await?;
     Ok(AdapterChanges::Touches {
@@ -476,10 +479,13 @@ pub(crate) async fn read_adapter_keyed_changes(
         }
         Ok::<_, Anomaly>(page)
     }.await;
-    let page = match page {
+    let mut page = match page {
         Err(error) if error.code == crate::errors::CURSOR_EXPIRED => return expired_floor(&FeedHistory::from_head(head), seen, &time).await,
         page => page?,
     };
+    // A definition has no key, so every lane of the table is owed it.
+    let owed = |event| event > stands && !lane.is_retired(event);
+    add_schema_touches(head, storage, request, page.through, owed, &mut budget, &mut page.touches).await?;
     let at = page.through.version().0;
     let through_time = if at == through { through_time } else { time(at).await? };
     let times = page_times(&page.touches, &page.markers, at, through_time, &time).await?;
@@ -624,6 +630,7 @@ pub async fn read_adapter_owner_changes(
             unique.push(touch);
         }
     }
+    add_schema_touches(owner, storage, request, page_end(through, frontier), |_| true, &mut budget, &mut unique).await?;
     let markers = match scan {
         Some(scan) if request.ranges.is_empty() => {
             let first = Version(request.start().first());
@@ -666,6 +673,11 @@ pub async fn read_adapter_owner_changes(
         owner_evidence: owner.owner_read_evidence(), named_by: None,
         through_event: frontier.map(|position| position.key),
     })
+}
+
+/// The last receipt that a page may hold: that of its `frontier`, or any receipt of the commit at `through`.
+fn page_end(through: u64, frontier: Option<EventPosition>) -> WriterChangeCursor {
+    frontier.map_or_else(|| WriterChangeCursor::commit(Version(through)), |end| WriterChangeCursor::event(end.at, end.key))
 }
 
 /// What a page opens, settled before any row history is read.
@@ -1060,7 +1072,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
 }
 
 /// Include capacity growth and sorting space before allocating the touch or its address.
-fn charge_touch(budget: &mut ReadBudget, key: &[u8], end: usize) -> Result<()> {
+pub(super) fn charge_touch(budget: &mut ReadBudget, key: &[u8], end: usize) -> Result<()> {
     budget.charge(key.len().saturating_add(end).saturating_add(4 * size_of::<AdapterTouch>()) as u64)
 }
 
@@ -1194,7 +1206,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         let mut visible = match &change {
             AdapterChange::Put { .. } => readable(head, table, event, scope),
             AdapterChange::ErasedImage | AdapterChange::ErasedDelete => admits_marker(),
-            AdapterChange::InstantSeries(_) => return Err(crate::errors::broken_read("A row history holds a series edit")),
+            AdapterChange::InstantSeries(_) | AdapterChange::Schema => return Err(crate::errors::broken_read("A row history holds an edit of no row")),
             AdapterChange::ErasedRemoval => true,
             AdapterChange::Delete => readable_address(head, table, key, event.system_from, recorded_position(event), scope),
             AdapterChange::Erase { .. } => {
@@ -1319,7 +1331,7 @@ enum ChangeWindow {
     Open { after_time: Timestamp, through: u64, through_time: Timestamp },
 }
 
-fn applied_position(head: &CapturedHead) -> u64 { head.fold().ordering_position().max(head.cut().basis.position()) }
+pub fn applied_position(head: &CapturedHead) -> u64 { head.fold().ordering_position().max(head.cut().basis.position()) }
 
 /// The head of the version line and its time, which after a restore is that of the cut it went back to.
 async fn applied_cut(head: &CapturedHead, storage: &DatabaseFiles) -> Result<rtdb_value::coord::TimedCut> {
@@ -1639,7 +1651,7 @@ fn written(cells: &rtdb_value::ordered::StructFields<Value>) -> Option<u64> {
 
 /// The position of the batch that wrote `event`, where it records one. Versions that tie a system time (SHARD-v2 V11)
 /// are told apart by it alone, so a window over positions never drops or repeats a version at a tie.
-fn recorded_position(event: &StoredEvent) -> Option<u64> {
+pub(super) fn recorded_position(event: &StoredEvent) -> Option<u64> {
     rtdb_format::event::written_basis(event).map(Basis::position)
         .or_else(|| event.position.and_then(|position| u64::try_from(position.transaction.0).ok()))
 }

@@ -2,13 +2,13 @@ use rtdb_adapter_api::evidence::edep;
 use rtdb_auth::{AnswerRelease, ConfiguredRead};
 use rtdb_value::labels::ReaderScope;
 use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, OwnerArchive, SealedChangesError, SealedDatabase};
-use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, MissedRestores, read_adapter_changes_from_floor, read_adapter_owner_changes,
-    read_definition, read_sealed_registry_window};
+use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, FeedDefinition, LineClock, MissedRestores, applied_position, read_adapter_changes_from_floor, read_adapter_owner_changes,
+    read_feed_definition, read_sealed_registry_window};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_history::certificate::Selection;
 use rtdb_domain::cell::CellRange;
 use rtdb_typed::interest::RegistryPin;
-use rtdb_typed::model::{Defined, TableName};
+use rtdb_typed::model::TableName;
 use rtdb_value::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 
@@ -324,8 +324,10 @@ struct SealedChanges<'a> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for SealedChanges<'_> {
-    async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<Defined> {
-        read_definition(self.sealed.head(), &self.sealed.files(), table).await.map_err(|error| refusal(&error))
+    async fn definition(&self, table: &TableName, after: u64, inside: bool) -> crate::protocol::Outcome<FeedDefinition> {
+        let head = self.sealed.head();
+        read_feed_definition(head, &self.sealed.files(), table, (after, inside), applied_position(head))
+            .await.map_err(|error| refusal(&error))
     }
 
     async fn touches(&self, request: AdapterChangesRequest) -> crate::protocol::Outcome<AdapterChanges> {
@@ -355,8 +357,9 @@ impl LineClock for OwnerChanges<'_> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for OwnerChanges<'_> {
-    async fn definition(&self, table: &TableName) -> crate::protocol::Outcome<Defined> {
-        read_definition(self.catalog, &self.archive.files(), table).await.map_err(|error| refusal(&error))
+    async fn definition(&self, table: &TableName, after: u64, inside: bool) -> crate::protocol::Outcome<FeedDefinition> {
+        read_feed_definition(self.catalog, &self.archive.files(), table, (after, inside), self.certificate.version())
+            .await.map_err(|error| refusal(&error))
     }
 
     async fn touches(&self, request: AdapterChangesRequest) -> crate::protocol::Outcome<AdapterChanges> {

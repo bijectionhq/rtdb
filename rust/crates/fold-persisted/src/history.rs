@@ -609,6 +609,12 @@ impl IndexHead {
             .filter_map(move |(table, history)| history.last().is_some_and(|entry| entry.basis.version() > after).then_some(table))
     }
 
+    /// The held definitions of `table`, oldest first, each with the commit that set it. A drop sets one too.
+    pub fn definition_history(&self, table: &TableRef) -> impl Iterator<Item = (rtdb_value::coord::Version, &BranchTable)> {
+        self.definitions.tables.get(table).into_iter().flat_map(|history| history.iter())
+            .map(|defined| (defined.basis.version(), &defined.definition))
+    }
+
     pub fn changed_catalog(&self) -> Option<Cut> { self.definitions.changed_catalog() }
 
     pub fn group_count_epoch(&self, table: &TableRef, constraint: &str) -> Option<u64> {

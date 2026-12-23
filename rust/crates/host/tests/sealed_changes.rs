@@ -157,7 +157,7 @@ fn erase(unit: &[u8]) -> adapter::Mutation {
 /// Each event of the page as (position, id, kind).
 fn events(page: &proto::RowChangePage) -> Vec<(u64, Vec<u8>, &'static str)> {
     page.groups.iter().flat_map(|group| group.events.iter().map(move |event| {
-        assert_eq!(event.place.as_ref(), PLACE);
+        assert_eq!(event.place.as_ref(), if matches!(event.event, Some(Event::Schema(_))) { &[][..] } else { PLACE });
         let kind = match event.event {
             Some(Event::Put(_)) => "put",
             Some(Event::Delete(_)) => "delete",

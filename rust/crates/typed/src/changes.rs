@@ -549,11 +549,11 @@ impl RowChange<Arc<Row>> {
     /// Share the projected payload across interests on one admitted touch.
     /// Keep the originals alive for the lifetime of the cache and match each selection on them.
     pub fn shared_selection<'a>(
-        &'a self, visible: bool, at: i64, def: &'a TableDef, masked_before: bool,
+        &'a self, visible: bool, at: i64, def: Option<&'a TableDef>, masked_before: bool,
     ) -> impl FnMut(&'a Selection, ValidSelect) -> Result<Option<Self>> + 'a {
         let mut images = BTreeMap::new();
         move |selection, valid| {
-            self.clone().select_valid_with(selection, valid, visible, at, Some(def), masked_before,
+            self.clone().select_valid_with(selection, valid, visible, at, def, masked_before,
                 std::convert::identity, Some(&mut images))
         }
     }
@@ -936,7 +936,7 @@ mod tests {
             table, place: b"shop".to_vec(), id: vec![1], before: vec![row("old")], action: ChangeAction::Put(row("new")),
         };
         assert!(!change.clear_point(&def, &selection.projection));
-        let mut select = change.shared_selection(true, 0, &def, false);
+        let mut select = change.shared_selection(true, 0, Some(&def), false);
         let first = select(&selection, ValidSelect::All).unwrap().unwrap();
         let second = select(&selection, ValidSelect::All).unwrap().unwrap();
         let exit = select(&leaving, ValidSelect::All).unwrap().unwrap();

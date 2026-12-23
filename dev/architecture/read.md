@@ -1307,6 +1307,8 @@ The client reopens with the same interest identities if it resumes a partial com
 Event positions preserve writer order, and a range erase precedes the replacement images that rebuild its range.
 A positioned row change uses the visibility declaration at its version, also for the images that it replaces.
 Rows written before the newest drop of the table are neither replaced images nor survivors of an erase.
+`feeds/definitions.rs` gives each hosted page the definition it reads rows under and ends the page before the next drop.
+It also adds one schema event per commit that changed what a reader of the table is shown, ahead of the commit's rows (`TableDef::shows_rows_as` draws the line).
 A scoped delete or erase checks for earlier readable puts by version, including puts that share its system time.
 Where a retained address is available after erasure, the row event can carry that address and its original writer receipt with no images.
 Both use the same family admission and recheck it before releasing a page.

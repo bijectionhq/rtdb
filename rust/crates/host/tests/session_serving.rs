@@ -4926,7 +4926,7 @@ async fn adapter_changes_refuse_below_the_pinned_floor() {
 /// that floor passed a version, and is served whole when it passed none.
 #[tokio::test]
 async fn a_forks_feed_from_position_0_expires_below_the_time_floor_it_inherits() {
-    use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, read_adapter_changes};
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, read_adapter_changes};
     use rtdb_value::labels::ReaderScope;
 
     for pruned in [false, true] {
@@ -4946,7 +4946,8 @@ async fn a_forks_feed_from_position_0_expires_below_the_time_floor_it_inherits()
             pinned_rows: Default::default(), scan_events: None, through: None, scope: ReaderScope::Unrestricted,
         };
         let served = |changes: AdapterChanges| match changes {
-            AdapterChanges::Touches { touches, .. } => touches.iter().map(|touch| touch.at).collect::<Vec<_>>(),
+            AdapterChanges::Touches { touches, .. } => touches.iter()
+                .filter(|touch| touch.change != AdapterChange::Schema).map(|touch| touch.at).collect::<Vec<_>>(),
             other => panic!("every version is retained: {other:?}"),
         };
         let own = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
@@ -4998,6 +4999,89 @@ async fn adapter_changes_history_skips_the_consumed_writer_prefix_but_keeps_the_
     let AdapterChanges::Touches { touches: suffix, .. } = read_adapter_changes(&head, &files, &resumed).await.unwrap()
         else { panic!("the partial commit is retained"); };
     assert_eq!(suffix, touches[1..]);
+}
+
+#[tokio::test]
+async fn a_feed_tells_each_new_definition_before_its_rows_and_goes_on_over_a_drop() {
+    use rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest};
+    use rtdb_typed::{model::{ColumnDef, ColumnType, IndexDef, IndexKind}, submit::{EraseUnits, Mutation}};
+    use rtdb_value::labels::{LabelScope, ReaderScope, Visibility};
+
+    let (cell, clock, _, seat) = clocked_writer().await;
+    let database = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+    let commit = async |retry: u8, ops: Vec<Mutation>| {
+        clock.advance_by(10);
+        submit_typed!(seat.handle(), epoch, retry, ops).basis.position()
+    };
+    let Mutation::Define(first) = notes_definition() else { unreachable!() };
+    let mut indexed = first.clone();
+    indexed.indexes.push(IndexDef {
+        name: "by_text".into(),
+        kind: IndexKind::Text {
+            column: "text".into(), analyzer: "english_stop".to_owned().try_into().unwrap(), filter_fields: vec!["text".into()],
+        },
+    });
+    let mut wider = indexed.clone();
+    wider.columns.push(ColumnDef { name: "more".into(), ty: ColumnType::Utf8, nullable: true, backfill: None });
+    let mut again = first.clone();
+    again.columns = vec![ColumnDef { name: "other".into(), ty: ColumnType::Utf8, nullable: true, backfill: None }];
+    let Mutation::Put { table, mut row } = note_write(b"a", Some("old")) else { unreachable!() };
+    row.units = BTreeSet::from([[&rtdb_value::unit_digest::HOME_UNIT_PREFIX.to_be_bytes()[..], b"old"].concat()]);
+    let unit = row.units.clone();
+    let other_put = {
+        let mut row = row.clone();
+        (row.units, row.columns) = (BTreeSet::new(), Default::default());
+        Mutation::Put { table: table.clone(), row }
+    };
+
+    let defined = commit(1, vec![Mutation::Define(first)]).await;
+    commit(2, vec![Mutation::Define(indexed)]).await;
+    let widened = commit(3, vec![Mutation::Define(wider.clone())]).await;
+    // A visibility is declared before the first row.
+    let governed = commit(4, vec![Mutation::DefineGoverned { def: wider, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]).await;
+    let first_row = commit(5, vec![Mutation::Put { table, row }]).await;
+    let dropped = commit(6, vec![Mutation::DropTable { table: notes(), permit: [7; 32] }]).await;
+    let redefined = commit(7, vec![Mutation::Define(again), other_put]).await;
+    let erased = commit(8, vec![Mutation::Erase(EraseUnits { units: unit, permit: [5; 32], hold: None, requested_at: None })]).await;
+
+    let cancellation = CancellationToken::new();
+    let page = async |scope: ReaderScope, after| {
+        let read = database.adapter_feed_definition(&notes(), after, false).await.unwrap();
+        let request = AdapterChangesRequest {
+            columns: None, table: notes().table_ref(), ranges: Vec::new(), after, after_event: None,
+            pinned_rows: Default::default(), scan_events: None, through: Some(read.through), scope,
+        };
+        let AdapterChanges::Touches { touches, through, .. } = database.adapter_changes(request, &cancellation).await.unwrap()
+            else { panic!("the history is whole") };
+        let columns = read.defined.map(|defined| defined.def.columns.len());
+        (columns, through, touches)
+    };
+    let schema = |touches: &[rtdb_database::feeds::AdapterTouch]| touches.iter()
+        .filter(|touch| touch.change == AdapterChange::Schema).map(|touch| touch.at).collect::<Vec<_>>();
+
+    let (columns, through, touches) = page(ReaderScope::Unrestricted, 0).await;
+    assert_eq!((columns, through), (Some(2), dropped - 1), "the page before a drop reads the dropped table");
+    assert_eq!(schema(&touches), [defined, widened, governed], "an index is storage alone");
+    assert_eq!(touches.last().unwrap().at, first_row);
+
+    let (columns, through, touches) = page(ReaderScope::Unrestricted, through).await;
+    assert_eq!((columns, through), (Some(1), erased));
+    assert_eq!(schema(&touches), [dropped, redefined]);
+    let of_redefinition = touches.iter().filter(|touch| touch.at == redefined).collect::<Vec<_>>();
+    let [definition, put] = of_redefinition.as_slice() else { panic!("a definition and a put: {of_redefinition:?}") };
+    assert_eq!(definition.change, AdapterChange::Schema, "the definition goes before the rows of its commit");
+    assert!(matches!(put.change, AdapterChange::Put { .. }));
+    assert!(put.before.is_empty() && !put.masked_before, "a row of the dropped table is not replaced");
+    assert!(!touches.iter().any(|touch| touch.at == erased && matches!(touch.change, AdapterChange::Put { .. })));
+
+    let stranger = ReaderScope::scoped(LabelScope { read: BTreeSet::from([b"unused".to_vec()]), ..LabelScope::default() });
+    let (_, _, touches) = page(stranger, 0).await;
+    assert_eq!(schema(&touches), [defined, widened, governed], "a reader whom the declaration excludes is told of it");
+    assert!(touches.iter().all(|touch| touch.change == AdapterChange::Schema || !touch.visible && touch.before.is_empty()));
+    assert_eq!(database.adapter_feed_definition(
+        &rtdb_typed::model::TableName::new("app", "missing").unwrap(), 0, false,
+    ).await.err().unwrap().code, rtdb_typed::read::unknown_table(&notes()).code);
 }
 
 #[tokio::test]

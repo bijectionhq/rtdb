@@ -1,0 +1,113 @@
+//! The definitions that a page of a typed change feed reads its rows under, and the event that tells a reader of a new one.
+//!
+//! A drop ends a table, and a later definition of the name begins another one. A page holds rows of one of them alone: it
+//! ends before the next drop, and the page after it starts there. So no row is read under the definition of another table,
+//! and a feed goes on over a drop.
+
+use std::collections::BTreeSet;
+
+use rtdb_format::event::{StoredOperation, schema_change_key};
+use rtdb_tx::typed::cells;
+use rtdb_typed::{changes::WriterChangeCursor, model::{Defined, TableName, legal_hold_definition}, read::unknown_table};
+use rtdb_value::{coord::Version, error::Result, id::EntityId, labels::ReaderScope};
+
+use super::{adapter_changes::{AdapterChange, AdapterChangesRequest, AdapterTouch, charge_touch, recorded_position}, page_start::PageStart};
+use crate::{read_capture::CapturedHead, read_files::{DatabaseFiles, ReadBudget}};
+
+/// What a page that starts after a cursor reads the rows of one table under.
+pub struct FeedDefinition {
+    /// The newest definition of the table that the page lies in. None while the name is dropped, when no row can follow.
+    pub defined: Option<Defined>,
+    /// The last version that a page under this definition may reach.
+    pub through: u64,
+}
+
+/// The definition for a page after `after`, or inside that commit, of a history that is complete through `complete`.
+/// A name that no definition ever took is refused as unknown.
+pub async fn read_feed_definition(
+    head: &CapturedHead, storage: &DatabaseFiles, table: &TableName, (after, inside): (u64, bool), complete: u64,
+) -> Result<FeedDefinition> {
+    let name = table.table_ref();
+    let meta = &head.fold().meta;
+    let start = PageStart { after, inside };
+    // A drop stamps the definition with its own commit, and the definitions after it keep that stamp.
+    let through = meta.index().definition_history(&name).filter(|(at, definition)| definition.generation == at.0)
+        .fold(complete, |end, (at, _)| start.holds_until(at.0, end));
+    let defined = Registered::read(head, storage, table).await?.at(through).cloned();
+    if defined.is_none() && !meta.definition_at_version(&name, Version(through)).is_some_and(|definition| definition.dropped) {
+        return Err(unknown_table(table));
+    }
+    Ok(FeedDefinition { defined, through })
+}
+
+/// Adds the event of each commit through `through` that gave the requested table a new definition, a new declaration of
+/// visibility or an end. The event names the table alone, so every reader of the table gets it, whatever rows it may see:
+/// a reader whom the new declaration excludes must learn that what it holds no longer stands. `owed` leaves out what the
+/// caller's lane has consumed.
+pub(super) async fn add_schema_touches(
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, through: WriterChangeCursor,
+    owed: impl Fn(WriterChangeCursor) -> bool, budget: &mut ReadBudget, touches: &mut Vec<AdapterTouch>,
+) -> Result<()> {
+    let name = &request.table;
+    let Some(table) = TableName::new(&name.schema, &name.table) else { return Ok(()) };
+    let receipt = schema_change_key(name);
+    let meta = &head.fold().meta;
+    let commits = meta.index().definition_history(name).map(|(at, _)| at).filter(|&at| {
+        let event = WriterChangeCursor::event(at, receipt);
+        request.retains_event(at.0, receipt) && event <= through && owed(event)
+    }).collect::<BTreeSet<_>>();
+    if commits.is_empty() { return Ok(()); }
+    let registered = Registered::read(head, storage, &table).await?;
+    let declared = |at| meta.definition_at_version(name, at)
+        .map(|definition| (definition.generation, definition.dropped, definition.visibility.as_ref()));
+    for at in commits {
+        let before = Version(at.0.saturating_sub(1));
+        let same_rows = match (registered.at(before.0), registered.at(at.0)) {
+            (Some(before), Some(after)) => before.def.shows_rows_as(&after.def),
+            _ => false,
+        };
+        if same_rows && declared(before) == declared(at) { continue; }
+        charge_touch(budget, &[], 0)?;
+        touches.push(AdapterTouch {
+            at: at.0, event_key: receipt, key: Vec::new(), change: AdapterChange::Schema, admission: None,
+            before: Vec::new(), masked_before: false, transition_cut: None, visible: true, withheld: false, latest_erasure: None,
+        });
+    }
+    touches.sort_by_key(|touch| (touch.at, touch.event_key));
+    Ok(())
+}
+
+/// Each registered definition of one table that the history holds, newest first, with the commit that wrote it. A drop
+/// writes none.
+struct Registered(Vec<(u64, Option<Defined>)>);
+
+impl Registered {
+    async fn read(head: &CapturedHead, storage: &DatabaseFiles, table: &TableName) -> Result<Self> {
+        let builtin = legal_hold_definition();
+        if *table == builtin.table { return Ok(Self(vec![(0, Some(Defined::fresh(builtin)))])); }
+        let registry = cells::definitions();
+        let iid = head.fold().snapshot().iids(&registry).of(&EntityId::Binary(cells::definition_id(table)));
+        let mut budget = storage.read_budget()?;
+        let rows = storage.feed_point_histories(
+            head, &registry, std::iter::once(iid), None, &ReaderScope::Unrestricted, &mut budget,
+        ).await?;
+        let mut definitions = Vec::new();
+        for event in rows.point(&registry, iid)? {
+            let at = match recorded_position(event) {
+                Some(at) => at,
+                None => storage.batch_written_at(head, event.system_from).await?,
+            };
+            let defined = match &event.operation {
+                StoredOperation::Put(cells) => Some(cells::decode_definition(cells)?),
+                StoredOperation::Delete(_) | StoredOperation::Erase | StoredOperation::Redacted => None,
+            };
+            definitions.push((at, defined));
+        }
+        Ok(Self(definitions))
+    }
+
+    /// The definition in force at `version`.
+    fn at(&self, version: u64) -> Option<&Defined> {
+        self.0.iter().find(|(at, _)| *at <= version).and_then(|(_, defined)| defined.as_ref())
+    }
+}

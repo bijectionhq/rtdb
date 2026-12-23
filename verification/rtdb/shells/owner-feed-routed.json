@@ -61,7 +61,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "RX1 live owner projection reads its definition from the owner catalog": "let catalog = if live\\.is_some\\(\\) \\{ &head \\} else \\{ archive\\.home\\(\\) \\};[\\s\\S]*?read_definition\\(self\\.catalog, &self\\.archive\\.files\\(\\), table\\)"
+        "RX1 live owner projection reads its definition from the owner catalog": "let catalog = if live\\.is_some\\(\\) \\{ &head \\} else \\{ archive\\.home\\(\\) \\};[\\s\\S]*?read_feed_definition\\(self\\.catalog, &self\\.archive\\.files\\(\\), table,"
       }
     },
     {

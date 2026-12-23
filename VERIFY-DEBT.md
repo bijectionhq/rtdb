@@ -5437,3 +5437,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - `refactor(sql)`: an insert's need of Read is decided from its parsed statement, and the literal admission and that decision share one walk (`syntax_walk`).
   Owes `cargo test --locked -p rtdb-sql`, `cargo test --locked -p rtdb-session a_statement_reads_rows`, clippy and the census of `sql/src/syntax_walk.rs`.
 - `packet_cover` (`rust/crates/log/src/segment_continuity/carried.rs`): the contract of `held_agrees` and its two controls are unproved. Two `seal-evidence` rules quote the new text, checked as text only.
+- Each hosted typed feed gives one schema event per commit that changes what a reader of the table is shown (`feeds/definitions.rs`), and a page ends before the next drop (`PageStart::holds_until`). That the registry rows and `IndexHead::definition_history` name the same commits is assumed. Nothing was run.

@@ -92,6 +92,8 @@ pub fn written_basis(event: &StoredEvent) -> Option<Basis> {
 
 /// The order of typed change events and their erase repairs within one commit.
 pub enum ChangeEventOrder {
+    /// A new definition or a drop of the table.
+    Schema,
     Ledger,
     Writer(u64),
     RangeErase,
@@ -111,6 +113,9 @@ pub fn writer_change_key(table: &TableRef, header: EventHeader) -> [u8; 32] {
     change_event_key(table, ChangeEventOrder::Writer(header.ordinal()), &[&header.iid.0])
 }
 
+/// The receipt of the one schema event that a commit has for `table`. It goes before each row event of the commit.
+pub fn schema_change_key(table: &TableRef) -> [u8; 32] { change_event_key(table, ChangeEventOrder::Schema, &[b"schema"]) }
+
 /// The ordinal that a writer's change key of `iid` states, or `None` for another table's or row's key and another phase.
 pub fn writer_change_ordinal(table: &TableRef, iid: &Iid, key: &[u8; 32]) -> Option<u64> {
     let [_, a, b, c, d, e, f, g, h, ..] = *key;
@@ -122,12 +127,15 @@ pub fn writer_change_ordinal(table: &TableRef, iid: &Iid, key: &[u8; 32]) -> Opt
 pub fn change_event_key(table: &TableRef, order: ChangeEventOrder, fields: &[&[u8]]) -> [u8; 32] {
     use sha2::{Digest, Sha256};
 
-    let (phase, ordinal) = match order {
-        ChangeEventOrder::Ledger => (0, 0),
-        ChangeEventOrder::Writer(ordinal) => (WRITER_CHANGE_PHASE, ordinal),
-        ChangeEventOrder::RangeErase => (2, 0),
-        ChangeEventOrder::RangeImage => (3, 0),
-        ChangeEventOrder::ExactImage => (EXACT_IMAGE_CHANGE_PHASE, 0),
+    // The phases of the row events are signed, so a schema event goes before phase zero by eight more zero bytes.
+    // A ledger receipt goes first only if its digest starts with as many.
+    let (phase, ordinal, digest) = match order {
+        ChangeEventOrder::Schema => (0, 0, 17),
+        ChangeEventOrder::Ledger => (0, 0, 9),
+        ChangeEventOrder::Writer(ordinal) => (WRITER_CHANGE_PHASE, ordinal, 9),
+        ChangeEventOrder::RangeErase => (2, 0, 9),
+        ChangeEventOrder::RangeImage => (3, 0, 9),
+        ChangeEventOrder::ExactImage => (EXACT_IMAGE_CHANGE_PHASE, 0, 9),
     };
     let mut hash = Sha256::new();
     hash.update(b"rtdb.data.v1/change-event/v1\0");
@@ -139,7 +147,7 @@ pub fn change_event_key(table: &TableRef, order: ChangeEventOrder, fields: &[&[u
     key[0] = phase;
     key[1..9].copy_from_slice(&ordinal.to_be_bytes());
     // The key keeps as much of the digest as fits.
-    for (to, from) in key[9..].iter_mut().zip(hash.finalize()) { *to = from; }
+    for (to, from) in key[digest..].iter_mut().zip(hash.finalize()) { *to = from; }
     key
 }
 
@@ -709,7 +717,11 @@ mod tests {
             assert_eq!(writer_change_ordinal(&table, &iid, &key), Some(ordinal));
             assert_eq!(writer_change_ordinal(&table, &Iid([8; 16]), &key), None);
         }
-        for order in [ChangeEventOrder::Ledger, ChangeEventOrder::RangeErase, ChangeEventOrder::ExactImage] {
+        for order in [ChangeEventOrder::Ledger, ChangeEventOrder::Writer(0), ChangeEventOrder::RangeErase, ChangeEventOrder::ExactImage] {
+            assert!(schema_change_key(&table) < change_event_key(&table, order, &[&iid.0]));
+        }
+        assert_ne!(schema_change_key(&table), schema_change_key(&TableRef::new("app", "other")));
+        for order in [ChangeEventOrder::Schema, ChangeEventOrder::Ledger, ChangeEventOrder::RangeErase, ChangeEventOrder::ExactImage] {
             assert_eq!(writer_change_ordinal(&table, &iid, &change_event_key(&table, order, &[&iid.0])), None);
         }
     }

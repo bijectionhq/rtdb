@@ -1578,7 +1578,7 @@ class ProtocolsShellTests(ShellCase):
     def test_hosted_erased_images_keep_ordered_writer_receipts(self):
         order = "hosted event keys sort repairs after the range erase and retain writer order"
         self.check_rejected_replacements(
-            "change-feed", order, "ChangeEventOrder::RangeImage => (3, 0),", ("ChangeEventOrder::RangeImage => (0, 0),",),
+            "change-feed", order, "ChangeEventOrder::RangeImage => (3, 0, 9),", ("ChangeEventOrder::RangeImage => (0, 0, 9),",),
         )
         self.check_rejected_replacements(
             "change-feed", order, "key[1..9].copy_from_slice(&ordinal.to_be_bytes());",

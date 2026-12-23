@@ -525,6 +525,12 @@ impl<A> InterestIndex<A> {
         self.tables.get(table).into_iter().flat_map(|interests| interests.scopes.iter().map(|(scope, _)| scope))
     }
 
+    /// The interests of `table` that read under `scope`, whatever rows they select.
+    pub fn following<'a>(&'a self, table: &TableName, scope: &ReaderScope) -> impl Iterator<Item = InterestId> + use<'a, A> {
+        self.tables.get(table).and_then(|interests| interests.scopes.iter().find(|(held, _)| held == scope))
+            .into_iter().flat_map(|(_, ids)| ids.iter().copied())
+    }
+
     /// Storage shares a scan only among interests on the same table under the same reader scope.
     pub fn scan_columns(
         &self, table: &TableName, scope: &ReaderScope, def: &rtdb_typed::model::TableDef,

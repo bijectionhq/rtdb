@@ -534,9 +534,8 @@ pub(super) struct AttachedChanges<'a> {
 
 #[async_trait::async_trait]
 impl TypedChangeSource for AttachedChanges<'_> {
-
-    async fn definition(&self, table: &rtdb_typed::model::TableName) -> Outcome<rtdb_typed::model::Defined> {
-        self.attachment.adapter_definition(table, self.cancellation).await
+    async fn definition(&self, table: &rtdb_typed::model::TableName, after: u64, inside: bool) -> Outcome<rtdb_database::feeds::FeedDefinition> {
+        self.attachment.adapter_feed_definition(table, after, inside).await
             .map_err(|error| read_cut_refusal(self.database, None, &error))
     }
 

@@ -1,6 +1,9 @@
 //! The typed change feed's projection of a database's touches, shared by the live feed and the sealed feed; the typed
 //! read's page, shared by the live read and the sealed read; and the refusals and seals the adapter routes share.
 //!
+//! A page ends before the next drop of a table it reads, so it holds rows of one definition of each name. The commit of a
+//! drop or of a new definition has one schema event for the table, before its row events, whatever the interest reads.
+//!
 //! A page reads the touches after the cursor of each table an interest reads, under the table's definition: only the
 //! key ranges of the interests' places, unless an interest on the table follows every place or a place family, once for
 //! each label scope its interests read under. It finds the interests that read each touched row through the feed's
@@ -12,7 +15,7 @@ use rtdb_adapter_api::typed::{self as typed_wire, changes::{EncodedChanges, Host
 use std::{collections::BTreeMap, sync::Arc};
 
 use {
-    rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, MissedRestores},
+    rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows, FeedDefinition, MissedRestores},
 };
 use rtdb_value::coord::{DatabaseId, Version};
 use rtdb_typed::changes::{ChangeAction, ChangeGroup, ChangeLimits, LeftOut, PastRestore, RowChange, WriterChangeCursor, group_limit, owed, retain_latest_rows};
@@ -29,8 +32,9 @@ use crate::protocol::change_feed::{MAX_GRPC_MESSAGE_BYTES, feed_item_bytes_refus
 /// The head a typed change page reads: an attached database's, or a terminally sealed history's.
 #[async_trait::async_trait]
 pub trait TypedChangeSource: Send + Sync {
-    /// The definition of a typed table at the head; an undefined table is refused `UnknownTable`.
-    async fn definition(&self, table: &TableName) -> Outcome<Defined>;
+    /// The definition that a page of `table` after version `after`, or `inside` its commit, reads rows under. A name that
+    /// no definition ever took is refused `UnknownTable`.
+    async fn definition(&self, table: &TableName, after: u64, inside: bool) -> Outcome<FeedDefinition>;
 
     /// The touches of one table the request selects.
     async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges>;
@@ -102,16 +106,19 @@ async fn project_change_window<A>(
     let scan_after = scanned.map_or(read.after, |(at, _)| at);
     let scan_receipt = scanned.map(|(_, key)| key).or(after_event);
     let mut tables = BTreeMap::new();
+    let mut opened = std::collections::BTreeSet::new();
+    let mut page_end = read.through;
     let keyed = || read.interests.keyed();
     for table in read.interests.tables().chain(keyed().map(|(_, interest, _)| &interest.rows.selection.table)) {
-        if tables.contains_key(table) { continue; }
-        let def = source.definition(table).await?;
-        tables.insert(table.clone(), def);
+        if !opened.insert(table) { continue; }
+        let FeedDefinition { defined, through } = source.definition(table, scan_after, scan_receipt.is_some()).await?;
+        page_end = Some(page_end.map_or(through, |end| end.min(through)));
+        if let Some(defined) = defined { tables.insert(table.clone(), defined); }
     }
     let coalesced = read.interests.latest_rows().next().is_some();
     let defined = |name: &TableName| tables.get(name).ok_or(Reason::Internal(proto::Empty {}));
     for rows in read.interests.latest_rows() {
-        if read.event_pages.is_none() || defined(&rows.selection().table)?.def.valid_time() {
+        if read.event_pages.is_none() || tables.get(&rows.selection().table).is_some_and(|table| table.def.valid_time()) {
             return Err(Reason::InvalidRequest(proto::Empty {}));
         }
     }
@@ -142,7 +149,10 @@ async fn project_change_window<A>(
                 TableRead::Places(ranges) => ranges,
             }
         };
-        let columns = if let Some((_, interest)) = keyed {
+        // No row of a dropped table is left to read.
+        let columns = if !tables.contains_key(name) {
+            Some(std::collections::BTreeSet::new())
+        } else if let Some((_, interest)) = keyed {
             if defined(name)?.def.instant_series() { return Err(Reason::InvalidRequest(proto::Empty {})); }
             let selection = &interest.rows.selection;
             selection.check_projection(&defined(name)?.def).map_err(|error| Reason::InvalidPredicate(proto::refusal::InvalidPredicateDetail::from_anomaly(&error)))?;
@@ -156,7 +166,7 @@ async fn project_change_window<A>(
             columns: columns.clone(),
             table: name.table_ref(), ranges, after: scan_after, after_event: scan_receipt,
             pinned_rows: if keyed.is_some() { Default::default() } else { read.interests.pinned_rows(name) },
-            through: read.through, scope: scope.clone(), scan_events: read.event_pages.map(ChangeLimits::event_limit),
+            through: page_end, scope: scope.clone(), scan_events: read.event_pages.map(ChangeLimits::event_limit),
         };
         let changes = match keyed {
             Some((_, interest)) => source.keyed_touches(request, interest).await?,
@@ -227,16 +237,35 @@ async fn project_change_window<A>(
     };
     for (name, scope, keyed, columns, touches, markers, memory) in touched {
         let mut defaults = memory.projection().map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
-        let def = defined(name)?;
-        for touch in touches {
+        let def = tables.get(name);
+        for mut touch in touches {
             if !owes_event(touch.at) || !within_scan(touch.at, touch.event_key) || touch.withheld
                 || (!touch.visible && touch.before.is_empty())
             {
                 continue;
             }
+            if matches!(touch.change, AdapterChange::Schema) {
+                let ordinary = keyed.is_none().then(|| read.interests.following(name, scope)).into_iter().flatten();
+                for interest in keyed.map(|(id, _)| id).into_iter().chain(ordinary) {
+                    if !owes(touch.at, &touch.event_key, interest) { continue; }
+                    groups.entry(touch.at).or_default().push(InterestChange {
+                        transition: None, interest, change: HostedChange::Row(RowChange {
+                            table: name.clone(), place: Vec::new(), id: Vec::new(), before: Vec::new(), action: ChangeAction::Schema,
+                        }),
+                        writer_receipt: Some(writer_receipt(touch.at, touch.event_key, None)?),
+                    });
+                }
+                continue;
+            }
+            if def.is_none() {
+                // A row that the commit of the drop wrote before it is gone when that commit ends.
+                if matches!(touch.change, AdapterChange::Put { .. } | AdapterChange::Delete | AdapterChange::InstantSeries(_)) { continue; }
+                touch.before.clear();
+            }
+            let touch = &touch;
             let (place, id) = rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?;
             let into_row = |valid, cells, budget: &mut rtdb_database::read_files::ReadBudget| {
-                rtdb_tx::typed::cells::projected_row(def, &touch.key, valid, cells, columns.as_ref(), |bytes| budget.charge(bytes))
+                rtdb_tx::typed::cells::projected_row(def.ok_or_else(incomplete)?, &touch.key, valid, cells, columns.as_ref(), |bytes| budget.charge(bytes))
                     .map(Arc::new).map_err(|error| {
                         if error.is(&rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)) {
                             crate::protocol::lifecycle::refusal(&error)
@@ -265,7 +294,7 @@ async fn project_change_window<A>(
             };
             let transition_cut = touch.transition_cut.filter(|cut| {
                 cut.database == database && cut.position() == touch.at && touch.visible && !touch.masked_before
-                    && def.added.values().all(|added| *added < touch.at)
+                    && def.is_some_and(|def| def.added.values().all(|added| *added < touch.at))
                     && !(touch.at == read.after && read.after_event.is_some())
             });
             let selected = keyed.map(|(id, interest)| (id, &interest.rows.selection, scope));
@@ -283,7 +312,7 @@ async fn project_change_window<A>(
                 let selected = match &change {
                     HostedChange::Row(row) => {
                         let select = shared.get_or_insert_with(|| {
-                            row.shared_selection(touch.visible, time.0, &def.def, touch.masked_before)
+                            row.shared_selection(touch.visible, time.0, def.map(|def| &def.def), touch.masked_before)
                         });
                         select(selection, read.interests.valid(interest)).map_err(|_| incomplete())?.map(HostedChange::Row)
                     }
@@ -293,7 +322,7 @@ async fn project_change_window<A>(
                     let admission = touch.admission.as_ref().filter(|_| touch.visible && !touch.withheld);
                     let transition = match (&change, &selected, transition_cut, read.interests.target(interest)) {
                         (HostedChange::Row(source), HostedChange::Row(row), Some(commit), Some(Target::Selection(_)))
-                            if source.clear_point(&def.def, &selection.projection) =>
+                            if def.is_some_and(|def| source.clear_point(&def.def, &selection.projection)) =>
                             row.transition(selection, read.interests.valid(interest), commit, interest, &touch.event_key),
                         _ => None,
                     };
@@ -873,6 +902,9 @@ mod tests {
         assert!(matches!(timed_cut_to_wire(DatabaseId([2; 16]), cut), Err(Reason::IncompleteHistory(_))));
     }
 
+    /// A definition that no drop ends.
+    fn standing(defined: Defined) -> FeedDefinition { FeedDefinition { defined: Some(defined), through: u64::MAX } }
+
     /// A source that records the key ranges each table's read asks for.
     #[derive(Default)]
     struct Recording(
@@ -883,8 +915,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl TypedChangeSource for Recording {
-        async fn definition(&self, table: &TableName) -> Outcome<Defined> {
-            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None }))
+        async fn definition(&self, table: &TableName, _: u64, _: bool) -> Outcome<FeedDefinition> {
+            Ok(standing(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None })))
         }
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
@@ -935,7 +967,7 @@ mod tests {
         struct KeyedMarkers(Recording);
         #[async_trait::async_trait]
         impl TypedChangeSource for KeyedMarkers {
-            async fn definition(&self, table: &TableName) -> Outcome<Defined> { self.0.definition(table).await }
+            async fn definition(&self, table: &TableName, after: u64, inside: bool) -> Outcome<FeedDefinition> { self.0.definition(table, after, inside).await }
 
             async fn touches(&self, _: AdapterChangesRequest) -> Outcome<AdapterChanges> {
                 panic!("a keyed interest never opens an ordinary scan");
@@ -989,7 +1021,7 @@ mod tests {
         struct Unsigned(Recording);
         #[async_trait::async_trait]
         impl TypedChangeSource for Unsigned {
-            async fn definition(&self, table: &TableName) -> Outcome<Defined> { self.0.definition(table).await }
+            async fn definition(&self, table: &TableName, after: u64, inside: bool) -> Outcome<FeedDefinition> { self.0.definition(table, after, inside).await }
 
             async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> { self.0.touches(request).await }
 
@@ -1093,8 +1125,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl TypedChangeSource for Labelled {
-        async fn definition(&self, table: &TableName) -> Outcome<Defined> {
-            Ok(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None }))
+        async fn definition(&self, table: &TableName, _: u64, _: bool) -> Outcome<FeedDefinition> {
+            Ok(standing(Defined::fresh(TableDef { table: table.clone(), columns: Vec::new(), indexes: Vec::new(), valid_mode: false.into(), expires: false, place_by: None, domain: None })))
         }
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
@@ -1192,12 +1224,12 @@ mod tests {
 
         #[async_trait::async_trait]
         impl TypedChangeSource for Products {
-            async fn definition(&self, table: &TableName) -> Outcome<Defined> {
-                let mut def = Recording::default().definition(table).await?;
+            async fn definition(&self, table: &TableName, after: u64, inside: bool) -> Outcome<FeedDefinition> {
+                let mut def = Recording::default().definition(table, after, inside).await?.defined.unwrap();
                 def.def.columns = ["body", "title", "notes"].map(|name| ColumnDef {
                     name: name.into(), ty: ColumnType::Utf8, nullable: name == "title", backfill: None,
                 }).into();
-                Ok(def)
+                Ok(standing(def))
             }
 
             async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {
@@ -1583,8 +1615,8 @@ mod tests {
 
     #[async_trait::async_trait]
     impl TypedChangeSource for BoundedOwnerSource {
-        async fn definition(&self, table: &TableName) -> Outcome<Defined> {
-            Recording::default().definition(table).await
+        async fn definition(&self, table: &TableName, after: u64, inside: bool) -> Outcome<FeedDefinition> {
+            Recording::default().definition(table, after, inside).await
         }
 
         async fn touches(&self, request: AdapterChangesRequest) -> Outcome<AdapterChanges> {

@@ -1787,6 +1787,15 @@ impl HostedDatabase {
         }).await
     }
 
+    /// The definition that a feed page after version `after`, or `inside` its commit, reads the rows of `table` under.
+    pub async fn adapter_feed_definition(
+        &self, table: &rtdb_typed::model::TableName, after: u64, inside: bool,
+    ) -> Result<crate::feeds::FeedDefinition> {
+        self.serve(async {
+            self.linearizable_head().await?.feed_definition(&self.storage, table, after, inside).await
+        }).await
+    }
+
     /// Takes the initial family mask before the first page of a live feed.
     pub async fn adapter_feed_family_basis(&self) -> Result<Option<FeedFamilyBasis>> {
         self.serve(async {

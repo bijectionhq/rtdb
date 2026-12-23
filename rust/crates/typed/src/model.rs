@@ -759,6 +759,13 @@ impl TableDef {
 
     pub fn instant_series(&self) -> bool { self.valid_mode == ValidMode::Instant }
 
+    /// Whether a reader of the rows sees the same under either definition of the table. An index, a placement and a
+    /// dependency domain change how rows are stored and found, and no row that a reader is shown.
+    pub fn shows_rows_as(&self, other: &TableDef) -> bool {
+        let TableDef { table, columns, indexes: _, valid_mode, expires, place_by: _, domain: _ } = self;
+        *table == other.table && *columns == other.columns && *valid_mode == other.valid_mode && *expires == other.expires
+    }
+
     /// The definition this one makes of `current`, the defined table of the same name, keeping every row version: each
     /// current column kept with its type (relaxing it to nullable) and its backfill (omitted keeps it, and no later
     /// define sets or changes it), added columns nullable or backfilled, a lifetime added and indexes changed freely.
