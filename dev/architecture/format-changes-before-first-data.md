@@ -98,6 +98,7 @@ The numbers are names and not an order.
 | 15 | `permit_digest` of a native or SQL erase | the field is always empty there | small | the request, which the record keeps, so a filled value makes a retry another request | a new meaning under a feature name | **out**: remove nothing, fill nothing until an audit asks for it |
 | 16 | Page count and page digests in the metadata of cold files | a reader cannot tell that the last pages are missing from this file alone | medium | compaction, `rtdb-format` | a new file form beside the old one | **in only if somebody has time**; files can carry both forms |
 | 19 | What a rebuild of fences keeps: the replaced lineage and the operator's statement | a declared loss that no stamp can close | medium | control records | a new record | **out** until the owner takes the open decision in [control plane](control-plane.md) |
+| 26 | Evidence of kept counts in the entry of an erase | the totals with `keeps_erased` of a fork stay too low for ever where the purge emptied the images, or a compaction left the row out, before the fork recorded the erase | medium: about 170 bytes for each erased row with one plain total | erase ledger, erasure job, mask records of forks | an optional field under a feature name, but an erase recorded before it never gets the evidence | **out**: it is one line for each erased row with its place in clear, where the entry holds only keyed digests, and it outlives the deadline of the erase. `keeps_erased` stays the lower bound that `spec/index.allium` states |
 
 Rows 2, 3, 6, 7, 16 and 18 to 23 are not families with a schema id.
 They have a format number or refuse unknown fields, so row 1 does not make them free later.
@@ -128,7 +129,9 @@ Their writers came on 2026-12-10, and the last callers in production went on 202
 This is from the history and by reading; nothing was run.
 They wait for the reset, because a changed proto changes the descriptor digest that every root admits.
 With them go the partials in `text_epochs.rs`, `text_sample.rs`, `OwnerPartial` in `rtdb-text-epochs`, the partial branches in `rtdb-tx` (`text_erase.rs`, `index_derive.rs`, `typed/derive.rs`), and the shell rules `partials-sum` and `kept-settlement`.
-To check first: a `PlaceEpochs` without source records also counts as held as partials, and not every path through a restore was traced.
+A `PlaceEpochs` without source records comes only from a stored owner partial or a stored `TextSamplePublished`, and nothing in production writes either, so its sources can become a plain field.
+A restored image keeps its sources and loses only its clock.
+`unbacked`, `retire_unbacked` and `with_restored_successor` serve that case and stay.
 
 ## The order
 
