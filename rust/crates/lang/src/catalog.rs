@@ -74,7 +74,7 @@ pub enum ScalarId {
     PeriodLags, PeriodStrictlyLags, PeriodImmediatelyLags,
     PeriodLeads, PeriodStrictlyLeads, PeriodImmediatelyLeads,
     // Collection, URI, Keyword, Patch, Series, Row-numbering
-    Nth, GetField, Cardinality, ArrayLength, ArrayLower, ArrayUpper, TrimArray, Set,
+    Nth, GetField, Cardinality, ArrayLength, ArrayLower, ArrayUpper, SqlArrayLength, SqlArrayLower, SqlArrayUpper, TrimArray, Set,
     Coalesce, Nullif,
     Keyword, LocalName, Namespace,
     UriScheme, UriUserInfo, UriHost, UriPort, UriPath, UriQuery, UriFragment,
@@ -160,6 +160,7 @@ impl ScalarId {
             S::PeriodLeads => "leads", S::PeriodStrictlyLeads => "strictly_leads", S::PeriodImmediatelyLeads => "immediately_leads",
             S::Nth => "nth", S::GetField => "get_field", S::Cardinality => "cardinality",
             S::ArrayLength => "array_length", S::ArrayLower => "array_lower", S::ArrayUpper => "array_upper",
+            S::SqlArrayLength => "_sql_array_length", S::SqlArrayLower => "_sql_array_lower", S::SqlArrayUpper => "_sql_array_upper",
             S::TrimArray => "trim_array", S::Set => "set", S::Coalesce => "coalesce", S::Nullif => "nullif",
             S::Keyword => "keyword", S::LocalName => "local_name", S::Namespace => "namespace",
             S::UriScheme => "uri_scheme", S::UriUserInfo => "uri_user_info", S::UriHost => "uri_host",
@@ -580,6 +581,8 @@ impl ComputeDispatch {
             S::ArrayLength => OperandAccess::Array(ArrayAccess::Length),
             S::ArrayLower => OperandAccess::Array(ArrayAccess::Lower),
             S::ArrayUpper => OperandAccess::Array(ArrayAccess::Upper),
+            S::SqlArrayLength | S::SqlArrayUpper => OperandAccess::Array(ArrayAccess::SqlUpper),
+            S::SqlArrayLower => OperandAccess::Array(ArrayAccess::SqlLower),
             S::Nth => OperandAccess::Array(ArrayAccess::Element),
             _ => OperandAccess::Values,
         };

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use rtdb_lang::functions::collection::{array_bound_value, trim_array_length};
+use rtdb_lang::functions::collection::{array_bound_value, sql_array_bound_value, trim_array_length};
 use rtdb_lang::{CastPlan, CastTarget, kernel::{ArrayAccess, OperandAccess}};
 use rtdb_value::errors::OVERFLOW_ERROR;
 
@@ -102,6 +102,15 @@ impl ProgramRun<'_> {
                                 array.map(|array| array.len),
                                 &dimension,
                                 access == A::Lower,
+                            )
+                        }
+                        (A::SqlLower | A::SqlUpper, [dimension]) => {
+                            let array = self.prepare_array(array, input, &row, ctx)?;
+                            let dimension = self.array_operand(dimension, input, &row, ctx)?;
+                            sql_array_bound_value(
+                                array.map(|array| array.len),
+                                &dimension,
+                                access == A::SqlLower,
                             )
                         }
                         (A::Element, [index]) => {

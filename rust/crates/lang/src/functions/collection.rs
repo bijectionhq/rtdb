@@ -12,7 +12,7 @@ use rtdb_value::{
 
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
-use crate::kernel::Kernel;
+use crate::kernel::{Kernel, RowFn};
 use crate::volatility::Volatility;
 
 fn is_null(v: &Value) -> bool {
@@ -108,19 +108,33 @@ pub fn array_bound_value(length: Option<usize>, dimension: &Value, lower: bool) 
     i32::try_from(length).map(Value::I32).map_err(|_| crate::errors::overflow())
 }
 
-fn array_bound(args: &[Value], lower: bool) -> Result<Value> {
+/// A bound of an array in SQL. An empty array has none, so its bounds and its length are null.
+pub fn sql_array_bound_value(length: Option<usize>, dimension: &Value, lower: bool) -> Result<Value> {
+    let bound = array_bound_value(length, dimension, lower)?;
+    Ok(if length == Some(0) { Value::Null } else { bound })
+}
+
+fn array_bound(args: &[Value], lower: bool, bound: fn(Option<usize>, &Value, bool) -> Result<Value>) -> Result<Value> {
     let [array, dimension] = args else { return Err(col_err("An array bound expects a list and a dimension")); };
     if is_null(array) || is_null(dimension) { return Ok(Value::Null); }
     let Value::List(array) = array else { return Err(col_err("An array bound requires an ordinary list")); };
-    array_bound_value(Some(array.len()), dimension, lower)
+    bound(Some(array.len()), dimension, lower)
 }
 
 fn eval_array_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    array_bound(args, false)
+    array_bound(args, false, array_bound_value)
 }
 
 fn eval_array_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    array_bound(args, true)
+    array_bound(args, true, array_bound_value)
+}
+
+fn eval_sql_array_upper(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    array_bound(args, false, sql_array_bound_value)
+}
+
+fn eval_sql_array_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    array_bound(args, true, sql_array_bound_value)
 }
 
 /// Returns the kept prefix's logical length without allocating element storage.
@@ -285,6 +299,24 @@ fn uri_def(id: ScalarId, name: &'static str, base: ScalarType, func: crate::kern
     }
 }
 
+/// Null for an empty array, so nullable whatever the arguments are.
+fn sql_bound_type() -> ResultRule {
+    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I32).maybe())
+}
+
+fn array_bound_def(id: ScalarId, names: Nameable, result: ResultRule, kernel: RowFn) -> FunctionDef {
+    FunctionDef {
+        id,
+        names,
+        body: Body::Compute(vec![ComputeOverload {
+            params: Params::fixed([TypePattern::List, TypePattern::Exact(ScalarType::I64)]),
+            result,
+            kernel: Kernel::Elementwise(kernel),
+            volatility: Volatility::Immutable,
+        }]),
+    }
+}
+
 pub fn defs() -> Vec<FunctionDef> {
     vec![
         FunctionDef {
@@ -317,36 +349,12 @@ pub fn defs() -> Vec<FunctionDef> {
                 volatility: Volatility::Immutable,
             }]),
         },
-        FunctionDef {
-            id: ScalarId::ArrayLength,
-            names: Nameable::named("array_length"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::List, TypePattern::Exact(ScalarType::I64)]),
-                result: i32_nullable(),
-                kernel: Kernel::Elementwise(eval_array_length),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::ArrayLower,
-            names: Nameable::named("array_lower"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::List, TypePattern::Exact(ScalarType::I64)]),
-                result: i32_nullable(),
-                kernel: Kernel::Elementwise(eval_array_lower),
-                volatility: Volatility::Immutable,
-            }]),
-        },
-        FunctionDef {
-            id: ScalarId::ArrayUpper,
-            names: Nameable::named("array_upper"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::fixed([TypePattern::List, TypePattern::Exact(ScalarType::I64)]),
-                result: i32_nullable(),
-                kernel: Kernel::Elementwise(eval_array_length),
-                volatility: Volatility::Immutable,
-            }]),
-        },
+        array_bound_def(ScalarId::ArrayLength, Nameable::named("array_length"), i32_nullable(), eval_array_length),
+        array_bound_def(ScalarId::ArrayLower, Nameable::named("array_lower"), i32_nullable(), eval_array_lower),
+        array_bound_def(ScalarId::ArrayUpper, Nameable::named("array_upper"), i32_nullable(), eval_array_length),
+        array_bound_def(ScalarId::SqlArrayLength, Nameable::SyntaxOnly, sql_bound_type(), eval_sql_array_upper),
+        array_bound_def(ScalarId::SqlArrayLower, Nameable::SyntaxOnly, sql_bound_type(), eval_sql_array_lower),
+        array_bound_def(ScalarId::SqlArrayUpper, Nameable::SyntaxOnly, sql_bound_type(), eval_sql_array_upper),
         FunctionDef {
             id: ScalarId::TrimArray,
             names: Nameable::named("trim_array"),

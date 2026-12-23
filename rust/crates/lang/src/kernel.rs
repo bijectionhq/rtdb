@@ -90,6 +90,9 @@ pub enum ArrayAccess {
     Length,
     Lower,
     Upper,
+    /// The bounds of SQL, which an empty array has not.
+    SqlLower,
+    SqlUpper,
     Element,
 }
 

@@ -198,8 +198,6 @@ These statements answer, and the answer is another one than in PostgreSQL.
 |===
 | Statement | RTDB | PostgreSQL
 
-| `ARRAY_LENGTH` and `ARRAY_UPPER` of an empty array | 0 | NULL
-| `ARRAY_LOWER` of an empty array | 1 | NULL
 | `TRIM_ARRAY` with a negative count | a longer array, whose added elements are NULL | refused
 | `ROUND(2.5)`. A number with a point is a `DOUBLE`, and a `DOUBLE` goes to the even number | 2 | 3, because the number is a `NUMERIC`
 | `ROUND` of a `DOUBLE` to a number of digits | a half goes away from zero, as for a `DECIMAL` | refused
@@ -552,7 +550,8 @@ Retained control expressions resolve that zone from `EvalContext` when executed.
 == Array bounds and trimming
 
 `array_upper`, `array_lower` and `array_length` accept an ordinary list and an I64 dimension.
-Dimension one returns the element count, lower bound one, and element count respectively; an empty list keeps lower bound one.
+Dimension one returns the element count, lower bound one, and element count respectively.
+An empty list has no bounds, so each of the three returns NULL, and `cardinality` returns 0.
 Other dimensions return `rtdb.lang/array-dimension-error`.
 `trim_array` accepts a signed integer count and keeps a lazy view of the input list.
 An overtrim returns `rtdb.lang/array-element-error` with the remaining length.
