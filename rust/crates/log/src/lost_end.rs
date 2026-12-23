@@ -4,6 +4,8 @@ use logkeeper_contract::{
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
+mod evidence;
+
 /// Passive: `db`'s log ended in a declared loss whose `End` names `successor`, as a checked head read it. Only
 /// [`LostEnd::checked`] builds one, so no caller can release a database's roots on its own belief that it was lost.
 ///
@@ -35,7 +37,7 @@ impl LostEnd {
                 let durable = match basis {
                     // The recorded end of a segment that was lost as well. No image reaches it, so nothing survives there.
                     RootBasis::Lost { .. } if head.unrooted_segment().is_some() => None,
-                    RootBasis::Lost { durable, .. } => Some(durable_position(durable)),
+                    RootBasis::Lost { durable, .. } => Some(durable.through().0),
                     _ => None,
                 };
                 let sealed_at_end = matches!(basis, RootBasis::Lost { durable, certificate } if seals(durable, certificate.segment));
@@ -115,8 +117,7 @@ impl LossChain {
 
     fn append(mut self, next: LostEnd) -> Result<Self> {
         let successor = next.successor.into_bytes();
-        // A loss without its evidence names no surviving history, and a database never succeeds itself.
-        if next.durable.is_none() || next.successor == next.db || self.successors.contains(&successor) {
+        if !evidence::extends(next.durable, next.successor == next.db, self.successors.contains(&successor)) {
             return Err(broken_chain(next.db));
         }
         self.successors.push(successor);
@@ -203,8 +204,7 @@ impl GivenUp {
     pub(crate) fn accounts_for(&self, end: &Checkpoint, survivor: Survivor) -> bool {
         let header = end.genesis();
         self.segment == format!("{:032x}", header.id().0) && self.through == end.through.0
-            && survivor.position.checked_add(1) == Some(self.from)
-            && self.silent.len() + self.absent.len() == header.members.len()
+            && evidence::complete(survivor.position, self.from, self.silent.len(), self.absent.len(), header.members.len())
             && header.members.iter().map(GoneStore::of).all(|store| self.silent.contains(&store) || self.absent.contains(&store))
     }
 }
@@ -229,16 +229,24 @@ impl LossRecord {
 
         let RootBasis::Lost { certificate, durable } = basis else { return Err(Refusal::InvalidBasis); };
         let segment = self.segment.open().ok_or(Refusal::Corrupted)?;
-        if self.predecessor.checked_add(1) != Some(version.0)
+        let unrooted = match durable {
+            DurablePoint::Checkpoint(kept) if !kept.has_root() => Some(kept),
+            _ => None,
+        };
+        let reach = evidence::Reach {
+            durable: durable.through().0,
+            end: end.0,
+            covers_segment: durable.covers(segment.genesis.base),
+            survivor: self.survivor.position,
+            unrooted: unrooted.is_some(),
+            accounted: unrooted.is_some_and(|kept| segment.genesis.replaced_end().as_ref() == Some(kept.as_ref())
+                && self.given_up.as_ref().is_some_and(|given_up| given_up.accounts_for(kept, self.survivor))),
+        };
+        if !evidence::replaced_by(self.predecessor, version.0)
             || !segment.db().same_database(db)
             || !segment.genesis.well_formed_with_replication(verifier.replication())
             || !segment.genesis.verify_writer_binding(verifier)
-            || durable.through() != end
-            || !durable.covers(segment.genesis.base)
-            || self.survivor.position > end.0
-            || matches!(durable, DurablePoint::Checkpoint(kept)
-                if !kept.has_root() && (segment.genesis.replaced_end().as_ref() != Some(kept.as_ref())
-                    || !self.given_up.as_ref().is_some_and(|given_up| given_up.accounts_for(kept, self.survivor))))
+            || !evidence::holds(reach)
         {
             return Err(Refusal::InvalidBasis);
         }
@@ -250,14 +258,6 @@ impl LossRecord {
 fn seals(durable: &DurablePoint, lost: SegmentId) -> bool {
     matches!(durable, DurablePoint::Checkpoint(checkpoint)
         if matches!(checkpoint.evidence, CheckpointEvidence::Sealed { .. }) && checkpoint.genesis().id() == lost)
-}
-
-fn durable_position(durable: &DurablePoint) -> u64 {
-    match durable {
-        DurablePoint::Empty => 0,
-        DurablePoint::Fork { cap, .. } => cap.0,
-        DurablePoint::Checkpoint(checkpoint) => checkpoint.through.0,
-    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,88 @@
+{
+  "summary": "What the control record of a declared loss must show before the segment it gives up is read or destroyed, and which loss extends a chain of losses. The history that survives ends at or below the End, and an End without an image needs an account of all that is given up. The signatures, the genesis and the identity of each keeper are checked by the caller.",
+  "caller_sources": [
+    "rust/crates/log/src/lost_end.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::evidence::replaced_by": "rust/crates/log/src/lost_end/evidence.rs",
+    "proof::evidence::holds": "rust/crates/log/src/lost_end/evidence.rs",
+    "proof::evidence::complete": "rust/crates/log/src/lost_end/evidence.rs",
+    "proof::evidence::extends": "rust/crates/log/src/lost_end/evidence.rs",
+    "proof::laws::no_position_is_given_up_without_an_account": "verification/verus/loss_evidence/laws.rs",
+    "proof::laws::no_successor_starts_above_the_end": "verification/verus/loss_evidence/laws.rs",
+    "proof::laws::an_unread_loss_extends_no_chain": "verification/verus/loss_evidence/laws.rs"
+  },
+  "controls": {
+    "an_end_without_an_image_needs_no_account": {
+      "defect": "An End that no image reaches opens without an account of its keepers.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "find": "        && (!reach.unrooted || reach.accounted)",
+          "replace": "        && true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_successor_starts_above_the_end": {
+      "defect": "The history that survives may end above the End.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "find": "reach.covers_segment && reach.survivor <= reach.end\n        && (!",
+          "replace": "reach.covers_segment\n        && (!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_keeper_is_left_out": {
+      "defect": "The account may leave a keeper out.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "find": "members - silent == absent",
+          "replace": "members - silent >= absent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_without_evidence_extends_the_chain": {
+      "defect": "A loss whose durable point is unknown continues the chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "find": "None => false,",
+          "replace": "None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/evidence.rs",
+          "function": "extends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

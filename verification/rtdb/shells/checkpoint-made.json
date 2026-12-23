@@ -229,7 +229,7 @@
         "rust/crates/log/src/lost_end.rs"
       ],
       "require": {
-        "an End without a root opens only with an account of every member of the segment it gives up": "!self\\.given_up\\.as_ref\\(\\)\\.is_some_and\\(\\|given_up\\| given_up\\.accounts_for\\(kept, self\\.survivor\\)\\)"
+        "an End without a root opens only with an account of every member of the segment it gives up": "accounted: unrooted\\.is_some_and\\(\\|kept\\| segment\\.genesis\\.replaced_end\\(\\)\\.as_ref\\(\\) == Some\\(kept\\.as_ref\\(\\)\\)\\s*&& self\\.given_up\\.as_ref\\(\\)\\.is_some_and\\(\\|given_up\\| given_up\\.accounts_for\\(kept, self\\.survivor\\)\\)\\),\\s*\\};[\\s\\S]*?\\|\\| !evidence::holds\\(reach\\)"
       }
     },
     {
