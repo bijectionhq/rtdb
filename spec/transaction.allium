@@ -1566,6 +1566,16 @@ entity TypedSubmitSession {
 }
 
 -- Clients require `typed.submit-epochs` before replacing guards with a structural epoch expectation.
+-- An expectation names what was recorded and nothing of the time that passed, so it is weaker than the guard `Unchanged` in one way: `Unchanged` also fails where a row that was live at since has expired by the commit's time, and the epochs stand until a sweep deletes that row.
+-- In place of `Unchanged` over a table that declares a domain, the expectation names erasure and the whole domain, or erasure, the bucket of each selected value and the key bucket of every returned row, all observed at the cut that since names.
+-- It then refuses every batch whose predicate changed its answer, if the predicate selects no row that can expire and is no present selection.
+-- It refuses more, because a bucket or a domain also moves for rows that the predicate does not select, and it needs no history back to since.
+-- The guard stays for a predicate that can select a row with an expiry, because that row can end without a record (RTDB.Read.EpochSlice.Controls.expiry_is_not_covered).
+-- The guard stays for a present selection, because the answer at the commit's time can differ from the one at the read's instant without a record.
+-- The guard stays in a database with ancestors, where an erasure expectation is Unsupported and a domain alone does not tell an ancestor's erase.
+-- The guard stays where its failure is to select the alternative arm, because a mismatch refuses the whole Submit and selects no arm.
+-- A Submit can carry both, and each is checked: the expectation before the decision takes a position, and the guard inside it.
+-- Between the last check of an expectation and the staging of its decision the writer records nothing, so the decision is made over the head that was checked.
 -- A Submit may carry `expect_epochs` (spec/writer.allium `StructuralEpochs`), which travels in the request body through every relay to the serving writer.
 -- Only ordered Submit carries this premise.
 -- Lowering to a bare transaction or a publication part refuses it rather than silently dropping it.

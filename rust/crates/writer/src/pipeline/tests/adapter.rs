@@ -4741,6 +4741,48 @@ async fn a_guard_over_rows_that_expire_holds_until_a_row_of_its_basis_ends() {
         "a row of the basis ended: {ended:?}");
 }
 
+/// Epochs tell what was recorded, and a row that expires records nothing until its sweep. The guard sees it end.
+#[tokio::test]
+async fn an_expired_row_refuses_the_guard_and_leaves_an_epoch_expectation_met() {
+    use rtdb_tx::adapter::{DomainExpectation, EpochExpectation, FreshPremises};
+    use rtdb_value::domain::{DomainDecl, DomainName};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    cell.at(1_000);
+    let domain = DomainName::new("watched").unwrap();
+    let mut definition = adapter_definition();
+    definition.expires = true;
+    definition.domain = Some(DomainDecl { name: domain.clone(), partition: None });
+    let write = submission(&cell, &writer, 1, vec![], vec![
+        adapter::Mutation::Define(definition), expiring_put(ADAPTER_PLACE, b"soon", 5_000),
+    ]);
+    let basis = submit(&mut writer, epoch, write).await;
+    assert!(matches!(basis.adapter, Some(Evidence::Applied { .. })));
+
+    let observing = |epoch| DomainExpectation { domain: domain.clone(), bucket: None, epoch };
+    let any = EpochExpectation::new(None, None, vec![observing(None)]).unwrap();
+    let observed = writer.head().meta.index().structural_epochs().check(&any, true).unwrap();
+    let expected = EpochExpectation::new(Some(observed.catalog), observed.erasure, vec![observing(observed.domains[0])]).unwrap();
+    assert!(observed.erasure.is_some() && observed.domains[0].is_some());
+
+    cell.at(10_000);
+    let guard = Guard::Unchanged { predicate: ids_between(b"a", b"z"), since: basis.basis.position() };
+    let guarded = submission(&cell, &writer, 2, vec![guard], vec![put_value(b"zy", b"x")]);
+    let refused = submit(&mut writer, epoch, guarded).await;
+    assert!(matches!(refused.adapter,
+        Some(Evidence::Unrecorded(Refusal::AssertFailed { guard: 0, .. }) | Evidence::Refused(Refusal::AssertFailed { guard: 0, .. }))),
+        "the row of the basis ended: {refused:?}");
+
+    let unguarded = submission(&cell, &writer, 3, vec![], vec![put_value(b"zx", b"x")]);
+    let request = GuardedWrite::adapter_admitted(PRINCIPAL, unguarded, DecisionVisibility::unrestricted());
+    let premises = FreshPremises { generation: None, epochs: Some(&expected) };
+    let applied = writer.apply_serial_transaction(&request, TransactionOrder::Bound { epoch }, premises).await.unwrap().into_receipt();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })), "no record changed the domain: {applied:?}");
+}
+
 /// The ledger tells an erase only once its entry is written. A guard that is decided behind an erase in the same queue reads
 /// the row masked, and the ledger names an earlier erase of the row alone. It must not take the mask for the basis's own.
 #[tokio::test]

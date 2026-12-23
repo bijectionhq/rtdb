@@ -374,7 +374,11 @@ message SubmitRequest {
   // Required exactly when a branch carries a fence write; every fence write acts in that lineage of the
   // authenticated actor (see SwapFenceLineageReply.namespace).
   optional string fence_lineage = 34;
-  // Checked at the deciding head after retained receipt lookup.
+  // Checked at the deciding head after retained receipt lookup. Equal epochs prove that no record changed the named domains.
+  // They prove nothing about time: a row that expired since the epochs were observed changes no epoch until it is swept. Keep
+  // the guard `unchanged` where the predicate can select a row that expires or is a present selection, in a database with
+  // ancestors, which refuses an erasure epoch, and where a failed guard is to select the alternative. A mismatch refuses the
+  // whole submit.
   EpochExpectation expect_epochs = 35;
   // Typed retry identity. Stable across sessions. The authenticated principal scopes this key.
   RetryKey retry_identity = 36;

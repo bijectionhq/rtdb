@@ -17,7 +17,8 @@ for the persisted fold and for the embedded engine, and the link area `epoch_ste
 
 A table is what each key shows at each time, so valid time and expiry are the argument `t` and no entry. The whole domain
 settles every time at once. A partitioned slice settles only the time that it was read at: a row that shows later was not
-returned, so its key was not checked, and it can be gone (`later_row_is_not_covered`). A row that leaves the value advances
+returned, so its key was not checked, and it can be gone (`later_row_is_not_covered`). Nothing here compares two times: a
+row that expires between them changes the answer and no epoch (`expiry_is_not_covered`). A row that leaves the value advances
 its key's bucket alone, so the value's bucket does not suffice (`departure_needs_its_key`).
 
 Premises. `Steps` is that the entries of the records are the only changes and land as `lands` says. `covers` is that a record
@@ -435,6 +436,16 @@ theorem closure_needs_erasure :
   refine ⟨by decide, ?_, by decide⟩
   show ∀ j t, empty j t = held j t ∨ empty j t = none
   exact fun _ _ => Or.inr rfl
+
+/-- One row, key 1, whose lifetime ends at time 9. -/
+def expiring : Table Nat Nat Nat := fun k t => if k = 1 ∧ t < 9 then some 7 else none
+
+/-- Equal epochs say nothing of the passage of time. No record at all leaves every epoch and the table as they are, and the
+answer at the time of a later commit still differs from the one that was read. -/
+theorem expiry_is_not_covered :
+    Steps ([] : List (Change Nat Nat)) expiring expiring ∧
+      answer (fun p : Nat => p == 7) expiring 5 1 = some 7 ∧ answer (fun p : Nat => p == 7) expiring 9 1 = none := by
+  refine ⟨Steps.nil expiring, by decide, by decide⟩
 
 end Controls
 

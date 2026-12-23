@@ -10177,6 +10177,35 @@ mod structural_epochs {
         assert!(matches!(replanned, SubmitOrder::Settled(Evidence::Applied { .. })), "the refusal recorded no receipt");
     }
 
+    /// Epochs tell what was recorded, and a row that expires records nothing until its sweep. The guard sees it end.
+    #[test]
+    fn an_expired_row_refuses_the_guard_and_leaves_an_epoch_expectation_met() {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut watched) = define("watched", Some(domain("watched", None))) else { unreachable!() };
+        watched.expires = true;
+        let Mutation::Put { table, mut row } = put_in("watched", 1, "soon") else { unreachable!() };
+        row.expires = Some(Instant::At(50));
+        apply(&mut db, 1, vec![Mutation::Define(watched), define("notes", None), Mutation::Put { table: table.clone(), row }]);
+        let since = db.cut().basis.position();
+        let observed = observe(&db, None, &[("watched", None)]);
+        let expected = EpochExpectation::new(Some(observed.catalog), Some(observed.erasure.unwrap()), vec![DomainExpectation {
+            domain: DomainName::new("watched").unwrap(), bucket: None, epoch: Some(observed.domains[0].unwrap()),
+        }]).unwrap();
+
+        let guarded = Submit {
+            fence_lineage: None, blinding: None,
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(2),
+            guards: vec![Guard::Unchanged { since, predicate: Predicate {
+                table, places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(), valid: ValidSelect::All, filter: None,
+            } }],
+            alternative: None, within: None, ops: vec![put_in("notes", 1, "guarded")],
+        };
+        let refused = db.submit(&guarded, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(100));
+        assert!(matches!(refused, Err(Refusal::AssertFailed { guard: 0, .. })), "the row of the basis ended: {refused:?}");
+        let applied = submit_expecting(&mut db, 3, 100, vec![put_in("notes", 1, "expecting")], &expected).unwrap();
+        assert!(matches!(applied, SubmitOrder::Settled(Evidence::Applied { .. })), "no record changed the domain");
+    }
+
     #[test]
     fn a_closed_family_cannot_supply_a_fresh_mismatch() {
         let mut db = MemoryDatabase::create([1; 16], [9; 32]);
