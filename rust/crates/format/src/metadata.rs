@@ -177,18 +177,18 @@ impl LeafStatistics<'_> {
     /// Resolves the element column summary of a root list or set column (such as `_units`), if one summary covers every
     /// element. A column that holds both lists and sets has two, and neither says what the other holds.
     ///
-    /// A writer puts the element summary directly before the summary of its column, unless the column also holds structs.
-    /// A stored place that differs, as some rebuilt files hold, can name another column's summary, so it answers nothing.
+    /// A writer puts the summary of a column directly behind that of its last child. Some rebuilt files hold every place of
+    /// a leaf moved by one distance, and then a place can name another column's summary. The last child tells that
+    /// distance, so a column whose last child stands elsewhere answers nothing.
     pub fn list_element_column(&self, name: &str) -> Option<ColumnStatistics<'_>> {
         let (position, column) = self.placed_root(name)?;
-        if column.any_kind(|kind| kind == "struct") { return None; }
         let child = match (column.child_index("list"), column.child_index("set")) {
             (Some(child), None) | (None, Some(child)) => child,
             _ => return None,
         };
-        let local = usize::try_from(child).ok()?.checked_sub(self.base_offset())?;
-        if local.checked_add(1) != Some(position) { return None; }
-        self.column_at(local)
+        let local = |place: i32| usize::try_from(place).ok()?.checked_sub(self.base_offset());
+        if local(column.last_child()?)?.checked_add(1) != Some(position) { return None; }
+        self.column_at(local(child)?)
     }
 
     /// Whether a column other than `_iid`, whose bloom every leaf carries, carries one: whether the leaf's writer
@@ -338,6 +338,24 @@ impl<'a> ColumnStatistics<'a> {
             StatisticCell::Value(Value::I32(index)) => Some(*index),
             cell => cell.primitive::<arrow_array::Int32Array>().map(|(values, row)| values.value(row)),
         }
+    }
+
+    /// The greatest place among the children's summaries. `None` where a child may be missing from them: a struct
+    /// without fields hides the fields of another one before it.
+    fn last_child(self) -> Option<i32> {
+        let element = [self.child_index("list"), self.child_index("set")].into_iter().flatten().max();
+        if !self.any_kind(|kind| kind == "struct") { return element; }
+        let fields = match self.0.field("struct")? {
+            StatisticCell::Value(Value::List(places)) => places.iter().map(|place| match place.as_ref() {
+                Value::I32(place) => Some(*place),
+                _ => None,
+            }).collect::<Option<Vec<_>>>()?,
+            StatisticCell::Arrow(cell) => cell.sequence()?.map(|place| {
+                StatisticCell::Arrow(place).primitive::<arrow_array::Int32Array>().map(|(values, row)| values.value(row))
+            }).collect::<Option<Vec<_>>>()?,
+            _ => return None,
+        };
+        fields.into_iter().max().map(|last| element.map_or(last, |element| element.max(last)))
     }
 }
 
@@ -1919,6 +1937,43 @@ mod metadata_wave_tests {
             let statistics = columns.statistics().unwrap();
             let bounds = statistics.list_element_column("_units").map(|element| element.byte_bounds().unwrap());
             assert_eq!(bounds, (place + 1 == units).then_some((&b"unit"[..], &b"unit"[..])), "{place}");
+        }
+    }
+
+    #[test]
+    fn the_elements_of_a_column_that_also_holds_structs_answer_only_from_their_place() {
+        let fields = |names: &[&str]| Value::Struct(names.iter().map(|name| ((*name).to_owned(), Value::Binary(name.as_bytes().to_vec()))).collect());
+        let list = Value::list(vec![Value::Binary(b"element".to_vec())]);
+        for (cells, answers) in [
+            (vec![list.clone(), fields(&["a", "b"])], true),
+            (vec![list.clone(), fields(&[])], false),
+        ] {
+            let ty = LogicalType::join_all(&cells.iter().map(Value::logical_type).collect::<Vec<_>>());
+            let events = cells.into_iter().enumerate().map(|(row, cell)| StoredEvent {
+                admission: None, position: None, origin: None, commit_position: 0, entity_key: None,
+                iid: Iid([row as u8 + 1; 16]), system_from: Timestamp(10), valid_time: Interval::ALL,
+                operation: StoredOperation::Put(StructFields::from([("c".to_owned(), cell)])), recency: None,
+            }).collect::<Vec<_>>();
+            let page = crate::batch::build_event_batch(&events, Some(StructFields::from([("c".to_owned(), ty)])), None).unwrap();
+            let summaries = crate::statistics::columns_for_event_page(&page, true, StatsSeed::from_subkey(&[0x3c; 32])).unwrap();
+            let at = summaries.iter().position(|summary| summary.field("col-name") == Some(&Value::Utf8("c".into()))).unwrap();
+            let moved = |place: &Value, distance: i32| {
+                let Value::I32(place) = place else { panic!("A place is an integer") };
+                Value::I32(place + distance)
+            };
+            for distance in -2..=4 {
+                let mut stored = summaries.clone();
+                let Value::Struct(summary) = &mut stored[at] else { panic!("A summary is a struct") };
+                let element = moved(summary.get("list").unwrap(), distance);
+                let Some(Value::List(places)) = summary.get("struct") else { panic!("The places of a struct are a list") };
+                let places = Value::list(places.iter().map(|place| moved(place.as_ref(), distance)).collect());
+                summary.insert("list".into(), element);
+                summary.insert("struct".into(), places);
+                let columns = LeafColumns::new(stored);
+                let statistics = columns.statistics().unwrap();
+                let bounds = statistics.list_element_column("c").map(|element| element.byte_bounds().unwrap());
+                assert_eq!(bounds, (answers && distance == 0).then_some((&b"element"[..], &b"element"[..])), "{distance}");
+            }
         }
     }
 

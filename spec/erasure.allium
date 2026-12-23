@@ -1137,7 +1137,8 @@ invariant ReplacedRegionIsOutstanding {
 -- A patch that would change the row ids of a page is refused, since the patched file keeps the IID block of each page.
 -- A metadata overlay verifies and preserves the original exact IID blocks under its new seal, replaces the changed page digests and drops prior column sketches.
 -- In the replacement, each leaf names the summaries of its nested columns by their places in that file, also a leaf behind one that changed its number of summaries.
--- A reader takes the element summary of a list column only from the place directly before the summary of that column, and otherwise keeps the page.
+-- The summary of a column stands directly behind the summary of its last child.
+-- A reader takes the element summary of a list column only where the stored places agree with that, also for a column that holds structs too, and otherwise keeps the page.
 -- A legacy overlay without exact membership cannot acquire a partial index from patched pages.
 -- Following a metadata successor exposes only derived files built for the resolved view.
 -- An erase adds one link to a file's chain of successors, and a reader refuses a chain of more than 64 links as corrupt.
