@@ -1,0 +1,96 @@
+{
+  "summary": "The keys of an ordered SQL index lie as SQL orders the values: booleans, integers, days, text, binary, ids, instants, decimals of one precision and scale, and floats beside any value that is no zero and no NaN. So the key range of a comparison holds exactly the values that SQL answers it for. A walk over floats in key order is in SQL order, where the two zeros are equal and nothing else is.",
+  "caller_sources": [
+    "rust/crates/value/src/order.rs",
+    "rust/crates/format/src/ordered_index_key.rs",
+    "rust/crates/sql-indexes/src/ordered.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "laws",
+    "--verify-module",
+    "float_bits",
+    "--rlimit",
+    "90"
+  ],
+  "required_functions": {
+    "proof::laws::a_range_answers_sql": "verification/verus/sql_key_order/laws.rs",
+    "proof::laws::from_native": "verification/verus/sql_key_order/laws.rs",
+    "proof::laws::sql_order": "verification/verus/sql_key_order/laws.rs",
+    "proof::laws::float_sql_order": "verification/verus/sql_key_order/laws.rs",
+    "proof::laws::a_float_walk_is_in_sql_order": "verification/verus/sql_key_order/laws.rs",
+    "proof::laws::instant_sql_order": "verification/verus/sql_key_order/laws.rs",
+    "proof::float_bits::bounds_a_range": "rust/crates/value/src/float_bits.rs"
+  },
+  "controls": {
+    "a_zero_bounds_a_range": {
+      "defect": "A comparison with zero is answered by the range of one zero, so x = 0.0 loses the rows that hold -0.0.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "find": "word != u64::MAX && word != SIGN && word != MAGNITUDE",
+          "replace": "word != u64::MAX && word != MAGNITUDE"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/float_bits.rs",
+          "function": "bounds_a_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_float_law_forgets_the_zeros": {
+      "defect": "The law of floats is asked beside a zero.",
+      "mutate": [
+        {
+          "file": "verification/verus/sql_key_order/laws.rs",
+          "find": "        key_of(value) != 0xffff_ffff_ffff_ffff, key_of(value) != 0x8000_0000_0000_0000,\n        key_of(value) != 0x7fff_ffff_ffff_ffff,\n",
+          "replace": "        key_of(value) != 0xffff_ffff_ffff_ffff,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_key_order/laws.rs",
+          "function": "float_sql_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decimals_of_two_scales_are_one_family": {
+      "defect": "Decimals of two scales are compared by their coefficients.",
+      "mutate": [
+        {
+          "file": "verification/verus/sql_key_order/laws.rs",
+          "find": "            if p == q && s == t {",
+          "replace": "            if p == q {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_key_order/laws.rs",
+          "function": "sql_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "instants_compare_by_second": {
+      "defect": "Two instants of one second are equal.",
+      "mutate": [
+        {
+          "file": "verification/verus/sql_key_order/laws.rs",
+          "find": "    then_order(\n        int_order(epoch_parts(held).0, epoch_parts(value).0), int_order(epoch_parts(held).1, epoch_parts(value).1),\n    )\n}",
+          "replace": "    int_order(epoch_parts(held).0, epoch_parts(value).0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/sql_key_order/laws.rs",
+          "function": "instant_sql_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

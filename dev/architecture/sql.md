@@ -25,6 +25,7 @@ Pages and morsels cut the probe side without changing the answer (`pieces_are_th
 All of this needs keys that `=` accepts to have one hash.
 A single-row join takes no conjunct, because its build must not evaluate rows past the second match.
 `RTDB.Query.IndexBounds` proves that a covering index scan, rechecked and then cut, is the ordered page, and that the early stop of `bound_cutoff::precedes` keeps every row of the page.
+The keys of each family lie in SQL order (Verus `sql_key_order`), except that they hold the two zeros apart, so a zero or a NaN bounds no range (`float_bits::bounds_a_range`).
 A comparison's key range answers it exactly for a present bound of the column's family (`range_exact`), and a scan of exact ranges is cut without a recheck (`range_page`).
 Its contract `rangeHolds` and the Verus spec `index_key::comparison::admits` answer by one linked rule (`RangeComparison.answers`).
 A typed seek intersects the comparisons of a column by the cuts `index_key::lower_cut` and `upper_cut` place (`window_exact`); Verus `seek_window` proves the window exact on the stored keys.
