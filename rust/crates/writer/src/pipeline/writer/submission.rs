@@ -3638,11 +3638,14 @@ mod tests {
         tokio::time::timeout(
             Duration::from_secs(30),
             async {
-                logkeeper_contract::effects::join2(
-                    burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending, &mut revocations,
-                        heavy, Turn::Foreground(None)),
-                    driver,
-                ).await;
+                let mut burst = Box::pin(burst(&mut database, &status, &mut receive, &mut barrier, &mut controls, &mut pending,
+                    &mut revocations, heavy, Turn::Foreground(None)));
+                tokio::select! {
+                    biased;
+                    () = driver => {}
+                    () = &mut burst => panic!("the burst ended before its writes were sent"),
+                }
+                burst.await;
             },
         ).await.expect("byte-budget burst must complete without deadlock");
 

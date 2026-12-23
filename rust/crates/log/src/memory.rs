@@ -379,6 +379,21 @@ impl KeeperSet {
     }
 
     #[cfg(any(test, feature = "sim"))]
+    /// Simulated keepers remember from now on the bytes of every record they are asked to store ([`Self::appended`]).
+    pub fn keep_appended(&self) {
+        if let KeeperBackend::Simulated(sim) = &self.backend { sim.keep_appended(); }
+    }
+
+    #[cfg(any(test, feature = "sim"))]
+    /// Every record that a simulated keeper was asked to store since [`Self::keep_appended`], whether or not it still has it.
+    pub fn appended(&self) -> Vec<bytes::Bytes> {
+        match &self.backend {
+            KeeperBackend::Simulated(sim) => sim.appended(),
+            KeeperBackend::Disk(_) => Vec::new(),
+        }
+    }
+
+    #[cfg(any(test, feature = "sim"))]
     /// Returns aggregated [`SimDiskStats`] across all simulated keepers.
     pub fn disk_stats(&self) -> SimDiskStats {
         match &self.backend {

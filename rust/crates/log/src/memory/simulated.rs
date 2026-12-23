@@ -5,7 +5,7 @@
 //! `Instant::now()` calls. This file owns only the leaf: the disks, the clocks, the identities and the port.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     io,
     sync::{Arc, OnceLock},
 };
@@ -207,6 +207,8 @@ pub(super) struct SimulatedKeepers {
     default_disk_faults: Mutex<SimDiskFaults>,
     keys: KeyReads,
     slots: BTreeMap<KeeperId, Mutex<KeeperSlot>>,
+    /// The bytes of every record a keeper was asked to store, once a test asked for them.
+    appended: OnceLock<Mutex<BTreeSet<bytes::Bytes>>>,
 }
 
 impl SimulatedKeepers {
@@ -315,6 +317,7 @@ impl SimulatedKeepers {
             default_disk_faults: Mutex::new(SimDiskFaults::calm()),
             keys: KeyReads::default(),
             slots,
+            appended: OnceLock::new(),
         });
         for &keeper in shared.slots.keys() {
             shared.start(keeper, KeeperMedia::Retained, Skew::NONE)?;
@@ -396,6 +399,7 @@ impl SimulatedKeepers {
             default_disk_faults: Mutex::new(*self.default_disk_faults.lock()),
             keys: KeyReads::default(),
             slots,
+            appended: self.appended.clone(),
         }))
     }
 
@@ -403,6 +407,12 @@ impl SimulatedKeepers {
         self.slots.iter()
             .filter_map(|(keeper, slot)| slot.lock().disk.scan_all_files_for(needle).map(|place| format!("keeper {} {place}", keeper.0)))
             .collect()
+    }
+
+    pub(super) fn keep_appended(&self) { self.appended.get_or_init(Mutex::default); }
+
+    pub(super) fn appended(&self) -> Vec<bytes::Bytes> {
+        self.appended.get().map(|kept| kept.lock().iter().cloned().collect()).unwrap_or_default()
     }
 
     fn now_ms(&self, slot: &mut KeeperSlot) -> u64 {
@@ -659,6 +669,9 @@ impl SimulatedKeepers {
         let Some(running) = guard.running.as_mut() else {
             return Err(PortError::Unreachable);
         };
+        if let (Some(kept), SegRequest::Append { records, .. }) = (self.appended.get(), &request) {
+            kept.lock().extend(records.iter().map(|record| record.bytes.clone()));
+        }
         let wall_us = running.clock.now().as_micros();
         let reading = ClockReading::Synced {
             wall_us,

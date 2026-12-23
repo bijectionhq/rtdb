@@ -8186,10 +8186,17 @@ async fn a_full_pipeline_drains_for_a_family_resolution() {
         let handle = std::sync::Arc::clone(&handle);
         tokio::spawn(async move { handle.transact(put(key, i64::from(key), "steady")).await })
     };
-    let first = write(11);
-    sent.wait_for(|count| *count == 1).await.unwrap();
-    let second = write(12);
-    sent.wait_for(|count| *count == 2).await.unwrap();
+    // A write that ends before the gate holds it would leave nothing to wait for.
+    let mut first = write(11);
+    tokio::select! {
+        reached = sent.wait_for(|count| *count == 1) => { reached.unwrap(); }
+        ended = &mut first => panic!("the first write ended unsent: {ended:?}"),
+    }
+    let mut second = write(12);
+    tokio::select! {
+        reached = sent.wait_for(|count| *count == 2) => { reached.unwrap(); }
+        ended = &mut second => panic!("the second write ended unsent: {ended:?}"),
+    }
 
     let erase = submission(&cell, &root, 1, vec![], vec![erase_unit(UNIT)]);
     assert!(matches!(submit(&mut root, root_epoch, erase).await.adapter, Some(Evidence::Applied { .. })));

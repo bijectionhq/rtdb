@@ -33,15 +33,13 @@ enum Act {
     Collect,
 }
 
-const ACTS: [Act; 9] = [
-    Act::Flush, Act::Roll, Act::Drop, Act::Park, Act::Wake, Act::WakeAfterHalfAPark, Act::Restore, Act::FloorRaise, Act::Collect,
-];
-
 /// Calls of the log that change something, other than an append.
 const CALLS: [LogCall; 5] = [LogCall::Seal, LogCall::SetAnnex, LogCall::DropSegment, LogCall::Reseal, LogCall::Fence];
 
 /// More steps than an act has. An act that passes this many never ends.
 const MOST_STEPS: u64 = 2_000;
+/// More appends than any act makes. An act that fails for another reason than the stop would else never end the search.
+const MOST_APPENDS: u64 = 64;
 
 fn told(error: impl Debug) -> String { format!("{error:?}") }
 
@@ -325,39 +323,51 @@ impl World {
 /// The bucket stops at each write of an act in turn, then the log at each append, then at each other call that changes it.
 /// Each stop lasts until the node is gone, except that of a single call. A stop after a call of the log is the stop at the
 /// next write of the bucket.
-#[tokio::test]
-async fn an_act_that_stops_after_any_durable_step_loses_no_row_and_no_receipt() {
-    for act in ACTS {
-        for step in 0.. {
-            let case = format!("{act:?}, the bucket stops after {step} writes");
-            assert!(step < MOST_STEPS, "{case}");
-            let mut world = World::before(act).await;
-            world.cell.faults.stop_writes_after(step);
-            let ended = world.run(act).await;
-            let stopped = world.cell.faults.failures() > 0;
-            assert!(stopped || ended.is_ok(), "{case}: nothing stopped it, but {ended:?}");
-            world.check(act, ended.is_ok(), &case).await;
-            if !stopped {
-                assert!(step > 0 || act != Act::Collect, "the pass has nothing to collect");
-                break;
-            }
-        }
-        for step in 0.. {
-            let case = format!("{act:?}, the log stops after {step} appends");
-            assert!(step < MOST_STEPS, "{case}");
-            let mut world = World::before(act).await;
-            world.log.limit_appends(KEY, step as usize);
-            let ended = world.run(act).await;
-            world.check(act, ended.is_ok(), &case).await;
-            if ended.is_ok() { break; }
-        }
-        for call in CALLS {
-            let mut world = World::before(act).await;
-            world.faults.inject(call, WriteError::unknown(UnknownCause::Keepers));
-            let ended = world.run(act).await;
-            world.check(act, ended.is_ok(), &format!("{act:?}, the log does not answer {call:?}")).await;
+async fn stops_after_every_durable_step(act: Act) {
+    for step in 0.. {
+        let case = format!("{act:?}, the bucket stops after {step} writes");
+        assert!(step < MOST_STEPS, "{case}");
+        let mut world = World::before(act).await;
+        world.cell.faults.stop_writes_after(step);
+        let ended = world.run(act).await;
+        let stopped = world.cell.faults.failures() > 0;
+        assert!(stopped || ended.is_ok(), "{case}: nothing stopped it, but {ended:?}");
+        world.check(act, ended.is_ok(), &case).await;
+        if !stopped {
+            assert!(step > 0 || act != Act::Collect, "the pass has nothing to collect");
+            break;
         }
     }
+    for step in 0.. {
+        let case = format!("{act:?}, the log stops after {step} appends");
+        assert!(step < MOST_APPENDS, "{case}, and still it fails");
+        let mut world = World::before(act).await;
+        world.log.limit_appends(KEY, step as usize);
+        let ended = world.run(act).await;
+        world.check(act, ended.is_ok(), &case).await;
+        if ended.is_ok() { break; }
+    }
+    for call in CALLS {
+        let mut world = World::before(act).await;
+        world.faults.inject(call, WriteError::unknown(UnknownCause::Keepers));
+        let ended = world.run(act).await;
+        world.check(act, ended.is_ok(), &format!("{act:?}, the log does not answer {call:?}")).await;
+    }
+}
+
+/// One test for each act: an act opens the database anew for each of its steps, and the acts share nothing.
+macro_rules! an_act_that_stops_after_any_durable_step_loses_no_row_and_no_receipt {
+    ($($name:ident: $act:ident,)*) => { mod an_act_that_stops_after_any_durable_step_loses_no_row_and_no_receipt {
+        use super::{Act, stops_after_every_durable_step};
+
+        $(#[tokio::test]
+        async fn $name() { stops_after_every_durable_step(Act::$act).await; })*
+    } };
+}
+
+an_act_that_stops_after_any_durable_step_loses_no_row_and_no_receipt! {
+    flush: Flush, roll: Roll, drop: Drop, park: Park, wake: Wake, wake_after_half_a_park: WakeAfterHalfAPark,
+    restore: Restore, floor_raise: FloorRaise, collect: Collect,
 }
 
 /// A drop destroys the keys of a segment's records one by one, oldest first. It stops before each of them in turn, so the log

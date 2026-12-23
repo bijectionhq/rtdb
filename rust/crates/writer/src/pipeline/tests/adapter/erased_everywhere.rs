@@ -163,6 +163,7 @@ impl World {
         let copies = MemoryBlobStore::new("copies");
         let keys = keyrings(&serving, &recovery, &kms, &lease).await;
         let cell = Cell::with_recovery_region(keys, lease.clone(), RegionCopies(copies.clone()));
+        cell.logs.keepers().keeper_set().keep_appended();
         cell.create(DATABASE).await;
         Self { cell, lease, kms, serving, recovery, copies, members: vec![DATABASE] }
     }
@@ -233,8 +234,18 @@ impl World {
         for (place, bytes) in self.stored().await {
             for name in needles.found_in(&bytes) { found.entry(name).or_default().insert(place.clone()); }
         }
-        for (name, places) in needles.found_by(|needle| self.cell.logs.keepers().keeper_set().files_holding(needle)) {
+        // A simulated disk says only whether it holds given bytes. A keeper compresses nothing itself, so what is wrapped in its
+        // files came wrapped in a record: each such part of every record ever appended is looked for as it was sent.
+        let keepers = self.cell.logs.keepers().keeper_set();
+        for (name, places) in needles.found_by(|needle| keepers.files_holding(needle)) {
             found.entry(name).or_default().extend(places);
+        }
+        for record in keepers.appended() {
+            for (names, piece) in needles.wrapped_in(&record) {
+                let places = keepers.files_holding(piece);
+                if places.is_empty() { continue; }
+                for name in names { found.entry(name).or_default().extend(places.iter().cloned()); }
+            }
         }
         found
     }
