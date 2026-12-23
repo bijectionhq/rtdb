@@ -1269,7 +1269,7 @@ class TransactionShellTests(ShellCase):
              "RecordTextWrites::Carried(Some(updates)) => TextPublication::Replay(updates),",
              ("RecordTextWrites::Carried(Some(updates)) => TextPublication::Derived,",)),
             ("ordered text source transitions publish at the maintained projection without masked before-images",
-             "if replay.is_some_and(|recorded| recorded.len() != consumed.len()) {",
+             "if let Some(recorded) = replay && recorded.len() != consumed.len() {",
              ("if false {",)),
             ("ordered text source transitions publish at the maintained projection without masked before-images",
              "publish_text_edit(meta, &name, place, visibility_column, edit.clone())?;",

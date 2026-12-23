@@ -312,7 +312,10 @@ rule ReadTotal {
 -- A build knows the identities that other builds gave to the same declaration, and replay folds the numbers under the recorded one.
 -- Numbers of one identity never count for another: the index has no checkpoint under this build's identity until a writer of this build seeds it, and ranking counts exactly until then.
 -- A record that moves an index's statistics under one identity ends what is held of it under every other.
--- Replay refuses an identity that no known build gave to a maintained index, one index under two identities, and numbers of its own identity that do not continue what is held.
+-- Replay refuses one index under two identities, and numbers of its own identity that do not continue what is held.
+-- An identity that no known build gave, where a maintained index of that table finds none of its own, is that of a build with another analyzer.
+-- Replay refuses it as `rtdb.history/behind-schema` and names the table: the record is whole, and the build that wrote it or a later one opens the database.
+-- A build that does not know the identity opens the database again once a published root covers such records, because it replays none of them then.
 -- An erase of typed rows that no checkpoint counts makes each build count the place under its own identity, and the record keeps no numbers.
 -- So replay leaves out what a later record of another build moves or corrects there, and holds no checkpoint of that place under either identity.
 -- Replay of a lineage mask does the same, so a mask that another build recorded over such a place never stops it.

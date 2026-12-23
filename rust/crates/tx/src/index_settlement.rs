@@ -423,13 +423,25 @@ mod tests {
             assert_eq!(documents(&replayed, own), None, "this build has counted nothing yet");
         }
 
-        // A name of no build, one index under two names, and own numbers that do not continue what is held stay refused.
+        // A name of no known build is of a build that this one does not know, and the refusal says who opens the database.
         let own = || (typed_target.key.clone(), typed_edits.clone());
         assert!(replay(vec![own()], vec![sql_target.key.clone()]).is_ok());
-        assert!(replay(vec![(typed_name([9; 32]), typed_edits.clone())], vec![sql_other.clone()]).is_err());
-        assert!(replay(vec![own()], vec![sql_name([9; 32])]).is_err());
-        assert!(replay(vec![own(), (typed_other.clone(), typed_edits.clone())], vec![sql_other.clone()]).is_err());
-        assert!(replay(vec![own()], vec![sql_target.key.clone(), sql_other.clone()]).is_err());
+        for (unknown, table) in [
+            (replay(vec![(typed_name([9; 32]), typed_edits.clone())], vec![sql_other.clone()]), &typed_target.key.table),
+            (replay(vec![own()], vec![sql_name([9; 32])]), &sql_target.key.table),
+        ] {
+            let refused = unknown.unwrap_err();
+            assert_eq!(refused.code, rtdb_value::errors::BEHIND_SCHEMA);
+            assert_eq!(refused.context.get("table").and_then(|table| table.as_str()), Some(table.to_string().as_str()));
+        }
+        // One index under two names, and own numbers that do not continue what is held, are no record of any build.
+        for invalid in [
+            replay(vec![own(), (typed_other.clone(), typed_edits.clone())], vec![sql_other.clone()]),
+            replay(vec![own()], vec![sql_target.key.clone(), sql_other.clone()]),
+            replay(vec![own(), (typed_name([9; 32]), typed_edits.clone())], vec![sql_other.clone()]),
+        ] {
+            assert_eq!(invalid.unwrap_err().code, crate::errors::INVALID_RESOLVED_TRANSACTION);
+        }
         let TextWriteEdit::Seed { changes, .. } = &typed_edits[&b"home"[..]] else { panic!("a place without a checkpoint is seeded") };
         let advance = BTreeMap::from([(b"home".to_vec(), TextWriteEdit::Advance(changes.clone()))]);
         assert!(replay(vec![(typed_target.key.clone(), advance.clone())], vec![sql_target.key.clone()]).is_err());

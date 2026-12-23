@@ -16,7 +16,7 @@ use rtdb_log::segment_log::RecordRoom;
 use rtdb_text_epochs::epochs::{PlaceEpochs, SourceDeltas, TextLabel, source_label_deltas};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, PlacementClass, TableRef}, index_key::split_ordered_place, labels::Visibility};
 
-use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label};
+use crate::typed::derive::{LabelDeltas, RowHistories, TextPublication, author_forgot, forget_name_left_behind, keep_only_name, key_terms, labelled_corpus_deltas, name_left_behind, recorded_name, statistics_label, unread_statistics};
 use crate::record_effect::Effect;
 
 const HOME: &[u8] = b"";
@@ -88,7 +88,7 @@ pub(crate) fn derive_write<'a>(
         }).collect(),
         TextPublication::Replay(_) | TextPublication::Derived => BTreeSet::new(),
     };
-    let mut consumed = BTreeSet::new();
+    let (mut consumed, mut unnamed) = (BTreeSet::new(), BTreeSet::new());
     for (table, written) in write.tables() {
         let class = if written.placement().is_home() { snapshot.placement(table) } else { written.placement() };
         let Some(definition) = meta.table(table).filter(|definition| !definition.dropped) else { continue; };
@@ -131,6 +131,7 @@ pub(crate) fn derive_write<'a>(
         let visibility_column = visibility.as_ref().map(|label| label.column.as_str());
         for target in text {
             let name = recorded.and_then(|updates| recorded_name(&target.key, &target.projection, updates));
+            if recorded.is_some() && name.is_none() { unnamed.insert((target.key.table.clone(), target.key.generation)); }
             let carried = recorded.zip(name).and_then(|(updates, name)| updates.get(&name).map(|places| (name, places)));
             let only_seeds = carried.as_ref().is_none_or(|(name, places)| *name != target.key
                 || places.values().all(|edit| matches!(edit, SqlTextWriteEdit::Initialize(_))));
@@ -254,8 +255,8 @@ pub(crate) fn derive_write<'a>(
         }
         delta.extend(table_delta);
     }
-    if recorded.is_some_and(|updates| updates.len() != consumed.len()) {
-        return Err(crate::errors::invalid_record());
+    if let Some(recorded) = recorded && recorded.len() != consumed.len() {
+        return Err(unread_statistics(recorded, &consumed, &unnamed));
     }
     Ok(delta)
 }

@@ -180,6 +180,25 @@ pub(crate) fn recorded_name<T>(key: &SectionKey, projection: &Projection, record
     statistics_names(key, projection).into_iter().find(|name| recorded.contains_key(name))
 }
 
+/// The refusal of a record that carries text statistics which no index of this build took. `unnamed` holds the table and
+/// generation of each written text index that found none of its names in the record.
+///
+/// Statistics under a name that no known build gave are those of a build with another analyzer, whose record is whole. One
+/// that is `consumed` in part, or names nothing that it writes, is no record of any build.
+pub(crate) fn unread_statistics<T>(
+    recorded: &BTreeMap<SectionKey, T>, consumed: &BTreeSet<SectionKey>, unnamed: &BTreeSet<(TableRef, u64)>,
+) -> Anomaly {
+    let foreign = recorded.keys().filter(|name| !consumed.contains(*name))
+        .find(|name| unnamed.contains(&(name.table.clone(), name.generation)));
+    match foreign {
+        Some(name) => Anomaly::from_code(rtdb_value::errors::BEHIND_SCHEMA,
+            "The log holds text statistics of a build with a text analyzer that this build does not know. \
+             Open the database with that build or a later one; this build opens it once that build has published a root over these records")
+            .with_context("table", name.table.to_string().into()),
+        None => crate::errors::invalid_record(),
+    }
+}
+
 /// Forgets what is held of one text index under every name but `name`, under which a record moves its statistics. The others
 /// miss that record, and a build that reads by one of them has to count the rows again.
 pub(crate) fn keep_only_name(
@@ -486,7 +505,7 @@ pub(crate) fn derive_write(
     let erasures = snapshot.lineage_erasures();
     let time = write.tx_key().system_time.0;
     begin_text_statistics(write, &definitions, histories, time, meta)?;
-    let mut consumed = BTreeSet::new();
+    let (mut consumed, mut unnamed) = (BTreeSet::new(), BTreeSet::new());
     for table in typed {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         let Some(defined) = definitions.get(&name) else { continue };
@@ -565,9 +584,9 @@ pub(crate) fn derive_write(
                     if author_forgot(&target.key, only_seeds, text_erase) {
                         forget_name_left_behind(meta, &target.key, &target.projection);
                     }
-                    if let Some(name) = recorded_name(&target.key, &target.projection, recorded)
-                        && let Some(places) = recorded.get(&name)
-                    {
+                    let name = recorded_name(&target.key, &target.projection, recorded);
+                    if name.is_none() { unnamed.insert((target.key.table.clone(), target.key.generation)); }
+                    if let Some(name) = name && let Some(places) = recorded.get(&name) {
                         keep_only_name(meta, &target.key, &target.projection, &name);
                         for (place, edit) in places {
                             if text_erase.is_some_and(|evidence| evidence.covers(&name, place)) {
@@ -629,8 +648,8 @@ pub(crate) fn derive_write(
             }
         }
     }
-    if replay.is_some_and(|recorded| recorded.len() != consumed.len()) {
-        return Err(crate::errors::invalid_record());
+    if let Some(recorded) = replay && recorded.len() != consumed.len() {
+        return Err(unread_statistics(recorded, &consumed, &unnamed));
     }
     Ok(delta)
 }
