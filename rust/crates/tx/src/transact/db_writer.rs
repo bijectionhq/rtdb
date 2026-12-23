@@ -521,12 +521,16 @@ pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) ->
             removals.rows.insert(RowAddress { table: table.clone(), row_key: key.clone() });
         }
     }
-    for (table, definition) in metadata.defines() {
-        if typed(table) && (definition.dropped || definition.generation == cut.basis.position()) {
-            removals.tables.insert(table.clone());
-        }
-    }
+    removals.tables.extend(ended_tables(cut, metadata).filter(|table| typed(table)).cloned());
     removals
+}
+
+/// The tables whose rows a record at `cut` ends by a drop. A table that the same record defines again is one of them,
+/// since a drop sets the generation of every later definition of the name.
+fn ended_tables(cut: Cut, metadata: &super::Metadata) -> impl Iterator<Item = &TableRef> {
+    metadata.defines().iter()
+        .filter(move |(_, definition)| definition.dropped || definition.generation == cut.basis.position())
+        .map(|(table, _)| table)
 }
 
 /// The staged write of one record, the metadata after it, and the owner sections of the record's metadata.
@@ -943,7 +947,7 @@ fn stage_over(
     // Only an author refuses: a replay installs what the log acknowledged.
     if matches!(address_source, RecordRowAddresses::Author(_)) { base.snapshot().require_page_layout(&write, memory)?; }
     let keys = base.snapshot().lineage_keys();
-    for table in &renewed {
+    for table in renewed.iter().chain(ended_tables(cut, metadata)) {
         meta.census_fold_mut().drop_table(census::table_id(keys, table))?;
     }
     for (table, rows) in reindexed {

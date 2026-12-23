@@ -1430,6 +1430,7 @@ rule CensusCountsTheIndexHeadsLiveRows {
     -- The index head owns the live rows its census counts; the host census register holds the declaration history, a filtered fork's birth census and the persisted census pages, and derives its tallies from the entry's index fold.
     -- A declaration edit installs the recount that its entry names, and a recount under another declaration than the one in force is refused.
     -- A head awaiting its recount takes no snapshot, and a census register restored over live rows counted under another declaration is refused.
+    -- A commit that drops a table takes all of its rows out of the census, also where it defines the table again.
     when: CensusRecounted(fold, declaration)
     requires: declaration = fold.census_declared
 

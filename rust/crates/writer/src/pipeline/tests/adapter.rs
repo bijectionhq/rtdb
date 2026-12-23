@@ -1486,6 +1486,31 @@ async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_pa
     assert_recount(&cell.reader(DATABASE).await, &grouped).await;
 }
 
+/// history.allium: a commit that drops a table and defines it again leaves no row of the earlier table in the census. (Unrun.)
+#[tokio::test]
+async fn a_table_dropped_and_defined_again_in_one_commit_starts_with_an_empty_census() {
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
+    use rtdb_format::census::CensusRegister;
+
+    let cell = Cell::new();
+    let register = CensusRegister::new(1, vec![adapter_group("rows", family(b"d"))]).unwrap();
+    let birth = ColdImage::empty_birth(DEFAULT_HISTORY_WINDOW, register, rtdb_history::lineage::DatabaseClass::Data, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed)).unwrap();
+    cell.logs.bear(DATABASE, &birth).await.unwrap();
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let epoch = define_rows(&cell, &mut writer).await;
+    for (retry, ops, live) in [
+        (1, vec![put_in_family(b"d/one", b"first", &[]), put_in_family(b"d/two", b"second", &[])], 2),
+        (2, vec![drop_adapter_table(), define()], 0),
+        (3, vec![put_in_family(b"d/one", b"again", &[])], 1),
+    ] {
+        let tx = submission(&cell, &writer, retry, vec![], ops);
+        assert!(matches!(submit(&mut writer, epoch, tx).await.adapter, Some(Evidence::Applied { .. })));
+        let head = writer.head();
+        let (_, totals) = head.meta.census_aggregate().groups().next().unwrap();
+        assert_eq!(totals.live_keys, live, "after submission {retry}");
+    }
+}
+
 #[tokio::test]
 async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
     use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
