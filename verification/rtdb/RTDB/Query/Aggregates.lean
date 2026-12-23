@@ -90,6 +90,19 @@ def count (xs : List (Option α)) : Nat := (present xs).length
 
 theorem count_le_countStar (xs : List (Option α)) : count xs ≤ countStar xs := present_length_le xs
 
+/-- Rust `row_need::presence_serves`: a scan gives only the presence of a column that is counted and not read. -/
+def presenceServes (counted valued : Bool) : Bool := counted && !valued
+
+/-- A count is the same whatever stands for each present value. -/
+theorem count_reads_presence {β : Type} (shown : α → β) (xs : List (Option α)) :
+    count (xs.map (Option.map shown)) = count xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    cases x with
+    | none => exact ih
+    | some a => exact congrArg Nat.succ ih
+
 theorem count_perm {xs ys : List (Option α)} (h : xs.Perm ys) : count xs = count ys :=
   (present_perm h).length_eq
 

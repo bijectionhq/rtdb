@@ -8,12 +8,30 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::row_need::presence_serves": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::beneath_selection": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::drops_order": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::drops_limit": "rust/crates/plan/src/row_need.rs",
     "proof::row_need::bounds_fuse": "rust/crates/plan/src/row_need.rs"
   },
   "controls": {
+    "a_read_value_is_lost": {
+      "defect": "A column that a filter reads arrives as its presence only.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/row_need.rs",
+          "find": "-> bool { counted && !valued }",
+          "replace": "-> bool { counted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/row_need.rs",
+          "function": "presence_serves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_limit_beneath_a_selection_goes": {
       "defect": "A limit beneath a selection goes, so EXISTS finds a row that the limit had cut off.",
       "mutate": [

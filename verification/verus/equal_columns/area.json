@@ -1,0 +1,49 @@
+{
+  "summary": "Two columns have one label exactly when the equations between the columns force their values to agree, so a constant that one of them equals is a filter for the other.",
+  "caller_sources": [
+    "rust/crates/plan/src/optimize.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::equal_columns::merge": "rust/crates/plan/src/equal_columns.rs",
+    "proof::equal_columns::classes": "rust/crates/plan/src/equal_columns.rs"
+  },
+  "controls": {
+    "the_last_column_keeps_its_class": {
+      "defect": "The last column of the schema keeps its old class.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/equal_columns.rs",
+          "find": "    while at < labels.len() {",
+          "replace": "    while at + 1 < labels.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/equal_columns.rs",
+          "function": "merge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equation_is_forgotten": {
+      "defect": "The first equation joins nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/equal_columns.rs",
+          "find": "    let mut next = 0;\n",
+          "replace": "    let mut next = if equations.len() == 0 { 0 } else { 1 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/equal_columns.rs",
+          "function": "classes",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    }
+  }
+}

@@ -1,4 +1,5 @@
 import RTDB.Link.Generated
+import RTDB.Query.Aggregates
 import RTDB.Query.OuterJoin
 import RTDB.Query.Semantics
 
@@ -26,6 +27,13 @@ theorem link_bounds_fuse (outer inner counted : Bool) :
   cases outer <;> cases inner <;> cases counted <;>
     simp [RTDB.Link.row_need.bounds_fuse, RTDB.Query.Semantics.boundsFuse]
 
+/-- `row_need::presence_serves` is `presenceServes`. -/
+theorem link_presence_serves (counted valued : Bool) :
+    RTDB.Link.row_need.presence_serves counted valued = RTDB.Query.Aggregates.presenceServes counted valued := by
+  cases counted <;> cases valued <;>
+    simp [RTDB.Link.row_need.presence_serves, RTDB.Query.Aggregates.presenceServes]
+
+#print axioms link_presence_serves
 #print axioms link_beneath_selection
 #print axioms link_drops_order
 #print axioms link_drops_limit

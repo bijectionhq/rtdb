@@ -1160,4 +1160,106 @@ theorem select_pushes_into_join (p : L → Truth) (on : L × R → Truth) (left 
 
 end Join
 
+/-! ### Constants that follow from equations
+
+`a = b AND b = 5` lets a scan of `a` filter by `a = 5`. Rust `equal_columns::classes` finds the columns, and
+`optimize::equality_constants` writes the filters. -/
+
+/-- Rust `equal_columns::relabel`: the class `source` becomes part of the class `target`. -/
+def relabel (label source target : Int) : Int := if label = source then target else label
+
+/-- Two columns that the equations join. -/
+inductive Joined (equations : List (Nat × Nat)) : Nat → Nat → Prop where
+  | equation {a b : Nat} : (a, b) ∈ equations → Joined equations a b
+  | refl (a : Nat) : Joined equations a a
+  | symm {a b : Nat} : Joined equations a b → Joined equations b a
+  | trans {a b c : Nat} : Joined equations a b → Joined equations b c → Joined equations a c
+
+/-- A merge along an equation puts together only columns that the equations join. -/
+theorem relabel_joined (equations : List (Nat × Nat)) (labels : Nat → Int)
+    (sound : ∀ i j, labels i = labels j → Joined equations i j) (a b : Nat) (given : (a, b) ∈ equations) (i j : Nat)
+    (same : relabel (labels i) (labels b) (labels a) = relabel (labels j) (labels b) (labels a)) :
+    Joined equations i j := by
+  unfold relabel at same
+  by_cases hi : labels i = labels b <;> by_cases hj : labels j = labels b
+  · exact sound i j (hi.trans hj.symm)
+  · rw [if_pos hi, if_neg hj] at same
+    exact (sound i b hi).trans ((Joined.equation given).symm.trans (sound a j same))
+  · rw [if_neg hi, if_pos hj] at same
+    exact (sound i a same).trans ((Joined.equation given).trans (sound j b hj).symm)
+  · rw [if_neg hi, if_neg hj] at same
+    exact sound i j same
+
+section Constants
+
+variable {α : Type} (order : α → α → Ordering)
+
+/-- An equality with a constant passes along an equation that holds. -/
+private theorem equation_carries (antisymm : ∀ a b, order b a = (order a b).swap)
+    (trans_eq : ∀ a b c, order a b = .eq → order b c = .eq → order a c = .eq) {x y : Option α} (c : α)
+    (holds : compared order .eq x y = some true) (known : compared order .eq x (some c) = some true) :
+    compared order .eq y (some c) = some true := by
+  cases x with
+  | none => simp [compared] at known
+  | some a =>
+    cases y with
+    | none => simp [compared] at holds
+    | some b =>
+      have back : order b a = .eq := by rw [antisymm a b, compared_eq_true order holds]; rfl
+      show some (Comparison.holds .eq (order b c)) = some true
+      rw [trans_eq b a c back (compared_eq_true order known)]
+      rfl
+
+/-- In a row where the equations hold, joined columns equal the same constants. The equality may tie values that
+differ: `-0.0` with `0.0`, `1.0` with `1.00`. -/
+theorem joined_constants (antisymm : ∀ a b, order b a = (order a b).swap)
+    (trans_eq : ∀ a b c, order a b = .eq → order b c = .eq → order a c = .eq)
+    (equations : List (Nat × Nat)) (row : Nat → Option α)
+    (hold : ∀ e ∈ equations, compared order .eq (row e.1) (row e.2) = some true) (c : α) {a b : Nat}
+    (joined : Joined equations a b) :
+    compared order .eq (row a) (some c) = some true ↔ compared order .eq (row b) (some c) = some true := by
+  induction joined with
+  | @equation a b given =>
+    have forth := hold _ given
+    have back : compared order .eq (row b) (row a) = some true := by
+      rw [compared_eq_symm order antisymm]; exact forth
+    exact ⟨equation_carries order antisymm trans_eq c forth, equation_carries order antisymm trans_eq c back⟩
+  | refl => exact Iff.rfl
+  | symm _ ih => exact ih.symm
+  | trans _ _ first second => exact first.trans second
+
+/-- The derived filter changes no row of a selection that has the equations and the constant. -/
+theorem a_derived_constant_changes_no_row (antisymm : ∀ a b, order b a = (order a b).swap)
+    (trans_eq : ∀ a b c, order a b = .eq → order b c = .eq → order a c = .eq)
+    (equations : List (Nat × Nat)) (c : α) {a b : Nat} (joined : Joined equations a b) (p : (Nat → Option α) → Truth)
+    (hold : ∀ row, admits (p row) = true → ∀ e ∈ equations, compared order .eq (row e.1) (row e.2) = some true)
+    (known : ∀ row, admits (p row) = true → compared order .eq (row a) (some c) = some true)
+    (rows : List (Nat → Option α)) :
+    select (fun row => conj (p row) (compared order .eq (row b) (some c))) rows = select p rows := by
+  unfold select
+  apply List.filter_congr
+  intro row _
+  show admits (conj (p row) (compared order .eq (row b) (some c))) = admits (p row)
+  rw [admits_conj]
+  cases passes : admits (p row) with
+  | false => rfl
+  | true =>
+    have held := (joined_constants order antisymm trans_eq equations row (hold row passes) c joined).mp (known row passes)
+    simp [held, admits]
+
+end Constants
+
+/-- An equality that ties neighbours, as an integer compared with a rounded `DOUBLE` does past 2^53. -/
+private def loose (a b : Nat) : Ordering := if a + 1 < b then .lt else if b + 1 < a then .gt else .eq
+
+/-- Lower bound: under an equality that is not transitive, a derived constant loses a row. -/
+theorem a_loose_equality_loses_a_row :
+    compared loose .eq (some 1) (some 2) = some true ∧ compared loose .eq (some 1) (some 0) = some true ∧
+      compared loose .eq (some 2) (some 0) = some false := by decide
+
+#print axioms relabel_joined
+#print axioms joined_constants
+#print axioms a_derived_constant_changes_no_row
+#print axioms a_loose_equality_loses_a_row
+
 end RTDB.Query.Relational

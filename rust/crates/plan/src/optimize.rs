@@ -3,7 +3,7 @@ use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKi
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, decorrelate, with_children};
-use crate::{join_push, row_need};
+use crate::{equal_columns, join_push, row_need};
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
@@ -422,7 +422,7 @@ fn prune_at(relation: Arc<Relation>, required: &BTreeSet<ColumnId>, ids: &mut Id
                 required_values.extend(aggregate.order_by.iter().flat_map(|order| order.expr.referenced_columns()));
             }
             let input = prune(Arc::clone(input), &columns, ids)?;
-            required_nullness.retain(|id| !required_values.contains(id));
+            required_nullness.retain(|id| row_need::presence_serves(true, required_values.contains(id)));
             let (input, lowered) = scan_nullness(input, &required_nullness)?;
             let mut aggregates = aggregates.clone();
             for aggregate in &mut aggregates {
@@ -477,8 +477,7 @@ fn scan_nullness_at(input: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Resu
             let predicate_values: BTreeSet<_> = scan.predicates.iter().flat_map(Expr::referenced_columns).collect();
             let mut lowered = BTreeSet::new();
             for field in &mut scan.columns {
-                if required.contains(&field.id)
-                    && !predicate_values.contains(&field.id)
+                if row_need::presence_serves(required.contains(&field.id), predicate_values.contains(&field.id))
                     && scan.table.columns.contains_key(&field.name)
                     && !field.name.starts_with('_')
                     && field.name != "user_metadata"
@@ -491,7 +490,8 @@ fn scan_nullness_at(input: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Resu
             Ok((Arc::new(Relation::scan(scan)?), lowered))
         }
         RelationNode::Filter { input, predicate } => {
-            let retained = required.difference(&predicate.referenced_columns()).copied().collect();
+            let valued = predicate.referenced_columns();
+            let retained = required.iter().copied().filter(|id| row_need::presence_serves(true, valued.contains(id))).collect();
             let (input, lowered) = scan_nullness(Arc::clone(input), &retained)?;
             Ok((Arc::new(input.filter(predicate.clone())?), lowered))
         }
@@ -505,7 +505,7 @@ fn scan_nullness_at(input: Arc<Relation>, required: &BTreeSet<ColumnId>) -> Resu
                     values.extend(expression.expr.referenced_columns());
                 }
             }
-            sources.retain(|id| !values.contains(id));
+            sources.retain(|id| row_need::presence_serves(true, values.contains(id)));
             let (child, lowered_sources) = scan_nullness(Arc::clone(child), &sources)?;
             if lowered_sources.is_empty() { return Ok((input, BTreeSet::new())); }
             let mut lowered = BTreeSet::new();
@@ -742,52 +742,34 @@ fn constant_equality(expr: &Expr) -> Option<(ColumnId, &Expr)> {
     (constant_type == Some(ty)).then_some((*id, constant))
 }
 
-/// Classes of columns whose declared equality is transitive without a coercion.
-struct EqualityClasses(BTreeMap<ColumnId, ColumnId>);
+/// The class of each column whose declared equality is transitive without a coercion. Empty without an equation.
+#[derive(Default)]
+struct EqualityClasses(BTreeMap<ColumnId, usize>);
 
 impl EqualityClasses {
     fn new<'a>(atoms: impl IntoIterator<Item = &'a Expr>, schema: &Schema) -> Self {
-        fn root(parents: &mut BTreeMap<ColumnId, ColumnId>, id: ColumnId) -> ColumnId {
-            let mut root = id;
-            while let Some(&next) = parents.get(&root) { root = next; }
-            let mut member = id;
-            while let Some(&next) = parents.get(&member) {
-                parents.insert(member, root);
-                member = next;
-            }
-            root
-        }
-
-        let mut parents = BTreeMap::new();
-        for atom in atoms {
-            let Expr::Binary { op: BinaryOp::Eq, left, right } = atom else { continue; };
+        let equations: Vec<_> = atoms.into_iter().filter_map(|atom| {
+            let Expr::Binary { op: BinaryOp::Eq, left, right } = atom else { return None; };
             let (Expr::Column { id: a, data_type: a_type }, Expr::Column { id: b, data_type: b_type }) =
-                (left.as_ref(), right.as_ref()) else { continue; };
-            if let Some(ty) = exact_equality_type(a_type)
-                && exact_equality_type(b_type) == Some(ty)
-                && schema.get(*a).is_some_and(|field| field.data_type == *a_type)
-                && schema.get(*b).is_some_and(|field| field.data_type == *b_type)
-            {
-                let (a, b) = (root(&mut parents, *a), root(&mut parents, *b));
-                if a != b { parents.insert(a.max(b), a.min(b)); }
-            }
-        }
-        let classes = schema.fields().iter().filter_map(|field| {
-            let representative = root(&mut parents, field.id);
-            (representative != field.id).then_some((field.id, representative))
+                (left.as_ref(), right.as_ref()) else { return None; };
+            if exact_equality_type(a_type)? != exact_equality_type(b_type)? { return None; }
+            let position = |id: &ColumnId, data_type: &LogicalType| {
+                schema.position(*id).filter(|at| schema.fields().get(*at).is_some_and(|field| field.data_type == *data_type))
+            };
+            Some((position(a, a_type)?, position(b, b_type)?))
         }).collect();
-        Self(classes)
+        if equations.is_empty() { return Self::default(); }
+        let labels = equal_columns::classes(schema.fields().len(), &equations);
+        Self(schema.fields().iter().zip(labels).map(|(field, label)| (field.id, label)).collect())
     }
 
-    fn representative(&self, id: ColumnId) -> ColumnId {
-        self.0.get(&id).copied().unwrap_or(id)
-    }
+    fn class(&self, id: ColumnId) -> Option<usize> { self.0.get(&id).copied() }
 
     fn connection(&self, left: &Schema, right: &Schema) -> Option<Expr> {
         if self.0.is_empty() { return None; }
-        let classes: BTreeMap<_, _> = left.fields().iter().map(|field| (self.representative(field.id), field)).collect();
+        let classes: BTreeMap<_, _> = left.fields().iter().filter_map(|field| Some((self.class(field.id)?, field))).collect();
         right.fields().iter().find_map(|field| {
-            let other = classes.get(&self.representative(field.id))?;
+            let other = classes.get(&self.class(field.id)?)?;
             Some(Expr::binary(BinaryOp::Eq, other.expression(), field.expression()))
         })
     }
@@ -796,14 +778,14 @@ impl EqualityClasses {
 fn equality_constants(atoms: &[Expr], schema: &Schema) -> Vec<Expr> {
     let classes = EqualityClasses::new(atoms, schema);
     if classes.0.is_empty() { return Vec::new(); }
-    let mut members = BTreeMap::<ColumnId, Vec<_>>::new();
+    let mut members = BTreeMap::<usize, Vec<_>>::new();
     for field in schema.fields() {
-        members.entry(classes.representative(field.id)).or_default().push(field);
+        if let Some(class) = classes.class(field.id) { members.entry(class).or_default().push(field); }
     }
     let mut derived = Vec::new();
     let known: Vec<_> = atoms.iter().filter_map(constant_equality).collect();
     for &(id, constant) in &known {
-        if let Some(class) = members.get(&classes.representative(id)) {
+        if let Some(class) = classes.class(id).and_then(|class| members.get(&class)) {
             for field in class {
                 if known.contains(&(field.id, constant)) { continue; }
                 let predicate = Expr::binary(BinaryOp::Eq, field.expression(), constant.clone());

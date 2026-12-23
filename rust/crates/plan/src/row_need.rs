@@ -5,16 +5,26 @@
 //! `Needed` is what the reader needs, `beneath_selection` what the input of a selection owes to it, and
 //! `drops_order` and `drops_limit` say which operators go.
 //! `bounds_fuse` says when a row bound over another bound is one bound.
+//! `presence_serves` says when a scan need not read the values of a column.
 //!
 //! Lean `RTDB.Query.OuterJoin` states the first three (`Needed`, `Needed.dropsOrder`, `Needed.dropsLimit`) and
-//! `RTDB.Query.Semantics` the last (`boundsFuse`). `Semantics` proves that each reader gets what it needs
-//! (`distinct_is_dropped`, `a_sort_is_dropped`, `a_dropped_limit_is_enough`, `Enough.select`) and that the one bound keeps the same rows (`fused_bounds`). Verus area `row_need` checks the code,
-//! and link area `row_need` proves its contracts equal to the Lean definitions.
+//! `RTDB.Query.Semantics` the fourth (`boundsFuse`). `Semantics` proves that each reader gets what it needs
+//! (`distinct_is_dropped`, `a_sort_is_dropped`, `a_dropped_limit_is_enough`, `Enough.select`) and that the one bound
+//! keeps the same rows (`fused_bounds`). `RTDB.Query.Aggregates` states the last (`presenceServes`) and proves that a
+//! count reads no value (`count_reads_presence`). Verus area `row_need` checks the code, and link area `row_need` proves
+//! its contracts equal to the Lean definitions.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+
+/// Whether a scan can give only the presence of a column: some `COUNT` reads it and nothing reads its value.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (counted && !valued),
+))]
+// lean-link: row_need = RTDB.Query.Aggregates.presenceServes
+pub fn presence_serves(counted: bool, valued: bool) -> bool { counted && !valued }
 
 /// What the reader of a subplan needs of its rows.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]

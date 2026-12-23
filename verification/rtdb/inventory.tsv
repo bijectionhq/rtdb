@@ -4042,6 +4042,12 @@ verification/verus/ended_name/laws.rs	-	verus	keep	r-w1-core	What becomes of the
 verification/verus/ended_name/laws.rs	ended_name	verus	keep	r-w1-core	What becomes of the name of a database that ended	design	active
 verification/verus/ended_name/proof.rs	-	verus	keep	r-w1-core	What becomes of the name of a database that ended	design	active
 verification/verus/ended_name/proof.rs	ended_name	verus	keep	r-w1-core	What becomes of the name of a database that ended	design	active
+rust/crates/plan/src/equal_columns.rs	equal_columns	verus	keep	r-w4-query	RTDB.Query.Relational Joined, joined_constants (a_derived_constant_changes_no_row): which columns equations make equal (equal_columns).	design	active
+rust/crates/plan/src/optimize.rs	equal_columns	verus	keep	r-w4-query	RTDB.Query.Relational Joined, joined_constants (a_derived_constant_changes_no_row): which columns equations make equal (equal_columns).	design	active
+verification/verus/equal_columns/area.json	-	verus	keep	r-w4-query	RTDB.Query.Relational Joined, joined_constants (a_derived_constant_changes_no_row): which columns equations make equal (equal_columns).	design	active
+verification/verus/equal_columns/area.json	equal_columns	verus	keep	r-w4-query	RTDB.Query.Relational Joined, joined_constants (a_derived_constant_changes_no_row): which columns equations make equal (equal_columns).	design	active
+verification/verus/equal_columns/proof.rs	-	verus	keep	r-w4-query	RTDB.Query.Relational Joined, joined_constants (a_derived_constant_changes_no_row): which columns equations make equal (equal_columns).	design	active
+verification/verus/equal_columns/proof.rs	equal_columns	verus	keep	r-w4-query	RTDB.Query.Relational Joined, joined_constants (a_derived_constant_changes_no_row): which columns equations make equal (equal_columns).	design	active
 rust/crates/sql-indexes/src/search/term_walk.rs	term_walk	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	design	active
 verification/verus/term_walk/area.json	-	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	design	active
 verification/verus/term_walk/area.json	term_walk	verus	keep	r-w4-query	each term of a version counts once, whatever the number of its slices [spec/index.allium; rtdb-sql-indexes]	design	active

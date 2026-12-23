@@ -1,5 +1,12 @@
 [
   {
+    "name": "a_read_value_is_only_present",
+    "file": "rust/crates/plan/src/row_need.rs",
+    "find": "    ensures out == (counted && !valued),",
+    "replace": "    ensures out == counted,",
+    "theorem": "link_presence_serves"
+  },
+  {
     "name": "a_selection_asks_for_existence",
     "file": "rust/crates/plan/src/row_need.rs",
     "find": "        Needed::Existence => Needed::RowSet,\n        Needed::RowSet => Needed::RowSet,\n        Needed::Rows => Needed::Rows,\n    }),",

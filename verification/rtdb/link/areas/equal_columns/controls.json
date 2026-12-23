@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_merge_moves_the_other_class",
+    "file": "rust/crates/plan/src/equal_columns.rs",
+    "find": "    if label == from { to } else { label }",
+    "replace": "    if label == to { from } else { label }",
+    "theorem": "link_relabel"
+  }
+]
