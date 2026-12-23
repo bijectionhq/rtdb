@@ -1,0 +1,68 @@
+{
+  "summary": "What a restore to an ordered cut appends, for the awake route and the parked one: nothing at the head, one stamp there with a custody dependency, exactly one marker with the ordered cap below the head, and a refusal where no published root holds the head.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::order_step::at_head": "rust/crates/writer/src/pipeline/restore/order_step.rs",
+    "proof::order_step::ordered": "rust/crates/writer/src/pipeline/restore/order_step.rs",
+    "proof::laws::a_marker_undoes_the_head_and_keeps_the_cut": "verification/verus/restore_order/laws.rs",
+    "proof::laws::an_order_without_a_marker_reaches_the_head": "verification/verus/restore_order/laws.rs"
+  },
+  "controls": {
+    "a_cut_below_the_head_appends_nothing": {
+      "defect": "A restore below a head without a root answers that nothing had to be done.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/order_step.rs",
+          "find": "(false, _, false) => RestoreOrder::Unrooted,",
+          "replace": "(false, _, false) => RestoreOrder::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/order_step.rs",
+          "function": "ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_version_before_the_head_is_the_head": {
+      "defect": "A restore to the version before the head is taken for one to the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/order_step.rs",
+          "find": "-> bool { cut >= head }",
+          "replace": "-> bool { cut >= head || head - cut == 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/order_step.rs",
+          "function": "at_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_marker_names_another_cap": {
+      "defect": "The marker goes back to the head and not to the ordered cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/order_step.rs",
+          "find": "(false, _, true) => RestoreOrder::Rewind(cut),",
+          "replace": "(false, _, true) => RestoreOrder::Rewind(head),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/order_step.rs",
+          "function": "ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

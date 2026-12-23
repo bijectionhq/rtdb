@@ -4035,7 +4035,8 @@ class ControlPlaneShellTests(ShellCase):
             ("restore-scales", "the unseated fork is recognized by its root LSN and exposes the inherited version",
              "Some(root_lsn) if state.head == Lsn(root_lsn.0) =>", "Some(root_lsn) if state.stream.version(state.head).ok() == Some(Version(root_lsn.0)) =>"),
             ("restore-scales", "the unseated fork's no-op comparison uses the logical head",
-             ".is_ok_and(|head| version >= head)", ".is_ok_and(|_| version.0 >= state.head.0)"),
+             "order_step::at_head(version.0, self.restore_head()?.0)",
+             "order_step::at_head(version.0, self.database.require_prefix()?.head.0)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

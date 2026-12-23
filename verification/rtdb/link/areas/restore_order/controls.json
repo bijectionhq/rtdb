@@ -1,0 +1,9 @@
+[
+  {
+    "name": "a_cut_at_the_head_goes_back",
+    "file": "rust/crates/writer/src/pipeline/restore/order_step.rs",
+    "find": "    if cut >= head {\n        if custody",
+    "replace": "    if cut > head {\n        if custody",
+    "theorem": "link_order"
+  }
+]

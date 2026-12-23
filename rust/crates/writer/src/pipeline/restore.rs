@@ -69,6 +69,9 @@ pub struct Restored {
     pub root: [u8; 32],
 }
 
+mod order_step;
+use order_step::RestoreOrder;
+
 pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, committed_record};
 
 /// The one owner of a restore attempt, from its claim to its append.
@@ -688,6 +691,7 @@ impl Forks<'_> {
                 Undo::Nothing(unchanged) => return Ok(unchanged),
                 Undo::Above(point) => point,
             };
+            let position = point.position;
             // Re-check head retention and basis openability after flushing (C15-10): if a concurrent
             // trim or floor raise advanced past `position`, refuse before appending `Restored`.
             {
@@ -755,13 +759,17 @@ impl Forks<'_> {
     /// The head a restore to `time` undoes, flushed and published as [`Forks::fork_point`] leaves it, with no
     /// row above its root: the only head a `Restored` is appended from.
     async fn flushed_point(&mut self, target: Version, recorded: Option<Timestamp>, asked: Timestamp) -> Result<Undo> {
-        let unchanged = self.database.fork_history().at_restore_head(target)?;
+        let order = self.database.fork_history().ordered_restore(target, false, true)?;
         let observed = self.database.require_prefix()?.stream.version(self.database.require_prefix()?.head)?;
-        if unchanged {
-            let (registered, _) = self.local_retained_root(None).await?;
-            let (at, root) = registered.identity();
-            return Ok(Undo::Nothing(Restored { cap: asked, at: at.0, root }));
-        }
+        let position = match order {
+            RestoreOrder::Rewind(cap) => cap,
+            RestoreOrder::Nothing => {
+                let (registered, _) = self.local_retained_root(None).await?;
+                let (at, root) = registered.identity();
+                return Ok(Undo::Nothing(Restored { cap: asked, at: at.0, root }));
+            }
+            RestoreOrder::Stamp | RestoreOrder::Unrooted => return Err(invalid_restore()),
+        };
         let (registered, _) = self.local_retained_root_covering(observed).await?;
         let cap = recorded.unwrap_or(Timestamp::MIN);
         let head = self.database.require_prefix()?.transactions.head().clone();
@@ -769,7 +777,7 @@ impl Forks<'_> {
             return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,
                 "Rows remain above the restore's flush; restore again"));
         }
-        Ok(Undo::Above(FlushedPoint { head, registered, cap }))
+        Ok(Undo::Above(FlushedPoint { head, registered, position, cap }))
     }
 
     pub async fn restore_cold(&mut self, log: &DatabaseLog, time: Timestamp, expected: HeadVersion) -> Result<(Versioned<Head>, Restored)> {
@@ -1262,7 +1270,9 @@ impl Forks<'_> {
             let opened = self.open_restore_base(log, base).await?;
             // The register's own refusal would come once the record is committed and the head Cold, where every retry meets it.
             let admission = self.admit_restored_head(log, placed.epoch, placed.at).await?;
-            if self.database.fork_history().at_restore_head(Version(to.position))? && let Some(cover) = custody_edep {
+            let order = self.database.fork_history()
+                .ordered_restore(Version(to.position), custody_edep.is_some(), opened.is_some())?;
+            if order == RestoreOrder::Stamp && let Some(cover) = custody_edep {
                 // A stamp undoes nothing, so it ends no suspension. Its park could not write another standing.
                 if placed.standing.is_some() { return Err(invalid_restore()); }
                 let (time, _) = self.database.fork_history().exact_restore_cut(log, to).await?;
@@ -1270,9 +1280,9 @@ impl Forks<'_> {
             }
             let Some(parked) = opened else {
                 self.database.fork_history().exact_restore_cut(log, to).await?;
-                return Ok(RestoreStep::Unchanged);
+                return if order == RestoreOrder::Nothing { Ok(RestoreStep::Unchanged) } else { Err(unrooted_restore()) };
             };
-            self.prepare_rewind(log, attempt, base, parked, placed, admission, to, custody_edep).await
+            self.prepare_rewind(log, attempt, base, parked, placed, admission, to, order, custody_edep).await
         }.await;
         Unsent::of(ended)
     }
@@ -1281,7 +1291,7 @@ impl Forks<'_> {
     async fn prepare_rewind(
         &mut self, log: &DatabaseLog, attempt: &mut RestoreAttempt<'_>, base: &Versioned<Head>,
         parked: rtdb_fold_persisted::durable_roots::RootRef, placed: Placed, admission: ParkAdmission, to: TerminalCut,
-        custody_edep: Option<u64>,
+        order: RestoreOrder, custody_edep: Option<u64>,
     ) -> Result<RestoreStep<Prepared>> {
         let Placed { scope, epoch, at, .. } = &placed;
         let (epoch, at) = (*epoch, *at);
@@ -1303,7 +1313,11 @@ impl Forks<'_> {
                 let (time, proof) = history.exact_restore_cut(log, to).await?;
                 let floor = RestorableFloor::from_head(base).map_err(log_anomaly)?.position;
                 self.require_restorable_lane_history(log, base, Version(to.position), floor).await?;
-                if history.at_restore_head(Version(to.position))? { return Ok(RestoreStep::Unchanged); }
+                let position = match order {
+                    RestoreOrder::Rewind(cap) => cap,
+                    RestoreOrder::Nothing => return Ok(RestoreStep::Unchanged),
+                    RestoreOrder::Stamp | RestoreOrder::Unrooted => return Err(invalid_restore()),
+                };
                 let proof = proof.ok_or_else(invalid_restore)?;
                 if log.scoped_heads.is_none() {
                     let current = log.head().await.map_err(log_anomaly)?;
@@ -1338,7 +1352,7 @@ impl Forks<'_> {
                     .max(fence).max(head.meta.census_floor());
                 let time = assign_restore_commit(previous, observed)?;
                 let restore = Restore {
-                    position: to.position, cap: cap_time, marker_commit: Some(time), at: version.0,
+                    position, cap: cap_time, marker_commit: Some(time), at: version.0,
                     through: parked.root_publish.through.0, root: parked.root_publish.root,
                     kept: None, scope_change: Some(record_scope),
                     previous_marker: previous_marker.map(|marker| marker.0),
@@ -2362,9 +2376,19 @@ impl ForkHistory<'_> {
         })
     }
 
-    pub fn at_restore_head(&self, version: Version) -> Result<bool> {
+    /// The version of the head that a restore meets.
+    fn restore_head(&self) -> Result<Version> {
         let state = self.database.require_prefix()?;
-        Ok(self.unwoken_version()?.map_or_else(|| state.stream.version(state.head), Ok).is_ok_and(|head| version >= head))
+        self.unwoken_version()?.map_or_else(|| state.stream.version(state.head), Ok)
+    }
+
+    pub fn at_restore_head(&self, version: Version) -> Result<bool> {
+        Ok(order_step::at_head(version.0, self.restore_head()?.0))
+    }
+
+    /// What a restore to `cut` appends over this head. `rooted` says that a published root holds it.
+    fn ordered_restore(&self, cut: Version, custody: bool, rooted: bool) -> Result<RestoreOrder> {
+        Ok(order_step::ordered(cut.0, self.restore_head()?.0, custody, rooted))
     }
 
     pub async fn exact_restore_cut(&self, log: &DatabaseLog, to: TerminalCut) -> Result<(Option<Timestamp>, Option<RestoreCutProof>)> {
@@ -2498,6 +2522,8 @@ enum Undo {
 struct FlushedPoint {
     head: rtdb_fold_persisted::head::HeadState,
     registered: RegisteredRetainedRoot,
+    /// The version it goes back to, whose system time is `cap`.
+    position: u64,
     cap: Timestamp,
 }
 
