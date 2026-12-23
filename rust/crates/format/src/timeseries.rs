@@ -115,22 +115,29 @@ impl TimeSeriesValueRef<'_> {
     }
 }
 
-/// Cells that are each UTF-8 text.
+/// Text cells laid one after another. The offsets part `text` between characters, so each cell is text too.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TextCells(PackedCells);
+pub struct TextCells {
+    offsets: Vec<u32>,
+    text: String,
+}
 
 impl TextCells {
     fn parse(cells: PackedCells) -> Result<Self> {
-        for at in 0..cells.len() {
-            if cells.get(at).is_some_and(|cell| std::str::from_utf8(cell).is_err()) {
-                return Err(invalid("TimeSeriesBlock Utf8 column contains invalid UTF-8"));
-            }
-        }
-        Ok(Self(cells))
+        let not_text = || invalid("TimeSeriesBlock Utf8 column contains invalid UTF-8");
+        let (offsets, bytes) = cells.into_parts();
+        let text = String::from_utf8(bytes).map_err(|_| not_text())?;
+        if offsets.iter().any(|&offset| !text.is_char_boundary(offset as usize)) { return Err(not_text()); }
+        Ok(Self { offsets, text })
     }
 
+    pub fn len(&self) -> usize { self.offsets.len().saturating_sub(1) }
+
+    pub fn is_empty(&self) -> bool { self.len() == 0 }
+
     pub fn get(&self, at: usize) -> Option<&str> {
-        self.0.get(at).map(|cell| std::str::from_utf8(cell).expect("Utf8 column validated on construction"))
+        let ends = self.offsets.get(at..)?.first_chunk::<2>()?;
+        self.text.get(ends[0] as usize..ends[1] as usize)
     }
 }
 
@@ -159,7 +166,8 @@ impl TimeSeriesColumn {
         match self {
             Self::Int64(v) => v.len(),
             Self::Float64(v) => v.len(),
-            Self::Bytes(cells) | Self::Utf8(TextCells(cells)) => cells.len(),
+            Self::Bytes(cells) => cells.len(),
+            Self::Utf8(cells) => cells.len(),
             Self::Bool(bits) => bits.len(),
         }
     }
@@ -177,9 +185,9 @@ impl TimeSeriesColumn {
 
     /// Builds a contiguous `Utf8` column from a slice of string slices.
     pub fn from_utf8<S: AsRef<str>>(items: &[S]) -> Result<Self> {
-        pack_cells(items.iter().map(|item| item.as_ref().as_bytes()))
-            .map(|cells| Self::Utf8(TextCells(cells)))
-            .ok_or_else(|| invalid("TimeSeriesBlock Utf8 column exceeds u32 offset range"))
+        let cells = pack_cells(items.iter().map(|item| item.as_ref().as_bytes()))
+            .ok_or_else(|| invalid("TimeSeriesBlock Utf8 column exceeds u32 offset range"))?;
+        TextCells::parse(cells).map(Self::Utf8)
     }
 
     /// Builds a bitpacked `Bool` column.
@@ -207,9 +215,8 @@ impl TimeSeriesColumn {
         match self {
             Self::Int64(v) => v.len() * std::mem::size_of::<i64>(),
             Self::Float64(v) => v.len() * std::mem::size_of::<f64>(),
-            Self::Bytes(cells) | Self::Utf8(TextCells(cells)) => {
-                (cells.len() + 1) * std::mem::size_of::<u32>() + cells.data().len()
-            }
+            Self::Bytes(cells) => (cells.len() + 1) * std::mem::size_of::<u32>() + cells.data().len(),
+            Self::Utf8(cells) => (cells.len() + 1) * std::mem::size_of::<u32>() + cells.text.len(),
             Self::Bool(bits) => std::mem::size_of_val(bits.words()),
         }
     }
@@ -225,11 +232,17 @@ impl TimeSeriesColumn {
                 }
             }
             Self::Float64(values) => out.extend_from_slice(&crate::alp::AlpBlock::encode(values)),
-            Self::Bytes(cells) | Self::Utf8(TextCells(cells)) => {
+            Self::Bytes(cells) => {
                 for cell in (0..cells.len()).filter_map(|at| cells.get(at)) {
                     rtdb_value::varint::append(out, cell.len() as u64);
                 }
                 out.extend_from_slice(cells.data());
+            }
+            Self::Utf8(cells) => {
+                for cell in (0..cells.len()).filter_map(|at| cells.get(at)) {
+                    rtdb_value::varint::append(out, cell.len() as u64);
+                }
+                out.extend_from_slice(cells.text.as_bytes());
             }
             Self::Bool(bits) => out.extend_from_slice(&words_as_le_bytes(bits.words())),
         }
@@ -337,6 +350,12 @@ impl TimeSeriesNamedColumn {
             None => true,
             Some(valid) => valid.holds(index),
         }
+    }
+
+    /// The value at `index`, or `None` where it is null or past the last row.
+    #[inline]
+    pub fn value(&self, index: usize) -> Option<TimeSeriesValueRef<'_>> {
+        self.values.get(index).filter(|_| self.is_valid(index))
     }
 
     pub fn heap_bytes(&self) -> usize {
@@ -522,17 +541,6 @@ impl RetractionBitmap {
         let before = self.bitmap.len();
         self.bitmap.insert_range(start as u32..end as u32);
         (self.bitmap.len() - before) as usize
-    }
-
-    /// Bitwise OR merge of another retraction bitmap of equal length.
-    /// Returns the number of newly retracted rows.
-    pub fn merge_or(&mut self, other: &Self) -> Result<usize> {
-        if self.len != other.len {
-            return Err(invalid("RetractionBitmap merge length mismatch"));
-        }
-        let before = self.bitmap.len();
-        self.bitmap |= &other.bitmap;
-        Ok((self.bitmap.len() - before) as usize)
     }
 
     /// Portable, deterministic binary encoding using `roaring`'s standard portable format.
@@ -1087,7 +1095,7 @@ impl TimeSeriesBlock {
     /// O(log N) binary search distinguishing absent/retracted (`None`) from present-and-null (`Some(None)`).
     pub fn point_entry_at(&self, t: i64) -> Option<Option<TimeSeriesValueRef<'_>>> {
         let idx = self.find_live_row_at(t, None)?;
-        Some(self.columns[0].is_valid(idx).then(|| self.columns[0].values.get(idx).expect("in-bounds")))
+        Some(self.columns[0].value(idx))
     }
 
     /// O(log N) binary search for column `col_name` at timestamp `t`.
@@ -1100,7 +1108,7 @@ impl TimeSeriesBlock {
         let col_idx = self.column_index(col_name)?;
         let idx = self.find_live_row_at(t, None)?;
         let col = &self.columns[col_idx];
-        Some(col.is_valid(idx).then(|| col.values.get(idx).expect("in-bounds")))
+        Some(col.value(idx))
     }
 
     /// MVCC cut-aware point lookup at timestamp `t` (zero-allocation O(1) retraction check).
@@ -1116,7 +1124,7 @@ impl TimeSeriesBlock {
         cut: Version,
     ) -> Option<Option<TimeSeriesValueRef<'_>>> {
         let idx = self.find_live_row_at(t, Some((retractions, cut)))?;
-        Some(self.columns[0].is_valid(idx).then(|| self.columns[0].values.get(idx).expect("in-bounds")))
+        Some(self.columns[0].value(idx))
     }
 
     /// O(log N) range scan over inclusive timestamp interval `[t0, t1]`, skipping retracted rows.
@@ -1182,42 +1190,15 @@ impl TimeSeriesBlock {
         self.retractions.retract_index_range(rows.start, rows.end)
     }
 
-    /// Builds a retraction mask for a batch of timestamps and merges it via Roaring bitwise OR.
+    /// Retracts every row at one of `timestamps`. Returns the number of newly retracted rows.
     pub fn retract_batch(&mut self, timestamps: &[i64]) -> usize {
-        let mask = self.build_retraction_mask(timestamps);
-        self.retractions.merge_or(&mask).expect("same length bitmap")
+        retract_rows_at(&self.timestamps, timestamps, &mut self.retractions)
     }
 
     /// Builds a [`RetractionBitmap`] matching all occurrences of `timestamps` in this block.
     pub fn build_retraction_mask(&self, timestamps: &[i64]) -> RetractionBitmap {
         let mut mask = RetractionBitmap::new(self.len());
-        if timestamps.is_empty() || self.timestamps.is_empty() {
-            return mask;
-        }
-        let mut sorted = timestamps.to_vec();
-        sorted.sort_unstable();
-        sorted.dedup();
-
-        let n = self.timestamps.len();
-        if sorted.len().saturating_mul(16) >= n {
-            let mut i = 0usize;
-            let mut j = 0usize;
-            while i < n && j < sorted.len() {
-                match self.timestamps[i].cmp(&sorted[j]) {
-                    std::cmp::Ordering::Less => i += 1,
-                    std::cmp::Ordering::Greater => j += 1,
-                    std::cmp::Ordering::Equal => {
-                        mask.retract_index(i);
-                        i += 1;
-                    }
-                }
-            }
-        } else {
-            for &t in &sorted {
-                let rows = rows_within(&self.timestamps, t, t);
-                mask.retract_index_range(rows.start, rows.end);
-            }
-        }
+        retract_rows_at(&self.timestamps, timestamps, &mut mask);
         mask
     }
 
@@ -1798,6 +1779,32 @@ impl Float64BlockWriter {
     }
 }
 
+/// Retracts in `mask` every row of the ascending `held` whose timestamp is one of `named`.
+/// Returns the number of newly retracted rows.
+fn retract_rows_at(held: &[i64], named: &[i64], mask: &mut RetractionBitmap) -> usize {
+    let mut named = named.to_vec();
+    named.sort_unstable();
+    named.dedup();
+    let mut retracted = 0;
+    if named.len().saturating_mul(16) >= held.len() {
+        let mut named = named.into_iter().peekable();
+        for (row, at) in held.iter().enumerate() {
+            while named.next_if(|named| named < at).is_some() {}
+            match named.peek() {
+                None => break,
+                Some(named) if named == at => retracted += usize::from(mask.retract_index(row)),
+                Some(_) => {}
+            }
+        }
+    } else {
+        for at in named {
+            let rows = rows_within(held, at, at);
+            retracted += mask.retract_index_range(rows.start, rows.end);
+        }
+    }
+    retracted
+}
+
 /// The live, non-null rows within inclusive `[t0, t1]` of a `Float64` series stored as ascending `RTDBTS03` `blocks`,
 /// skipping from its header every block outside the range.
 pub fn scan_f64_blocks<'a>(blocks: impl IntoIterator<Item = &'a [u8]>, t0: i64, t1: i64) -> Result<(Vec<i64>, Vec<f64>)> {
@@ -1826,12 +1833,7 @@ impl<'a> Iterator for TimeSeriesRangeIter<'a> {
             self.cur += 1;
             if !self.block.retractions.is_retracted(idx) {
                 let ts = self.block.timestamps[idx];
-                let val = self
-                    .block
-                    .columns[0]
-                    .is_valid(idx)
-                    .then(|| self.block.columns[0].values.get(idx).expect("in-bounds"));
-                return Some((ts, val));
+                return Some((ts, self.block.columns[0].value(idx)));
             }
         }
         None
@@ -1856,12 +1858,7 @@ impl<'a> Iterator for TimeSeriesCutRangeIter<'a> {
             self.cur += 1;
             if !self.block.row_retracted_at(idx, Some((self.retractions, self.cut))) {
                 let ts = self.block.timestamps[idx];
-                let val = self
-                    .block
-                    .columns[0]
-                    .is_valid(idx)
-                    .then(|| self.block.columns[0].values.get(idx).expect("in-bounds"));
-                return Some((ts, val));
+                return Some((ts, self.block.columns[0].value(idx)));
             }
         }
         None
