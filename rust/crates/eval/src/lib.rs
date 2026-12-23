@@ -17,6 +17,7 @@ pub mod parameters;
 pub mod program;
 pub mod regex_cache;
 pub mod run;
+mod row_mask;
 pub mod selection;
 pub mod errors;
 
@@ -27,7 +28,8 @@ pub use program::{
 };
 pub use regex_cache::{REGEX_SIZE_LIMIT, compile_like_pattern};
 pub use run::{ExpressionRow, ProgramRun, RowInput};
-pub use selection::{RowMask, SelectionNode};
+pub use row_mask::RowMask;
+pub use selection::SelectionNode;
 
 /// Evaluates one expression against a single row using the shared built-in catalog.
 pub fn evaluate(

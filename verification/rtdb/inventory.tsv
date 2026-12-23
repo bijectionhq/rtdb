@@ -4050,6 +4050,29 @@ verification/verus/audience_step/area.json	-	verus	keep	r-w0-infra	RTDB.Cell.Fix
 verification/verus/audience_step/area.json	audience_step	verus	keep	r-w0-infra	RTDB.Cell.FixedAudience.Access.admits: an open database admits everyone, a closed one no one, and a restricted one only a proved identity that its birth lists	design	active
 verification/verus/audience_step/proof.rs	-	verus	keep	r-w0-infra	RTDB.Cell.FixedAudience.Access.admits: an open database admits everyone, a closed one no one, and a restricted one only a proved identity that its birth lists	design	active
 verification/verus/audience_step/proof.rs	audience_step	verus	keep	r-w0-infra	RTDB.Cell.FixedAudience.Access.admits: an open database admits everyone, a closed one no one, and a restricted one only a proved identity that its birth lists	design	active
+rust/crates/eval/src/row_mask.rs	row_mask	verus	keep	r-w4-query	A short-circuiting expression evaluates each branch that some row needs (spec sql.allium)	design	active
+verification/verus/row_mask/area.json	-	verus	keep	r-w4-query	A short-circuiting expression evaluates each branch that some row needs (spec sql.allium)	design	active
+verification/verus/row_mask/area.json	row_mask	verus	keep	r-w4-query	A short-circuiting expression evaluates each branch that some row needs (spec sql.allium)	design	active
+verification/verus/row_mask/proof.rs	-	verus	keep	r-w4-query	A short-circuiting expression evaluates each branch that some row needs (spec sql.allium)	design	active
+verification/verus/row_mask/proof.rs	row_mask	verus	keep	r-w4-query	A short-circuiting expression evaluates each branch that some row needs (spec sql.allium)	design	active
+rust/crates/query-operators/src/batch_shape.rs	batch_shape	verus	keep	r-w4-query	A join or a set operation over a projected input reads the dates of both inputs as projected (spec sql.allium)	design	active
+verification/verus/batch_shape/area.json	-	verus	keep	r-w4-query	A join or a set operation over a projected input reads the dates of both inputs as projected (spec sql.allium)	design	active
+verification/verus/batch_shape/area.json	batch_shape	verus	keep	r-w4-query	A join or a set operation over a projected input reads the dates of both inputs as projected (spec sql.allium)	design	active
+verification/verus/batch_shape/proof.rs	-	verus	keep	r-w4-query	A join or a set operation over a projected input reads the dates of both inputs as projected (spec sql.allium)	design	active
+verification/verus/batch_shape/proof.rs	batch_shape	verus	keep	r-w4-query	A join or a set operation over a projected input reads the dates of both inputs as projected (spec sql.allium)	design	active
+rust/crates/query-scan/src/scan_counts.rs	work_counts	verus	keep	r-w4-query	EXPLAIN ANALYZE counts each part of a scan and of a spilled join once (spec sql.allium)	design	active
+rust/crates/query-operators/src/join_spill/replay_stats.rs	work_counts	verus	keep	r-w4-query	EXPLAIN ANALYZE counts each part of a scan and of a spilled join once (spec sql.allium)	design	active
+verification/verus/work_counts/area.json	-	verus	keep	r-w4-query	EXPLAIN ANALYZE counts each part of a scan and of a spilled join once (spec sql.allium)	design	active
+verification/verus/work_counts/area.json	work_counts	verus	keep	r-w4-query	EXPLAIN ANALYZE counts each part of a scan and of a spilled join once (spec sql.allium)	design	active
+verification/verus/work_counts/proof.rs	-	verus	keep	r-w4-query	EXPLAIN ANALYZE counts each part of a scan and of a spilled join once (spec sql.allium)	design	active
+verification/verus/work_counts/proof.rs	work_counts	verus	keep	r-w4-query	EXPLAIN ANALYZE counts each part of a scan and of a spilled join once (spec sql.allium)	design	active
+rust/crates/query-scan/src/page_range.rs	page_range	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): a scan task has every page with an id of its range, and a share reads the ids of its range alone [spec/read.allium]	design	active
+rust/crates/value/src/lex.rs	page_range	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): a scan task has every page with an id of its range, and a share reads the ids of its range alone [spec/read.allium]	design	active
+rust/crates/format/src/iid_native.rs	page_range	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): a scan task has every page with an id of its range, and a share reads the ids of its range alone [spec/read.allium]	design	active
+verification/verus/page_range/area.json	-	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): a scan task has every page with an id of its range, and a share reads the ids of its range alone [spec/read.allium]	design	active
+verification/verus/page_range/area.json	page_range	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): a scan task has every page with an id of its range, and a share reads the ids of its range alone [spec/read.allium]	design	active
+verification/verus/page_range/proof.rs	-	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): a scan task has every page with an id of its range, and a share reads the ids of its range alone [spec/read.allium]	design	active
+verification/verus/page_range/proof.rs	page_range	verus	keep	r-w4-query	RTDB.Read.FileReach (scan_reads_the_row): a scan task has every page with an id of its range, and a share reads the ids of its range alone [spec/read.allium]	design	active
 rust/crates/database/src/attached/tenant_access.rs	attachment_access	verus	keep	r-w1-core	Whom an attachment admits, the audience of its birth, and whether its node may write.	design	active
 rust/crates/database/src/serving/access.rs	attachment_access	verus	keep	r-w1-core	Whom an attachment admits, the audience of its birth, and whether its node may write.	design	active
 rust/crates/database/src/serving/role.rs	attachment_access	verus	keep	r-w1-core	Whom an attachment admits, the audience of its birth, and whether its node may write.	design	active

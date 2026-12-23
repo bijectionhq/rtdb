@@ -75,7 +75,7 @@ pub use statistics::columns_for_event_page;
 mod iid_block;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod iid_bounds;
-mod iid_native;
+pub mod iid_native;
 mod iid_prefix;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod page_walk;

@@ -3,7 +3,9 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod batch_input;
-pub use batch_input::{BatchInput, BatchShape};
+mod batch_shape;
+pub use batch_input::BatchInput;
+pub use batch_shape::BatchShape;
 
 mod compiled;
 mod runtime_schema;

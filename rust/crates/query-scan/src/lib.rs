@@ -6,16 +6,19 @@ mod fragment;
 mod heap_key;
 mod observation;
 mod page_metadata;
+mod page_range;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_skip;
 mod projection;
+mod scan_counts;
 mod scan_tasks;
 
-pub use observation::{DiscardingScanObservation, JoinFilterBuild, JoinFilterHeaders, JoinFilterObservation,
-    ScanCounts, ScanObservation, discarding_scan_observation};
+pub use observation::{DiscardingScanObservation, JoinFilterObservation, ScanObservation, discarding_scan_observation};
+pub use scan_counts::{JoinFilterBuild, JoinFilterHeaders, ScanCounts};
 
 pub use heap_key::{Head, OrderedHead};
-pub use scan_tasks::{PageRange, SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
+pub use page_range::PageRange;
+pub use scan_tasks::{SCAN_LOOK_AHEAD_TASKS, ScanTask, ScanTaskPlan};
 pub use page_metadata::{PageTest, may_satisfy_not_null, page_temporal, summarize_headers};
 pub use projection::{gather, gather_with_funded_columns, history_column};
 

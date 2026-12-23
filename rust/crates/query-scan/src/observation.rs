@@ -4,31 +4,9 @@ use arrow_array::RecordBatch;
 use arrow_buffer::{Buffer, NullBuffer};
 use arrow_data::ArrayData;
 
-/// Delta counters reported by a scan to its plan node's [`ScanObservation`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ScanCounts {
-    pub files_pruned: u64,
-    pub files_used: u64,
-    pub pages_pruned: u64,
-    pub pages_used: u64,
-    pub rows_read: u64,
-    pub decoded_bytes: u64,
-    pub gathered_bytes: u64,
-    pub selected_rows: u64,
-}
+use crate::scan_counts::{JoinFilterBuild, JoinFilterHeaders, ScanCounts};
 
 impl ScanCounts {
-    pub fn add(&mut self, other: Self) {
-        self.files_pruned = self.files_pruned.saturating_add(other.files_pruned);
-        self.files_used = self.files_used.saturating_add(other.files_used);
-        self.pages_pruned = self.pages_pruned.saturating_add(other.pages_pruned);
-        self.pages_used = self.pages_used.saturating_add(other.pages_used);
-        self.rows_read = self.rows_read.saturating_add(other.rows_read);
-        self.decoded_bytes = self.decoded_bytes.saturating_add(other.decoded_bytes);
-        self.gathered_bytes = self.gathered_bytes.saturating_add(other.gathered_bytes);
-        self.selected_rows = self.selected_rows.saturating_add(other.selected_rows);
-    }
-
     pub fn record_decoded(&mut self, batch: &RecordBatch) {
         for column in batch.columns() {
             visit_arrow_buffers(&column.to_data(), &mut |buffer| {
@@ -44,36 +22,6 @@ pub(crate) fn visit_arrow_buffers(data: &ArrayData, visit: &mut impl FnMut(&Buff
     }
     for child in data.child_data() {
         visit_arrow_buffers(child, visit);
-    }
-}
-
-/// Build-side join-filter evidence reported once per scan open outside [`ScanCounts`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct JoinFilterBuild {
-    pub distinct_keys: u64,
-    pub complete: bool,
-    pub admitted: u64,
-}
-
-impl JoinFilterBuild {
-    pub fn add(&mut self, other: Self) {
-        self.distinct_keys = self.distinct_keys.saturating_add(other.distinct_keys);
-        self.complete &= other.complete;
-        self.admitted = self.admitted.saturating_add(other.admitted);
-    }
-}
-
-/// Header probe counters reported through [`JoinFilterObservation`] when a join filter admitted IIDs.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct JoinFilterHeaders {
-    pub checked: u64,
-    pub rejected: u64,
-}
-
-impl JoinFilterHeaders {
-    pub fn add(&mut self, other: Self) {
-        self.checked = self.checked.saturating_add(other.checked);
-        self.rejected = self.rejected.saturating_add(other.rejected);
     }
 }
 

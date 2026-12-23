@@ -1,0 +1,71 @@
+{
+  "summary": "The range of ids of a page and of a scan task. A range confined to a share holds exactly the ids that both hold. Two ranges that do not intersect have no id in common, so a task that leaves such a page out loses no row. A page that contains a task's range holds every id of it, so a task whose pages all do need not be split. The one trusted library specification is the value of u128::from_be_bytes (iid_native).",
+  "caller_sources": [
+    "rust/crates/query-scan/src/scan_tasks.rs",
+    "rust/crates/query-scan/src/partition.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_range::later_end": "rust/crates/query-scan/src/page_range.rs",
+    "proof::page_range::earlier_end": "rust/crates/query-scan/src/page_range.rs",
+    "proof::page_range::PageRange::confined": "rust/crates/query-scan/src/page_range.rs",
+    "proof::page_range::PageRange::intersects": "rust/crates/query-scan/src/page_range.rs",
+    "proof::page_range::PageRange::contains": "rust/crates/query-scan/src/page_range.rs",
+    "proof::iid_native::before": "rust/crates/format/src/iid_native.rs"
+  },
+  "controls": {
+    "a_share_reads_past_its_end": {
+      "defect": "A range confined to a share keeps its own upper end.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "find": "upper: if before(&last.0, &self.upper.0) { last } else { self.upper },",
+          "replace": "upper: self.upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "function": "confined",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_that_ends_at_the_task_is_left_out": {
+      "defect": "A page whose last id is the first of the task is not one of its pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "find": "        !before(&other.upper.0, &self.lower.0) && !before(&self.upper.0, &other.lower.0)\n",
+          "replace": "        before(&self.lower.0, &other.upper.0) && !before(&self.upper.0, &other.lower.0)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "function": "intersects",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_that_ends_early_contains_the_task": {
+      "defect": "A page counts as covering a task by its first id alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "find": "let out = !before(&other.lower.0, &self.lower.0) && !before(&self.upper.0, &other.upper.0);",
+          "replace": "let out = !before(&other.lower.0, &self.lower.0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/page_range.rs",
+          "function": "contains",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

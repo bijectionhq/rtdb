@@ -18,29 +18,10 @@ use crate::join_storage::partition_count;
 
 const FRAME_ROWS: usize = 1024;
 
-#[derive(Default)]
-pub struct ReplayStats {
-    build_frames: u64,
-    probe_frames: u64,
-    build_partition_rows: u64,
-    peak_build_partition_rows: u64,
-}
+mod replay_stats;
+pub use replay_stats::ReplayStats;
 
 impl ReplayStats {
-    pub fn start_build_partition(&mut self) {
-        self.build_partition_rows = 0;
-    }
-
-    pub fn build_frame(&mut self, rows: usize) {
-        self.build_frames = self.build_frames.saturating_add(1);
-        self.build_partition_rows = self.build_partition_rows.saturating_add(rows as u64);
-        self.peak_build_partition_rows = self.peak_build_partition_rows.max(self.build_partition_rows);
-    }
-
-    pub fn probe_frame(&mut self) {
-        self.probe_frames = self.probe_frames.saturating_add(1);
-    }
-
     pub fn record(&self, observation: &dyn crate::trace::OperatorObservation) {
         use crate::trace::OperatorCounter;
         observation.add_counter(OperatorCounter::JoinSpillBuildReplayFrames, self.build_frames);

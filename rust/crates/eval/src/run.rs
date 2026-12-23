@@ -32,7 +32,7 @@ use rtdb_value::{
 use crate::parameters::{ArrowBinding, OverlayValue, ParameterValues};
 use crate::program::{BoundKernel, BoundOperator, LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode, RunConstSlot};
 use crate::regex_cache::compile_like_pattern;
-use crate::selection::{RowMask, SelectionNode};
+use crate::{row_mask::RowMask, selection::SelectionNode};
 
 mod arrays;
 mod column;

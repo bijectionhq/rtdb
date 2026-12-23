@@ -56,7 +56,7 @@ pub proof fn number_order(a: Seq<u8>, b: Seq<u8>)
 
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lex::before(left@, right@)))]
-pub(crate) fn before(left: &[u8; 16], right: &[u8; 16]) -> bool {
+pub fn before(left: &[u8; 16], right: &[u8; 16]) -> bool {
     #[cfg(verus_keep_ghost)]
     proof! { number_order(left@, right@); }
     u128::from_be_bytes(*left) < u128::from_be_bytes(*right)

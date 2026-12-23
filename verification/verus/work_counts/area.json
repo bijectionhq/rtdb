@@ -1,0 +1,91 @@
+{
+  "summary": "What EXPLAIN ANALYZE says of the work of a scan and of a spilled join. Each count is the sum of the parts that threads and shards report, in any order, and stays at the greatest number once it is past it. The evidence of a join filter is complete only if every part is. The peak of a spilled join is the largest build partition that was read back.",
+  "caller_sources": [
+    "rust/crates/query/src/analysis.rs",
+    "rust/crates/query-operators/src/join_spill.rs",
+    "rust/crates/query-operators/src/mark.rs",
+    "rust/crates/query-operators/src/batch_join.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::scan_counts::parts_add_in_any_order": "rust/crates/query-scan/src/scan_counts.rs",
+    "proof::scan_counts::ScanCounts::add": "rust/crates/query-scan/src/scan_counts.rs",
+    "proof::scan_counts::JoinFilterBuild::add": "rust/crates/query-scan/src/scan_counts.rs",
+    "proof::scan_counts::JoinFilterHeaders::add": "rust/crates/query-scan/src/scan_counts.rs",
+    "proof::replay_stats::ReplayStats::start_build_partition": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+    "proof::replay_stats::ReplayStats::build_frame": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+    "proof::replay_stats::ReplayStats::probe_frame": "rust/crates/query-operators/src/join_spill/replay_stats.rs"
+  },
+  "controls": {
+    "one_complete_part_is_enough": {
+      "defect": "The evidence of a join filter is complete once one part of it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "self.complete = self.complete && other.complete;",
+          "replace": "self.complete = self.complete || other.complete;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pruned_page_counts_as_used": {
+      "defect": "The pages that a part pruned are added to those that it read.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "find": "self.pages_used = self.pages_used.saturating_add(other.pages_used);",
+          "replace": "self.pages_used = self.pages_used.saturating_add(other.pages_pruned);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/scan_counts.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_partition_is_the_peak": {
+      "defect": "The peak is the rows of the partition that was read last.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "find": "if self.peak_build_partition_rows < self.build_partition_rows { self.peak",
+          "replace": "{ self.peak"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "function": "build_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_partition_goes_on_from_the_one_before": {
+      "defect": "The rows of a new build partition are added to those of the partition before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "find": "{ self.build_partition_rows = 0; }",
+          "replace": "{}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/join_spill/replay_stats.rs",
+          "function": "start_build_partition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

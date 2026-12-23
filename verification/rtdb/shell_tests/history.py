@@ -4101,20 +4101,6 @@ class HistoryShellTests(ShellCase):
             ".filter(|boundary| boundary.frame().witness.genesis.db.same_database(&log.db))", ("",),
         )
 
-    def test_a_confined_range_never_leaves_its_scope(self):
-        for law, original, mutants in (
-            ("a confined range is the intersection with its scope",
-             "let lower = self.lower.max(first);",
-             ("let lower = self.lower.min(first);", "let lower = first;", "let lower = self.lower;",)),
-            ("a confined range is the intersection with its scope",
-             "let upper = self.upper.min(last);",
-             ("let upper = self.upper.max(last);", "let upper = last;", "let upper = self.upper;",)),
-            ("a confined range is the intersection with its scope",
-             "let Some((first, last)) = scope else { return self };",
-             ("let Some((first, last)) = scope else { return Self { lower: Iid::MIN, upper: Iid::MIN } };",)),
-        ):
-            self.check_rejected_replacements("shard-shares", law, original, mutants)
-
     def test_an_imported_root_opens_only_at_its_own_aligned_birth(self):
         for law, original, mutants in (
             ("an imported root is opened only from an aligned birth at the frame's own position",
