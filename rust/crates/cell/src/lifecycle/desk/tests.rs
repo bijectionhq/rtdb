@@ -8,11 +8,6 @@ use super::*;
 use uuid::Uuid;
 const UNAVAILABLE: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/unavailable", rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable));
 
-struct AllowAll;
-#[async_trait]
-impl AccessAuthorizer for AllowAll {
-    async fn admits(&self, _p: &str, _target: LifecycleTarget<'_>, _v: LifecycleVerb) -> Result<bool> { Ok(true) }
-}
 
 #[tokio::test]
 async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_without_its_client() {
@@ -99,7 +94,7 @@ async fn a_prepared_fork_is_adopted_before_its_route_and_a_stopped_attach_ends_w
         records: records.clone(), cell: cell.clone(), source: source.clone(), destination: destination.clone(),
         calls: parking_lot::Mutex::default(), stopped: std::sync::atomic::AtomicBool::new(false),
     });
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let caller = CallerScope::Control { principal: owner.principal.clone() };
     let parent = Db(Uuid::from_u128(1));
     records.create_named(&cell, parent, &rtdb_cell_records::records::NamedRecord {
@@ -212,7 +207,7 @@ async fn prepared_fork(ends_fork: bool) -> (LifecycleDesk, ControlRecords, impl 
     }).await.unwrap();
     let nodes = Arc::new(ForkNodes { records: records.clone(), cell: cell.clone(), ends_fork });
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records.clone(), HistoryPolicy::default(), 30_000,
-        Arc::new(AllowAll), nodes, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+        nodes, rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let attach = move |name: &str| LifecycleRequest::Attach {
         child, name: Some(DatabaseName::parse(name).unwrap()), pool: source.clone(), placement: destination.clone(),
         reservation_receipt: owner.clone(),
@@ -257,11 +252,6 @@ async fn an_attach_whose_fork_ended_leaves_no_reservation() {
     records.reserve_create_name(desk.cell(), &Pool::new("destination"), "fork", Db(Uuid::from_u128(9))).await.unwrap();
 }
 
-struct DenyAll;
-#[async_trait]
-impl AccessAuthorizer for DenyAll {
-    async fn admits(&self, _p: &str, _target: LifecycleTarget<'_>, _v: LifecycleVerb) -> Result<bool> { Ok(false) }
-}
 
 struct CountingDispatcher(AtomicUsize);
 #[async_trait]
@@ -307,7 +297,7 @@ async fn a_lost_dispatch_reply_reopens_the_matching_original_receipt() {
     let pool = Pool::new("p1");
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records, HistoryPolicy::default(), 30_000,
-        Arc::new(AllowAll), Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+        Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "caller".into(), key: "original".into() };
     let fingerprint = [7; 32];
     let expected = LifecycleOutcome::PoolRetired { pool: pool.clone(), position: rtdb_cell_records::records::RoutePosition(1) };
@@ -326,7 +316,7 @@ async fn pool_retirement_retries_share_one_receipt_and_closure() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
-        Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+        dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let id = rtdb_cell_records::records::RetryId::new("retire-pool:caller", b"one");
     let key = ReceiptKey { issued_at_millis: 1_000, principal: id.principal, key: id.key };
 
@@ -356,7 +346,7 @@ async fn genesis_finishes_a_lost_reply_and_never_recreates_a_disposed_name() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
-        Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+        dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     assert_eq!(desk.genesis_database(&database).await.unwrap_err().code, UNAVAILABLE);
     records.create_named(&cell, db, &rtdb_cell_records::records::NamedRecord {
         birth_access: Some(database.birth_access(&cell).unwrap()),
@@ -409,7 +399,7 @@ async fn genesis_refuses_a_name_and_id_born_under_another_creator() {
     records.bind_name(&cell, &pool, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
     let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
-        Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+        dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
 
     assert_eq!(desk.genesis_database(&database).await.unwrap_err().code, rtdb_cell_records::errors::GENESIS_DATABASE_CONFLICT);
     assert!(dispatcher.0.lock().is_empty());
@@ -426,7 +416,7 @@ async fn a_drop_carries_the_configured_legal_erasure_bound() {
     let bound = Duration::from_secs(90 * 86_400 + 7);
     let desk = LifecycleDesk::new(
         &rtdb_effects::system::effects(),
-        Cell::new("c1"), records, HistoryPolicy::default(), 30_000, Arc::new(AllowAll), dispatcher, bound,
+        Cell::new("c1"), records, HistoryPolicy::default(), 30_000, dispatcher, bound,
     );
     let record = desk.drop_record(1_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound);
     assert_eq!(record.unreadable_by_micros, 1_000 + 90 * 86_400 * 1_000_000 + 7_000_000);
@@ -443,7 +433,7 @@ async fn changing_the_configured_bound_after_a_drop_keeps_that_drops_deadline() 
     let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
     let before = LifecycleDesk::new(
         &rtdb_effects::system::effects(),
-        Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000, Arc::new(AllowAll), dispatcher.clone(),
+        Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000, dispatcher.clone(),
         Duration::from_secs(10 * 86_400),
     );
     let promised = before.drop_record(5_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound);
@@ -451,7 +441,7 @@ async fn changing_the_configured_bound_after_a_drop_keeps_that_drops_deadline() 
 
     let after = LifecycleDesk::new(
         &rtdb_effects::system::effects(),
-        Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000, Arc::new(AllowAll), dispatcher,
+        Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000, dispatcher,
         Duration::from_secs(400 * 86_400),
     );
     let retried = after.drop_record(9_000, rtdb_cell_records::records::DropOrigin::default(), rtdb_cell_records::records::DropHolds::Unbound);
@@ -465,7 +455,7 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records, policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records, policy, 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "claim-1".into() };
     let request = LifecycleRequest::Create {
@@ -501,7 +491,7 @@ async fn the_caller_that_reserved_a_birth_continues_it_under_a_later_key() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let dispatcher = Arc::new(FlakyDispatcher(parking_lot::Mutex::new(Vec::new())));
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let db = Db(Uuid::from_u128(13));
     let provision = Provisioned {
         owner: RetryId::new("alice", b"monday"), request: "aa".into(), pool: Pool::new("p1"), stale_work_bound_micros: None, held_until_micros: Some(1),
@@ -558,7 +548,7 @@ async fn a_birth_that_ended_unborn_says_so_to_its_own_caller_alone_before_and_af
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let dispatcher = Arc::new(FencedPool(std::sync::atomic::AtomicBool::new(false)));
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let (cell, db) = (Cell::new("c1"), Db(Uuid::from_u128(31)));
     let request = |name: &str| LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
@@ -615,7 +605,7 @@ async fn a_chosen_id_is_continued_by_its_caller_and_a_planned_one_by_nobody() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let dispatcher = Arc::new(BornElsewhere(parking_lot::Mutex::new(Vec::new())));
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let request = |name: &str, planned: u128, id_chosen: bool| LifecycleRequest::Create {
         statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
         founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen },
@@ -656,7 +646,6 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         records.clone(),
         policy,
         30_000,
-        Arc::new(AllowAll),
         dispatcher.clone(),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     );
@@ -738,31 +727,6 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     };
     let key2 = ReceiptKey { issued_at_millis: 1_002, principal: "alice".into(), key: "req-2".into() };
     assert_eq!(desk.admit(&caller, &key2, 1_002, bad_window).await.unwrap_err().code.name, "rtdb.multi/history-window");
-
-    // Unauthorized caller is refused.
-    let denied_desk = LifecycleDesk::new(
-        &rtdb_effects::system::effects(),
-        Cell::new("c1"),
-        records,
-        policy,
-        30_000,
-        Arc::new(DenyAll),
-        dispatcher,
-        rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
-    );
-    let req3 = LifecycleRequest::Create {
-        statement: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap(),
-        founder: FounderProvision::Declare { stale_work_bound_micros: None, id_chosen: false },
-        audience: TenantSelectors::for_local("c1".to_owned().try_into().unwrap(), "alice", rtdb_domain::tenant::AccountIncarnation::from_bytes([1; 16]), None).unwrap(),
-        custody_edep: None,
-        name: DatabaseName::parse("secret").unwrap(),
-        pool: Pool::new("p1"),
-        history_window: None,
-        planned: Db(Uuid::from_u128(13)),
-        class: DatabaseClass::Data,
-        census: CensusRegister::ungrouped(), ceilings: Default::default(),
-    };
-    assert_eq!(denied_desk.admit(&caller, &key2, 1_002, req3).await.unwrap_err().code.name, "rtdb.auth/access-denied");
 }
 
 #[tokio::test]
@@ -807,7 +771,6 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
         records.clone(),
         policy,
         30_000,
-        Arc::new(AllowAll),
         dispatcher.clone(),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));
@@ -867,7 +830,6 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
         records.clone(),
         policy,
         30_000,
-        Arc::new(AllowAll),
         dispatcher.clone(),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     );
@@ -908,7 +870,7 @@ async fn expiry_while_finalizing_a_missing_lifecycle_receipt_is_indeterminate() 
 
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), HistoryPolicy::default(), 30_000,
-        Arc::new(AllowAll), Arc::new(CountingDispatcher(AtomicUsize::new(0))),
+        Arc::new(CountingDispatcher(AtomicUsize::new(0))),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let pool = Pool::new("p1");
     let receipt = ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: "drop".into() };
@@ -1000,8 +962,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
         let dispatcher = Arc::new(MoveDispatcher {
             calls: parking_lot::Mutex::default(), records: records.clone(), start, through_millis: key.issued_at_millis,
         });
-        let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000, Arc::new(AllowAll),
-            dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+        let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
         records.bind_name(&cell, &source, name.as_str(), db, rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
         for pool in [&source, &destination] {
             records.bind_pool_domain(pool, &rtdb_identity::issuer_records::StorageBinding::in_memory("one")).await.unwrap();
@@ -1110,8 +1071,7 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
     records.move_route(&cell, name.as_str(), &winner, &source, db).await.unwrap();
 
     let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records.clone(), HistoryPolicy::default(), 30_000, Arc::new(AllowAll),
-        dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records.clone(), HistoryPolicy::default(), 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let loss = desk.admit(&caller, &retry, 3_001, request.clone()).await.unwrap();
     assert!(matches!(&loss, LifecycleOutcome::Refused { code, .. } if code == rtdb_cell_records::errors::MOVE_CONFLICT.name));
     let stored = records.receipts().read(&records.receipt_key(&source, &retry).unwrap()).await.unwrap().unwrap().value;
@@ -1121,16 +1081,15 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
 }
 
 #[tokio::test]
-async fn a_keyless_move_requires_current_authority_for_an_at_target_reply() {
+async fn a_keyless_move_from_another_pool_learns_nothing_of_a_route_at_its_target() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let cell = Cell::new("c1");
     let pool = Pool::new("p1");
     let name = DatabaseName::parse("orders").unwrap();
     records.bind_name(&cell, &pool, name.as_str(), Db(Uuid::from_u128(14)), rtdb_cell_records::records::RouteClaim::Claim).await.unwrap();
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records, HistoryPolicy::default(), 30_000, Arc::new(DenyAll),
-        Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let caller = CallerScope::Control { principal: "op".into() };
-    assert_eq!(desk.move_named(&caller, name, pool, 3_000, &DispatchBudget::standard(&rtdb_effects::system::monotonic())).await.unwrap_err().code, rtdb_cell_records::errors::ACCESS_DENIED);
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records, HistoryPolicy::default(), 30_000, Arc::new(CountingDispatcher(AtomicUsize::new(0))), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let elsewhere = CallerScope::Pool { principal: "op".into(), pool: Pool::new("p2") };
+    assert_eq!(desk.move_named(&elsewhere, name, pool, 3_000, &DispatchBudget::standard(&rtdb_effects::system::monotonic())).await.unwrap_err().code, rtdb_cell_records::errors::POOL_SCOPE);
 }
 
 #[test]
@@ -1207,7 +1166,7 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
     records.create_named(&cell, ledger, &named).await.unwrap();
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell, records.clone(), policy, 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let journal = DatabaseName::parse("journal").unwrap();
 
@@ -1264,23 +1223,20 @@ impl ActDispatcher for ReadDispatcher {
 }
 
 #[tokio::test]
-async fn a_read_is_scoped_and_authorized_like_an_act_and_dispatched_without_a_receipt() {
+async fn a_read_is_scoped_like_an_act_and_dispatched_without_a_receipt() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let dispatcher = Arc::new(ReadDispatcher(parking_lot::Mutex::new(Vec::new())));
     let request = LifecycleReadRequest {
-        name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         read: LifecycleRead::fork_time(),
     };
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
 
     let elsewhere = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p2") };
     assert_eq!(desk.read(&elsewhere, request.clone()).await.unwrap_err().code.name, "rtdb.auth/pool-scope");
-    let denied = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(DenyAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
-    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
-    assert_eq!(denied.read(&caller, request.clone()).await.unwrap_err().code.name, "rtdb.auth/access-denied");
     assert!(dispatcher.0.lock().is_empty(), "a refused read reaches no node");
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
 
     let answer = desk.read(&caller, request).await.unwrap();
     assert_eq!(answer, LifecycleReadAnswer::ForkTime {
@@ -1297,8 +1253,7 @@ async fn a_retired_lifecycle_order_creates_no_receipt_and_dispatches_no_act() {
     let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
     let policy = HistoryPolicy::new(Duration::from_secs(3600), Duration::from_secs(86_400)).unwrap();
     let dispatcher = Arc::new(CountingDispatcher(AtomicUsize::new(0)));
-    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, Arc::new(AllowAll),
-        dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), Cell::new("c1"), records.clone(), policy, 30_000, dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let pool = Pool::new("p1");
     let caller = CallerScope::Control { principal: "operator".into() };
     let request = LifecycleRequest::Extension {
@@ -1392,7 +1347,7 @@ fn losing_desk(unanswered: usize) -> (Arc<LosingPool>, LifecycleDesk, DispatchBu
         version: 7, position: 9, time_micros: None, writer_epoch: 4, standing: Default::default(),
     }), asked: Default::default(), unanswered: AtomicUsize::new(unanswered) });
     let desk = LifecycleDesk::new(&effects, Cell::new("c1"), ControlRecords::on(rtdb_store::register::RegisterStore::in_memory()), policy, 30_000,
-        Arc::new(AllowAll), pool.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+        pool.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     (pool, desk, DispatchBudget::standard(effects.monotonic()))
 }
 
@@ -1595,7 +1550,7 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     let desk = LifecycleDesk::new(
         &rtdb_effects::system::effects(),
         Cell::new("c1"), records.clone(), HistoryPolicy::default(), 60_000,
-        Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+        dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     );
     let parent = Db(Uuid::from_u128(70));
     let restore = LifecycleRequest::Restore {
@@ -1658,7 +1613,7 @@ async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
     records.bind_pool_domain(&destination, &domain).await.unwrap();
     records.publish_unnamed_route(&cell, &source, db).await.unwrap();
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
-        Arc::new(AllowAll), Arc::new(EndedSource(db)), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+        Arc::new(EndedSource(db)), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let caller = CallerScope::Control { principal: "operator".into() };
     let key = ReceiptKey { issued_at_millis: 10, principal: "operator".into(), key: "terminal-race".into() };
     let request = LifecycleRequest::MovePool {
@@ -1711,7 +1666,7 @@ async fn quarantine_winning_the_adoption_race_settles_the_move_receipt() {
     let db = Db(Uuid::from_u128(78));
     records.publish_unnamed_route(&cell, &source, db).await.unwrap();
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
-        Arc::new(AllowAll), Arc::new(QuarantinedSource { source: source.clone(), destination: destination.clone(), database: db, asked: AtomicUsize::new(0) }),
+        Arc::new(QuarantinedSource { source: source.clone(), destination: destination.clone(), database: db, asked: AtomicUsize::new(0) }),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let caller = CallerScope::Control { principal: "operator".into() };
     let key = ReceiptKey { issued_at_millis: 10, principal: "operator".into(), key: "quarantine-race".into() };

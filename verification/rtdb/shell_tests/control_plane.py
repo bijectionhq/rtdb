@@ -373,8 +373,8 @@ class ControlPlaneShellTests(ShellCase):
              "began_by: sender(caller, capability),",
              "began_by: SuspensionParty::operator(caller.principal()),"),
             ("a hosted suspension read checks the audience before it reads the database",
-             "self.require_reach(capability, actor, scope.database_id).await?;\n        let name",
-             "let name"),
+             "self.require_reach(capability, actor, scope.database_id).await?;\n        let head",
+             "let head"),
             ("a hosted fork list checks the audience of the parent first",
              "self.require_reach(capability, actor, scope.database_id).await?;\n        let fault",
              "let fault"),
@@ -3859,7 +3859,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_administrative_move_settles_under_its_selected_route(self):
         for law, original, replacement in (
             ("a keyless Move authorizes the target before observing or replaying the route",
-             "!self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::MovePool).await?",
+             "caller.in_pool(&destination, None) != CallerStep::Held",
              "false"),
             ("the losing route reservation records a typed conflict through its receipt",
              "MoveReservation::Lost => Ok(LifecycleOutcome::Refused {\n                        code: rtdb_cell_records::errors::MOVE_CONFLICT.name.to_owned(),",
@@ -4371,9 +4371,8 @@ class ControlPlaneShellTests(ShellCase):
 
     def test_public_terminal_replay_uses_the_retained_database_and_pool(self):
         for original, replacement in (
-            ("let LifecycleReadRequest { name, pool, read } = request;\n        if caller.in_pool(&pool, None) != CallerStep::Held {",
-             "let LifecycleReadRequest { name, pool, read } = request;\n        if false {"),
-            ("if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Read).await? {", "if false {"),
+            ("let LifecycleReadRequest { pool, read } = request;\n        if caller.in_pool(&pool, None) != CallerStep::Held {",
+             "let LifecycleReadRequest { pool, read } = request;\n        if false {"),
         ):
             self.check_rejected_replacements(
                 "terminal-split", "terminal replay checks pool scope and dispatches without a receipt",

@@ -1341,7 +1341,7 @@ mod pool_desk {
     use std::sync::{Arc, Mutex};
 
     use rtdb_cell::lifecycle::desk::{
-        AccessAuthorizer, ActDispatcher, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleTarget, LifecycleVerb,
+        ActDispatcher, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
     };
     use rtdb_cell_records::records::{ControlRecords, HistoryPolicy, LifecycleOutcome, RouteClaim};
     use rtdb_cell_records::name::DatabaseName;
@@ -1349,22 +1349,6 @@ mod pool_desk {
     use rtdb_history::frame_facts::AlignedFacts;
     use rtdb_store::register::{Cell, Db, Pool, RegisterStore};
     use rtdb_value::error::Result;
-
-    /// The cell's admission records who asked each lifecycle verb, and admits it.
-    #[derive(Debug, Default)]
-    pub struct RecordedAccess(pub Mutex<Vec<(String, String, LifecycleVerb)>>);
-
-    #[async_trait::async_trait]
-    impl AccessAuthorizer for RecordedAccess {
-        async fn admits(&self, principal: &str, target: LifecycleTarget<'_>, verb: LifecycleVerb) -> Result<bool> {
-            let subject = match target {
-                LifecycleTarget::Name(name) => name.as_str().to_owned(),
-                LifecycleTarget::Database(database) => database.to_string(),
-            };
-            self.0.lock().unwrap().push((principal.to_owned(), subject, verb));
-            Ok(true)
-        }
-    }
 
     /// The pool `p` as the desk dispatches to it: a create binds its name and is born sealed, a drop ends the database,
     /// and the fork-time read answers a fixed window.
@@ -1436,23 +1420,22 @@ mod pool_desk {
         }
     }
 
-    fn desk() -> (Arc<LifecycleDesk>, Arc<RecordedAccess>, Arc<AnsweringPool>) {
+    fn desk() -> (Arc<LifecycleDesk>, Arc<AnsweringPool>) {
         let records = ControlRecords::on(RegisterStore::in_memory());
-        let access = Arc::new(RecordedAccess::default());
         let pool = Arc::new(AnsweringPool { records: records.clone(), acts: Mutex::default(), installations_at_control: Mutex::default() });
         let desk = Arc::new(LifecycleDesk::new(
             &rtdb_effects::system::effects(),
-            Cell::new("c"), records, HistoryPolicy::default(), 60_000, access.clone(), pool.clone(),
+            Cell::new("c"), records, HistoryPolicy::default(), 60_000, pool.clone(),
             rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
         ));
-        (desk, access, pool)
+        (desk, pool)
     }
 
-    /// The pool's lifecycle over a real desk, with the access record and the pool it dispatches to.
-    pub fn lifecycle() -> (Arc<PoolLifecycle>, Arc<RecordedAccess>, Arc<AnsweringPool>) {
-        let (desk, access, pool) = desk();
+    /// The pool's lifecycle over a real desk, with the pool it dispatches to.
+    pub fn lifecycle() -> (Arc<PoolLifecycle>, Arc<AnsweringPool>) {
+        let (desk, pool) = desk();
         let placement = Arc::new(TestPlacement(Arc::clone(&desk), Arc::clone(&pool)));
-        (Arc::new(PoolLifecycle::new(desk, Pool::new("p"), rtdb_effects::system::wall(), placement, &AlignedFacts)), access, pool)
+        (Arc::new(PoolLifecycle::new(desk, Pool::new("p"), rtdb_effects::system::wall(), placement, &AlignedFacts)), pool)
     }
 
     #[tokio::test]
@@ -1460,7 +1443,7 @@ mod pool_desk {
         use rtdb_cell::lifecycle::placement::InstallationCreate;
         use rtdb_domain::tenant::TenantSelector;
 
-        let (desk, access, pool) = desk();
+        let (desk, pool) = desk();
         let now = rtdb_effects::system::wall().now().as_millis();
         let actor = |issuer: &str| TenantSelector::Oidc { issuer: issuer.into(), subject: "operator".into() };
         let request = InstallationCreate {
@@ -1472,7 +1455,6 @@ mod pool_desk {
         };
         let error = request.admit(&desk, Pool::new("p"), &order, now).await.unwrap_err();
         assert_eq!(error.code, rtdb_cell_records::errors::ACCESS_DENIED);
-        assert!(access.0.lock().unwrap().is_empty());
         assert!(pool.acts.lock().unwrap().is_empty());
     }
 
@@ -1533,10 +1515,10 @@ impl rtdb_adapter_server::admin::installation::InstallationAdminAuthority for Ad
 #[tokio::test]
 async fn installations_are_administered_through_the_lifecycle_desk_over_admin_grpc() {
     use rtdb_adapter_api::AdminClient;
-    use rtdb_cell::lifecycle::desk::{LifecycleAct, LifecycleVerb};
+    use rtdb_cell::lifecycle::desk::LifecycleAct;
     use rtdb_adapter_server::admin::AdminRoutes;
 
-    let (lifecycle, access, pool) = pool_desk::lifecycle();
+    let (lifecycle, pool) = pool_desk::lifecycle();
     let admin_routes = AdminRoutes { lifecycle: Some(lifecycle), authority: Some(Arc::new(Administrators)) };
     let auth = rtdb_auth::AuthConfig::UserList {
         users: [("rtdb".into(), rtdb_auth::LocalAccount::new(rtdb_auth::PasswordHash::BCrypt("$2y$04$bZE2x3EFl5/PyaiWqtN86.5/DQFsDWoUnWAyEPpiT6oJDUpWxzhq.".into()), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
@@ -1577,13 +1559,6 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
     assert_eq!((proof.database_id, proof.unreadable_by_micros), (Bytes::from_static(&TENANT.0), deleted.unreadable_by_micros));
     let acts = pool.acts.lock().unwrap().clone();
     assert!(matches!(acts.as_slice(), [LifecycleAct::Create { .. }, LifecycleAct::Drop { .. }]), "{acts:?}");
-    let asked: Vec<_> = access.0.lock().unwrap().iter().map(|(principal, name, verb)| (principal.clone(), name.clone(), *verb)).collect();
-    let operator = rtdb_trust::actor::installation_principal(&actor);
-    assert_eq!(asked, vec![
-        (operator.clone(), "ledger".into(), LifecycleVerb::Create),
-        (operator.clone(), "ledger".into(), LifecycleVerb::Read),
-        (operator, "ledger".into(), LifecycleVerb::Drop),
-    ]);
 
     let nil = admin::CreateInstallationRequest { database_id: Some(vec![0; 16]), ..create.clone() };
     assert_eq!(client.create_installation(cell.request(nil)).await.unwrap_err().code(), Code::InvalidArgument);
@@ -1605,7 +1580,7 @@ async fn installations_are_administered_through_the_lifecycle_desk_over_admin_gr
 async fn an_account_without_control_cannot_submit_cell_lifecycle_orders() {
     use rtdb_auth::{AuthConfig, Method, MethodRule, PasswordHash, PolicyGrant, Right, RightSet};
 
-    let (lifecycle, access, pool) = pool_desk::lifecycle();
+    let (lifecycle, pool) = pool_desk::lifecycle();
     let auth = AuthConfig::UserList {
         users: [("reader".into(), rtdb_auth::LocalAccount::new(PasswordHash::bcrypt("secret").unwrap(), rtdb_auth::AccountIncarnation::new([1; 16]).unwrap()))].into(),
         rules: vec![MethodRule::any(Method::Password)],
@@ -1629,7 +1604,6 @@ async fn an_account_without_control_cannot_submit_cell_lifecycle_orders() {
         let refusal = client.client.create(client.request(create.clone())).await.unwrap_err();
         assert_eq!(refusal.code(), Code::Unauthenticated);
     }
-    assert!(access.0.lock().unwrap().is_empty());
     assert!(pool.acts.lock().unwrap().is_empty());
     running.stop().await;
 }

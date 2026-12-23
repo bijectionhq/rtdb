@@ -71,7 +71,7 @@ use rtdb_cell::decide::LossEvidence;
 use rtdb_cell_membership::outcome::Outcome;
 use rtdb_cell_membership::dispatch::DispatchBudget;
 use rtdb_cell::lifecycle::acts::{LifecycleActs, PreparedFork, RestoreOrder};
-use rtdb_cell::lifecycle::desk::{ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleRequest};
+use rtdb_cell::lifecycle::desk::{ActDispatcher, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer, LifecycleRequest};
 use rtdb_cell::lifecycle::seats::Seats;
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{
@@ -585,7 +585,7 @@ impl Cell {
         let desk = LifecycleDesk::new(
             &rtdb_effects::system::effects(),
             rtdb_store::register::Cell::new(CELL), records, Default::default(),
-            60_000, Arc::new(AllowAuthorized), Arc::new(acts), Duration::from_secs(60),
+            60_000, Arc::new(acts), Duration::from_secs(60),
         );
         Ok(ForkDesk { desk, control, pool, caller, audience })
     }

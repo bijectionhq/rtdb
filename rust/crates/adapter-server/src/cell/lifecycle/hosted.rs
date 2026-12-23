@@ -93,12 +93,12 @@ impl LifecycleApi {
         Ok((self.now_millis(), key))
     }
 
-    async fn fork_time_lower(&self, caller: &CallerScope, name: &DatabaseName) -> Result<i64> {
+    async fn fork_time_lower(&self, caller: &CallerScope) -> Result<i64> {
         match self
             .desk
             .read(
                 caller,
-                LifecycleReadRequest { name: name.clone(), pool: self.pool.clone(), read: LifecycleRead::fork_time() },
+                LifecycleReadRequest { pool: self.pool.clone(), read: LifecycleRead::fork_time() },
             )
             .await?
         {
@@ -152,7 +152,7 @@ impl LifecycleApi {
         let name = DatabaseName::parse(&request.installation).map_err(|e| refusal(&e))?;
         let db = self.installed(&name, holds.dropped).await?;
         let holds = DropHolds::ordered(holds, db).map_err(|e| refusal(&e))?;
-        let lo_micros = self.fork_time_lower(caller, &name).await.map_err(|e| refusal(&e))?;
+        let lo_micros = self.fork_time_lower(caller).await.map_err(|e| refusal(&e))?;
         let record = self.desk.drop_record(lo_micros, DropOrigin {
             caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(request.writer_epoch),
         }, holds);
@@ -365,10 +365,8 @@ impl LifecycleApi {
                 self.require_reach_or_own_order(capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await?;
                 if mode == proto::LifecycleMode::ReplayOnly {
                     let recorded = self.recorded_source(capability, child, parent_db, req.cut).await?;
-                    let parent_name = self.reads.resolve_name_for_db(parent_db).await.map_err(|e| refusal(&e))?;
                     let log_cut = Some((parent_db, req.cut, req.evidence));
                     let read_req = LifecycleReadRequest {
-                        name: parent_name,
                         pool: self.pool.clone(),
                         read: LifecycleRead::ForkBirth { child, log_cut },
                     };
@@ -534,9 +532,7 @@ impl LifecycleApi {
                 self.require_reach_or_own_order(capability, creator, db, &key, OwnOrder::Request(&cell_req)).await?;
                 self.require_split_source(capability, creator, db, source, &key, OwnOrder::Request(&cell_req)).await?;
                 if mode == proto::LifecycleMode::ReplayOnly {
-                    let name = self.reads.resolve_name_for_db(db).await.map_err(|e| refusal(&e))?;
                     let read_req = LifecycleReadRequest {
-                        name,
                         pool: self.pool.clone(),
                         read: LifecycleRead::ReplayTerminal { db },
                     };

@@ -10,7 +10,7 @@ use rtdb_cell::lifecycle::acts::{
     VerifiedDiscardBirth, WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::{
-    ActDispatcher, AllowAuthorized, CallerScope, DropScope, HeadView, LifecycleAct, LifecycleDesk,
+    ActDispatcher, CallerScope, DropScope, HeadView, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, LifecycleRequest,
 };
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
@@ -187,7 +187,6 @@ async fn setup(db: Db) -> (ControlRecords, LifecycleDesk) {
         records.clone(),
         HistoryPolicy::default(),
         60_000,
-        Arc::new(AllowAuthorized),
         Arc::new(Direct(acts)),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     );

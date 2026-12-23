@@ -82,7 +82,7 @@
         "rust/crates/cell/src/lifecycle/desk/admission.rs"
       ],
       "require": {
-        "the installed order supplies authorization and canonical bytes before the receipt wrapper": "let verb = request\\.base_verb\\(\\)\\.ok_or_else\\(rtdb_cell_records::extension::unsupported\\)\\?;[\\s\\S]*?let mut fingerprint = request\\.fingerprint\\(\\)\\?;"
+        "the installed order supplies authorization and canonical bytes before the receipt wrapper": "if matches!\\(request, LifecycleRequest::Extension \\{ \\.\\. \\}\\) \\{\\s*return Err\\(rtdb_cell_records::extension::unsupported\\(\\)\\);[\\s\\S]*?let mut fingerprint = request\\.fingerprint\\(\\)\\?;"
       }
     },
     {
@@ -210,7 +210,7 @@
       ],
       "require": {
         "a hosted caller outside the audience, or with a grant for another database, is refused alike for every database": "admits: member\\.is_some_and\\(\\|member\\| binding\\.access\\.admits\\(Some\\(member\\)\\)\\),\\s*covers: capability\\.is_some_and\\(\\|capability\\| capability\\.covers_database\\(database\\.0\\.into_bytes\\(\\), &binding\\.birth\\.feed_key\\)\\),[\\s\\S]*?if !reaches_born\\(capability, actor, database, binding\\.as_ref\\(\\), Wants::Order\\) \\{ return Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\); \\}",
-        "a hosted suspension read checks the audience before it reads the database": "async fn read_suspension\\(\\s*&self, caller: [^{]*\\{\\s*self\\.require_reach\\(capability, actor, scope\\.database_id\\)\\.await\\?;\\s*let name = self\\.resolve_name_for_db\\(scope\\.database_id\\)",
+        "a hosted suspension read checks the audience before it reads the database": "async fn read_suspension\\(\\s*&self, caller: [^{]*\\{\\s*self\\.require_reach\\(capability, actor, scope\\.database_id\\)\\.await\\?;\\s*let head = self\\.desk\\.suspension\\(",
         "a hosted fork list checks the audience of the parent first": "async fn list_forks\\(\\s*&self, caller: [^{]*\\{\\s*(?:use [^;]*;\\s*)*self\\.require_reach\\(capability, actor, scope\\.database_id\\)\\.await\\?;",
         "a hosted fork list names no fork of another audience": "if !reaches_born\\(capability, actor, fork\\.child, binding\\.as_ref\\(\\), Wants::ForkName\\) \\{\\s*trailing \\+= 1;\\s*continue;",
         "a call that reads the lifecycle asks the verb gate before anything else": "pub async fn read_suspension\\([^)]*\\) -> [^{]*\\{\\s*admit\\(Verb::ReadSuspension, [^;]*\\)\\?;[\\s\\S]*?pub async fn list_forks\\([^)]*\\) -> [^{]*\\{\\s*admit\\(Verb::ListForks, [^;]*\\)\\?;"
@@ -248,7 +248,7 @@
         "a grant over one database binds only names that begin with its id": "if !capability\\.binds_name\\(name\\.as_str\\(\\)\\) => Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\),[\\s\\S]*?Request::Create\\(req\\) => \\{[^;]*;\\s*Self::require_own_name\\(capability, Some\\(&req\\.placement\\.name\\)\\)\\?;[\\s\\S]*?Request::Attach\\(req\\) => \\{[^;]*;[^;]*;[^;]*;\\s*Self::require_own_name\\(capability, req\\.name\\.as_ref\\(\\)\\)\\?;[\\s\\S]*?Request::Restore\\(req\\) => \\{[^;]*;\\s*Self::require_own_name\\(capability, req\\.keep_name\\.as_ref\\(\\)\\)\\?;",
         "a grant over one database creates only the database that it names": "fn require_own_birth\\([^)]*\\) -> Reply<\\(\\)> \\{\\s*let birth_key = rtdb_log::feed_key::at_birth\\(feed_key, database\\.0\\);\\s*match capability \\{\\s*Some\\(capability\\) if !capability\\.covers_database\\(database\\.0\\.into_bytes\\(\\), &birth_key\\) => Err\\(Reason::Forbidden\\(Empty \\{\\}\\)\\),[\\s\\S]*?Request::Create\\(req\\) => \\{\\s*Self::require_own_birth\\(capability, req\\.placement\\.database, &req\\.placement\\.feed_key\\)\\?;",
         "a hosted split of forks of an ancestor checks the audience of the ancestor": "async fn require_split_source\\([\\s\\S]*?if reaches_born\\(capability, actor, source, binding\\.as_ref\\(\\), Wants::Source\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*self\\.require_own_order\\(key, order\\)\\.await[\\s\\S]*?let source = req\\.evidence\\.split_source;[\\s\\S]*?self\\.require_split_source\\(capability, creator, db, source, &key, OwnOrder::Request\\(&cell_req\\)\\)\\.await\\?;\\s*if mode == proto::LifecycleMode::ReplayOnly",
-        "a hosted split checks the audience before it reads the database": "self\\.require_reach_or_own_order\\(capability, creator, db, &key, OwnOrder::Request\\(&cell_req\\)\\)\\.await\\?;\\s*self\\.require_split_source\\([^;]*\\)\\.await\\?;\\s*if mode == proto::LifecycleMode::ReplayOnly \\{\\s*let name = self\\.reads\\.resolve_name_for_db\\(db\\)",
+        "a hosted split checks the audience before it reads the database": "self\\.require_reach_or_own_order\\(capability, creator, db, &key, OwnOrder::Request\\(&cell_req\\)\\)\\.await\\?;\\s*self\\.require_split_source\\([^;]*\\)\\.await\\?;\\s*if mode == proto::LifecycleMode::ReplayOnly \\{\\s*let read_req = LifecycleReadRequest",
         "a hosted restore checks the audience before the desk, and names who sends it": "LifecycleRequest::Restore \\{[^}]*sender: sender\\(caller, capability\\),[^}]*\\};\\s*self\\.require_reach_or_own_order\\(capability, creator, req\\.scope\\.database_id, &key, OwnOrder::Request\\(&cell_req\\)\\)\\.await\\?;"
       },
       "forbid": {

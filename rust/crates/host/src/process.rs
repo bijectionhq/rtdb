@@ -35,7 +35,7 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use rtdb_cell::agent::{Agent, AgentOptions, AgentParts, mover::{AdapterOrigin, AdapterWriter}, pool_acts::PoolActs, residency::WakeKind};
-use rtdb_cell::lifecycle::desk::{AllowAuthorized, LifecycleDesk};
+use rtdb_cell::lifecycle::desk::LifecycleDesk;
 use rtdb_adapter_server::cell::{
     heads::{collaborators::CellHeadsCollaborators, route::{NodeHeads, PoolWatch}},
     lifecycle::PoolLifecycle,
@@ -868,7 +868,6 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         settings.registers.control_records(),
         settings.history_policy,
         60_000,
-        Arc::new(AllowAuthorized),
         lifecycle_acts.clone(),
         storage_configuration.domain_storage.legal_erasure_bound,
     ));

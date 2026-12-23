@@ -18,8 +18,8 @@ use rtdb_cell::lifecycle::acts::{
     SealOutcome, VerifiedDiscardBirth, WriterSeat,
 };
 use rtdb_cell::lifecycle::desk::{
-    AccessAuthorizer, ActDispatcher, CallerScope, HeadView, LifecycleAct, LifecycleDesk, LifecycleRead,
-    LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LifecycleTarget, LifecycleVerb, TerminalReplay,
+    ActDispatcher, CallerScope, HeadView, LifecycleAct, LifecycleDesk, LifecycleRead,
+    LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, TerminalReplay,
 };
 use rtdb_cell::lifecycle::pool_heads::RetireOutcome;
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestoreMark, RestorePoints};
@@ -42,15 +42,6 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::id::TableRef;
 use uuid::Uuid;
-
-struct AllowAll;
-
-#[async_trait]
-impl AccessAuthorizer for AllowAll {
-    async fn admits(&self, _p: &str, _target: LifecycleTarget<'_>, _v: LifecycleVerb) -> Result<bool> {
-        Ok(true)
-    }
-}
 
 #[derive(Default)]
 struct FakeHeads {
@@ -454,7 +445,6 @@ fn harness() -> (ControlRecords, Arc<FakeHeads>, Arc<LifecycleActs>, Arc<DirectD
         records.clone(),
         policy,
         30_000,
-        Arc::new(AllowAll),
         dispatcher.clone(),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     );
@@ -980,7 +970,6 @@ async fn split_terminal_seals_ordered_children_and_replay_terminal_reads_standin
 
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let read_req = |db| LifecycleReadRequest {
-        name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         read: LifecycleRead::ReplayTerminal { db },
     };

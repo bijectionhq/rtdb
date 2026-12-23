@@ -457,7 +457,8 @@ value FeedPosition {
 
 entity LifecycleDesk {
     -- Passive admission desk hosted by the control process or pool API.
-    -- LifecycleDesk checks CallerScope, AccessAuthorizer, HistoryPolicy, and ledger rebuild refusals before writing any receipt.
+    -- The boundary that takes a call decides whether its caller may make it: the permit of an operator at the control process, the grant and the audience at a pool's host.
+    -- LifecycleDesk checks CallerScope, HistoryPolicy, and ledger rebuild refusals before writing any receipt.
     -- LifecycleDesk never reads or seals a database head; it dispatches typed LifecycleAct mutations and receipt-free LifecycleRead queries through ActDispatcher.
     pool: trust/PoolId
     expired_through_micros: Integer
@@ -1639,7 +1640,7 @@ rule AdmitLifecycleReceipt {
 }
 
 rule LifecycleReadWritesNoReceipt {
-    -- LifecycleDesk answers LifecycleRead queries (Head, Suspension, Forks, RestorePoints, ForkBirth, ForkTime, RestoreTime, ReplayRestore, ReplayTerminal) under the same pool scope and AccessAuthorizer check without writing a receipt.
+    -- LifecycleDesk answers LifecycleRead queries (Head, Suspension, Forks, RestorePoints, ForkBirth, ForkTime, RestoreTime, ReplayRestore, ReplayTerminal) under the same pool scope without writing a receipt.
     -- Suspension and ReplayRestore finish a restore whose record is committed before they answer, so neither is older than that restore.
     when: LifecycleReadDispatched(desk)
 

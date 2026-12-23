@@ -145,8 +145,7 @@ impl BoundLifecycleReads {
         admit_loss_holds(asked.database)?;
         let desk = &self.reads.desk;
         if asked.cell != desk.cell().as_str() { return Ok(other_loss(desk.cell())); }
-        let name = self.reads.resolve_name_for_db(asked.database).await.map_err(|error| refusal(&error))?;
-        let holds = desk.loss_holds(&self.caller, name, &self.reads.pool, asked.database).await.map_err(|error| refusal(&error))?;
+        let holds = desk.loss_holds(&self.caller, &self.reads.pool, asked.database).await.map_err(|error| refusal(&error))?;
         Ok(answered(desk.cell(), holds.map_or(LossHoldsAnswer::NotOpen, LossHoldsAnswer::Holds)))
     }
 }

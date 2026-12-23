@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_cell::lifecycle::desk::{
-    ActDispatcher, AllowAuthorized, CallerScope, HeadView, LifecycleAct, LifecycleDesk,
+    ActDispatcher, CallerScope, HeadView, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, TerminalReplay,
 };
 use rtdb_cell_records::records::{ControlRecords, HistoryPolicy, LifecycleOutcome};
@@ -123,7 +123,6 @@ fn api_harness_for(id_chosen: bool) -> (Arc<LifecycleApi>, Arc<RecordingDispatch
         records.clone(),
         HistoryPolicy::default(),
         60_000,
-        Arc::new(AllowAuthorized),
         dispatcher.clone(),
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     ));

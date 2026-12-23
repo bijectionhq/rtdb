@@ -26,7 +26,7 @@ impl LifecycleDesk {
         }
     }
 
-    /// Answers `request` under `caller`: the same pool scope and access question as an act, with
+    /// Answers `request` under `caller`: the same pool scope as an act, with
     /// no receipt, since a read carries out no order of its caller.
     pub async fn read(&self, caller: &CallerScope, request: LifecycleReadRequest) -> Result<LifecycleReadAnswer> {
         self.read_until(caller, request, &DispatchBudget::standard(&self.monotonic)).await
@@ -35,12 +35,9 @@ impl LifecycleDesk {
     pub(crate) async fn read_until(
         &self, caller: &CallerScope, request: LifecycleReadRequest, budget: &DispatchBudget,
     ) -> Result<LifecycleReadAnswer> {
-        let LifecycleReadRequest { name, pool, read } = request;
+        let LifecycleReadRequest { pool, read } = request;
         if caller.in_pool(&pool, None) != CallerStep::Held {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, format!("Caller is not authorized to read pool {pool}")));
-        }
-        if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Read).await? {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to read this database's lifecycle"));
         }
         self.dispatcher.read(&pool, read, budget).await
     }
@@ -52,9 +49,6 @@ impl LifecycleDesk {
     ) -> Result<LossHoldsAnswer> {
         if caller.in_pool(pool, None) != CallerStep::Held {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
-        }
-        if !self.authorizer.admits(caller.principal(), LifecycleTarget::Database(Db(loss.database)), LifecycleVerb::DecideLossHolds).await? {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
         }
         let act = LifecycleAct::DecideLossHolds { loss, decision };
         match self.dispatch(pool, act, &DispatchBudget::standard(&self.monotonic)).await? {
@@ -124,9 +118,6 @@ impl LifecycleDesk {
     ) -> Result<(Pool, RouteGeneration)> {
         if caller.in_pool(&destination, None) != CallerStep::Held {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, "Caller is not authorized for the destination pool"));
-        }
-        if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::MovePool).await? {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to move this database"));
         }
         let (source, receipt) = match self.records.select_named_move(
             &self.cell, name.as_str(), &destination, caller.principal(),

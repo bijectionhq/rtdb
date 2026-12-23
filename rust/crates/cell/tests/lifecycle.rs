@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use logkeeper_contract::EndCause;
 use rtdb_cell_due::due::DuePurpose;
 use rtdb_cell::lifecycle::desk::{
-    ActDispatcher, AllowAuthorized, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
+    ActDispatcher, CallerScope, DropScope, LifecycleAct, LifecycleDesk, LifecycleRead, LifecycleReadAnswer,
     LifecycleRequest,
 };
 use rtdb_cell::seat::SeatKind;
@@ -102,7 +102,7 @@ async fn run_move<L>(
         parked: Mutex::new(None), after_prepare: Box::new(after_prepare),
     });
     let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), source.acts.cell().clone(), records, HistoryPolicy::default(), 30_000,
-        Arc::new(AllowAuthorized), dispatch.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+        dispatch.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
     let caller = CallerScope::Control { principal: "operator".into() };
     let key = ReceiptKey { issued_at_millis: 1, principal: caller.principal().into(), key: "move".into() };
     let outcome = desk.admit(&caller, &key, 1, LifecycleRequest::MovePool {
@@ -333,7 +333,7 @@ impl StoppedMove {
         }
         let dispatch = Arc::new(StoppingDispatch { source: x.acts.clone(), destination: y.acts.clone(), stop: Mutex::new(stop) });
         let desk = LifecycleDesk::new(&rtdb_effects::system::effects(), x.acts.cell().clone(), records.clone(), HistoryPolicy::default(),
-            30_000, Arc::new(AllowAuthorized), dispatch.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+            30_000, dispatch.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
         let caller = CallerScope::Control { principal: "operator".into() };
         let key = ReceiptKey { issued_at_millis: 1, principal: caller.principal().into(), key: "move".into() };
         let request = LifecycleRequest::MovePool {

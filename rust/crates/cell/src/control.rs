@@ -42,7 +42,7 @@ use rtdb_cell_membership::dispatch::DispatchBudget;
 use crate::lifecycle::dispatch_unavailable;
 use crate::lifecycle::placement::{InstallationCreate, PlacedAttach, PlacedAttachAudience, PlacedCreate};
 use crate::lifecycle::desk::{
-    ActDispatcher, AllowAuthorized, CallerScope, DropScope, FounderProvision, GenesisDatabase, IdClaim, LifecycleAct, LifecycleDesk,
+    ActDispatcher, CallerScope, DropScope, FounderProvision, GenesisDatabase, IdClaim, LifecycleAct, LifecycleDesk,
     LifecycleRead, LifecycleReadAnswer, LifecycleReadRequest, LifecycleRequest, LossDeclaration, PoolRetirement,
 };
 use rtdb_cell_membership::membership::{ControlQuery, ControlRank, DispatchResolution, Membership, WriterPeer};
@@ -478,7 +478,6 @@ impl ControlPlane {
             registers.control_records(),
             HistoryPolicy::default(),
             MAX_FUTURE_SKEW_MILLIS,
-            Arc::new(AllowAuthorized),
             Arc::clone(&dispatcher),
             legal_erasure_bound,
         );
@@ -534,7 +533,6 @@ impl ControlPlane {
             registers.control_records(),
             HistoryPolicy::default(),
             MAX_FUTURE_SKEW_MILLIS,
-            Arc::new(AllowAuthorized),
             Arc::clone(&dispatcher),
             legal_erasure_bound,
         );
@@ -884,7 +882,7 @@ impl ControlPlane {
                 let Some((pool, db)) = records.drop_target(&self.control.cell, &name).await? else { return Ok(Reply::Done) };
                 let holds = rtdb_cell_records::records::DropHolds::ordered(holds, db)?;
                 let scope = match self.desk.read_until(caller, LifecycleReadRequest {
-                    name: db_name.clone(), pool: pool.clone(), read: LifecycleRead::Head { db },
+                    pool: pool.clone(), read: LifecycleRead::Head { db },
                 }, budget).await {
                     Ok(LifecycleReadAnswer::Head(Some(view))) => DropScope::observed(view.version, &view.standing),
                     // An unborn database has nothing to end. The timer of its birth spends the id.
@@ -898,7 +896,6 @@ impl ControlPlane {
                 let lo_micros = match self
                     .desk
                     .read_until(caller, LifecycleReadRequest {
-                        name: db_name.clone(),
                         pool: pool.clone(),
                         read: LifecycleRead::fork_time(),
                     }, budget)
@@ -930,7 +927,6 @@ impl ControlPlane {
                     Some(ts) => match self
                         .desk
                         .read_until(caller, LifecycleReadRequest {
-                            name: parent_name.clone(),
                             pool: pool.clone(),
                             read: LifecycleRead::RestoreTime { db: parent_db, as_of_micros: ts },
                         }, budget)
@@ -942,7 +938,6 @@ impl ControlPlane {
                     None => match self
                         .desk
                         .read_until(caller, LifecycleReadRequest {
-                            name: parent_name.clone(),
                             pool: pool.clone(),
                             read: LifecycleRead::Head { db: parent_db },
                         }, budget)
@@ -993,7 +988,6 @@ impl ControlPlane {
                 let to = match self
                     .desk
                     .read_until(caller, LifecycleReadRequest {
-                        name: db_name.clone(),
                         pool: pool.clone(),
                         read: LifecycleRead::RestoreTime { db, as_of_micros },
                     }, budget)
@@ -1120,11 +1114,11 @@ impl ControlPlane {
                 Ok(Reply::Resolved { name, db })
             }
             Request::ReadQuarantine { name } => {
-                let db_name = DatabaseName::parse(&name)?;
+                DatabaseName::parse(&name)?;
                 let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
                 let records = self.registers().control_records();
                 let view = self.desk.read_until(caller, LifecycleReadRequest {
-                    name: db_name, pool, read: LifecycleRead::Head { db },
+                    pool, read: LifecycleRead::Head { db },
                 }, budget).await?;
                 let (incident, writer_epoch) = match view {
                     LifecycleReadAnswer::Head(Some(view)) => (match view.standing {
@@ -1148,10 +1142,10 @@ impl ControlPlane {
                 Ok(Reply::Quarantine { db, writer_epoch, incident })
             }
             Request::ReadLostErases { name } => {
-                let db_name = DatabaseName::parse(&name)?;
+                DatabaseName::parse(&name)?;
                 let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
                 match self.desk.read_until(caller, LifecycleReadRequest {
-                    name: db_name, pool, read: LifecycleRead::LostErases { db },
+                    pool, read: LifecycleRead::LostErases { db },
                 }, budget).await? {
                     LifecycleReadAnswer::LostErases(lost) => Ok(Reply::LostErases { db, lost }),
                     other => Err(unexpected_read(&other)),
@@ -1199,12 +1193,11 @@ impl ControlPlane {
             Request::ReadPoolKek { pool } => self.read_pool_kek(&pool, budget).await,
             Request::RotatePoolKek { pool, replaces } => self.rotate_pool_kek(operator, &pool, replaces, budget).await,
             Request::RestorePoints { name } => {
-                let db_name = DatabaseName::parse(&name)?;
+                DatabaseName::parse(&name)?;
                 let Some((pool, db)) = self.bound(&name).await? else { return Ok(Reply::Gone) };
                 match self
                     .desk
                     .read_until(caller, LifecycleReadRequest {
-                        name: db_name,
                         pool,
                         read: LifecycleRead::RestorePoints { db },
                     }, budget)

@@ -40,9 +40,7 @@ impl LifecycleDesk {
         &self, caller: &CallerScope, founder: Db, request: rtdb_cell_records::records::FounderRaise,
         receipt: &ReceiptKey, now_millis: i64, control: &rtdb_identity::NodeIdentity,
     ) -> Result<rtdb_tx::founder_authority::FounderAuthority> {
-        if caller.as_control(Some(receipt)) != CallerStep::Held
-            || !self.authorizer.admits(caller.principal(), LifecycleTarget::Database(founder), LifecycleVerb::RaiseStaleWorkBound).await?
-        {
+        if caller.as_control(Some(receipt)) != CallerStep::Held {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to raise this founder's bound"));
         }
         self.records.raise_stale_work_bound(
@@ -90,9 +88,6 @@ impl LifecycleDesk {
             Some(_) => return Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "The original Drop names another database")),
             None => {
                 let name = self.recorded_name(database).await?;
-                if !self.authorizer.admits(caller.principal(), LifecycleTarget::Name(&name), LifecycleVerb::Drop).await? {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized to Drop this database"));
-                }
                 let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(&pool, LifecycleRead::fork_time(), budget).await?
                     else { return Err(Anomaly::from_code(rtdb_cell_records::errors::ACT_ANSWER, "The pool did not answer the keeper time for Drop")); };
                 (name, self.drop_record(lo_micros, origin, holds))
@@ -154,7 +149,8 @@ impl LifecycleDesk {
         Ok(())
     }
 
-    async fn authorize(&self, caller: &CallerScope, receipt_key: &ReceiptKey, request: &LifecycleRequest) -> Result<()> {
+    /// Refuses an order in a pool or under a receipt that is not its caller's, and a retired order.
+    fn authorize(&self, caller: &CallerScope, receipt_key: &ReceiptKey, request: &LifecycleRequest) -> Result<()> {
         let pool = request.pool();
         match caller.in_pool(pool, Some(receipt_key)) {
             CallerStep::Held => {}
@@ -165,9 +161,8 @@ impl LifecycleDesk {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::POOL_SCOPE, format!("Caller is not authorized to act on pool {pool}")));
             }
         }
-        let verb = request.base_verb().ok_or_else(rtdb_cell_records::extension::unsupported)?;
-        if !self.authorizer.admits(caller.principal(), request.target(), verb).await? {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::ACCESS_DENIED, "Caller is not authorized for this lifecycle verb"));
+        if matches!(request, LifecycleRequest::Extension { .. }) {
+            return Err(rtdb_cell_records::extension::unsupported());
         }
         Ok(())
     }
@@ -178,7 +173,7 @@ impl LifecycleDesk {
     pub async fn replay_restore(
         &self, caller: &CallerScope, receipt_key: &ReceiptKey, request: &LifecycleRequest,
     ) -> Result<Option<LifecycleOutcome>> {
-        self.authorize(caller, receipt_key, request).await?;
+        self.authorize(caller, receipt_key, request)?;
         let retry_digest = request.restore_digest(receipt_key)?;
         let db = request.base_rebuilds().ok_or_else(rtdb_cell_records::extension::unsupported)?;
         let pool = request.pool();
@@ -229,7 +224,7 @@ impl LifecycleDesk {
         copy: Option<crate::lifecycle::copy_export::CopyAttachPermit>,
         budget: &DispatchBudget,
     ) -> Result<LifecycleOutcome> {
-        self.authorize(caller, receipt_key, &request).await?;
+        self.authorize(caller, receipt_key, &request)?;
         let pool = request.pool().clone();
         let mut fingerprint = request.fingerprint()?;
         let export = match (&request, copy) {

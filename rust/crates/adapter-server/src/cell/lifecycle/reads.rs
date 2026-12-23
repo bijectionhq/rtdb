@@ -8,7 +8,6 @@ use std::sync::Arc;
 use logkeeper_contract::effects::WallClock;
 use rtdb_cell::lifecycle::desk::{CallerScope, DeskReads};
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
-use rtdb_cell_records::name::DatabaseName;
 use rtdb_cell_records::records::{DatabaseBinding, DatabaseEnd, Db, NamedRecord, Pool, ScopeRef};
 use rtdb_cell_records::standing::{Standing, TerminalDecision};
 use rtdb_domain::tenant::TenantSelector;
@@ -71,16 +70,6 @@ pub(super) struct LifecycleReads {
 impl LifecycleReads {
     pub(super) fn new(desk: DeskReads, pool: Pool) -> Self { Self { desk, pool } }
 
-    /// The name under which the cell judges a call about `db`: the one of its birth record, or its id without one.
-    pub(super) async fn resolve_name_for_db(&self, db: Db) -> Result<DatabaseName> {
-        if let Some(binding) = self.desk.records().binding(self.desk.cell(), db).await?
-            && let Some(name) = binding.birth.name.as_deref()
-        {
-            return DatabaseName::parse(name);
-        }
-        DatabaseName::parse(&db.to_string())
-    }
-
     /// The answer about a database that no name serves, by the rule of the cell ([`gone_answer`]). `tells` says whether
     /// the caller may learn from the birth record that it stands. To anybody else it is absent.
     pub(super) async fn unserved(&self, db: Db, head: HeadSeen, tells: impl FnOnce(&NamedRecord) -> bool) -> Reason {
@@ -129,12 +118,11 @@ impl LifecycleReads {
 
         self.require_reach(capability, actor, scope.database_id).await?;
         let fault = |error: Anomaly| refusal(&error);
-        let name = self.resolve_name_for_db(scope.database_id).await.map_err(fault)?;
         let mut page = proto::ForksPage::default();
         // Those behind the last one named. The next page counts them, because its cursor is an id that the caller was told.
         let mut trailing = 0;
         loop {
-            let Some(view) = self.desk.forks(caller, name.clone(), &self.pool, scope.database_id, after).await.map_err(fault)? else {
+            let Some(view) = self.desk.forks(caller, &self.pool, scope.database_id, after).await.map_err(fault)? else {
                 return Err(self.unserved(scope.database_id, HeadSeen::Absent, |_| true).await);
             };
             let more = render_growth(scope, &view, &self.pool, self.desk.cell()).unwrap_or_else(|error| Err(refusal(&error)))?;
@@ -167,8 +155,7 @@ impl LifecycleReads {
         &self, caller: &CallerScope, capability: Option<&AdmittedCapability>, actor: Option<&TenantSelector>, scope: ScopeRef,
     ) -> Reply<SuspensionRead> {
         self.require_reach(capability, actor, scope.database_id).await?;
-        let name = self.resolve_name_for_db(scope.database_id).await.map_err(|error| refusal(&error))?;
-        let head = self.desk.suspension(caller, name, &self.pool, scope.database_id).await.map_err(|error| refusal(&error))?;
+        let head = self.desk.suspension(caller, &self.pool, scope.database_id).await.map_err(|error| refusal(&error))?;
         match head {
             None => Err(self.unserved(scope.database_id, HeadSeen::Absent, |_| true).await),
             Some(view) => match &view.standing {

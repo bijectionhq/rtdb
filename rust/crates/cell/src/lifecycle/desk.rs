@@ -1,11 +1,13 @@
 //! Passive request admission (`LifecycleDesk`) for the control process
 //! (Pass C §1.3, §2, §3.2, §3.5, T6, T7, T37, I05-04, I05-09, I09-48).
 //!
+//! The boundary that takes a call decides whether its caller may make it: the operator's permit at the control process, the
+//! grant and the audience at a pool's host. The desk judges the pool scope and the receipt of the caller, and nothing else.
+//!
 //! [`LifecycleDesk`] owns:
 //! - typed caller scope ([`CallerScope`], no synthetic control pool or control armed-by string),
 //! - [`DatabaseName`] validation,
 //! - [`HistoryPolicy`] checks,
-//! - pass M access authorization via [`AccessAuthorizer`],
 //! - durable idempotent typed receipts ([`LifecycleOutcome`]) keyed by [`ReceiptKey`] with skew
 //!   bound and per-pool `expired_through` watermark,
 //! - dispatching typed [`LifecycleAct`] to the holding node via [`ActDispatcher`], and answering
@@ -81,57 +83,10 @@ impl CallerScope {
     }
 }
 
-/// Lifecycle verb passed to Pass M's access authorizer (`admits(principal, name, verb)`, T7).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LifecycleVerb {
-    Create,
-    Fork,
-    Attach,
-    DiscardFork,
-    Drop,
-    Restore,
-    Suspend,
-    Resume,
-    MovePool,
-    EditHistoryWindow,
-    ClearQuarantine,
-    SealTerminal,
-    DeclareLost,
-    DecideLossHolds,
-    EditCensusRegister,
-    RaiseStaleWorkBound,
-    /// Any [`LifecycleRead`]: it carries no order of its caller, so it leaves no receipt.
-    Read,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LifecycleTarget<'a> {
-    Name(&'a DatabaseName),
-    Database(Db),
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PoolRetirement {
     RetireIfEmpty,
     BeginDrain,
-}
-
-/// Passive authorization port answered by Pass M (no control-plane copy of tenant access, T7).
-#[async_trait]
-pub trait AccessAuthorizer: Send + Sync {
-    async fn admits(&self, principal: &str, target: LifecycleTarget<'_>, verb: LifecycleVerb) -> Result<bool>;
-}
-
-/// Authorizer for surfaces whose callers are already authenticated and authorized at their own
-/// boundary (mTLS control-plane admin API, and pool-hosted Flight lifecycle after capability checks).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct AllowAuthorized;
-
-#[async_trait]
-impl AccessAuthorizer for AllowAuthorized {
-    async fn admits(&self, _principal: &str, _target: LifecycleTarget<'_>, _verb: LifecycleVerb) -> Result<bool> {
-        Ok(true)
-    }
 }
 
 /// Whether a drop may end a quarantined database: an ordinary drop is refused while the writer's
@@ -292,27 +247,19 @@ pub enum LifecycleRequest {
 }
 
 impl LifecycleRequest {
-    pub fn target(&self) -> LifecycleTarget<'_> {
+    /// The name that the fingerprint covers: the one the request binds or addresses, if it states one.
+    fn stated_name(&self) -> Option<&DatabaseName> {
         match self {
             Self::Create { name, .. }
             | Self::Drop { name, .. }
             | Self::EditHistoryWindow { name, .. }
             | Self::ClearQuarantine { name, .. }
             | Self::EditCensusRegister { name, .. }
-            | Self::Extension { name, .. } => LifecycleTarget::Name(name),
-            Self::Suspend { db, .. } | Self::Resume { db, .. } | Self::SealTerminal { db, .. } => LifecycleTarget::Database(*db),
-            Self::PrepareFork { parent: Some(name), .. } | Self::Restore { name: Some(name), .. } => LifecycleTarget::Name(name),
-            Self::PrepareFork { parent_db, .. } => LifecycleTarget::Database(*parent_db),
-            Self::Restore { db, .. } => LifecycleTarget::Database(*db),
-            Self::Fork { child, .. } | Self::DiscardFork { child, .. } => LifecycleTarget::Name(child),
-            Self::Attach { name, child, .. } => match name {
-                Some(name) => LifecycleTarget::Name(name),
-                None => LifecycleTarget::Database(*child),
-            },
-            Self::MovePool { name, db, .. } => match name {
-                Some(name) => LifecycleTarget::Name(name),
-                None => LifecycleTarget::Database(*db),
-            },
+            | Self::Extension { name, .. } => Some(name),
+            Self::Suspend { .. } | Self::Resume { .. } | Self::SealTerminal { .. } => None,
+            Self::PrepareFork { parent, .. } => parent.as_ref(),
+            Self::Fork { child, .. } | Self::DiscardFork { child, .. } => Some(child),
+            Self::Attach { name, .. } | Self::Restore { name, .. } | Self::MovePool { name, .. } => name.as_ref(),
         }
     }
 
@@ -334,25 +281,6 @@ impl LifecycleRequest {
             | Self::Extension { pool, .. } => pool,
             Self::MovePool { from_pool, .. } => from_pool,
         }
-    }
-
-    const fn base_verb(&self) -> Option<LifecycleVerb> {
-        Some(match self {
-            Self::Create { .. } => LifecycleVerb::Create,
-            Self::Fork { .. } | Self::PrepareFork { .. } => LifecycleVerb::Fork,
-            Self::Attach { .. } => LifecycleVerb::Attach,
-            Self::DiscardFork { .. } => LifecycleVerb::DiscardFork,
-            Self::Drop { .. } => LifecycleVerb::Drop,
-            Self::Restore { .. } => LifecycleVerb::Restore,
-            Self::Suspend { .. } => LifecycleVerb::Suspend,
-            Self::Resume { .. } => LifecycleVerb::Resume,
-            Self::MovePool { .. } => LifecycleVerb::MovePool,
-            Self::EditHistoryWindow { .. } => LifecycleVerb::EditHistoryWindow,
-            Self::ClearQuarantine { .. } => LifecycleVerb::ClearQuarantine,
-            Self::SealTerminal { .. } => LifecycleVerb::SealTerminal,
-            Self::EditCensusRegister { .. } => LifecycleVerb::EditCensusRegister,
-            Self::Extension { .. } => return None,
-        })
     }
 
     /// The database whose state the request would re-create from an earlier cut: a fork's parent or a restore's subject.
@@ -408,7 +336,7 @@ impl LifecycleRequest {
             Self::Extension { .. } => 22,
         };
         h.update([tag]);
-        if let LifecycleTarget::Name(name) = self.target() {
+        if let Some(name) = self.stated_name() {
             h.update(name.as_str().as_bytes());
         }
         h.update([0]);
@@ -904,10 +832,9 @@ impl LifecycleReadAnswer {
     }
 }
 
-/// A read admitted by [`LifecycleDesk::read`]: `read` of the database `name` names in `pool`.
+/// A read admitted by [`LifecycleDesk::read`]: `read` on a node of `pool`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LifecycleReadRequest {
-    pub name: DatabaseName,
     pub pool: Pool,
     pub read: LifecycleRead,
 }
@@ -935,7 +862,6 @@ pub struct LifecycleDesk {
     records: ControlRecords,
     policy: HistoryPolicy,
     max_future_skew_millis: i64,
-    authorizer: Arc<dyn AccessAuthorizer>,
     dispatcher: Arc<dyn ActDispatcher>,
     /// `domainStorage.legalErasureBound` as configured where this desk admits drops; the one bound every drop it
     /// admits is stamped with ([`DropRecord::stamp`]).
@@ -974,13 +900,12 @@ impl LifecycleDesk {
         records: ControlRecords,
         policy: HistoryPolicy,
         max_future_skew_millis: i64,
-        authorizer: Arc<dyn AccessAuthorizer>,
         dispatcher: Arc<dyn ActDispatcher>,
         legal_erasure_bound: Duration,
     ) -> Self {
         Self {
             monotonic: effects.monotonic().clone(), entropy: effects.entropy().clone(),
-            cell, records, policy, max_future_skew_millis, authorizer, dispatcher, legal_erasure_bound,
+            cell, records, policy, max_future_skew_millis, dispatcher, legal_erasure_bound,
         }
     }
 

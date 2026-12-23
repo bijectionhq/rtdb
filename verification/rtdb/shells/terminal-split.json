@@ -46,7 +46,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "a dropped terminal database replays through its retained decision": "if\\s+mode\\s+==\\s+proto::LifecycleMode::ReplayOnly\\s+\\{\\s*let\\s+name\\s+=\\s+self\\.reads\\.resolve_name_for_db\\(db\\)[^;]*;\\s*let\\s+read_req\\s+=\\s+LifecycleReadRequest\\s+\\{[\\s\\S]*?read:\\s+LifecycleRead::ReplayTerminal\\s+\\{\\s+db\\s+\\},\\s*\\};\\s*return\\s+match\\s+self\\.desk\\.read\\(caller,\\s+read_req\\)\\.await\\s+\\{\\s*Ok\\(LifecycleReadAnswer::Terminal\\(TerminalReplay::Ended\\(decision\\)\\)\\)\\s+=>\\s+Err\\(self\\.reads\\.decided_end\\(db,\\s+&decision\\)\\.await\\),\\s*Ok\\(LifecycleReadAnswer::Terminal\\(TerminalReplay::Gone\\)\\)\\s+=>\\s+Err\\(self\\.reads\\.unserved\\(db,\\s+HeadSeen::Absent,\\s+\\|_\\|\\s+true\\)\\.await\\),\\s*Ok\\(LifecycleReadAnswer::Terminal\\(replay\\)\\)\\s+=>\\s+\\{\\s*render_terminal_replay\\(db,\\s+&replay\\)"
+        "a dropped terminal database replays through its retained decision": "if\\s+mode\\s+==\\s+proto::LifecycleMode::ReplayOnly\\s+\\{\\s*let\\s+read_req\\s+=\\s+LifecycleReadRequest\\s+\\{[\\s\\S]*?read:\\s+LifecycleRead::ReplayTerminal\\s+\\{\\s+db\\s+\\},\\s*\\};\\s*return\\s+match\\s+self\\.desk\\.read\\(caller,\\s+read_req\\)\\.await\\s+\\{\\s*Ok\\(LifecycleReadAnswer::Terminal\\(TerminalReplay::Ended\\(decision\\)\\)\\)\\s+=>\\s+Err\\(self\\.reads\\.decided_end\\(db,\\s+&decision\\)\\.await\\),\\s*Ok\\(LifecycleReadAnswer::Terminal\\(TerminalReplay::Gone\\)\\)\\s+=>\\s+Err\\(self\\.reads\\.unserved\\(db,\\s+HeadSeen::Absent,\\s+\\|_\\|\\s+true\\)\\.await\\),\\s*Ok\\(LifecycleReadAnswer::Terminal\\(replay\\)\\)\\s+=>\\s+\\{\\s*render_terminal_replay\\(db,\\s+&replay\\)"
       }
     },
     {
@@ -62,7 +62,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "terminal replay checks pool scope and dispatches without a receipt": "pub\\s+async\\s+fn\\s+read\\(&self,\\s+caller:\\s+&CallerScope,\\s+request:\\s+LifecycleReadRequest\\)\\s+->\\s+Result<LifecycleReadAnswer>\\s+\\{[\\s\\S]*?if\\s+caller\\.in_pool\\(&pool, None\\) != CallerStep::Held\\s+\\{[\\s\\S]*?if\\s+!self\\.authorizer\\.admits\\(caller\\.principal\\(\\),\\s+LifecycleTarget::Name\\(&name\\),\\s+LifecycleVerb::Read\\)\\.await\\?\\s+\\{[\\s\\S]*?self\\.dispatcher\\.read\\(&pool,\\s+read, budget\\)\\.await"
+        "terminal replay checks pool scope and dispatches without a receipt": "pub\\s+async\\s+fn\\s+read\\(&self,\\s+caller:\\s+&CallerScope,\\s+request:\\s+LifecycleReadRequest\\)\\s+->\\s+Result<LifecycleReadAnswer>\\s+\\{[\\s\\S]*?if\\s+caller\\.in_pool\\(&pool, None\\) != CallerStep::Held\\s+\\{\\s*return\\s+Err\\([\\s\\S]*?self\\.dispatcher\\.read\\(&pool,\\s+read, budget\\)\\.await"
       }
     },
     {

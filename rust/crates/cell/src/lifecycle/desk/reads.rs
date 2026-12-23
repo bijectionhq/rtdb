@@ -17,8 +17,8 @@ impl DeskReads {
     pub fn records(&self) -> RecordReads<'_> { self.0.records().reads() }
 
     /// The committed head of `db`, or `None` where it has none.
-    pub async fn suspension(&self, caller: &CallerScope, name: DatabaseName, pool: &Pool, db: Db) -> Result<Option<HeadView>> {
-        match self.ask(caller, name, pool, LifecycleRead::Suspension { db }).await? {
+    pub async fn suspension(&self, caller: &CallerScope, pool: &Pool, db: Db) -> Result<Option<HeadView>> {
+        match self.ask(caller, pool, LifecycleRead::Suspension { db }).await? {
             LifecycleReadAnswer::Head(head) => Ok(head),
             _ => Err(other_answer()),
         }
@@ -26,24 +26,24 @@ impl DeskReads {
 
     /// One page of the databases born of `db`, or `None` where `db` has no head.
     pub async fn forks(
-        &self, caller: &CallerScope, name: DatabaseName, pool: &Pool, db: Db, after: Option<Db>,
+        &self, caller: &CallerScope, pool: &Pool, db: Db, after: Option<Db>,
     ) -> Result<Option<ForksView>> {
-        match self.ask(caller, name, pool, LifecycleRead::Forks { db, after }).await? {
+        match self.ask(caller, pool, LifecycleRead::Forks { db, after }).await? {
             LifecycleReadAnswer::Forks(page) => Ok(page),
             _ => Err(other_answer()),
         }
     }
 
     /// How the decision about the holds on the lost `db` stands, or `None` where none is open.
-    pub async fn loss_holds(&self, caller: &CallerScope, name: DatabaseName, pool: &Pool, db: Db) -> Result<Option<LossHolds>> {
-        match self.ask(caller, name, pool, LifecycleRead::LossHolds { db }).await? {
+    pub async fn loss_holds(&self, caller: &CallerScope, pool: &Pool, db: Db) -> Result<Option<LossHolds>> {
+        match self.ask(caller, pool, LifecycleRead::LossHolds { db }).await? {
             LifecycleReadAnswer::LossHolds(holds) => Ok(holds),
             _ => Err(other_answer()),
         }
     }
 
-    async fn ask(&self, caller: &CallerScope, name: DatabaseName, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
-        self.0.read(caller, LifecycleReadRequest { name, pool: pool.clone(), read }).await
+    async fn ask(&self, caller: &CallerScope, pool: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+        self.0.read(caller, LifecycleReadRequest { pool: pool.clone(), read }).await
     }
 }
 
