@@ -194,6 +194,7 @@ impl SchemaRegistry {
     }
 
     /// Registers the wire schema for a `ColumnBatch` whose columns are plain `Column::Arrow` columns.
+    #[cfg(test)]
     pub fn register_arrow_batch_schema(&self, batch: &ColumnBatch) -> Result<Arc<RegisteredSchema>> {
         let mut fields = Vec::with_capacity(batch.columns.len());
         for (position, column) in batch.columns.iter().enumerate() {

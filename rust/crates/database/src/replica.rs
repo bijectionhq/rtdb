@@ -298,6 +298,7 @@ impl ReplicaPushFeed {
         self.capacity
     }
 
+    #[cfg(test)]
     pub fn published_count(&self) -> u64 {
         self.published.load(Ordering::Relaxed)
     }

@@ -478,6 +478,7 @@ impl TrieCatalog {
     pub fn holds(&self, table: &TableRef) -> bool { self.tables.get(table).is_some_and(|state| state.listed) }
 
     /// Whether any file in this view is read under a fork's cap.
+    #[cfg(test)]
     pub fn fork_capped(&self) -> bool { self.tables.values().any(|tries| tries.capped > 0) }
 
     /// The files in this view read under a fork's cap, per table.

@@ -25,9 +25,11 @@ impl StagedFoldSet {
 
     pub fn database_mark(&self) -> Option<u64> { self.database_mark }
 
+    #[cfg(test)]
     pub fn lineage_mark(&self) -> &LedgerMark { &self.lineage }
 
     /// Whether this decision had admitted a particular own closure, by mark or by a folded copy.
+    #[cfg(test)]
     pub fn covers_copy(&self, at: u64) -> bool {
         self.database_mark.is_some_and(|mark| at <= mark) || self.copies.contains(&at)
     }

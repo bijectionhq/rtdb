@@ -789,6 +789,7 @@ impl BoundedCatalog {
         }
     }
 
+    #[cfg(test)]
     pub async fn step_loaded(
         &self,
         at: Version,
@@ -882,6 +883,7 @@ impl BoundedCatalog {
         Ok(())
     }
 
+    #[cfg(test)]
     async fn remove_loaded(
         &self,
         at: Version,

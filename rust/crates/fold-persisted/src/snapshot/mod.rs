@@ -6,31 +6,7 @@ pub use hold::{ReadHolds, SnapshotMemos};
 pub use snapshot::Snapshot;
 pub use basis::ReadBasis;
 
-use rtdb_value::{error::Anomaly, position::{ReplicaPosition, StorageEpoch, StorageVersion}, timestamp::Timestamp};
-use serde::{Deserialize, Serialize};
-
-/// The installed replica prefix captured with a physical catalog.
-/// The log epoch is explicit because its empty prefix is encoded as epoch base minus one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CatalogCut {
-    pub storage_version: StorageVersion,
-    pub storage_epoch: StorageEpoch,
-    pub replica_epoch: StorageEpoch,
-    pub through: ReplicaPosition,
-}
-
-/// The published root used to reconstruct an admitted catalog cut.
-#[derive(Clone, Copy, Debug)]
-pub struct CatalogCheckpoint {
-    pub boundary: ReplicaPosition,
-    pub root: [u8; 32],
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct CatalogPublication {
-    pub cut: CatalogCut,
-    pub checkpoint: CatalogCheckpoint,
-}
+use rtdb_value::{error::Anomaly, timestamp::Timestamp};
 
 pub(crate) fn history_window(floor: Timestamp) -> Anomaly {
     Anomaly::from_code(crate::errors::RTDB_HISTORY_WINDOW,

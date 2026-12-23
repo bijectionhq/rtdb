@@ -564,7 +564,7 @@ impl<'a> Reader<'a> {
         self.seek_projecting_with_zone_map(table, seeks, counts, versions, allowance, &open, zone_map, stats, charge).await
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(super) async fn seek_projecting<E: HistoryEvent + Send>(
         &self, table: &TableRef, seeks: &[KeySeek<'_>], counts: &(dyn Fn(&[E]) -> bool + Send + Sync),
         versions: SeekVersions, allowance: Option<&mut RowWindowAllowance>, open: &OpenEvent<'_, E>,

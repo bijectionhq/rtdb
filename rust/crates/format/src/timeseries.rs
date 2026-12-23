@@ -970,6 +970,7 @@ impl TimeSeriesBlock {
         self.retractions.live_count()
     }
 
+    #[cfg(test)]
     #[inline]
     pub fn live_count_at(&self, retractions: &VersionedRetractions, cut: Version) -> usize {
         if self.retractions.retracted_count() == 0 {
@@ -1082,11 +1083,13 @@ impl TimeSeriesBlock {
     }
 
     /// O(log N) binary search for column `col_name` at timestamp `t`.
+    #[cfg(test)]
     pub fn point_at_column(&self, t: i64, col_name: &str) -> Option<TimeSeriesValueRef<'_>> {
         self.point_entry_at_column(t, col_name).flatten()
     }
 
     /// O(log N) binary search for column `col_name` distinguishing absent/retracted from present-and-null.
+    #[cfg(test)]
     pub fn point_entry_at_column(&self, t: i64, col_name: &str) -> Option<Option<TimeSeriesValueRef<'_>>> {
         let col = self.named_column(col_name)?;
         let idx = self.find_live_row_at(t, None)?;
@@ -1128,6 +1131,7 @@ impl TimeSeriesBlock {
     }
 
     /// Vectorized typed range scan for `Int64` primary columns over inclusive `[t0, t1]`.
+    #[cfg(test)]
     pub fn range_scan_i64(&self, t0: i64, t1: i64) -> Result<(Vec<i64>, Vec<i64>)> {
         let TimeSeriesColumn::Int64(vals) = self.values() else {
             return Err(invalid("TimeSeriesBlock column is not Int64"));
@@ -1223,6 +1227,7 @@ impl TimeSeriesBlock {
     }
 
     /// Exports all live rows of all columns in this bundle using their stored names as an Arrow [`RecordBatch`].
+    #[cfg(test)]
     pub fn to_bundle_record_batch(&self) -> Result<RecordBatch> {
         let cols: Vec<(usize, &str)> = self
             .columns

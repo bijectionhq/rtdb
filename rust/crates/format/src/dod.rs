@@ -51,6 +51,7 @@ impl DodBlock {
 
     /// Inclusive timestamp bounds, returning half-open row indices.
     /// Unordered streams cannot in general be represented by one range.
+    #[cfg(test)]
     pub fn range_indices(bytes: &[u8], from: i64, to: i64) -> Result<Range<usize>> {
         Ok(scan(bytes, Some((from, to)), None)?.0)
     }

@@ -4,7 +4,6 @@ use std::alloc::Layout;
 use std::cell::RefCell;
 use std::mem::needs_drop;
 use std::ptr::NonNull;
-use std::sync::Arc;
 
 use allocator_api2::alloc::Allocator;
 use rtdb_value::error::{Anomaly, Result};
@@ -113,11 +112,6 @@ impl FundedArena {
         Self::new(scope.credit().clone())
     }
 
-    /// Creates an arena with a fresh [`Credit`] over `budget`.
-    pub fn from_budget(budget: &Arc<MemoryBudget>) -> Self {
-        Self::new(Credit::new(budget))
-    }
-
     pub fn credit(&self) -> &Credit {
         &self.credit
     }
@@ -170,9 +164,9 @@ impl FundedArena {
     /// Owned values cannot borrow data that may be dropped before the arena.
     ///
     /// ```compile_fail
-    /// use rtdb_budget::{arena::FundedArena, memory::MemoryBudget};
+    /// use rtdb_budget::{arena::FundedArena, credit::Credit, memory::MemoryBudget};
     ///
-    /// let arena = FundedArena::from_budget(&MemoryBudget::new(1 << 20));
+    /// let arena = FundedArena::new(Credit::new(&MemoryBudget::new(1 << 20)));
     /// let local = String::from("shorter lived than the arena");
     /// arena.alloc(vec![local.as_str()]).unwrap();
     /// ```
@@ -256,7 +250,7 @@ fn arena_budget_exceeded(bytes: usize, budget: &MemoryBudget) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 
     use super::*;
 
@@ -302,7 +296,7 @@ mod tests {
         let budget = MemoryBudget::new(8192);
         let drops = Arc::new(AtomicUsize::new(0));
         {
-            let arena = FundedArena::from_budget(&budget);
+            let arena = FundedArena::new(Credit::new(&budget));
             let _a = arena.alloc(DropCounter(Arc::clone(&drops))).unwrap();
             let _b = arena.alloc(DropCounter(Arc::clone(&drops))).unwrap();
             let _c = arena.alloc(DropCounter(Arc::clone(&drops))).unwrap();

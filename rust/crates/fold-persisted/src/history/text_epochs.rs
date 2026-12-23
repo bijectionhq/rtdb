@@ -557,6 +557,7 @@ impl DbHead {
 
     /// The shared places this owner holds its own partial of, by projection and place (SHARD-v2 R57 §3.1): the places the
     /// anchors' tick discovers, a place born split holding no history until its anchor's first sample.
+    #[cfg(test)]
     pub fn text_partial_places(&self) -> BTreeSet<(SectionKey, Vec<u8>)> {
         self.index.text_epochs.partials.keys().map(|(key, place, _)| (key.clone(), place.clone())).collect()
     }
@@ -596,6 +597,7 @@ impl DbHead {
     /// R57 §3.1, R51): the anchor reads them from every owner's pinned head at its sample ([`Self::text_sample`]). Held by the
     /// owner that authored them, and by a receiver of its partial, so one correction can be shown by several heads: it is one
     /// (decision, owner) either way.
+    #[cfg(test)]
     pub fn owed_text_corrections(&self, key: &SectionKey, place: &[u8]) -> Vec<HistoryCorrection> {
         let lo = (key.clone(), place.to_vec(), 0, 0);
         let hi = (key.clone(), place.to_vec(), u64::MAX, u32::MAX);
@@ -605,6 +607,7 @@ impl DbHead {
     }
 
     /// Whether this head's ledger holds the correction of `owner`'s erase at `decision` as applied to `place` under `key`.
+    #[cfg(test)]
     pub fn text_correction_settled(&self, key: &SectionKey, place: &[u8], decision: u64, owner: u32) -> bool {
         self.index.text_epochs.settled.contains_key(&(key.clone(), place.to_vec(), decision, owner))
     }

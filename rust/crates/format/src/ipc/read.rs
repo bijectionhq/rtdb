@@ -188,6 +188,7 @@ impl ArrowFile {
     ///
     /// # Safety
     /// The reader and every supplied view must expose the same immutable file bytes.
+    #[cfg(test)]
     #[allow(unsafe_code)]
     pub unsafe fn from_reader_with_retained_ranges<R: Read + Seek + Send + 'static>(
         mut reader: R, projection: Option<Vec<usize>>,
@@ -977,6 +978,7 @@ pub fn adapt_stream_batch(batch: &RecordBatch) -> Result<Option<RecordBatch>> { 
 /// Rebase sliced runs and their enclosing arrays for a native V5 stream layout.
 /// Value buffers pass through with their owners; the rebased offsets are funded by the kernel boundary,
 /// whose bound is the input's own size, as a rebased offset buffer is never longer than the one it replaces.
+#[cfg(test)]
 pub fn normalize_native_stream_batch(batch: &FundedBatch, schema: Arc<MemoryReservation>) -> Result<FundedBatch> {
     if decoded_schema::native_stream_ready(batch.as_record_batch()) {
         return Ok(batch.clone().with_schema_reservation(schema));

@@ -64,6 +64,7 @@ impl Aes256Gcm {
         cipher.open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(aad), encrypted)
     }
 
+    #[cfg(test)]
     #[allow(clippy::expect_used, reason = "The tag of AES-GCM is always 16 bytes.")]
     pub fn seal_detached(
         &self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], plaintext: &mut [u8],
@@ -77,6 +78,7 @@ impl Aes256Gcm {
         Ok(tag.as_ref().try_into().expect("AES-GCM uses a 16-byte tag"))
     }
 
+    #[cfg(test)]
     pub fn open_detached(
         &self, nonce: [u8; GCM_NONCE_BYTES], aad: &[u8], tag: &[u8; GCM_TAG_BYTES], ciphertext: &mut [u8],
     ) -> Result<(), Unspecified> {

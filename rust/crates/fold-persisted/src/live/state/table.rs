@@ -142,6 +142,7 @@ impl LiveTable {
         self.batches().all(|batch| batch.has_canonical_iids(iids).unwrap_or(false))
     }
     pub fn batches(&self) -> impl Iterator<Item = &Arc<IndexBatch>> { self.relation.iter().map(|(_, batch)| batch) }
+    #[cfg(test)]
     pub fn row_lineage(&self) -> &LiveRowLineage { &self.lineage }
 
     /// The unconsumed batches and the prefix to skip in the first one.

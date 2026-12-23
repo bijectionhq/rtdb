@@ -56,28 +56,6 @@ impl DataFormat {
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize)]
 pub struct TableSlug(String);
 
-/// A loose data or metadata file of a compacted primary trie.
-pub fn is_compacted_primary_file(key: &str) -> bool {
-    let Some((_, name)) = key.strip_prefix("tables/").and_then(|tail| tail.split_once('/')) else { return false; };
-    let trie = if let Some(file) = name.strip_prefix("data/") {
-        file.strip_suffix(".arrow").or_else(|| file.strip_suffix(".parquet"))
-    } else if let Some(file) = name.strip_prefix("meta/") {
-        file.strip_suffix(".arrow")
-    } else {
-        None
-    };
-    trie.and_then(|trie| trie.parse::<TrieKey>().ok())
-        .is_some_and(|trie| trie.level() > 0)
-}
-
-/// A primary file or recorded artefact owned by one compacted trie.
-pub fn is_compacted_catalog_file(key: &str) -> bool {
-    if is_compacted_primary_file(key) { return true; }
-    let Some((slug, _)) = key.strip_prefix("tables/").and_then(|tail| tail.split_once('/')) else { return false; };
-    TableSlug::recorded(slug).ok().and_then(|slug| slug.parse_artefact_key(key))
-        .is_some_and(|(owner, _, _, _)| matches!(owner, ArtefactOwner::Trie(trie) if trie.level() > 0))
-}
-
 /// What a derived file's records and object key name its definition by: the ordinal its definition row was allocated,
 /// and the layout its kind wrote the file in. Neither is chosen by a user, so neither names an index.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -133,10 +111,6 @@ impl TableSlug {
 
     pub fn data_key_with_format(&self, trie: &TrieKey, format: DataFormat) -> String {
         format!("{}/data/{trie}.{}", self.table_prefix(), format.extension())
-    }
-
-    pub fn parquet_data_key(&self, trie: &TrieKey) -> String {
-        self.data_key_with_format(trie, DataFormat::Parquet)
     }
 
     pub fn metadata_key(&self, trie: &TrieKey) -> String { format!("{}/meta/{trie}.arrow", self.table_prefix()) }
@@ -459,31 +433,15 @@ mod catalog_retirement_tests {
     }
 
     #[test]
-    fn compacted_artifact_scope_covers_only_its_recorded_trie() {
-        assert!(is_compacted_catalog_file("tables/docs/artefacts/l01-rc-b00/search/16384~f16-v1.bin"));
-        assert!(!is_compacted_catalog_file("tables/docs/artefacts/l00-rc-b00/search/16384~f16-v1.bin"));
-        assert!(!is_compacted_catalog_file("tables/docs/artefacts/packs/pack~l02-rc-p0-b00~l02-rc-p1-b00/search/16384~f16-v1.bin"));
-    }
-
-    #[test]
-    fn data_format_keys_and_compacted_primary_classification() {
+    fn data_format_keys_name_their_format() {
         let slug = TableSlug::for_oid(16_384);
-        let l0: TrieKey = "l00-rc-b00".parse().unwrap();
         let l2: TrieKey = "l02-r20260501-p03-b110".parse().unwrap();
         assert_eq!(slug.data_key(&l2), "tables/16384/data/l02-r20260501-p03-b110.arrow");
         assert_eq!(slug.data_key_with_format(&l2, DataFormat::ArrowIpc), "tables/16384/data/l02-r20260501-p03-b110.arrow");
         assert_eq!(slug.data_key_with_format(&l2, DataFormat::Parquet), "tables/16384/data/l02-r20260501-p03-b110.parquet");
-        assert_eq!(slug.parquet_data_key(&l2), "tables/16384/data/l02-r20260501-p03-b110.parquet");
         assert_eq!(DataFormat::from_key(&slug.data_key(&l2)), Some(DataFormat::ArrowIpc));
-        assert_eq!(DataFormat::from_key(&slug.parquet_data_key(&l2)), Some(DataFormat::Parquet));
+        assert_eq!(DataFormat::from_key(&slug.data_key_with_format(&l2, DataFormat::Parquet)), Some(DataFormat::Parquet));
         assert_eq!(DataFormat::from_key("tables/16384/data/l02-rc-b00.bin"), None);
-
-        assert!(is_compacted_primary_file(&slug.data_key(&l2)));
-        assert!(is_compacted_primary_file(&slug.parquet_data_key(&l2)));
-        assert!(is_compacted_primary_file(&slug.metadata_key(&l2)));
-        assert!(!is_compacted_primary_file(&slug.data_key(&l0)));
-        assert!(!is_compacted_primary_file(&slug.parquet_data_key(&l0)));
-        assert!(!is_compacted_primary_file("tables/16384/meta/l02-r20260501-p03-b110.parquet"));
     }
 }
 

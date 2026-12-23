@@ -219,6 +219,7 @@ impl DbHead {
     }
 
     /// Whether this head applied `owner`'s corrections of the decision at `version`.
+    #[cfg(test)]
     pub fn owner_corrections_settled(&self, version: u64, owner: u32) -> bool {
         self.index.erasure.settled_corrections.contains_key(&(version, owner))
     }
@@ -254,6 +255,7 @@ impl DbHead {
     }
 
     /// Whether this head's settle-once ledger holds `event` at its place.
+    #[cfg(test)]
     pub fn kept_event_settled(&self, event: &rtdb_index::kept_total::KeptEvent) -> bool {
         self.kept_event_admitted_at(event).is_some()
     }
@@ -358,6 +360,7 @@ impl DbHead {
         self.index.erasure.kept_counts.get(&(section.clone(), place.to_vec(), at)).copied()
     }
 
+    #[cfg(test)]
     pub fn moved_carries(&self, keep: impl Fn(&TableRef, &[u8]) -> bool) -> KeptCarries {
         self.kept_carries_as_of((Timestamp::MAX, u64::MAX), keep)
     }

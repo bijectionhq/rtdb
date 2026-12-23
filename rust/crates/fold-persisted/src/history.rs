@@ -376,6 +376,7 @@ impl IndexHead {
     ];
 
     /// Whether the snapshot section `family` carries names, so a root image keeps it on its schema page.
+    #[cfg(test)]
     pub fn is_named_snapshot(family: &str) -> bool { Self::NAMED_SNAPSHOTS.contains(&family) }
 
     /// The head of a database that has folded nothing.

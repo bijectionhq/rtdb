@@ -381,6 +381,7 @@ impl<W: Write + Send> ParquetEventWriter<W> {
     }
 
     /// Number of Row Groups flushed so far.
+    #[cfg(test)]
     pub fn row_groups_written(&self) -> usize {
         self.writer.flushed_row_groups().len()
     }

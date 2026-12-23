@@ -584,10 +584,5 @@ pub fn check_window(policy: HistoryPolicy, window: Duration) -> Result<()> {
     policy.check(window)
 }
 
-/// The window a new database is born with: `asked` (checked against `policy`), else the policy's default.
-pub fn create_window(policy: HistoryPolicy, asked: Option<Duration>) -> Result<Duration> {
-    policy.resolve(asked)
-}
-
 #[cfg(test)]
 mod tests;

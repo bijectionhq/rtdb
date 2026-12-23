@@ -347,6 +347,7 @@ pub struct UnitScopes {
 impl UnitScopes {
     /// Whether the placement snapshot records nothing of these scopes: no registration, marker or grant. The anchors are
     /// never in it; a root names them on a page of their own (SHARD-v2 §5.1 §2).
+    #[cfg(test)]
     pub fn snapshot_is_empty(&self) -> bool {
         self.registration == Registration::Never && self.markers.is_empty() && self.grants.is_empty()
             && self.binding_premises.is_empty()

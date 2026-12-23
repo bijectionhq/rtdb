@@ -340,7 +340,7 @@ fn a_window_is_within_the_history_policy_cap() {
     assert!(check_history_window(Duration::ZERO).is_err());
     assert!(check_window(restricted, Duration::from_secs(2 * 86_400)).is_err());
     assert!(check_window(default_policy, Duration::from_secs(2 * 86_400)).is_ok());
-    assert_eq!(create_window(restricted, None).expect("default"), restricted.default_window);
+    assert_eq!(restricted.resolve(None).expect("default"), restricted.default_window);
 }
 
 #[test]

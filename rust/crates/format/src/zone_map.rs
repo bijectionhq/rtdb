@@ -287,6 +287,7 @@ impl ZoneMapQuery {
         self
     }
 
+    #[cfg(test)]
     pub fn with_erasure_epoch(mut self, epoch: u64) -> Self {
         self.erasure_epoch = Some(epoch);
         self

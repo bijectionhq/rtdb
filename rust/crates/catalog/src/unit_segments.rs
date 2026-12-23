@@ -56,6 +56,7 @@ impl SegmentSet {
     }
 
     /// Adds every segment of `other`.
+    #[cfg(test)]
     pub fn union_with(&mut self, other: &Self) {
         for (space, seqs) in &other.0 { self.0.entry(*space).or_default().union_with(seqs); }
     }
@@ -163,15 +164,6 @@ impl UnitSegmentIndex {
 
     /// The registered segments that hold the unit whose fingerprint is `fingerprint`.
     pub fn segments_for(&self, fingerprint: u64) -> Option<&SegmentSet> { self.units.get(&fingerprint) }
-
-    /// The registered segments that hold any of the units whose fingerprints are `fingerprints`.
-    pub fn segments_for_any(&self, fingerprints: impl IntoIterator<Item = u64>) -> SegmentSet {
-        let mut segments = SegmentSet::default();
-        for fingerprint in fingerprints {
-            if let Some(holding) = self.units.get(&fingerprint) { segments.union_with(holding); }
-        }
-        segments
-    }
 
     /// The wire form.
     pub fn encode(&self) -> Vec<u8> {
@@ -319,10 +311,8 @@ mod tests {
             let found = index.segments_for(fingerprint(seed)).cloned().unwrap_or_default();
             assert_eq!(found, scanned(&files, seed), "unit {seed}: no false negative and, absent collisions, no false positive");
         }
-        let any = index.segments_for_any([fingerprint(3), fingerprint(9), fingerprint(65)]);
-        let mut expected = scanned(&files, 3);
-        expected.union_with(&scanned(&files, 9));
-        assert_eq!(any, expected);
+        let mut any = scanned(&files, 3);
+        any.union_with(&scanned(&files, 9));
         assert!(any.difference(&scanned(&files, 3)).is_subset(&scanned(&files, 9)));
     }
 

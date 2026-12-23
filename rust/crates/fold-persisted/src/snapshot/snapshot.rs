@@ -5,7 +5,6 @@ use std::{any::Any, borrow::Cow};
 
 use rtdb_value::byte_sum::ByteSum;
 use crate::snapshot::hold::{ReadHolds, SnapshotMemos};
-use super::{CatalogCheckpoint, CatalogCut, CatalogPublication};
 
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableIids, TableRef}, timestamp::Timestamp, coord::Version, position::TransactionKey},
@@ -135,7 +134,6 @@ pub struct Snapshot {
     pub(crate) cold_successors: Arc<dyn rtdb_catalog::Successors>,
     visible: Arc<VisibleState>,
     mask_history: Option<Arc<DbHead>>,
-    catalog_publication: Option<CatalogPublication>,
     holds: ReadHolds,
 }
 
@@ -150,7 +148,7 @@ impl Snapshot {
                 total_clearance: Ok(Default::default()), label_columns: Arc::default(), remask: None, memos: SnapshotMemos::default(),
             }),
             cold_successors: Arc::new(rtdb_catalog::NoSuccessors),
-            mask_history: None, catalog_publication: None, holds: ReadHolds::default(),
+            mask_history: None, holds: ReadHolds::default(),
         }
     }
 
@@ -274,11 +272,6 @@ impl Snapshot {
         Ok(())
     }
 
-    pub fn with_catalog_publication(mut self, publication: Option<CatalogPublication>) -> Self {
-        self.catalog_publication = publication;
-        self
-    }
-
     /// The same snapshot over another file view of its tables.
     pub fn with_trie_catalog(mut self, trie_catalog: Arc<TrieCatalog>) -> Self {
         self.visible = Arc::new(VisibleState { trie_catalog, ..(*self.visible).clone() });
@@ -289,15 +282,6 @@ impl Snapshot {
     pub(crate) fn with_table_catalog(mut self, table_catalog: Arc<TableCatalog>) -> Self {
         self.visible = Arc::new(VisibleState { table_catalog, ..(*self.visible).clone() });
         self
-    }
-
-    /// Returns the conservative installed prefix captured with this physical catalog.
-    /// Callers must also bind the opened database and storage before comparing cuts across nodes.
-    pub fn catalog_cut(&self) -> Option<CatalogCut> { self.catalog_publication.map(|publication| publication.cut) }
-
-    /// The published checkpoint captured with the installed replica prefix.
-    pub fn catalog_checkpoint(&self) -> Option<CatalogCheckpoint> {
-        self.catalog_publication.map(|publication| publication.checkpoint)
     }
 
     /// Transfers custody a storage owner granted for this captured catalog into this snapshot and its clones.
@@ -830,7 +814,6 @@ fn ordered_index_snapshot_memos_follow_the_captured_basis() {
     let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::new(TableCatalog::default()), Arc::new(live), rtdb_keys::memory::lineage_keys());
     let memo = snapshot.memo(Memo::default);
     assert!(Arc::ptr_eq(&memo, &snapshot.clone().memo(Memo::default)));
-    assert!(Arc::ptr_eq(&memo, &snapshot.clone().with_catalog_publication(None).memo(Memo::default)));
     assert!(Arc::ptr_eq(&memo, &snapshot.clone().with_system_time_cap(Some(Timestamp(10))).unwrap().memo(Memo::default)));
     assert!(!Arc::ptr_eq(&memo, &snapshot.clone().with_system_time_cap(Some(Timestamp(9))).unwrap().memo(Memo::default)));
     assert!(!Arc::ptr_eq(&memo, &snapshot.with_transaction_segments(transaction, &BTreeMap::new()).unwrap().memo(Memo::default)));

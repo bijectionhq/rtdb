@@ -992,6 +992,7 @@ impl LineageErasures {
     }
 
     /// One table's erases grouped by mark, each the set of iids whose latest erase it is.
+    #[cfg(test)]
     pub fn by_mark(&self, table: &TableRef) -> BTreeMap<EraseMark, BTreeSet<Iid>> {
         let mut grouped: BTreeMap<EraseMark, BTreeSet<Iid>> = BTreeMap::new();
         for (iid, mark) in self.table(table).into_iter().flat_map(|iids| iids.erased.iter()) {

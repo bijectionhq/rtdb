@@ -45,7 +45,7 @@ mod transaction_tests;
 
 pub use head::{AppliedFrontier, HeadState, IndexRows};
 pub use head_extension::{BaseHead, HeadExtension};
-pub use partition::{PartitionState, PartitionValue, PreparedWrite};
+pub use partition::{PartitionState, PartitionValue};
 
 pub mod scoped_hold;
 

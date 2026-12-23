@@ -101,6 +101,7 @@ impl Credit {
     }
 
     /// Exact bytes currently allocated or directly reserved from this credit.
+    #[cfg(test)]
     pub fn in_use_bytes(&self) -> usize {
         let state = self.inner.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         state.in_use

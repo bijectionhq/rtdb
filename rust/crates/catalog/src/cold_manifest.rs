@@ -159,11 +159,13 @@ impl ColdRunEntry {
     }
 
     /// Whether `data_key` addresses a Parquet cold data object.
+    #[cfg(test)]
     pub fn is_parquet(&self) -> bool {
         self.data_key.as_str().ends_with(".parquet")
     }
 
     /// Whether `data_key` addresses an Arrow IPC data object.
+    #[cfg(test)]
     pub fn is_arrow(&self) -> bool {
         self.data_key.as_str().ends_with(".arrow")
     }
@@ -655,6 +657,7 @@ impl ColdArchiveRoot {
         self.manifests.len()
     }
 
+    #[cfg(test)]
     pub fn total_runs(&self) -> u64 {
         self.manifests.iter().map(|summary| u64::from(summary.run_count)).sum()
     }
@@ -756,42 +759,6 @@ impl ColdArchiveRoot {
             retired_manifests: retired,
             remaining_manifests: self.manifests.len(),
         }
-    }
-
-    /// Selects summaries that cannot be skipped on a present-time OLTP read at head (`warm_floor`).
-    ///
-    /// When `fork_cap` is `None` and every cold manifest has `max_recency < warm_floor`, returns empty.
-    pub fn select_for_head(
-        &self,
-        warm_floor: Timestamp,
-        fork_cap: Option<ForkCap>,
-    ) -> Vec<&ColdManifestSummary> {
-        self.manifests
-            .iter()
-            .filter(|summary| !summary.skippable_at_head(warm_floor, fork_cap))
-            .collect()
-    }
-
-    /// Selects summaries overlapping `FOR SYSTEM_TIME AS OF as_of`.
-    pub fn select_for_system_time(
-        &self,
-        as_of: Timestamp,
-        fork_cap: Option<ForkCap>,
-    ) -> Vec<&ColdManifestSummary> {
-        self.select_for_time_range(as_of, as_of, fork_cap)
-    }
-
-    /// Selects summaries overlapping the inclusive system-time window `[from, to]`.
-    pub fn select_for_time_range(
-        &self,
-        from: Timestamp,
-        to: Timestamp,
-        fork_cap: Option<ForkCap>,
-    ) -> Vec<&ColdManifestSummary> {
-        self.manifests
-            .iter()
-            .filter(|summary| summary.matches_time_range(from, to, fork_cap))
-            .collect()
     }
 
     /// The manifests whose erase settlement lags `last_erase`, the table's latest erase.
@@ -1245,11 +1212,11 @@ mod tests {
 
         // Present-time OLTP read with warm_floor past all cold runs prunes 100% of manifests.
         let warm_floor = Timestamp(i64::from(offload_count) * 1_000);
-        assert!(cold.select_for_head(warm_floor, None).is_empty());
+        assert!(cold.manifests.iter().all(|summary| summary.skippable_at_head(warm_floor, None)));
 
         // Historical point query selects only the single overlapping manifest.
         let target = Timestamp(300 * 1_000 + 250);
-        let selected = cold.select_for_system_time(target, None);
+        let selected: Vec<_> = cold.manifests.iter().filter(|summary| summary.matches_time_range(target, target, None)).collect();
         assert_eq!(selected.len(), 1);
         assert_eq!(selected[0].manifest_key.as_str(), "tables/1/cold/manifest-0001.rcm");
     }

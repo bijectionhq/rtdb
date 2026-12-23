@@ -471,6 +471,7 @@ impl<A> InterestIndex<A> {
         scopes
     }
 
+    #[cfg(test)]
     pub(crate) fn interest_authority(&self, id: InterestId) -> Option<&A> {
         self.interests.get(&id).map(|entry| &self.held_admission(entry).authority)
     }

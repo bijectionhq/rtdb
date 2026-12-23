@@ -467,6 +467,7 @@ impl<S: TransactionBase> TransactionBuffer<S> {
         Ok(view)
     }
     /// The transaction's own segment of one table as written so far, the reference's `OpenTx.Table`: empty for a table it has not written.
+    #[cfg(test)]
     pub fn transaction_segment(&self, table: &TableRef) -> Result<Arc<LiveTable>> {
         let Some(pending) = self.tables.get(table) else {
             return Ok(Arc::new(LiveTable::new(table.clone(), TrieConfig::default())));

@@ -165,6 +165,7 @@ impl ReservationRegister {
     }
 
     /// The original grant of a conflict, even if its turn has finished or lapsed.
+    #[cfg(test)]
     pub fn reservation_redemption(&self, conflict: rtdb_typed::reservation::ConflictId) -> Option<ReservationRedemption> {
         self.reservation_redemptions.get(&conflict).copied()
     }

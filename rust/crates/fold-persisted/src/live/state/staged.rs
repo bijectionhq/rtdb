@@ -573,6 +573,7 @@ impl StagedWrite {
         Ok(self.segments.get_or_init(|| segments))
     }
 
+    #[cfg(test)]
     pub fn assign_event_origins(mut self, memory: &Arc<MemoryBudget>) -> Result<Self> {
         self.segments.take();
         let commit = rtdb_effects::entropy::random_uuid_bytes();

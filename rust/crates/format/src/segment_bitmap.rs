@@ -92,6 +92,7 @@ impl UnitSegmentBitmap {
     }
 
     /// Removes every identifier of `other`.
+    #[cfg(test)]
     pub fn difference_with(&mut self, other: &Self) {
         if other.is_empty() || self.is_empty() { return; }
         *self = self.difference(other);

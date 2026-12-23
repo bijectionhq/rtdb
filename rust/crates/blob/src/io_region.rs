@@ -88,6 +88,7 @@ impl ReadContext {
         self
     }
 
+    #[cfg(test)]
     pub fn with_cancellation(mut self, cancellation: CancellationToken) -> Self {
         self.cancellations.push(cancellation);
         self

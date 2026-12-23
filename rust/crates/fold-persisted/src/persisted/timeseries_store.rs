@@ -1668,6 +1668,7 @@ impl InstantSeriesCatalog {
     }
 
     /// Encodes and persists an Arrow [`RecordBatch`] into a native `RTDBTS03` block under an explicit `unit_salt`.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub async fn write_record_batch_with_salt(
         &self,

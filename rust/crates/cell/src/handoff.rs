@@ -495,6 +495,7 @@ impl PreWarmedTargetHost {
         }
     }
 
+    #[cfg(test)]
     pub fn staged_ready(&self, db_id: DatabaseId) -> Option<PreWarmReady> {
         self.staged.lock().get(&db_id).map(PreWarmedSeat::ready)
     }

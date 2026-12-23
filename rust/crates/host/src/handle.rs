@@ -128,7 +128,7 @@ impl HostHandle {
         }
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub(crate) fn has_writer_agent(&self) -> bool {
         matches!(self.node, Some(HostNodeParts::ReadWrite(_)))
     }

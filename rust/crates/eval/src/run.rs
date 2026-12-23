@@ -11,7 +11,9 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use arrow_buffer::BooleanBufferBuilder;
 use rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation};
-use rtdb_columnar::{ArrowCell, ChargedColumn};
+use rtdb_columnar::ArrowCell;
+#[cfg(test)]
+use rtdb_columnar::ChargedColumn;
 use rtdb_lang::{ComputeDispatch, ComputeHandle, EvalContext, FunctionCatalog, ScalarId};
 use rtdb_lang::kernel::{ArgumentOrder, LiteralNull, OperandAccess};
 use rtdb_plan::{BinaryOp, SubscriptBase, UnaryOp};
@@ -122,6 +124,7 @@ impl<'a> ProgramRun<'a> {
     }
 
     /// Evaluates the bound program over `batch`, returning a charged Arrow column.
+    #[cfg(test)]
     pub fn eval_batch(
         &mut self,
         batch: &ColumnBatch,
@@ -178,6 +181,7 @@ impl<'a> ProgramRun<'a> {
     }
 
     /// Evaluates the bound program over `batch` and returns the row values directly.
+    #[cfg(test)]
     pub fn eval_values(
         &mut self,
         batch: &ColumnBatch,

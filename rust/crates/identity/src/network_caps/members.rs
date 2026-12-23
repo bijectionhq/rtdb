@@ -291,6 +291,7 @@ impl<P> MemberChannel<P> {
         self.stream.peer_addr()
     }
 
+    #[cfg(test)]
     pub fn peer_node(&self) -> NodeId {
         self.peer.node
     }

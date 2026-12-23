@@ -37,6 +37,7 @@ pub(super) fn adapt_batch(batch: &RecordBatch) -> Result<Option<RecordBatch>> {
 }
 
 /// The rebased offsets are new, unfunded buffers; the caller reaches this through the kernel boundary, which funds them.
+#[cfg(test)]
 pub(super) fn normalize_native_stream(batch: &RecordBatch) -> Result<RecordBatch> {
     let schema = adapt_schema(batch.schema_ref(), true)?;
     let columns = batch.columns().iter().zip(schema.fields()).map(|(column, field)| {
@@ -50,10 +51,12 @@ pub(super) fn normalize_native_stream(batch: &RecordBatch) -> Result<RecordBatch
     RecordBatch::try_new_with_options(schema, columns, &options).map_err(invalid)
 }
 
+#[cfg(test)]
 fn native_leaf(ty: &DataType) -> bool {
     !ty.is_nested() && !matches!(ty, DataType::Dictionary(..) | DataType::RunEndEncoded(..))
 }
 
+#[cfg(test)]
 pub(super) fn native_stream_ready(batch: &RecordBatch) -> bool {
     batch.schema_ref().fields().iter().all(|field| {
         let ty = field.data_type();

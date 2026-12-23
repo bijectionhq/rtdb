@@ -738,6 +738,7 @@ impl FundedFilterPredicate {
     }
 
     /// Bounded wrapper around `FilterPredicate::filter` for a borrowed Arrow array.
+    #[cfg(test)]
     pub fn filter_from_array(
         &self,
         array: &dyn Array,
@@ -785,6 +786,7 @@ pub fn filter(
 
 /// Filters a borrowed Arrow array at a boundary without funded input columns.
 /// Any backing shared with the input is admitted as part of this call's retained output.
+#[cfg(test)]
 pub fn filter_from_array(
     array: &dyn Array,
     mask: &BooleanArray,

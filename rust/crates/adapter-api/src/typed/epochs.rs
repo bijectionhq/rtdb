@@ -1,14 +1,12 @@
 //! Wire codecs between `rtdb_value::epochs` structural epoch types and `rtdb.data.v1` protobuf messages.
 
-use std::collections::BTreeMap;
-
+#[cfg(test)]
 use bytes::Bytes;
 use rtdb_value::{
     coord::{Cut, TimedCut},
-    domain::{DOMAIN_BUCKETS, DomainBucket, DomainName},
+    domain::{DomainBucket, DomainName},
     epochs::{
-        DomainEpoch, DomainExpectation, EpochExpectation, EpochMismatch, ObservedEpochs,
-        StructuralEpochs,
+        DomainExpectation, EpochExpectation, EpochMismatch, ObservedEpochs,
     },
     timestamp::Timestamp,
 };
@@ -111,102 +109,6 @@ pub fn observed_epochs_from_wire(
     Ok(ObservedEpochs { catalog: wire.catalog, erasure: wire.erasure, domains })
 }
 
-/// Encodes a full [`StructuralEpochs`] snapshot onto the wire.
-/// Whole domains emit one entry with `bucket: None`; partitioned domains emit all 64 bucket entries in index order.
-pub fn structural_epochs_to_wire(epochs: &StructuralEpochs, complete_erasure: bool) -> proto::StructuralEpochs {
-    let mut domains = Vec::new();
-    for (name, epoch) in epochs.domains() {
-        match epoch {
-            DomainEpoch::Whole(value) => {
-                domains.push(proto::DomainEpoch {
-                    domain: name.to_string(),
-                    bucket: None,
-                    epoch: Some(*value),
-                });
-            }
-            DomainEpoch::Partitioned(buckets) => {
-                for (index, value) in buckets.iter().enumerate() {
-                    domains.push(proto::DomainEpoch {
-                        domain: name.to_string(),
-                        bucket: Some(index as u32),
-                        epoch: Some(*value),
-                    });
-                }
-            }
-        }
-    }
-    proto::StructuralEpochs {
-        catalog: epochs.catalog,
-        erasure: complete_erasure.then_some(epochs.erasure),
-        domains,
-    }
-}
-
-/// Decodes a complete wire `StructuralEpochs` snapshot into [`StructuralEpochs`].
-/// Every declared entry must carry an epoch; partitioned domains must provide all 64 distinct buckets.
-pub fn structural_epochs_from_wire(wire: &proto::StructuralEpochs) -> Result<StructuralEpochs, Status> {
-    let erasure = wire.erasure.unwrap_or(0);
-    enum Builder {
-        Whole(u64),
-        Partitioned { buckets: Box<[u64; DOMAIN_BUCKETS]>, seen: u64 },
-    }
-    let mut builders: BTreeMap<DomainName, Builder> = BTreeMap::new();
-    for entry in &wire.domains {
-        let domain = DomainName::new(entry.domain.clone())
-            .map_err(|_| invalid_request_status("structural epochs name a malformed dependency domain"))?;
-        let epoch = entry
-            .epoch
-            .ok_or_else(|| invalid_request_status("a structural epochs snapshot requires every domain epoch"))?;
-        match entry.bucket {
-            None => {
-                if builders.insert(domain, Builder::Whole(epoch)).is_some() {
-                    return Err(invalid_request_status("structural epochs name each whole domain once"));
-                }
-            }
-            Some(raw_bucket) => {
-                let bucket = DomainBucket::new(raw_bucket)
-                    .ok_or_else(|| invalid_request_status("structural epochs name domain buckets below 64"))?;
-                let bit = 1u64 << bucket.index();
-                let outside = || invalid_request_status("structural epochs name domain buckets below 64");
-                match builders.entry(domain) {
-                    std::collections::btree_map::Entry::Vacant(slot) => {
-                        let mut buckets = Box::new([0u64; DOMAIN_BUCKETS]);
-                        *buckets.get_mut(bucket.index()).ok_or_else(outside)? = epoch;
-                        slot.insert(Builder::Partitioned { buckets, seen: bit });
-                    }
-                    std::collections::btree_map::Entry::Occupied(mut slot) => match slot.get_mut() {
-                        Builder::Whole(_) => {
-                            return Err(invalid_request_status("structural epochs mix whole and partitioned entries for one domain"));
-                        }
-                        Builder::Partitioned { buckets, seen } => {
-                            if (*seen & bit) != 0 {
-                                return Err(invalid_request_status("structural epochs name each domain bucket once"));
-                            }
-                            *buckets.get_mut(bucket.index()).ok_or_else(outside)? = epoch;
-                            *seen |= bit;
-                        }
-                    },
-                }
-            }
-        }
-    }
-    let mut domains = BTreeMap::new();
-    for (name, builder) in builders {
-        match builder {
-            Builder::Whole(value) => {
-                domains.insert(name, DomainEpoch::Whole(value));
-            }
-            Builder::Partitioned { buckets, seen } => {
-                if seen != u64::MAX {
-                    return Err(invalid_request_status("a partitioned structural epoch snapshot must include all 64 buckets"));
-                }
-                domains.insert(name, DomainEpoch::Partitioned(buckets));
-            }
-        }
-    }
-    Ok(StructuralEpochs::new(wire.catalog, erasure, domains))
-}
-
 /// Encodes an [`EpochMismatch`] refusal onto the wire, including the evaluated cut and history truncation flag.
 pub fn epoch_mismatch_to_wire(
     expected: &EpochExpectation,
@@ -223,6 +125,7 @@ pub fn epoch_mismatch_to_wire(
 }
 
 /// Encodes a [`TimedCut`] onto a wire [`proto::Cut`].
+#[cfg(test)]
 pub fn cut_to_wire(cut: TimedCut) -> proto::Cut {
     let position = cut.basis.position();
     proto::Cut {
@@ -271,7 +174,7 @@ pub fn epoch_mismatch_from_wire(wire: &proto::refusal::EpochMismatch) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use rtdb_value::epochs::{DomainAdvance, EpochRefusal, StructuralMask};
+    use rtdb_value::epochs::{DomainAdvance, EpochRefusal, StructuralEpochs, StructuralMask};
 
     use super::*;
 
@@ -310,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn observed_and_structural_epochs_round_trip() {
+    fn observed_epochs_round_trip() {
         let bucket = DomainBucket::new(11).unwrap();
         let grants = DomainName::new("grants").unwrap();
         let control = DomainName::new("control").unwrap();
@@ -319,10 +222,6 @@ mod tests {
             .advanced(&StructuralMask::ERASURE_ONLY)
             .advanced(&StructuralMask::domain(grants, DomainAdvance::bucket(bucket)))
             .advanced(&StructuralMask::domain(control, DomainAdvance::Whole));
-
-        let wire_full = structural_epochs_to_wire(&snapshot, true);
-        let decoded_full = structural_epochs_from_wire(&wire_full).unwrap();
-        assert_eq!(decoded_full, snapshot);
 
         let expected = expectation(Some(&proto::EpochExpectation {
             catalog: Some(1),
@@ -345,13 +244,6 @@ mod tests {
         wrong_order.domains.swap(0, 1);
         assert_eq!(
             observed_epochs_from_wire(&expected, &wrong_order).unwrap_err().code(),
-            tonic::Code::InvalidArgument
-        );
-
-        let mut incomplete_partitioned = wire_full.clone();
-        incomplete_partitioned.domains.pop();
-        assert_eq!(
-            structural_epochs_from_wire(&incomplete_partitioned).unwrap_err().code(),
             tonic::Code::InvalidArgument
         );
     }

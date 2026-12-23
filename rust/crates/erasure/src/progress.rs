@@ -720,6 +720,7 @@ impl<'a> EraseProgressRecords<'a> {
     }
 
     /// Whether verified audit progress for `(issuer, position)` records `object_digest` as clean.
+    #[cfg(test)]
     pub async fn is_audited(&self, issuer: Uuid, position: u64, object_digest: &str) -> Result<bool> {
         Ok(self.audited(issuer, position).await?.contains(object_digest))
     }

@@ -187,6 +187,7 @@ impl MemoryBlobStore {
         Ok((OpenedProvider::from_probed(probed.profile, Arc::clone(&decorated), decorated, root)?, retirement))
     }
 
+    #[cfg(test)]
     pub fn set_clock_micros(&self, now_micros: i64) {
         self.state.lock().now = now_micros;
     }

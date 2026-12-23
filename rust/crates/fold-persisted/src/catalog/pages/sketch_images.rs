@@ -279,6 +279,7 @@ impl BoundedCatalog {
     }
 
     /// Whether this replica holds a table's sketch page it cannot read: one an erase punctured, or one changed since.
+    #[cfg(test)]
     pub fn sketches_unavailable(&self) -> bool { self.sketches.unreadable().next().is_some() }
 
     /// Whether this image names a sketch page it does not hold as stored: one named since its last root, whose digest

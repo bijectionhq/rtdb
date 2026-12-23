@@ -95,6 +95,7 @@ impl IndexRows {
     pub fn into_snapshot(self) -> Snapshot { self.snapshot }
 }
 
+#[cfg(test)]
 #[derive(Debug)]
 pub enum CatalogApplyOutcome {
     Applied(HeadState),
@@ -696,6 +697,7 @@ impl HeadState {
     }
 
     /// Applies an ordered catalog event with its authenticated leaves loaded on demand.
+    #[cfg(test)]
     pub async fn apply_catalog_event(&self, at: Version, event: &CatalogEvent) -> Result<CatalogApplyOutcome> {
         match self.with_staged_allocations()?.step_loaded(at, event, &PublishedSketches).await? {
             Ok(catalog) => self.with_catalog_event(catalog, event).map(CatalogApplyOutcome::Applied),

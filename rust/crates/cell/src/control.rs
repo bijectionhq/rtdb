@@ -1524,14 +1524,13 @@ mod tests {
 
     #[test]
     fn history_policy_defaults_and_caps_windows() {
-        use crate::decide::create_window;
         let day = Duration::from_secs(86_400);
         let one_day = HistoryPolicy::new(day, day).unwrap();
         let standard = HistoryPolicy::default();
-        assert_eq!(create_window(one_day, None).unwrap(), day);
-        assert_eq!(create_window(standard, None).unwrap(), 7 * day);
-        assert_eq!(create_window(standard, Some(35 * day)).unwrap(), 35 * day);
-        assert_eq!(create_window(one_day, Some(2 * day)).unwrap_err().code.name, "rtdb.multi/history-window");
+        assert_eq!(one_day.resolve(None).unwrap(), day);
+        assert_eq!(standard.resolve(None).unwrap(), 7 * day);
+        assert_eq!(standard.resolve(Some(35 * day)).unwrap(), 35 * day);
+        assert_eq!(one_day.resolve(Some(2 * day)).unwrap_err().code.name, "rtdb.multi/history-window");
     }
 
     #[test]

@@ -212,9 +212,7 @@ fn writes_to_registered_tables_share_the_table_catalog_and_a_new_table_registers
     assert!(Arc::ptr_eq(state.value().table_catalog(), &registered));
     assert_eq!(state.value().table_catalog().entry(&table()), Some(&entry));
 
-    let prepared = state.prepare_write(&stage(&state, &budget, 2)).unwrap();
-    assert!(std::ptr::eq(prepared.snapshot().table_catalog(), registered.as_ref()));
-    state.install_write(prepared).unwrap();
+    state.apply(&stage(&state, &budget, 2)).unwrap();
     assert!(Arc::ptr_eq(state.value().table_catalog(), &registered));
     assert_eq!(rows(&state.open_snapshot(None)), 3);
 }

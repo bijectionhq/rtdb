@@ -122,9 +122,11 @@ impl PoolReads {
     }
 
     /// The number of live replicas retained for reuse, after releasing ended replicas.
+    #[cfg(test)]
     pub fn active_followers(&self) -> usize { self.followers.active() }
 
     /// Releases the cached replica without interrupting reads that already hold it.
+    #[cfg(test)]
     pub fn forget_follower(&self, db_id: DatabaseId) { self.followers.forget(db_id); }
 
     /// Whether a live replica of `db_id` is held here, so that reading it replays nothing.

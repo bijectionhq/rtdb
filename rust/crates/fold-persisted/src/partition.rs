@@ -1,7 +1,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::sync::Arc;
 
-use parking_lot::{Mutex, RwLock};
+use parking_lot::RwLock;
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, position::{TransactionKey, TxId}},
@@ -9,15 +9,13 @@ use {
 };
 
 use crate::head::HeadState;
-use crate::snapshot::{CatalogCheckpoint, CatalogCut, CatalogPublication, Snapshot};
+use crate::snapshot::Snapshot;
 use crate::catalog::BoundedCatalog;
 use rtdb_catalog::{CatalogTrie, TrieCatalog};
 use crate::live::{FrozenLive, LiveIndex, StagedWrite};
 use crate::history::DbHead;
 use rtdb_catalog::TableCatalog;
 use rtdb_fold_core::erasure::LineageErasures;
-
-mod read_selection;
 
 /// One generation of a partition's head: the live index above the catalog's flushed cut, the scan views derived from the
 /// catalog, and, once installed, the catalog root and fold metadata a `HeadState` decides against.
@@ -27,7 +25,6 @@ pub struct PartitionValue {
     table_catalog: Arc<TableCatalog>,
     live: Arc<LiveIndex>,
     live_snapshot: Option<Arc<LiveIndex>>,
-    catalog_publication: Option<CatalogPublication>,
     head: Option<Root>,
     lineage_keys: LineageKeys,
 }
@@ -50,7 +47,7 @@ impl PartitionValue {
     /// A partition over a catalog whose rows run through `flushed`, in a database of the lineage `lineage_keys` keys.
     pub fn loaded(trie_catalog: TrieCatalog, table_catalog: TableCatalog, flushed: Option<TransactionKey>, config: TrieConfig, lineage_keys: LineageKeys) -> Self {
         Self { trie_catalog: Arc::new(trie_catalog), table_catalog: Arc::new(table_catalog),
-            live: Arc::new(LiveIndex::new(flushed, config)), live_snapshot: None, catalog_publication: None,
+            live: Arc::new(LiveIndex::new(flushed, config)), live_snapshot: None,
             head: None, lineage_keys }
     }
 
@@ -58,13 +55,14 @@ impl PartitionValue {
     /// decide against `head`'s root and fold metadata and apply its lineage erasures.
     pub fn at_head(head: &HeadState, flushed: Option<TransactionKey>, config: TrieConfig) -> Self {
         Self { trie_catalog: Arc::clone(head.snapshot().trie_catalog_ref()), table_catalog: Arc::clone(head.catalog().table_catalog()),
-            live: Arc::new(LiveIndex::new(flushed, config)), live_snapshot: None, catalog_publication: None,
+            live: Arc::new(LiveIndex::new(flushed, config)), live_snapshot: None,
             head: Some(Root { catalog: Arc::clone(head.catalog()), meta: Arc::clone(&head.meta), erased: Arc::clone(head.snapshot().lineage_erasures()) }),
             lineage_keys: head.snapshot().lineage_keys().clone() }
     }
     pub fn trie_catalog(&self) -> &Arc<TrieCatalog> { &self.trie_catalog }
     pub fn table_catalog(&self) -> &Arc<TableCatalog> { &self.table_catalog }
     pub fn live(&self) -> &Arc<LiveIndex> { &self.live }
+    #[cfg(test)]
     pub fn live_row_count(&self) -> u64 { self.live.row_count() }
     pub fn live_batch_bytes(&self) -> u64 { self.live.live_batch_bytes() }
     pub fn snapshot(&self) -> Snapshot { self.snapshot_with_live(&self.live) }
@@ -88,32 +86,18 @@ impl PartitionValue {
 
     fn snapshot_with_live(&self, live: &Arc<LiveIndex>) -> Snapshot {
         Snapshot::new(Arc::clone(&self.trie_catalog), Arc::clone(&self.table_catalog), Arc::clone(live), self.lineage_keys.clone())
-            .with_catalog_publication(self.catalog_publication)
     }
 }
 
 #[derive(Debug)]
 pub struct PartitionState {
     value: RwLock<Arc<PartitionValue>>,
-    published: Mutex<Option<Arc<PartitionValue>>>,
-}
-
-pub struct PreparedWrite {
-    predecessor: Arc<LiveIndex>,
-    predecessor_catalog: Arc<TableCatalog>,
-    next: PartitionValue,
-    write: StagedWrite,
-}
-
-impl PreparedWrite {
-    pub fn snapshot(&self) -> Snapshot { self.next.snapshot() }
 }
 
 impl PartitionState {
     pub fn new(initial: PartitionValue) -> Self {
         Self {
             value: RwLock::new(Arc::new(initial)),
-            published: Mutex::new(None),
         }
     }
     pub fn empty(config: TrieConfig, lineage_keys: LineageKeys) -> Result<Self> {
@@ -127,53 +111,6 @@ impl PartitionState {
     /// Captures the latest applied state for a reader, including transaction resolution.
     pub fn snapshot(&self) -> Snapshot {
         self.value.read().snapshot()
-    }
-
-    /// Captures the version published by the driver at this exact cut.
-    /// Mutable state between replica application and publication carries no capture authority.
-    pub fn published_snapshot(&self, cut: CatalogCut) -> Option<Snapshot> {
-        let value = self.value.read();
-        if !matches!(value.catalog_publication, Some(current) if read_selection::catalog_matches_cut(current.cut, cut)) {
-            return None;
-        }
-        let published = self.published.lock();
-        Some(published.as_ref()?.snapshot())
-    }
-
-    /// Captures the physical catalog and its replica coordinate from one installation.
-    pub fn current_published_snapshot(&self) -> Option<Snapshot> {
-        let value = self.value.read();
-        value.catalog_publication?;
-        let published = self.published.lock();
-        Some(published.as_ref()?.snapshot())
-    }
-
-    /// Publishes a prefix after the replica driver has finished installing it.
-    /// A reset suspends publication until adoption of its new naming epoch.
-    pub fn publish_catalog_cut(&self, cut: CatalogCut, checkpoint: CatalogCheckpoint) -> Result<()> {
-        if checkpoint.boundary > cut.through {
-            return Err(invalid("The catalog checkpoint is beyond its installed prefix"));
-        }
-        let mut value = self.value.write();
-        if let Some(previous) = value.catalog_publication {
-            if cut.storage_version != previous.cut.storage_version || cut.storage_epoch != previous.cut.storage_epoch
-                || cut.replica_epoch != previous.cut.replica_epoch || cut.through < previous.cut.through
-            {
-                return Err(invalid("Installed catalog prefix changed history or moved backwards"));
-            }
-            if cut == previous.cut {
-                if checkpoint.boundary != previous.checkpoint.boundary || checkpoint.root != previous.checkpoint.root {
-                    return Err(invalid("The installed catalog prefix already names another checkpoint"));
-                }
-                return Ok(());
-            }
-        }
-        let mut next = value.as_ref().clone();
-        next.catalog_publication = Some(CatalogPublication { cut, checkpoint });
-        let next = Arc::new(next);
-        *self.published.lock() = Some(Arc::clone(&next));
-        *value = next;
-        Ok(())
     }
 
     /// The caller's basis barrier runs before this capture; this passive object never waits for log progress.
@@ -232,30 +169,6 @@ impl PartitionState {
         let mut next = value.as_ref().clone();
         next.live = Arc::new(live);
         next.table_catalog = table_catalog;
-        *value = Arc::new(next);
-        Ok(())
-    }
-
-    pub fn prepare_write(&self, write: &StagedWrite) -> Result<PreparedWrite> {
-        let captured = self.value();
-        let mut next = captured.as_ref().clone();
-        next.live = Arc::new(captured.live.apply(write)?);
-        next.table_catalog = register_tables(&captured.table_catalog, write)?;
-        Ok(PreparedWrite { predecessor: Arc::clone(&captured.live), predecessor_catalog: Arc::clone(&captured.table_catalog), next, write: write.clone() })
-    }
-
-    pub fn install_write(&self, prepared: PreparedWrite) -> Result<()> {
-        let mut value = self.value.write();
-        if !Arc::ptr_eq(&prepared.predecessor, &value.live) {
-            return Err(invalid("Prepared write no longer follows the live index"));
-        }
-        let mut next = value.as_ref().clone();
-        next.table_catalog = if Arc::ptr_eq(&prepared.predecessor_catalog, &value.table_catalog) {
-            prepared.next.table_catalog
-        } else {
-            register_tables(&value.table_catalog, &prepared.write)?
-        };
-        next.live = prepared.next.live;
         *value = Arc::new(next);
         Ok(())
     }
@@ -342,34 +255,6 @@ mod tests {
             "SQL `SNAPSHOT_TIME` below the floor is refused on the classic path too");
         assert_eq!(read.clone().with_system_time_cap(Some(Timestamp(1_001))).unwrap_err().code.name, "rtdb.index/future-read-basis");
         read.with_system_time_cap(Some(Timestamp(500))).unwrap();
-    }
-
-    #[test]
-    fn the_published_snapshot_keeps_its_published_checkpoint() {
-        use rtdb_value::position::{ReplicaPosition, StorageEpoch, StorageVersion};
-
-        let state = PartitionState::empty(TrieConfig::default(), rtdb_keys::memory::lineage_keys()).unwrap();
-        let cut = CatalogCut {
-            storage_version: StorageVersion(1), storage_epoch: StorageEpoch(0),
-            replica_epoch: StorageEpoch(0), through: ReplicaPosition(5),
-        };
-        let root = CatalogCheckpoint { boundary: ReplicaPosition(3), root: [1; 32] };
-        let next = CatalogCheckpoint { boundary: ReplicaPosition(7), root: [2; 32] };
-        assert!(state.publish_catalog_cut(cut, next).is_err());
-        assert!(state.current_published_snapshot().is_none());
-
-        state.publish_catalog_cut(cut, root).unwrap();
-        let held = state.published_snapshot(cut).unwrap();
-        let later = CatalogCut { through: ReplicaPosition(8), ..cut };
-        state.publish_catalog_cut(later, next).unwrap();
-
-        let held_checkpoint = held.catalog_checkpoint().unwrap();
-        assert_eq!(held_checkpoint.boundary, root.boundary);
-        assert_eq!(held_checkpoint.root, root.root);
-        assert_eq!(held.catalog_cut(), Some(cut));
-        let current = state.current_published_snapshot().unwrap();
-        assert_eq!(current.catalog_checkpoint().unwrap().root, next.root);
-        assert_eq!(current.catalog_cut(), Some(later));
     }
 
     #[test]
