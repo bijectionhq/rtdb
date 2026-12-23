@@ -899,20 +899,36 @@ An operator who wants no caller to read one database has no command for it. A lo
 - **Leave it.** Nothing breaks. An operator has to end the grants of the callers, and those expire later or cover other databases too.
 - **Let a suspension refuse every read.** It breaks a promise of a published call. A service that suspends before a Drop or a Restore reads the holds, the last changes and an export under the suspension, and so do the views of deadlines and holds. A replica of a customer stops while a drop is only considered.
 - **Add an order that withholds reads.** It is a field of the standing beside the quarantine. `require_unquarantined` is asked in each of the three readers already, so it would be the one place that refuses. Views of holds, deadlines and erasure ask the head and not a reader, so they go on. It costs a new command, a refusal kind and a field that older servers refuse to decode.
-- **Let the readers of a descendant refuse by themselves** while `lineage/<ancestor>/lost-mark` holds an unsettled silent loss. That needs no command and no person. It waits for the real build that shows that no healthy database can have such a record.
+- **Let the readers of a descendant refuse by themselves** while `lineage/<ancestor>/lost-mark` holds an unsettled silent loss. The refusal needs no command and no person; its end after a repair needs both. It waits for the real build that shows that no healthy database can have such a record.
 
 Recommended: keep the promise. Build the last point once the build has shown its condition, because it acts within one read. Add the order only if an operator needs it for another reason.
 
 **How a descendant would refuse by itself.** This is read in the code; none of it is built.
+It has two parts, and the first is of no use without the second.
 
-- **What it reads.** `ErasureReader::refresh` reads the mark of each ancestor. Where that mark reads as never erased, it would also read `lineage/<ancestor>/lost-mark` and ask `LostMark::unsettled_silence`.
-- **When.** Together with the mark, so within its lease (`L_KEY`). A reader that is open keeps its masks until then, and it hides the rows if it read the ledger before the loss.
-- **The refusal.** `rtdb.erasure/masking-mark-missing`, as for a lost mark. It names the ancestor and the erase.
-- **Who is hit.** Only a descendant whose line leaves the ancestor below the lost erase, so the birth cut has to be compared with the position in the record. The ancestor and the descendants born later go on.
-- **How it ends.** The entry is put back and the next writer of the ancestor settles the record, a person removes the record, or the disposal of the ancestor sweeps it.
-- **What it costs.** One more read of a small object for each ancestor that never erased, once in each lease. That is the usual case, so the answer has to be kept with the mark.
-- **What it breaks.** A writer of the descendant opens through the same `refresh`, so it would refuse too. Then nobody could repeat the erase there, which is the only repair without a copy. The refusal must bind readers and not the writer that erases.
-- **What it does not end.** After such a repair the ledger of the ancestor still holds no entry, so its next writer stores the record again and the descendants refuse again. A record needs an outcome that says which descendants were repaired.
+*A refusal that binds readers only.*
+
+- **Where it is asked.** Beside `require_unquarantined` in the three places that open a reader: `checked_reader`, `open_push_replica` and the family reader. The check that an open reader repeats (`StandingScope`) asks it too, or a reader that is open already goes on.
+- **Where it is not asked.** `ErasureReader::refresh`. A writer of the descendant opens through it and reads its masks through it, so a refusal there would stop the one writer that can repeat the erase.
+- **What it reads.** The mark of each ancestor. Where that mark reads as never erased, also `lineage/<ancestor>/lost-mark`, and it asks `LostMark::unsettled_silence` for this descendant.
+- **Who is hit.** Only a descendant whose line leaves the ancestor below the lost erase, so the birth cut is compared with the position in the record. The ancestor and the descendants born later go on.
+- **What it says.** `rtdb.erasure/masking-mark-missing`, as for a lost mark. It names the ancestor and the erase.
+- **What it costs.** One more read of a small object for each ancestor that never erased. That is the usual case, so the answer is kept for the lease of the mark (`L_KEY`), and a refusal can come that much later.
+- **What the writer still does.** It answers the reads that come to its own seat, and its flushes copy the rows into new files. A suspension ends both and still takes an erase, so the descendant stays suspended until its erase is repeated. Without a suspension, the reads at the seat have to ask the same question where they are served.
+
+*An outcome that names the repaired descendants.*
+
+- **What it holds.** Beside `silent`, the record lists each descendant in which the erase was repeated, with the version of the erase there. `unsettled_silence` answers nothing for a listed descendant.
+- **Who writes it.** The writer of the descendant, after its own erase has its entry and its mark. A stop between the two leaves the refusal in force, which is safe, and the step can be repeated.
+- **Who says that it was the same erase.** A person. The entry that named the rows is lost, so no writer can compare the two. The erase in the descendant has to name the ancestor and the lost erase, and that is a new field of a published call.
+- **What the next writer of the ancestor does.** Its ledger still holds no entry, so it finds the same loss again. `LostMark::record` compares whole records, and the new writer epoch alone makes it store a fresh one. It must keep the list where `silent` is the same erase, and start an empty list where it is another one.
+- **Two writers.** The record then has writers in several databases. Each must replace the version that it read, or one of them drops the entry of the other.
+- **Forks.** A fork that a descendant made after its repair reads the ledger of that descendant and needs nothing. One made before needs its own repair and its own place in the list.
+- **How the alert ends.** `raise_silent_ledger` raises it until each living descendant that was born below the erase is listed. The entry that is put back, or the disposal of the ancestor, ends it as today.
+- **Old servers.** The record refuses unknown fields, so a server of an older build cannot read a record with a list. The list needs a new record format, and every server has to read it before one writes it.
+
+*What stays open.*
+
 - **What it misses.** Nothing is on record until a writer of the ancestor opens. Until then the descendants show the rows, as today.
 - **What a real build must show first.** A database that an older build left with an erase and no entry does not open. Otherwise every early descendant of a healthy database stops.
 
