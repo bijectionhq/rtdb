@@ -5,7 +5,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a drop reads the rolled segments of a suspended writer before it takes the release limit": "async\\s+fn\\s+drop_prepared_segments\\([\\s\\S]*?require_settled_root\\(writer_epoch\\)\\?;\\s+self\\.database\\.seat_lifecycle\\(\\)\\.release_read_segments\\(\\)\\.await\\?;[\\s\\S]*?let\\s+drop_limit\\s+=\\s+coverage\\.through\\.min\\(self\\.database\\.drop_limit\\(\\)\\?\\);"
+        "a drop reads the rolled segments of a suspended writer before it takes the release limit": "async\\s+fn\\s+drop_prepared_segments\\([\\s\\S]*?require_settled_root\\(writer_epoch\\)\\?;\\s+self\\.database\\.seat_lifecycle\\(\\)\\.release_read_segments\\(\\)\\.await\\?;[\\s\\S]*?let\\s+drop_limit\\s+=\\s+Lsn\\(drop_end\\(coverage\\.through\\.0,\\s+self\\.database\\.drop_limit\\(\\)\\?\\.0\\)\\);"
       }
     },
     {

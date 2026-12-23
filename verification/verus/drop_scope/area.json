@@ -1,0 +1,90 @@
+{
+  "summary": "Which log segments a writer lets go. drop_end is the last position that the root of the checkpoint holds and a suspension has read. owed_outside takes a journalled segment outside the tail only up to there, withheld keeps every other journalled key from the sweep below a purged segment, and journalled_drop says how a listed segment goes on. The laws join them to settles_before_barrier. That the root register selects the checkpoint and its object holds the cut is TrimCut of rtdb_log_release. That a reader needs nothing below the newest root is the premise.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/flush.rs",
+    "rust/crates/reclaim-ledger/src/collection/retirement.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::drop_scope::drop_end": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+    "proof::drop_scope::owed_outside": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+    "proof::drop_scope::withheld": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+    "proof::drop_scope::journalled_drop": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+    "proof::laws::a_needed_segment_is_never_owed": "verification/verus/drop_scope/laws.rs",
+    "proof::laws::a_needed_segment_is_withheld_from_the_sweep": "verification/verus/drop_scope/laws.rs",
+    "proof::laws::the_sweep_settles_no_withheld_segment": "verification/verus/drop_scope/laws.rs",
+    "proof::laws::only_a_live_key_is_dropped": "verification/verus/drop_scope/laws.rs"
+  },
+  "controls": {
+    "an_unread_segment_goes": {
+      "defect": "A suspended writer drops a segment whose records nobody read.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "    if covered < read { covered } else { read }",
+          "replace": "    if covered < read { covered } else { covered }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "drop_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncovered_segment_is_owed": {
+      "defect": "A journalled segment past the root goes, and a recovery finds no records above the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "-> bool {\n    !settled && !in_tail && end <= drop_end\n",
+          "replace": "-> bool {\n    !settled && !in_tail\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "owed_outside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncovered_key_is_swept": {
+      "defect": "The sweep below a purged segment destroys the key of a segment that the root does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "-> bool {\n    end > drop_end || base >= barrier_base\n}\n\n/// `walked`",
+          "replace": "-> bool {\n    base >= barrier_base\n}\n\n/// `walked`"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "withheld",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_key_counts_as_destroyed": {
+      "defect": "A key row that has not arrived yet is taken for a destroyed key.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "find": "        JournalledKey::Missing => JournalledDrop::Stop,",
+          "replace": "        JournalledKey::Missing => JournalledDrop::Follow,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drop_scope.rs",
+          "function": "journalled_drop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

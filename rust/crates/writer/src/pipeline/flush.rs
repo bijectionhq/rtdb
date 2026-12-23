@@ -17,6 +17,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 use rtdb_catalog::PublishRecord;
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
+use self::drop_scope::{JournalledDrop, JournalledKey, drop_end, journalled_drop, owed_outside, withheld};
 use self::idle_root::{IdleRoot, NewestRoot, idle_root, leaves_tail};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, BoundedCatalogDecision, PageCache};
 use rtdb_catalog::CatalogEvent;
@@ -48,6 +49,7 @@ use rtdb_log::segment_log::next;
 
 mod commit_step;
 mod cut_root;
+mod drop_scope;
 mod idle_root;
 pub use cut_root::CutRoot;
 
@@ -2032,12 +2034,12 @@ impl FlushWriter<'_> {
                 .filter(|end| protected_bases.contains(end))
                 .last()
         };
-        let drop_limit = coverage.through.min(self.database.drop_limit()?);
+        let drop_limit = Lsn(drop_end(coverage.through.0, self.database.drop_limit()?.0));
         let tail_ids: BTreeSet<_> = stand.tail.iter().map(|segment| segment.id).collect();
         let retirements = records.segment_retirements(self.database.options.database).await?;
         let has_extra_outstanding = retirements.iter().any(|(segment, record)| {
-            record.state.deadline().is_none() && !tail_ids.contains(&logkeeper_contract::SegmentId(segment.as_u128()))
-                && Lsn(record.extent.end) <= drop_limit
+            let in_tail = tail_ids.contains(&logkeeper_contract::SegmentId(segment.as_u128()));
+            owed_outside(record.state.deadline().is_some(), in_tail, record.extent.end, drop_limit.0)
         });
         let immediate_pred = immediate_covered_predecessor(&stand, &seat_db);
         let check_purged_barrier = immediate_pred.is_some_and(|(pred_id, pred_base, pred_end)| {
@@ -2154,7 +2156,7 @@ impl FlushWriter<'_> {
                         let held_segments: Vec<SegmentId> = retirements
                             .iter()
                             .filter(|(_, rec)| {
-                                Lsn(rec.extent.end) > drop_limit || Lsn(rec.extent.base) >= barrier_base
+                                withheld(rec.extent.base, rec.extent.end, drop_limit.0, barrier_base.0)
                             })
                             .map(|(segment_uuid, _)| SegmentId(segment_uuid.as_u128()))
                             .collect();
@@ -2201,8 +2203,8 @@ impl FlushWriter<'_> {
                 records.outstanding_segment_drops(database.options.database).await?
                     .into_iter()
                     .filter(|(segment, record)| {
-                        !tail_ids.contains(&logkeeper_contract::SegmentId(segment.as_u128()))
-                            && Lsn(record.extent.end) <= drop_limit
+                        let in_tail = tail_ids.contains(&logkeeper_contract::SegmentId(segment.as_u128()));
+                        owed_outside(record.state.deadline().is_some(), in_tail, record.extent.end, drop_limit.0)
                     })
                     .collect()
             };
@@ -2224,23 +2226,21 @@ impl FlushWriter<'_> {
                     Some((opened, key)) => (Some(opened), key),
                     None => (None, log.segment_key_state(&log.db, id).await),
                 };
-                let described = match key {
+                let held = match key {
                     SegmentKeyState::Inaccessible(error) => return Err(rtdb_log::log_error(error)),
-                    SegmentKeyState::Missing => {
+                    SegmentKeyState::Missing => JournalledKey::Missing,
+                    SegmentKeyState::Unsettled | SegmentKeyState::Tombstoned => JournalledKey::Destroyed,
+                    SegmentKeyState::Live => JournalledKey::Live,
+                };
+                let described = match journalled_drop(held, opened.is_some(), parked.is_some(), header.id() == id) {
+                    JournalledDrop::Stop => {
                         blocked_tail = true;
                         break;
                     }
-                    SegmentKeyState::Unsettled | SegmentKeyState::Tombstoned => Ok(None),
-                    SegmentKeyState::Live => match opened {
-                        Some(segment) => Ok(Some(segment)),
-                        // The row arrived after the walk. Retry it through the parked probe.
-                        None if parked.is_some() => {
-                            blocked_tail = true;
-                            break;
-                        }
-                        None if header.id() == id => log.segments.genesis(&log.db, id, &header.members).await.map(Some),
-                        None => descriptions.recorded(log, id, Lsn(record.extent.base), end).await,
-                    },
+                    JournalledDrop::Follow => Ok(None),
+                    JournalledDrop::Walked => Ok(opened),
+                    JournalledDrop::Checkpoint => log.segments.genesis(&log.db, id, &header.members).await.map(Some),
+                    JournalledDrop::Recorded => descriptions.recorded(log, id, Lsn(record.extent.base), end).await,
                 };
                 let outcome = match described {
                     Ok(Some(described))
