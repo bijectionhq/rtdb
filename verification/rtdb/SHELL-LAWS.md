@@ -1039,7 +1039,7 @@ The SWB1–SWB2 rows retire the staged helper and its checks.
 | K11 exact view inspection | **MOVED** within `page-successors` to the shared file-content reader and both callers. Source scope and physical view still key routed matches, and the audit reads exact pages through the footer on metadata key loss. Controls remove the unrouted audit, treat every fault as puncture, drop examined pages from accounting, or lose source scope in the planner cache. |
 | PC-D15 ordered reachability proof preparation | The shared `FamilyHead` model stages the verified catalog under existing custody. One witness advance publishes its root and inventory. The controls cover an unchecked diff, split visibility, net-only deltas, allocation gaps, missing grant fences, equality at the segment floor, direct retirement from log intent, and physical key reuse. |
 | PC-D10 ordered binding proof preparation | The shared model rejects target-only closure, stale keeper witness, ignored retirement floor, a re-signed extended expiry, acceptance at expiry, out-of-cut source evidence, off-head registration and historical reliance on the live source. Strict D1 and the R97 admission bindings remain active pending E1 and E4. |
-| E4 time-only closure retirement | `family-erase-seal` requires the closure and clock allowance, latest applicable mint, and latest exact work expiry to be strictly behind a witnessed lower bound. The pending transition carries a monotone floor and still requires the exact terminal purge evidence. |
+| E4 time-only closure retirement | It never runs in a shipped build (`EraseActivation`). `family-erase-seal` requires the closure and clock allowance, latest applicable mint, and latest exact work expiry to be strictly behind a witnessed lower bound. The pending transition carries a monotone floor and still requires the exact terminal purge evidence. |
 | E1 dated unit mint origin | `dated-unit-frame` binds the receipt's database, aligned version and R127 system time to the frame at seal and authenticated open. A restore marker cannot share a frame with a transaction batch. The written controls change the database, position, wire mint stamp or signed header time, or combine a transaction batch with a restore marker. |
 | E1 committed mint reuse | `dated-work-admission` requires a mint on the deciding line to precede the new decision by position even if its claimed time is older. |
 
@@ -2164,6 +2164,8 @@ No shared descriptor source changed in S3E.
 | `erased-units` · binding write authority is checked before observing the point | STRENGTHENED | The selected arm's label check precedes the call that can observe a binding point. The source control skips the label check while keeping the point read. |
 
 ## Erase B E4 · family erase seal
+
+No shipped build runs what these rows bind, because `EraseActivation` always refuses.
 
 | Binding | Disposition | Check |
 | --- | --- | --- |

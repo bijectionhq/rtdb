@@ -625,7 +625,8 @@ The production state root and regional material live in `rtdb-keys` `family_head
 `FamilyState` uses canonical CBOR under `rtdb/recovery/family-state/v2`.
 It holds every issuer's newest mark, the retirement effects the revision introduces, the closures it applied and the optional prepared source effects digest for that revision.
 Each closure continues its issuer's chain from the predecessor, and the header's state root is the domain-separated SHA-256 of that state.
-The gated E4 erase seal commits the published issuer ledger's family erase by unit as a `FamilyEraseEffect` in this state before the seal settles.
+No shipped build prepares or commits an erase seal, because `EraseActivation` always refuses.
+The E4 erase seal would commit the published issuer ledger's family erase by unit as a `FamilyEraseEffect` in this state before the seal settles.
 `RegionalFamilyMaterial` is the production `FamilyMaterial` and `FamilyMaterialRead` over one region's medium (`RegionalMedium`, a create-only object bucket): the header under its digest, the state under its root and each closure under its issuer and resulting mark.
 `prepare` refuses a header whose state was not staged in that region, a read checks the state custody behind the header, and `settle` reclaims nothing because the material is immutable and content-addressed.
 `FamilyHeads` is the family-head owner over the recovery witness: it founds a family at revision one with the genesis state and advances it by closures and retirements, staging the state in both regions before the compare.

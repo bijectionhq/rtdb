@@ -58,6 +58,8 @@
 -- A family state root is the domain-separated digest of the canonical family state.
 -- The state holds each issuer's newest mark, the retirement effects and closures the revision introduced, and any prepared source effects from its erase seal.
 -- Each closure continues its issuer's committed chain.
+-- No shipped build prepares or commits an erase seal, because `EraseActivation` always refuses.
+-- An ordinary erase, also one that reaches the forks of a family, is owed through the issuer's ledger and masking mark and uses no family head.
 -- A committed E4 erase seal adds the issuer's published erase-by-unit ledger effect at its exact logical position.
 -- Recovery opens that closure through the committed issuer interval and a replacement born from the checked image owes the applied erase.
 -- Each region holds the header under its digest, the state under its root and each closure under its issuer and resulting mark as create-only objects, and a header is prepared only after its state is staged in that region.

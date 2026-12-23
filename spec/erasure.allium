@@ -1971,6 +1971,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- An authorized original committed retry opens that outcome before fresh-work admission.
 -- A class or founder bound raise does not extend an existing admission's expiry.
 -- In PC-D10 the source registration and closure frontier share the founder head.
+-- No shipped build prepares or commits an erase seal, because `EraseActivation` always refuses.
 -- Upon the joint E4 cutover, the family head alone authorizes the erase seal and source registration.
 -- An ordinary group seals at a quorum-confirmed head read after checking the exact group, current target scope, retirement floor and registered tenure custody.
 -- A source-backed group checks the target and each source scope and prepares its registrations from the same committed head.

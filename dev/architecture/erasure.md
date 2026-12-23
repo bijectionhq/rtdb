@@ -1240,12 +1240,15 @@ Fresh admission checks both the source and target scopes and retains the origina
 Historical verification can read the carried issuance proof after loss of the source suffix.
 This scenario prepares the E4 proof and keeps the E1 dated-work activation separate.
 
-The gated E4 erase seal opens the issuer's published ledger entry at its logical history position.
+No shipped build prepares or commits an erase seal, because `EraseActivation` always refuses.
+An ordinary erase, also one that reaches the forks of a family, is owed through the issuer's ledger and masking mark and uses no family head.
+The E4 erase seal opens the issuer's published ledger entry at its logical history position.
 For an issuer's erase by unit, the first create-only ledger entry supplies the admission time, the time its files are due to be rewritten by, recorded in-flight bound and sorted unit digests.
 The family transition appends that exact effect to the issuer's closure chain through `FamilyHeads`, together with any source registration prepared against the same predecessor.
 Both regions stage the canonical `FamilyState` before the witness compares that predecessor.
 The erase seal settles only after the witness records the closure's successor.
 Retrying a retained preparation consults its original witness revision, and reconstructing an exact retry from the ledger returns the same committed seal even after the family head moves.
+A group that was rebuilt at other log positions finds its erase by issuer, position and effect. It is judged at the present head, and its own closure does not refuse it.
 
 ## Instant series
 
