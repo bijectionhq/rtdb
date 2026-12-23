@@ -1,5 +1,5 @@
 use crate::cells::{CellId, cell, lowest, over};
-use crate::spatial_key::{KeyRange, append_cover_ranges, common_cells_meet, meets, place, sought};
+use crate::spatial_key::{KeyRange, append_cover_ranges, common_cells_meet, holds_key, joined, meets, place, rising, sought};
 use vstd::prelude::*;
 
 verus! {
@@ -26,6 +26,16 @@ proof fn classes_are_apart(a: u8, b: u8, left: u64, right: u64)
 {
     lowest(left);
     assert(a * 0x0400_0000_0000_0000 + 0x0400_0000_0000_0000 <= b * 0x0400_0000_0000_0000);
+}
+
+/// A posting whose key a sought range holds is never passed over, however the ranges were joined.
+pub fn a_sought_posting_is_not_passed_over(ranges: &[KeyRange], key: i64)
+    requires rising(ranges@), sought(ranges@, key as int),
+{
+    let cover = joined(ranges);
+    let passes = holds_key(&cover, key);
+    assert(sought(cover@, key as int));
+    assert(passes);
 }
 
 }

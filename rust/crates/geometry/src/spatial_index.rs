@@ -23,6 +23,7 @@ use geometry::{
 use crate::spatial_key::{
     append_cover_ranges,
     descendants,
+    joined,
     key,
     KeyRange,
     CELL_LEVELS,
@@ -168,15 +169,5 @@ pub fn candidate_ranges(
 /// Sorted, overlapping and adjacent ranges joined.
 pub(crate) fn merge(mut ranges: Vec<KeyRange>) -> Vec<KeyRange> {
     ranges.sort_unstable_by_key(|range| range.start);
-    let mut merged: Vec<KeyRange> = Vec::with_capacity(ranges.len());
-    for range in ranges {
-        if let Some(last) = merged.last_mut()
-            && range.start <= last.end.saturating_add(1)
-        {
-            last.end = last.end.max(range.end);
-        } else {
-            merged.push(range);
-        }
-    }
-    merged
+    joined(&ranges)
 }

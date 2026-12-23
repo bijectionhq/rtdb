@@ -324,12 +324,7 @@ fn meets_cover(entry: &SignedEntry, partitions: usize, cover: Option<&[rtdb_geom
             let (key, id) = split_instant(posting).ok_or_else(corrupt)?;
             let (_, rest) = split_ordered_place(id).ok_or_else(corrupt)?;
             if !rest.is_empty() { return Err(corrupt()); }
-            // candidate_ranges merges sorted closed intervals. Only the
-            // first interval not ending before the key can contain it.
-            Ok(cover.is_none_or(|ranges| {
-                let next = ranges.partition_point(|range| range.end < key);
-                ranges.get(next).is_some_and(|range| range.start <= key)
-            }))
+            Ok(cover.is_none_or(|ranges| rtdb_geometry::holds_key(ranges, key)))
         }
         _ => Err(corrupt()),
     }

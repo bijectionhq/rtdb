@@ -1903,7 +1903,7 @@ pub fn admit_position_input<'a>(
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod spatial_key;
-pub use spatial_key::KeyRange;
+pub use spatial_key::{KeyRange, holds_key};
 mod errors;
 pub mod spatial_index;
 pub mod spatial_read;

@@ -1,7 +1,8 @@
 //! Hilbert key ranges shared by the spatial posting recipe.
 //!
 //! A shape is keyed by the cells of its cover, and a query seeks the cells of its own. When the two covers have a common
-//! leaf, one of the query's ranges holds a key of the shape (`append_cover_ranges`).
+//! leaf, one of the query's ranges holds a key of the shape (`append_cover_ranges`). Joining the ranges loses no key
+//! (`joined`), and a posting is passed over only where no range holds its key (`holds_key`).
 //! `verification/verus/spatial_key` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -48,6 +49,55 @@ pub proof fn still_sought(before: Seq<KeyRange>, after: Seq<KeyRange>, key: int)
 {
     let i = choose|i: int| 0 <= i < before.len() && (#[trigger] before[i]).start <= key <= before[i].end;
     assert(after[i] == before[i]);
+}
+
+/// Ranges in the order of their starts, none empty.
+pub open spec fn rising(ranges: Seq<KeyRange>) -> bool {
+    &&& forall|i: int| 0 <= i < ranges.len() ==> (#[trigger] ranges[i]).start <= ranges[i].end
+    &&& forall|i: int, j: int| 0 <= i < j < ranges.len() ==> (#[trigger] ranges[i]).start <= (#[trigger] ranges[j]).start
+}
+
+/// Ranges in ascending order, none empty and no two with a common key.
+pub open spec fn apart(ranges: Seq<KeyRange>) -> bool {
+    &&& forall|i: int| 0 <= i < ranges.len() ==> (#[trigger] ranges[i]).start <= ranges[i].end
+    &&& forall|i: int, j: int| 0 <= i < j < ranges.len() ==> (#[trigger] ranges[i]).end < (#[trigger] ranges[j]).start
+}
+
+pub proof fn pushed(ranges: Seq<KeyRange>, range: KeyRange, key: int)
+    ensures sought(ranges.push(range), key) == (sought(ranges, key) || range.start <= key <= range.end),
+{
+    let all = ranges.push(range);
+    if sought(ranges, key) { still_sought(ranges, all, key); }
+    if range.start <= key <= range.end { assert(all[ranges.len() as int] == range); }
+    if sought(all, key) {
+        let i = choose|i: int| 0 <= i < all.len() && (#[trigger] all[i]).start <= key <= all[i].end;
+        if i < ranges.len() { assert(all[i] == ranges[i]); }
+    }
+}
+
+pub proof fn taken(ranges: Seq<KeyRange>, n: int, key: int)
+    requires 0 <= n < ranges.len(),
+    ensures sought(ranges.take(n + 1), key) == (sought(ranges.take(n), key) || ranges[n].start <= key <= ranges[n].end),
+{
+    assert(ranges.take(n + 1) =~= ranges.take(n).push(ranges[n]));
+    pushed(ranges.take(n), ranges[n], key);
+}
+
+pub proof fn appended(ranges: Seq<KeyRange>, range: KeyRange)
+    requires
+        apart(ranges),
+        range.start <= range.end,
+        forall|i: int| 0 <= i < ranges.len() ==> (#[trigger] ranges[i]).end < range.start,
+    ensures apart(ranges.push(range)),
+{
+    let all = ranges.push(range);
+    assert forall|i: int| 0 <= i < all.len() implies (#[trigger] all[i]).start <= all[i].end by {
+        if i < ranges.len() { assert(all[i] == ranges[i]); }
+    }
+    assert forall|i: int, j: int| 0 <= i < j < all.len() implies (#[trigger] all[i]).end < (#[trigger] all[j]).start by {
+        assert(all[i] == ranges[i]);
+        if j < ranges.len() { assert(all[j] == ranges[j]); }
+    }
 }
 
 /// Two cells with a common id meet.
@@ -194,9 +244,137 @@ pub(crate) fn descendants(class: u8, id: CellId) -> KeyRange {
     KeyRange { start: key_raw(class, first), end: key_raw(class, last) }
 }
 
+/// Ranges in the order of their starts, with overlapping and adjacent ones joined. The answer names the same keys.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires rising(ranges@),
+    ensures
+        apart(out@),
+        forall|key: int| #[trigger] sought(out@, key) == sought(ranges@, key),
+))]
+pub(crate) fn joined(ranges: &[KeyRange]) -> Vec<KeyRange> {
+    let mut merged: Vec<KeyRange> = Vec::with_capacity(ranges.len());
+    if ranges.len() == 0 { return merged; }
+    let mut open = ranges[0];
+    let mut next = 1usize;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|key: int| #[trigger] sought(ranges@.take(1), key) == (open.start <= key <= open.end) by {
+            taken(ranges@, 0, key);
+        }
+    }
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            1 <= next <= ranges@.len(),
+            rising(ranges@),
+            apart(merged@),
+            open.start <= open.end,
+            open.start <= ranges@[next - 1].start,
+            forall|i: int| 0 <= i < merged@.len() ==> (#[trigger] merged@[i]).end < open.start,
+            forall|key: int| (#[trigger] sought(merged@, key) || open.start <= key <= open.end)
+                == sought(ranges@.take(next as int), key),
+        decreases ranges@.len() - next,
+    ))]
+    while next < ranges.len() {
+        let range = ranges[next];
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = merged@; let ghost held = open; }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(ranges@[next - 1].start <= ranges@[next as int].start); }
+        if range.start <= open.end || range.start - 1 == open.end {
+            if range.end > open.end { open = KeyRange { start: open.start, end: range.end }; }
+        } else {
+            #[cfg(verus_keep_ghost)]
+            proof! { appended(merged@, open); }
+            merged.push(open);
+            open = range;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|key: int| (#[trigger] sought(merged@, key) || open.start <= key <= open.end)
+                == sought(ranges@.take(next + 1), key) by {
+                taken(ranges@, next as int, key);
+                assert((sought(before, key) || held.start <= key <= held.end) == sought(ranges@.take(next as int), key));
+                pushed(before, held, key);
+            }
+        }
+        next += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(ranges@.take(next as int) =~= ranges@);
+        appended(merged@, open);
+        assert forall|key: int| #[trigger] sought(merged@.push(open), key) == sought(ranges@, key) by {
+            pushed(merged@, open, key);
+            assert((sought(merged@, key) || open.start <= key <= open.end) == sought(ranges@.take(next as int), key));
+        }
+    }
+    merged.push(open);
+    merged
+}
+
+/// Whether one of ascending disjoint `ranges` holds `key`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires apart(ranges@),
+    ensures out == sought(ranges@, key as int),
+))]
+pub fn holds_key(ranges: &[KeyRange], key: i64) -> bool {
+    let mut low = 0usize;
+    let mut high = ranges.len();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            low <= high <= ranges@.len(),
+            apart(ranges@),
+            forall|i: int| 0 <= i < low ==> (#[trigger] ranges@[i]).end < key,
+            forall|i: int| high <= i < ranges@.len() ==> key < (#[trigger] ranges@[i]).start,
+        decreases high - low,
+    ))]
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let range = ranges[middle];
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|i: int| 0 <= i < middle implies (#[trigger] ranges@[i]).end < range.start by {
+                assert(ranges@[i].end < ranges@[middle as int].start);
+            }
+            assert forall|i: int| middle < i < ranges@.len() implies range.end < (#[trigger] ranges@[i]).start by {
+                assert(ranges@[middle as int].end < ranges@[i].start);
+            }
+        }
+        if range.end < key {
+            low = middle + 1;
+        } else if key < range.start {
+            high = middle;
+        } else {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(ranges@[middle as int].start <= key <= ranges@[middle as int].end); }
+            return true;
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if sought(ranges@, key as int) {
+            let i = choose|i: int| 0 <= i < ranges@.len() && (#[trigger] ranges@[i]).start <= key <= ranges@[i].end;
+            assert(i < low || high <= i);
+        }
+    }
+    false
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_passes_exactly_where_a_joined_range_holds_it() {
+        let range = |start, end| KeyRange { start, end };
+        let ranges = [range(1, 4), range(2, 3), range(5, 6), range(9, 9), range(12, i64::MAX), range(20, 21)];
+        let joined = joined(&ranges);
+        assert_eq!(joined, [range(1, 6), range(9, 9), range(12, i64::MAX)]);
+        for key in (0..24).chain([i64::MIN, i64::MAX]) {
+            assert_eq!(holds_key(&joined, key), ranges.iter().any(|range| range.start <= key && key <= range.end), "{key}");
+        }
+        assert!(!holds_key(&[], 0));
+    }
 
     #[test]
     fn a_shape_cell_is_sought_exactly_when_it_meets_the_cover() {
