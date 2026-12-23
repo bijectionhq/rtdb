@@ -56,16 +56,23 @@ impl<P: Copy + Ord> HashRangeIndex<P> {
         PostingMerge::new(streams)
     }
 
-    /// Find a lane's latest unconsumed receipt with one back seek per covered prefix.
+    /// A lane's latest unconsumed receipt that `counts`, with one back seek per covered prefix. Only receipts above the
+    /// newest one found so far are looked at.
     pub fn newest_in_windows(
-        &self, windows: impl IntoIterator<Item = (KeyHashRange, Bound<P>)>, through: P,
+        &self, windows: impl IntoIterator<Item = (KeyHashRange, Bound<P>)>, through: P, counts: impl Fn(P) -> bool,
     ) -> Option<P> {
-        windows.into_iter().filter_map(|(range, after)| {
-            if matches!(after, Bound::Included(at) | Bound::Excluded(at) if at > through) { return None; }
+        let mut newest: Option<P> = None;
+        for (range, after) in windows {
+            if matches!(after, Bound::Included(at) | Bound::Excluded(at) if at > through) { continue; }
             let bounds = (after, Bound::Included(through));
-            Prefix::cover(range).filter_map(|prefix| self.postings.get(&prefix))
-                .filter_map(|postings| postings.range(bounds).next_back().map(|(position, _)| *position)).max()
-        }).max()
+            for postings in Prefix::cover(range).filter_map(|prefix| self.postings.get(&prefix)) {
+                let later = postings.range(bounds).rev().map(|(position, _)| *position)
+                    .take_while(|position| newest.is_none_or(|newest| *position > newest))
+                    .find(|position| counts(*position));
+                newest = later.or(newest);
+            }
+        }
+        newest
     }
 }
 
@@ -185,9 +192,13 @@ mod tests {
         let left = KeyHashRange::new(0, 50).unwrap();
         let right = KeyHashRange::new(50, 100).unwrap();
         let windows = [(left, Bound::Excluded(7)), (right, Bound::Excluded(3))];
-        assert_eq!(index.newest_in_windows(windows, 7), Some(4));
-        assert_eq!(index.newest_in_windows(windows, 8), Some(8));
-        assert_eq!(index.newest_in_windows([(left, Bound::Excluded(7))], 7), None);
-        assert_eq!(index.newest_in_windows(windows, 2), None);
+        assert_eq!(index.newest_in_windows(windows, 7, |_| true), Some(4));
+        assert_eq!(index.newest_in_windows(windows, 8, |_| true), Some(8));
+        assert_eq!(index.newest_in_windows([(left, Bound::Excluded(7))], 7, |_| true), None);
+        assert_eq!(index.newest_in_windows(windows, 2, |_| true), None);
+        let whole = [(left, Bound::Unbounded), (right, Bound::Unbounded)];
+        for (skipped, newest) in [(&[8][..], Some(7)), (&[8, 7][..], Some(4)), (&[7, 4][..], Some(8)), (&[2, 4, 7, 8][..], None)] {
+            assert_eq!(index.newest_in_windows(whole, 8, |receipt| !skipped.contains(&receipt)), newest);
+        }
     }
 }

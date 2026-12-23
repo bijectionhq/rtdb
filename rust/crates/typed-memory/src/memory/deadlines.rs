@@ -280,7 +280,7 @@ impl MemoryDatabase {
             let windows = lane.windows().map(|(range, after)| {
                 (range, Excluded((after.version().0, after.ordinal().map_or(u64::MAX, NonZeroU64::get))))
             });
-            let Some((version, ordinal)) = postings.newest_in_windows(windows, (through, u64::MAX)) else { return Ok(None); };
+            let Some((version, ordinal)) = postings.newest_in_windows(windows, (through, u64::MAX), |_| true) else { return Ok(None); };
             if let Some((cap, _)) = rtdb_history::basis::UndoneSpan::newest(
                 self.restores.as_slice(), version,
                 |&(cap, marker)| rtdb_history::basis::UndoneSpan { cap, marker },
