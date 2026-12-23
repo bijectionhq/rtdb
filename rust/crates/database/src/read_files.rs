@@ -28,7 +28,7 @@ impl ReadBudget {
     /// A read's admission charged to `memory` and its ancestors, refusing past `bytes` or once `memory` has no room.
     pub fn bounded(memory: &Arc<MemoryBudget>, bytes: u64) -> Result<Self> {
         let bytes = usize::try_from(bytes).unwrap_or(usize::MAX);
-        Admission::typed_read(&memory.scope_with_limit(bytes)).map(Self)
+        Admission::typed_read(&memory.scope_of_read(bytes)).map(Self)
     }
 
     pub fn charge(&mut self, bytes: u64) -> Result<()> {
@@ -105,7 +105,7 @@ impl DatabaseFiles {
     }
 
     pub fn read_budget(&self) -> Result<ReadBudget> {
-        Admission::typed_read(self.0.read_memory()).map(ReadBudget)
+        ReadBudget::bounded(self.0.read_memory(), u64::MAX)
     }
 
     /// Builds an isolated analytical file view over the shared sealed [`rtdb_unit_store::unit_store::UnitStore`]

@@ -2085,7 +2085,7 @@ fn a_read_charges_a_row_by_what_it_holds_and_not_by_its_envelope() {
     let (held, envelope) = (rows[0].0.held_bytes(), rows[0].0.charged_bytes());
     assert!(held > 4 * envelope, "{held} held, {envelope} in the envelope");
     let refused = read(held - 1).err().expect("one byte short of the row");
-    assert!(refused.reason.is(&Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted)));
+    assert!(refused.reason.is(&rtdb_budget::errors::READ_OVER_MEMORY.kind), "the budget never holds this row");
 }
 
 #[test]

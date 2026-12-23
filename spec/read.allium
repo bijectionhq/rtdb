@@ -751,6 +751,9 @@ entity TypedRead {
     -- Fetched rows count by the memory they hold, and operator state adds to them rather than being absorbed by them.
     -- Each further valid-time slice of a fetched row is charged before it is copied.
     -- Only admitted inputs are charged, so a budget refusal never depends on a row the reader may not see.
+    -- A typed read that alone needs more memory than its budget ever gives ends in LimitExceeded of MemoryBudget, which no retry repairs.
+    -- A typed read that would fit if other work held less ends in ResourceExhausted, which a retry may repair.
+    -- The lasting refusal names the bytes needed and allowed only to a reader who sees every row.
     -- Compositional request and standing-state accounts release every held byte exactly once on completion, refusal, retry, eviction or cancellation.
     -- A change page's applied-batch read charges its rows, batch times and identities to the caller's memory budget under one per-read ceiling, and refuses ResourceExhausted past either.
     -- Retained read results hold their reservation through response projection.

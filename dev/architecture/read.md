@@ -1964,7 +1964,11 @@ A row page charges the cursor keys it selects by and its projected copy of each 
 A row counts as `Row::held_bytes`, the memory it occupies, and never as the smaller measure of its submit envelope.
 A typed read's fetched rows and its operator state are held at once, so `rtdb_catalog::pressure::Admission::typed_read` adds them.
 A fetched row moves into the answer uncharged when it is shown once, and each further valid-time slice charges its copy.
-A refused charge is `ResourceExhausted`, distinct from the declared group bound and from logical work, and its message names no size.
+A refused charge is `ResourceExhausted`, distinct from the declared group bound and from logical work, and work inside the read may answer it with a cheaper plan.
+At the end of the read `rtdb_budget::memory::end_of_read` turns it into `rtdb/read-over-memory`, a lasting `LimitExceeded`, if the read alone needs more than its budget ever gives.
+Each hosted typed read holds its bytes in a scope of its own (`MemoryBudget::scope_of_read`), so its need is the sum of what it holds and not the size of the last reservation.
+Only an unrestricted typed read is told the two sizes, since decoded sections also hold entries that a scoped reader may not see.
+A write, an opening and maintenance keep the retryable refusal, because the memory of one node may not decide a write for good.
 A replay at ordering uses an account that never refuses: its inputs are already held, and its verdict may not depend on capacity.
 
 ### Several relationships

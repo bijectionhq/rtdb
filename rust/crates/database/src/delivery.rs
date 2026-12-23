@@ -285,7 +285,7 @@ impl super::DatabaseHandle {
             let read_ctx = ReadContext::foreground()
                 .with_held_view(held)
                 .with_lease(Some(lease));
-            let value = read(head, read_ctx).await?;
+            let value = read(head, read_ctx).await.map_err(|error| rtdb_budget::memory::end_of_read(error, false))?;
             Ok((value, answer))
         }
     }

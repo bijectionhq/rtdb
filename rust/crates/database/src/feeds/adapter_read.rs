@@ -307,6 +307,7 @@ pub(crate) async fn read_typed_at(
     tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
 ) -> Result<AdapterRows> {
     read_typed_at_mode_inner(head, storage, queries, cut, register, scope, options, tokens, work, None, None).await
+        .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ReaderScope::Unrestricted)))
 }
 
 #[allow(clippy::too_many_arguments)]

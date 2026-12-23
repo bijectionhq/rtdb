@@ -189,6 +189,15 @@ impl MemoryDatabase {
         &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, options: ReadOptions,
         now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport,
     ) -> Result<MemoryRead> {
+        self.evaluate_at(queries, at, scope, budget, options, now, clock, report).await
+            .map_err(|error| rtdb_budget::memory::end_of_read(error, matches!(scope, ReaderScope::Unrestricted)))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn evaluate_at(
+        &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, options: ReadOptions,
+        now: Timestamp, clock: Option<read::WorkClock<'_>>, report: &read::ReadReport,
+    ) -> Result<MemoryRead> {
         use rtdb_typed::count_contributors;
 
         self.check_fault("read")?;

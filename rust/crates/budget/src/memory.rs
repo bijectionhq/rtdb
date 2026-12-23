@@ -11,7 +11,10 @@ pub const ERASE_READ_BYTES: usize = 256 * 1024 * 1024;
 
 use rtdb_value::{budget::count_admits, error::{Anomaly, Result}};
 
+mod need;
 mod overdraft;
+
+pub use need::end_of_read;
 
 /// Dynamic fair-share admission policy attached to a per-tenant child [`MemoryBudget`].
 pub(crate) trait FairShareHook: Send + Sync + std::panic::RefUnwindSafe + std::fmt::Debug {
@@ -38,6 +41,8 @@ pub struct MemoryBudget {
     fair: Option<Arc<dyn FairShareHook>>,
     /// What an overdraft ([`Self::overdraft`]) holds that its parent had no room for.
     beyond: Option<Mutex<Beyond>>,
+    /// Every byte held here is held by one read ([`Self::scope_of_read`]).
+    one_read: bool,
     /// The one turn to go beyond this root budget. The overdraft below it that holds the turn may do so.
     reserve: OnceLock<Arc<Semaphore>>,
 }
@@ -93,7 +98,11 @@ impl Refusal {
 
 impl MemoryBudget {
     fn with_parts(limit_bytes: usize, parent: Option<Arc<Self>>, funding: Option<PrepaidFunding>) -> Arc<Self> {
-        Arc::new(Self {
+        Arc::new(Self::parts(limit_bytes, parent, funding))
+    }
+
+    fn parts(limit_bytes: usize, parent: Option<Arc<Self>>, funding: Option<PrepaidFunding>) -> Self {
+        Self {
             limit_bytes,
             used_bytes: AtomicUsize::new(0),
             peak_bytes: AtomicUsize::new(0),
@@ -102,8 +111,9 @@ impl MemoryBudget {
             funding,
             fair: None,
             beyond: None,
+            one_read: false,
             reserve: OnceLock::new(),
-        })
+        }
     }
 
     pub(crate) fn scope_with_fair_hook(self: &Arc<Self>, hook: Arc<dyn FairShareHook>) -> Arc<Self> {
@@ -116,6 +126,7 @@ impl MemoryBudget {
             funding: None,
             fair: Some(hook),
             beyond: None,
+            one_read: false,
             reserve: OnceLock::new(),
         })
     }
@@ -135,6 +146,13 @@ impl MemoryBudget {
     /// The effective ceiling cannot exceed this budget's byte limit.
     pub fn scope_with_limit(self: &Arc<Self>, limit_bytes: usize) -> Arc<Self> {
         Self::with_parts(limit_bytes.min(self.limit_bytes), Some(Arc::clone(self)), None)
+    }
+
+    /// Opens a child for one read and nothing else, with its own byte ceiling. What the read holds in it adds up, so a refusal can
+    /// tell whether the read alone needs more than there ever is.
+    pub fn scope_of_read(self: &Arc<Self>, limit_bytes: usize) -> Arc<Self> {
+        let limit = limit_bytes.min(self.limit_bytes);
+        Arc::new(Self { one_read: true, ..Self::parts(limit, Some(Arc::clone(self)), None) })
     }
 
     /// Opens a child for the reads of one erase, which other work of the node may not refuse. Its reservations count here while
@@ -167,6 +185,7 @@ impl MemoryBudget {
             funding: None,
             fair: None,
             beyond: Some(Mutex::new(beyond)),
+            one_read: false,
             reserve: OnceLock::new(),
         })
     }
@@ -210,7 +229,7 @@ impl MemoryBudget {
     /// Reserves bytes without waiting; release occurs when the last reservation handle drops.
     /// Exceeding this budget or an ancestor limit, including size overflow, returns an error of kind `ResourceExhausted`.
     pub fn reserve(self: &Arc<Self>, bytes: usize) -> Result<Arc<MemoryReservation>> {
-        self.admit(bytes).map_err(Refusal::into_anomaly)?;
+        self.admit(bytes).map_err(|refusal| self.refused(refusal, 0))?;
         Ok(self.lease(bytes))
     }
 
@@ -236,7 +255,7 @@ impl MemoryBudget {
         let bytes = backing.len().checked_mul(std::mem::size_of::<Arc<MemoryReservation>>())
             .and_then(|slots| bytes.checked_add(slots))
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESERVATION_SIZE, "Combined reservation exceeds addressable memory"))?;
-        self.admit(bytes).map_err(Refusal::into_anomaly)?;
+        self.admit(bytes).map_err(|refusal| self.refused(refusal, 0))?;
         Ok(Arc::new(MemoryReservation { budget: Arc::clone(self), bytes, backing: backing.collect() }))
     }
 
@@ -406,7 +425,7 @@ impl MemoryReservation {
     pub fn grow_to(&mut self, bytes: usize) -> Result<()> {
         let additional = bytes.checked_sub(self.bytes)
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESERVATION_SHRINK, "Reservation growth requires at least the held bytes"))?;
-        self.budget.admit(additional).map_err(Refusal::into_anomaly)?;
+        self.budget.admit(additional).map_err(|refusal| self.budget.refused(refusal, self.bytes))?;
         self.bytes = bytes;
         Ok(())
     }
