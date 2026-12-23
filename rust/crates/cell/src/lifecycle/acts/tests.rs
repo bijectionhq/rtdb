@@ -845,7 +845,7 @@ async fn a_wake_finishes_the_resume_that_its_caller_left() {
         trace.events.lock().clear();
 
         let woken = acts.wake(db, super::WakeBasis::Ordinary, crate::seat::SeatKind::Serving).await.unwrap();
-        assert_eq!(woken, Outcome::Writing { db });
+        assert_eq!(woken, rtdb_cell_membership::outcome::Outcome::Writing { db });
         let finished: &[&str] = if seated { &["seal:v24", "exact:v23"] } else { &["seat:v23:e23", "seal:v24", "exact:v23"] };
         assert_eq!(trace.events.lock()[..finished.len()], *finished);
         let Standing::Live { service: Service::Serving { resumed: Some(completed), .. }, .. } = trace.standing.lock().2.clone() else {

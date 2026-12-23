@@ -1310,7 +1310,7 @@ async fn a_delete_answers_gone_only_by_the_end_or_without_a_record_of_the_instal
         }
     };
     let retry = Err(Reason::Unavailable(Empty {}));
-    let absent = Err(gone(GoneCause::Unspecified));
+    let absent = Err(crate::protocol::database::gone(GoneCause::Unspecified));
     for (db, name) in [(id(1), "moved"), (id(2), "retiring"), (id(3), "unborn")] {
         records.create_named(&cell, db, &NamedRecord::new(name, rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
     }

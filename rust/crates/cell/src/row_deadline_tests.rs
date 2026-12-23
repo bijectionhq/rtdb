@@ -475,7 +475,7 @@ fn a_pool_move_preserves_pending_dues_and_only_the_destination_fires_the_armed_e
         arm(&registers, &Cell::new("cell"), &from, db, timer, "test").await.unwrap();
     }
     let index = RowDeadlineIndex::new(registers.deadlines(), &cell.memory, "cell", db);
-    let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row, slots)])).await.unwrap();
+    let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row.clone(), slots)])).await.unwrap();
     from_db.compare_row_deadline_roots(parked, roots).await.unwrap();
     let timers = registers.timers();
     let ready_marker = DueMarker::of_row_deadline(from.clone(), db, &named(db, &ready).await);

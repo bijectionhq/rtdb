@@ -1349,7 +1349,7 @@ fn keyed_address_for_key(
 fn keyed_exact_erase_addresses<'a>(
     keys: &LineageKeys, effects: &'a [Effect],
 ) -> Result<Vec<(&'a TableRef, &'a [u8], Vec<EraseMark>, [KeyedRowAddress; 2])>> {
-    let mut seen = BTreeMap::new();
+    let mut seen: BTreeMap<_, usize> = BTreeMap::new();
     let mut addresses: Vec<(_, _, Vec<EraseMark>, _)> = Vec::new();
     for effect in effects {
         let Effect::EraseVersions { table, id: EntityId::Binary(key), iid, versions, .. } = effect else { continue; };

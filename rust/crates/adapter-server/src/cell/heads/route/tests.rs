@@ -124,7 +124,7 @@ async fn database_routes_refuse_public_and_label_scoped_grants_with_the_same_typ
         let bound = fixture.heads.clone().bind(configured_reader(&["orders"], grant).await, None);
         assert_eq!(bound.database_route(database).await.map(|(page, _)| page).unwrap_err(),
             Reason::Unsupported(proto::refusal::Unsupported { feature: rtdb_auth::ROW_VISIBILITY.into() }));
-        assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().1, rtdb_value::labels::ReaderScope::Unrestricted);
+        assert_ne!(bound.sealed_read_scope(database.uuid()).await.unwrap().2, rtdb_value::labels::ReaderScope::Unrestricted);
     }
 }
 
@@ -968,7 +968,7 @@ fn pool_feed_resumes_a_sampled_position_and_reads_on_a_range_signal() {
     let mut subscription = backend.subscribe_feed(proto::PoolWatchRequest {
         owner_counters: false,
         pool: "pool".into(), intervals, position: Some(position), databases: Vec::new(),
-        writer_epoch: None,
+        writer_epoch: None, follow: Vec::new(),
     }.try_into().unwrap(), MemoryBudget::new(32 << 20)).await.unwrap();
     let next = subscription.next();
     tokio::pin!(next);
@@ -1699,7 +1699,7 @@ async fn while_the_birth_record_stands_every_grant_that_could_read_a_database_he
     };
     let lost_to = Reason::Gone(proto::refusal::Gone {
         cause: GoneCause::Lost.into(), current_scope: None,
-        rescope: Some(proto::Rescope { database_id: Some(Bytes::copy_from_slice(successor.as_bytes())), surviving_prefix: None, certificate: None }),
+        rescope: Some(proto::refusal::Rescope { database_id: Some(Bytes::copy_from_slice(successor.as_bytes())), surviving_prefix: None, certificate: None }),
     });
     let unknown = Reason::Unauthorized(Default::default());
     let names = fixture.registers.control_records();

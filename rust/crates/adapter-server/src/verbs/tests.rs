@@ -4471,7 +4471,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
         position: rtdb_value::coord::Version(6),
     }))).map_err(WriteRefused::from);
     let decoded = DecodedSubmit::decode(&request, 128).unwrap();
-    let answer = session.submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
+    let answer = SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
     assert_eq!(answer.reply, erased(bare.clone()), "a decided key is its own outcome, at its own position and not at the head's");
     let timed = proto::AnswerErased { cut: bare.cut.clone().map(|cut| proto::Cut { time_micros: Some(40), ..cut }), ..bare.clone() };
     let unplaced = proto::AnswerErased { cut: bare.cut.clone().map(|cut| proto::Cut { position: 0, ..cut }), ..bare.clone() };
@@ -4479,7 +4479,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     for wrong in [timed, unplaced, elsewhere] {
         let decoded = DecodedSubmit::decode(&request, 128).unwrap();
         let outcome = Ok(crate::protocol::SubmitResult::AnswerErased(wrong));
-        assert!(session.submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.is_err());
+        assert!(SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.is_err());
     }
 
     let status = status_from_anomaly(stale, RefusalEffect::NotApplied);
