@@ -16,11 +16,12 @@ use rtdb_cell_records::records::HoldStatement;
 use rtdb_cell_records::standing::{SuspensionId, SuspensionParty};
 use rtdb_cell_records::fences::census::{
     CensusMember, CensusPage, DisposalKind, DisposalReceipt, DisposalStep, FenceCensus, FenceRebuildIdentity, MemberDisposal,
-    MemberStanding,
+    MemberEnd, MemberStanding,
     census_unsettled,
 };
 use crate::fence_rebuild::{FenceHome, FenceHomePresence, FenceLedgerListing, FenceRebuildOutcome, FenceRebuildPools, FenceRebuilder};
 use crate::fence_recovery_wire::{FenceRecoveryAnswer, FenceRecoveryRequest};
+use crate::head_evidence::member_end;
 use rtdb_cell_membership::membership::{HomeWriter, MemberStatus};
 
 use super::*;
@@ -61,8 +62,27 @@ pub struct CensusDrop {
 /// How a census member has settled since the cut.
 enum UnbornSettlement {
     Born { writer_epoch: u64 },
-    Ended,
+    /// With how it ended, where its head says that.
+    Ended(Option<MemberEnd>),
     Retired,
+}
+
+/// What the disposal of a member found or did, before it is recorded.
+enum MemberOutcome {
+    Dropped { unreadable_by_micros: i64 },
+    AlreadyEnded(Option<MemberEnd>),
+    RetiredUnborn,
+}
+
+impl MemberOutcome {
+    fn receipt(self, caller_label: &[u8], disposed_at_millis: i64) -> DisposalReceipt {
+        let (kind, unreadable_by_micros, end) = match self {
+            Self::Dropped { unreadable_by_micros } => (DisposalKind::Dropped, Some(unreadable_by_micros), None),
+            Self::AlreadyEnded(end) => (DisposalKind::AlreadyEnded, None, end),
+            Self::RetiredUnborn => (DisposalKind::RetiredUnborn, None, None),
+        };
+        DisposalReceipt { kind, unreadable_by_micros, caller_label: caller_label.to_vec(), disposed_at_millis, end }
+    }
 }
 
 impl ControlPlane {
@@ -158,7 +178,10 @@ impl ControlPlane {
         };
         let ordered = matches!(&member.disposal, MemberDisposal::Frozen(frozen) if frozen.drop_issued_at_millis.is_some());
         let (pool, settled) = match member.standing {
-            MemberStanding::Ended { pool } => (pool, UnbornSettlement::Ended),
+            MemberStanding::Ended { pool } => {
+                let end = self.end_since_cut(database, &pool).await?;
+                (pool, UnbornSettlement::Ended(end))
+            }
             MemberStanding::Routed { pool, .. } | MemberStanding::Unrouted { pool, .. } => {
                 let pool = self.desk.records().read_route(self.desk.cell(), Db(database.uuid())).await?
                     .map_or(pool, |route| route.value.pool);
@@ -169,7 +192,7 @@ impl ControlPlane {
                 (pool.clone(), self.member_settlement(database, pool).await?)
             }
         };
-        let (kind, unreadable_by_micros) = if let Some(order) = order
+        let outcome = if let Some(order) = order
             && (ordered || matches!(&settled, UnbornSettlement::Born { .. }))
         {
             // An ended head may be this disposal's own Drop, whose answer was lost. The Drop's receipt says so.
@@ -181,16 +204,14 @@ impl ControlPlane {
                     let (frozen, fence) = self.freeze_census_member(rebuild, database, pool, writer_epoch, now).await?;
                     return census.record_frozen(rebuild, database, caller_label, frozen, fence, now).await;
                 }
-                UnbornSettlement::Ended if ordered => {
+                UnbornSettlement::Ended(_) if ordered => {
                     return Err(census_unsettled("The member's Drop was ordered. Repeat it with its order"));
                 }
-                UnbornSettlement::Ended => (DisposalKind::AlreadyEnded, None),
-                UnbornSettlement::Retired => (DisposalKind::RetiredUnborn, None),
+                UnbornSettlement::Ended(end) => MemberOutcome::AlreadyEnded(end),
+                UnbornSettlement::Retired => MemberOutcome::RetiredUnborn,
             }
         };
-        census.settle_disposal(rebuild, database, DisposalReceipt {
-            kind, unreadable_by_micros, caller_label: caller_label.to_vec(), disposed_at_millis: now,
-        }).await
+        census.settle_disposal(rebuild, database, outcome.receipt(caller_label, now)).await
     }
 
     /// Suspends a born member at the writer epoch its head has now, and answers the frozen epoch and the fence. A wake that moves
@@ -214,7 +235,7 @@ impl ControlPlane {
     /// replays the same Drop.
     async fn drop_census_member(
         &self, rebuild: Uuid, database: DatabaseId, pool: Pool, order: &CensusDrop, caller_label: &[u8], issued_at_millis: i64,
-    ) -> Result<(DisposalKind, Option<i64>)> {
+    ) -> Result<MemberOutcome> {
         let db = Db(database.uuid());
         let (writer_epoch, holds) = (order.writer_epoch.get(), &order.holds);
         let principal = format!("control.fence-rebuild.{}", rebuild.simple());
@@ -222,12 +243,12 @@ impl ControlPlane {
         let key = ReceiptKey { issued_at_millis, principal, key: format!("dispose-{}", database.hex()) };
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         match self.desk.admit_scoped_drop(&caller, &key, now, pool.clone(), db, writer_epoch, caller_label.to_vec(), holds.clone()).await {
-            Ok(LifecycleOutcome::Dropped { record, .. }) => Ok((DisposalKind::Dropped, Some(record.unreadable_by_micros))),
+            Ok(LifecycleOutcome::Dropped { record, .. }) => Ok(MemberOutcome::Dropped { unreadable_by_micros: record.unreadable_by_micros }),
             Ok(other) => Err(unexpected_outcome(&other)),
             // The receipt is final, so the head itself must say that the member ended.
             Err(error) if error.is_gone() => match self.member_settlement(database, pool).await? {
-                UnbornSettlement::Ended => Ok((DisposalKind::AlreadyEnded, None)),
-                UnbornSettlement::Retired => Ok((DisposalKind::RetiredUnborn, None)),
+                UnbornSettlement::Ended(end) => Ok(MemberOutcome::AlreadyEnded(end)),
+                UnbornSettlement::Retired => Ok(MemberOutcome::RetiredUnborn),
                 UnbornSettlement::Born { .. } => Err(census_unsettled("The member's Drop was refused while its head is live")),
             },
             Err(error) => Err(error),
@@ -245,15 +266,32 @@ impl ControlPlane {
         }
     }
 
-    /// What the head of a member says. `pool` only addresses the read: the head is keyed by its domain and database.
-    async fn member_settlement(&self, database: DatabaseId, pool: Pool) -> Result<UnbornSettlement> {
+    /// The head of a member. `pool` only addresses the read: the head is keyed by its domain and database.
+    async fn member_head(&self, database: DatabaseId, pool: &Pool) -> Result<std::result::Result<HeadObservation, Refusal>> {
         let (records, cell) = (self.desk.records(), self.desk.cell());
         let cell_id = CellId::new(cell.as_str()).ok_or_else(invalid_record)?;
-        let address = DbRef { cell: cell_id, pool: records.log_pool(&pool).await?, db: DbId(database.uuid().as_u128()) };
-        match self.heads.read(&address).await {
-            Ok(observed) => Ok(match observed.head.value {
+        let address = DbRef { cell: cell_id, pool: records.log_pool(pool).await?, db: DbId(database.uuid().as_u128()) };
+        Ok(self.heads.read(&address).await)
+    }
+
+    /// How a member that had ended at the cut ended. The cut proved the end, so a head that says nothing leaves this open and
+    /// stops no disposal. The receipt is final, so a read that can succeed later is an error.
+    async fn end_since_cut(&self, database: DatabaseId, pool: &Pool) -> Result<Option<MemberEnd>> {
+        match self.member_head(database, pool).await {
+            Ok(Ok(observed)) => Ok(member_end(&observed.head.value)),
+            Ok(Err(Refusal::NotFound | Refusal::RetiredUnborn { .. })) => Ok(None),
+            Ok(Err(error)) => Err(rtdb_log::log_error(error)),
+            Err(error) if error.retry() == Retry::Never => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// What the head of a member says.
+    async fn member_settlement(&self, database: DatabaseId, pool: Pool) -> Result<UnbornSettlement> {
+        match self.member_head(database, &pool).await? {
+            Ok(observed) => Ok(match &observed.head.value {
                 Head::Hot { .. } | Head::Cold(_) => UnbornSettlement::Born { writer_epoch: observed.writer_epoch.0 },
-                Head::End { .. } => UnbornSettlement::Ended,
+                ended @ Head::End { .. } => UnbornSettlement::Ended(member_end(ended)),
             }),
             Err(Refusal::RetiredUnborn { .. }) => Ok(UnbornSettlement::Retired),
             Err(Refusal::NotFound) => Err(census_unsettled("The unborn member's birth or reservation discard has not settled")),
@@ -562,7 +600,7 @@ impl FenceRebuildPools for PoolRecovery<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, HeadVersion, RootBasis, Versioned};
+    use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, EndCause, HeadVersion, RootBasis, Versioned};
     use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
     use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
 
@@ -581,6 +619,19 @@ mod tests {
         let pool = Pool::new("destination");
         assert_eq!(standing_of(&observed, pool.clone(), true), MemberStanding::Routed { pool: pool.clone(), writer_epoch: 6 });
         assert_eq!(standing_of(&observed, pool.clone(), false), MemberStanding::Unrouted { pool, writer_epoch: 6 });
+    }
+
+    #[test]
+    fn a_receipt_tells_how_a_member_had_ended_and_never_guesses() {
+        let ended = |cause| Head::End { end: Lsn(7), chain: EMPTY_CHAIN, cause };
+        let terminal = |memo: &'static [u8]| EndCause::Terminal { expected_end: Lsn(7), memo: bytes::Bytes::from_static(memo) };
+        assert_eq!(member_end(&ended(terminal(b""))), Some(MemberEnd::Dropped));
+        assert_eq!(member_end(&ended(terminal(b"order"))), Some(MemberEnd::TerminalSeal), "others carry its data on");
+        assert_eq!(member_end(&ended(EndCause::Lost { successor: None })), None);
+
+        let receipt = MemberOutcome::AlreadyEnded(Some(MemberEnd::Split)).receipt(b"label", 6);
+        assert_eq!((receipt.kind, receipt.unreadable_by_micros, receipt.end), (DisposalKind::AlreadyEnded, None, Some(MemberEnd::Split)));
+        assert_eq!(MemberOutcome::Dropped { unreadable_by_micros: 9 }.receipt(b"label", 6).end, None, "the kind says it already");
     }
 
     #[test]

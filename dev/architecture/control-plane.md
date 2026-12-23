@@ -1787,6 +1787,9 @@ The first call starts a deletion, so it is never made for a database that shall 
 A member that keeps a hold stays suspended, and is dropped once the hold has ended and the second call is made.
 An operator sees the wait in `ReadFenceRebuild`: `frozen` names the epoch and since when the member waits for a decision about its holds.
 A routed, unrouted or since-born member is dropped at its frozen writer epoch in the pool that routes it; an ended member records `AlreadyEnded`, also after a Drop refused as gone, but only when its head is ended; a reservation retired before birth records `RetiredUnborn`; an unborn member whose birth has not settled is refused unsettled.
+The receipt of an ended member also says how it had ended (`MemberEnd`), read from the head by the same decision as every other answer about an end. That also holds for a member that had ended at the cut.
+The kind is absent where the head does not say, and in a receipt from before it was kept. Nobody may read an absent kind as a drop.
+A Control process from before this field cannot read a member record that carries it. It refuses the page of the census with that member, and a repeat of its disposal, until it is upgraded. It changes nothing meanwhile. So upgrade every Control process before you dispose of ended members.
 The first receipt (`Disposed`) is retained with the census for the life of the Cell, and terminal disposal of the database removes only its directory entries.
 A retry with another caller label is refused rebuild-conflict, and a database outside the census is refused rebuild-unknown.
 The census includes every enrolled database of the lineage, including a client's serving original; a client that keeps its original excludes it itself.

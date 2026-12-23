@@ -8,12 +8,13 @@ use rtdb_database::serving::AttachmentAccess;
 use rtdb_cell_records::records::{ControlRecords, DatabaseEnd, LossRecord, LossStage, NamedRecord, ParkedSeal, SurvivingCut};
 use rtdb_cell_records::records::NameRecord;
 use {
-    rtdb_value::error::{Anomaly, Result},
+    rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}},
     rtdb_log::{fence_backed::FenceBacked, sealed_frame::SealedBirth, writer_seal::WriterSeal},
 };
 
 
 use rtdb_cell_records::floor_evidence::{FloorEvidence, restorable_floor};
+use rtdb_cell_records::fences::census::MemberEnd;
 use rtdb_cell_records::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use rtdb_cell_records::seal_history::SealHistory;
 use rtdb_cell_records::told_end::{EndKind, EndRead, LossRead, NameRead, ToldEnd, read_end, told_end};
@@ -144,6 +145,19 @@ fn end_of(head: &Head) -> EndRead {
         EndCause::Split { .. } => EndKind::Split,
         EndCause::Lost { successor } => EndKind::Lost { succeeded: successor.is_some() },
     })
+}
+
+/// How a census member with this `head` had ended. `None` for a head without an End, and for a loss that names no successor.
+pub(crate) fn member_end(head: &Head) -> Option<MemberEnd> {
+    let Head::End { cause, .. } = head else { return None };
+    match (end_of(head), cause) {
+        (EndRead::Dropped, _) => Some(MemberEnd::Dropped),
+        (EndRead::Ended, EndCause::Split { .. }) => Some(MemberEnd::Split),
+        (EndRead::Ended, _) => Some(MemberEnd::TerminalSeal),
+        (EndRead::Lost, EndCause::Lost { successor: Some((_, successor)) }) =>
+            Some(MemberEnd::Lost { successor: DatabaseId(successor.0.to_be_bytes()) }),
+        (EndRead::Silent | EndRead::Lost | EndRead::Unexplained, _) => None,
+    }
 }
 
 /// The record of the loss that ended `head`, or what its End says where that record is gone.

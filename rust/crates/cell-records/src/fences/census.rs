@@ -75,6 +75,18 @@ pub enum DisposalKind {
     RetiredUnborn,
 }
 
+/// How a member that was already ended had ended, as its head states it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub enum MemberEnd {
+    Dropped,
+    /// A terminal seal, whose order names the databases that carry the data on.
+    TerminalSeal,
+    Split,
+    /// A declared loss.
+    Lost { successor: DatabaseId },
+}
+
 /// A member's durable disposal receipt.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -84,6 +96,10 @@ pub struct DisposalReceipt {
     pub unreadable_by_micros: Option<i64>,
     pub caller_label: Vec<u8>,
     pub disposed_at_millis: i64,
+    /// How the member had ended, only for [`DisposalKind::AlreadyEnded`]. `None` where its head did not say, and in a receipt
+    /// from before this was kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<MemberEnd>,
 }
 
 /// A member whose writer was suspended. No hold can be committed to it until a resume, so the owner of the holds looks at
@@ -541,7 +557,7 @@ mod tests {
             Kind::Conflict(ConflictKind::FenceRebuildConflict));
 
         let receipt = DisposalReceipt {
-            kind: DisposalKind::Dropped, unreadable_by_micros: Some(40), caller_label: b"label".to_vec(), disposed_at_millis: 6,
+            kind: DisposalKind::Dropped, unreadable_by_micros: Some(40), caller_label: b"label".to_vec(), disposed_at_millis: 6, end: None,
         };
         let settled = census.settle_disposal(id.rebuild, database, receipt.clone()).await.unwrap();
         assert_eq!(settled.disposal, MemberDisposal::Disposed(receipt.clone()));
@@ -555,5 +571,15 @@ mod tests {
 
         assert_eq!(census.begin_disposal(id.rebuild, DatabaseId([8; 16]), b"label").await.unwrap_err().kind,
             Kind::NotFound(NotFoundKind::FenceRebuildUnknown), "a database outside the census is unknown");
+    }
+
+    #[test]
+    fn a_receipt_without_the_kind_of_its_end_still_reads_and_writes_the_same_bytes() {
+        let old = r#"{"kind":"AlreadyEnded","unreadable_by_micros":null,"caller_label":[1],"disposed_at_millis":6}"#;
+        let read: DisposalReceipt = serde_json::from_str(old).unwrap();
+        assert_eq!(read.end, None);
+        assert_eq!(serde_json::to_string(&read).unwrap(), old);
+        let told = DisposalReceipt { end: Some(MemberEnd::Lost { successor: DatabaseId([4; 16]) }), ..read };
+        assert_eq!(serde_json::from_slice::<DisposalReceipt>(&serde_json::to_vec(&told).unwrap()).unwrap(), told);
     }
 }

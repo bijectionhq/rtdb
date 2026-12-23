@@ -263,6 +263,7 @@
 -- A resume in between moves the epoch: the Drop is refused, and the member is frozen and its holds are read again. Then the Drop is a new order.
 -- A frozen member waits for its decision alone. Every other member is disposed meanwhile.
 -- An ended member records already-ended, and only its head says that it ended: a member whose Drop is refused as gone while its head is live is refused unsettled.
+-- Its receipt also says how it had ended, as its head states it: a drop, a terminal seal, a split, or a loss with its successor. The kind is absent where the head does not say, and absent is no proof of a drop.
 -- A reservation retired before birth records retired-unborn, and an unborn member whose birth has not settled is refused unsettled.
 -- The first disposal receipt is durable and retained with the census for the life of the Cell, terminal disposal of the database never removes it, a retry with another caller label is refused rebuild-conflict, and a database outside the census is refused rebuild-unknown.
 -- The same caller deadline bounds the Home census, the membership observation, and each recovery exchange.

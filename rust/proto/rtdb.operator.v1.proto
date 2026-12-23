@@ -434,7 +434,7 @@ enum FenceDisposalKind {
   FENCE_DISPOSAL_KIND_UNSPECIFIED = 0;
   // The census disposal dropped the member; unreadable_by_micros is the Drop's legal deadline.
   FENCE_DISPOSAL_KIND_DROPPED = 1;
-  // The member was already terminal.
+  // The member was already terminal. `end` says how it had ended.
   FENCE_DISPOSAL_KIND_ALREADY_ENDED = 2;
   // The member's reservation was permanently retired before birth.
   FENCE_DISPOSAL_KIND_RETIRED_UNBORN = 3;
@@ -447,6 +447,27 @@ message FenceDisposalReceipt {
   // The caller label the first disposal bound.
   bytes caller_label = 3;
   int64 disposed_at_millis = 4;
+  // How the member had ended, only for FENCE_DISPOSAL_KIND_ALREADY_ENDED. Absent where its head did not say, and in a
+  // receipt from before this was recorded. Absent is no proof of a drop.
+  FenceMemberEnd end = 5;
+}
+
+enum FenceMemberEndKind {
+  FENCE_MEMBER_END_KIND_UNSPECIFIED = 0;
+  // A drop. This kind alone proves that the member's data goes.
+  FENCE_MEMBER_END_KIND_DROPPED = 1;
+  // A terminal seal. The databases that its order names carry the data on.
+  FENCE_MEMBER_END_KIND_TERMINAL_SEAL = 2;
+  // A split. Its children carry the data on.
+  FENCE_MEMBER_END_KIND_SPLIT = 3;
+  // A declared loss. The successor carries on what survived.
+  FENCE_MEMBER_END_KIND_LOST = 4;
+}
+
+message FenceMemberEnd {
+  FenceMemberEndKind kind = 1;
+  // The 16-byte database id of the successor, for FENCE_MEMBER_END_KIND_LOST. Empty otherwise.
+  bytes successor_database_id = 2;
 }
 
 // DisposeFenceRebuildMember, served only on the same-cell operator listener: disposes one member of a frozen census.

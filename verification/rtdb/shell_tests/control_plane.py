@@ -5309,7 +5309,7 @@ class ControlPlaneShellTests(ShellCase):
              "key: format!(\"dispose-{}\", database.hex()) };", ("key: Uuid::new_v4().to_string() };",)),
             ("a census records already-ended after a refused Drop only from an ended head",
              "UnbornSettlement::Born { .. } => Err(census_unsettled(",
-             ("UnbornSettlement::Born { .. } => Ok((DisposalKind::AlreadyEnded, None)).or(Err(census_unsettled(",)),
+             ("UnbornSettlement::Born { .. } => Ok(MemberOutcome::AlreadyEnded(None)).or(Err(census_unsettled(",)),
             ("an unborn member settles only from its head: born drops, retired records, absent refuses",
              "Err(Refusal::NotFound) => Err(census_unsettled(", ("Err(Refusal::NotFound) => Ok(UnbornSettlement::Retired).or(Err(census_unsettled(",)),
             ("the operator listener hands each call the operator its handshake proved",

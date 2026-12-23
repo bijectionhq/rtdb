@@ -4,7 +4,7 @@
 use rtdb_adapter_api::{operator::v1 as proto, status::invalid_request_status, typed::fences};
 use rtdb_cell::control::CensusDrop;
 use rtdb_cell_records::fences::census::{
-    CensusMember, CensusPage, CensusState, DisposalKind, FenceRebuildIdentity, MAX_CENSUS_PAGE, MemberDisposal, MemberStanding,
+    CensusMember, CensusPage, CensusState, DisposalKind, FenceRebuildIdentity, MAX_CENSUS_PAGE, MemberDisposal, MemberEnd, MemberStanding,
 };
 use rtdb_trust::operator::OperatorActor;
 use rtdb_typed::fence::{FenceActor, LineageStamp};
@@ -104,6 +104,16 @@ fn rebuild_reply(page: CensusPage, stamp: Option<&LineageStamp>) -> proto::Fence
     }
 }
 
+fn member_end(end: MemberEnd) -> proto::FenceMemberEnd {
+    let (kind, successor_database_id) = match end {
+        MemberEnd::Dropped => (proto::FenceMemberEndKind::Dropped, Vec::new()),
+        MemberEnd::TerminalSeal => (proto::FenceMemberEndKind::TerminalSeal, Vec::new()),
+        MemberEnd::Split => (proto::FenceMemberEndKind::Split, Vec::new()),
+        MemberEnd::Lost { successor } => (proto::FenceMemberEndKind::Lost, successor.0.to_vec()),
+    };
+    proto::FenceMemberEnd { kind: kind as i32, successor_database_id }
+}
+
 fn census_member(member: &CensusMember) -> proto::FenceCensusMember {
     use proto::FenceMemberStanding as Standing;
 
@@ -131,6 +141,7 @@ fn census_member(member: &CensusMember) -> proto::FenceCensusMember {
             unreadable_by_micros: receipt.unreadable_by_micros,
             caller_label: receipt.caller_label.to_vec(),
             disposed_at_millis: receipt.disposed_at_millis,
+            end: receipt.end.map(member_end),
         }), false),
     };
     proto::FenceCensusMember {
@@ -177,7 +188,7 @@ mod tests {
         let ledgers = BTreeSet::from([DatabaseId([1; 16])]);
         let disposed = CensusMember {
             disposal: MemberDisposal::Disposed(DisposalReceipt {
-                kind: DisposalKind::Dropped, unreadable_by_micros: Some(9), caller_label: b"label".to_vec(), disposed_at_millis: 4,
+                kind: DisposalKind::Dropped, unreadable_by_micros: Some(9), caller_label: b"label".to_vec(), disposed_at_millis: 4, end: None,
             }),
             ..CensusMember::pending(DatabaseId([2; 16]), MemberStanding::Routed { pool: Pool::new("blue"), writer_epoch: 3 }, ledgers.clone())
         };
@@ -207,5 +218,8 @@ mod tests {
         assert_eq!((receipt.kind, receipt.unreadable_by_micros), (proto::FenceDisposalKind::Dropped as i32, Some(9)));
         assert_eq!((pending.standing, pending.disposal.is_none(), pending.disposal_pending),
             (proto::FenceMemberStanding::Unborn as i32, true, false));
+        assert!(receipt.end.is_none(), "the kind of a Drop by the census says it already");
+        let lost = member_end(MemberEnd::Lost { successor: DatabaseId([6; 16]) });
+        assert_eq!((lost.kind, lost.successor_database_id), (proto::FenceMemberEndKind::Lost as i32, vec![6; 16]));
     }
 }
