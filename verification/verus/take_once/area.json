@@ -1,0 +1,103 @@
+{
+  "summary": "A search of the rows of one key bucket looks at each row once and in input order, passes the rows that an earlier search took, and asks about the others. The row that answers is taken when a row answers only once, and no other row changes. So a search finds the first row that stands and is equal, and none exactly when there is none.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/keys/batch.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::take_once::stands_for": "rust/crates/query-operators/src/take_once.rs",
+    "proof::take_once::taken_after": "rust/crates/query-operators/src/take_once.rs",
+    "proof::take_once::Search::step": "rust/crates/query-operators/src/take_once.rs",
+    "proof::take_once::take": "rust/crates/query-operators/src/take_once.rs",
+    "proof::laws::the_first_equal_row_that_stands_is_taken": "verification/verus/take_once/laws.rs"
+  },
+  "controls": {
+    "a_taken_row_answers_again": {
+      "defect": "A row of the second input answers two rows of the first, so EXCEPT ALL removes too many.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "find": "    !(all && taken)\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "function": "stands_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_answer_takes_nothing": {
+      "defect": "The row that answered is not marked.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "find": "    if all { true } else { taken }",
+          "replace": "    taken"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "function": "taken_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_search_stops_at_a_taken_row": {
+      "defect": "A search ends at the first row of its bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "find": "        self.next = rows.after(row);",
+          "replace": "        self.next = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_taken_row_is_asked_about": {
+      "defect": "A search asks about a row that an earlier search took.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "find": "        if stands_for(self.all, rows.item(row).taken) { Step::Ask(row) } else { Step::Passed }",
+          "replace": "        Step::Ask(row)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_flag_is_not_stored": {
+      "defect": "The answer is decided and the index keeps its old flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "find": "    if taken != held.taken { rows.keep(row, Held { item: held.item, taken }); }\n",
+          "replace": "    if taken != held.taken { rows.keep(row, held); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/take_once.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

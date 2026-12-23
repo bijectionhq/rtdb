@@ -57,6 +57,7 @@ mod row_tiles;
 mod truth_rows;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod slot_table;
+mod take_once;
 mod flat_keys;
 mod group_table;
 pub mod vectorized_filter;

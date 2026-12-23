@@ -15,6 +15,7 @@ use {
 use rtdb_columnar::{Column, ColumnBatch, FloatVector, nonnull};
 use crate::{ScalarColumn, ScalarKey, plain_key_metadata};
 use crate::row_chains::{Row, Runs};
+use crate::take_once::{Held, Search, Step, take};
 use super::{KeyWork, NullEquality, combine_cell_hash};
 use super::selection::{compact_group_key_columns, select_keys};
 use rtdb_columnar::gather::{GatherCustody, gather_rows, SelectionCustody, project_columns};
@@ -569,11 +570,10 @@ impl<'a> Key<'a> {
 struct Position {
     batch: usize,
     row: usize,
-    consumed: bool,
 }
 
 struct Positions {
-    rows: Runs<Position>,
+    rows: Runs<Held<Position>>,
     /// The first position of each bucket.
     firsts: HashMap<u64, usize>,
 }
@@ -584,13 +584,13 @@ impl Default for Positions {
 
 impl Positions {
     fn allocation_bound(rows: usize) -> Result<usize> {
-        rows.checked_mul(4 * (size_of::<Row<Position>>() + size_of::<u32>()) + 4 * (size_of::<(u64, usize)>() + 1))
+        rows.checked_mul(4 * (size_of::<Row<Held<Position>>>() + size_of::<u32>()) + 4 * (size_of::<(u64, usize)>() + 1))
             .and_then(|bytes| bytes.checked_add(512))
             .ok_or_else(size_error)
     }
 
     fn push(&mut self, bucket: u64, batch: usize, row: usize) -> Result<()> {
-        let position = Position { batch, row, consumed: false };
+        let position = Held { item: Position { batch, row }, taken: false };
         match self.firsts.entry(bucket) {
             Entry::Occupied(first) => { self.rows.extend(*first.get(), position).ok_or_else(size_error)?; }
             Entry::Vacant(first) => { first.insert(self.rows.start(position).ok_or_else(size_error)?); }
@@ -605,21 +605,20 @@ impl Positions {
         context: &dyn KeyWork,
         mut equal: impl FnMut(usize, Position) -> Result<bool>,
     ) -> Result<Option<usize>> {
-        let mut next = self.firsts.get(&bucket).copied();
+        let mut search = Search { next: self.firsts.get(&bucket).copied(), all };
         let mut checked = 0usize;
-        while let Some(index) = next {
+        loop {
+            let step = search.step(self.rows.rows());
+            if matches!(step, Step::Done) { return Ok(None); }
             context.check_cancelled_at(checked)?;
             checked += 1;
-            let position = self.rows.rows().item(index);
-            if (!all || !position.consumed) && equal(index, position)? {
-                if all {
-                    self.rows.keep(index, Position { consumed: true, ..position });
-                }
+            if let Step::Ask(index) = step
+                && equal(index, self.rows.rows().item(index).item)?
+            {
+                take(&mut self.rows, index, all);
                 return Ok(Some(index));
             }
-            next = self.rows.rows().after(index);
         }
-        Ok(None)
     }
 }
 
@@ -802,7 +801,7 @@ impl BatchKeyIndex {
         drop((firsts, decoded));
         let positions = positions.finish().into_rows();
         let batch_bytes = batches.capacity().checked_mul(size_of::<(ColumnBatch, BatchShape)>()).ok_or_else(size_error)?;
-        let retained = positions.capacity().checked_mul(size_of::<Row<Position>>())
+        let retained = positions.capacity().checked_mul(size_of::<Row<Held<Position>>>())
             .and_then(|bytes| bytes.checked_add(batch_bytes))
             .ok_or_else(size_error)?;
         let lease = crate::sole(&mut reservation)?;
@@ -822,7 +821,7 @@ impl BatchKeyIndex {
             })
             .ok_or_else(size_error)?;
         let _scratch = context.memory().reserve(bytes)?;
-        let rows: Vec<_> = positions.iter().map(|position| (position.item.batch, position.item.row)).collect();
+        let rows: Vec<_> = positions.iter().map(|position| (position.item.item.batch, position.item.item.row)).collect();
         drop(positions);
         lease.shrink_to(batch_bytes)?;
         let sources: Vec<_> = batches.iter().map(|(batch, _)| batch).collect();
@@ -997,14 +996,14 @@ impl BatchKeyIndex {
         let mut picks = Vec::with_capacity(count);
         for index in 0..count {
             context.check_cancelled_at(index)?;
-            picks.push((0, positions.rows().item(start + index).row));
+            picks.push((0, positions.rows().item(start + index).item.row));
         }
         match select_keys(source, &picks, context.memory()) {
             Ok(keys) => {
                 *source = keys;
                 for row in 0..count {
-                    let position = positions.rows().item(start + row);
-                    positions.keep(start + row, Position { row, ..position });
+                    let held = positions.rows().item(start + row);
+                    positions.keep(start + row, Held { item: Position { row, ..held.item }, ..held });
                 }
                 Ok(())
             }

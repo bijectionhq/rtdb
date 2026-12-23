@@ -91,6 +91,12 @@ def keepsMember : Bool → Bool → Bool
   | true, matched => matched
   | false, matched => !matched
 
+/-- Whether a row of an index can still answer a search. With `all` a row answers once. Rust `take_once::stands_for`. -/
+def standsFor (all taken : Bool) : Bool := !all || !taken
+
+/-- Whether a row is taken once it answered. Rust `take_once::taken_after`. -/
+def takenAfter (all taken : Bool) : Bool := all || taken
+
 /-- Some right row's ON is true for `row`. -/
 def matched {Left Right : Type} (on : Left → Right → Truth) (row : Left) (right : List Right) : Bool :=
   right.any fun item => accepts (on row item)

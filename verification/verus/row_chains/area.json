@@ -1,5 +1,5 @@
 {
-  "summary": "The rows of one key in an index: a walk from the first one ends, and it meets every row appended behind it once, in input order, and no other row. The index grows through Runs, which holds the end of each key's walk, so a row of one key never joins the walk of another.",
+  "summary": "The rows of one key in an index: a walk from the first one ends, and it meets every row appended behind it once, in input order, and no other row. The index grows through Runs, which holds the end of each key's walk, so a row of one key never joins the walk of another. An index that starts each new key and extends each known one leads from the one row that started a key to exactly the rows of the key (a_key_leads_to_exactly_its_rows).",
   "caller_sources": [
     "rust/crates/query-operators/src/join_storage.rs",
     "rust/crates/query-operators/src/keys/batch.rs",
@@ -27,7 +27,10 @@
     "proof::row_chains::Runs::start": "rust/crates/query-operators/src/row_chains.rs",
     "proof::row_chains::Runs::extend": "rust/crates/query-operators/src/row_chains.rs",
     "proof::row_chains::Runs::keep": "rust/crates/query-operators/src/row_chains.rs",
-    "proof::row_chains::Runs::finish": "rust/crates/query-operators/src/row_chains.rs"
+    "proof::row_chains::Runs::finish": "rust/crates/query-operators/src/row_chains.rs",
+    "proof::laws::a_key_leads_to_exactly_its_rows": "verification/verus/row_chains/laws.rs",
+    "proof::laws::a_new_key_starts_its_rows": "verification/verus/row_chains/laws.rs",
+    "proof::laws::a_known_key_grows_by_its_row": "verification/verus/row_chains/laws.rs"
   },
   "controls": {
     "an_appended_row_is_not_linked": {

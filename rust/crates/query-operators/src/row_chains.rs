@@ -5,7 +5,9 @@
 //! appended behind it, once and in order, and no other row (`Chains::append`). Each row also keeps an item of its owner.
 //!
 //! An index is built through [`Runs`], which alone knows the last row of each key. A new row goes behind the last row of
-//! the key whose first row it is given, and the rows of every other key stay as they were (`Runs::extend`).
+//! the key whose first row it is given, and the rows of every other key stay as they were (`Runs::extend`). So an index that
+//! starts each new key and extends each known one leads from the first row of a key to exactly the rows of that key
+//! (`laws.rs` `a_key_leads_to_exactly_its_rows`), on whatever page they came.
 //! `verification/verus/row_chains` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -285,6 +287,7 @@ impl<T: Copy> Runs<T> {
                     ==> #[trigger] final(self).chains().kept(other) == old(self).chains().kept(other)
                 &&& forall|other: int| old(self).starts(other) ==> #[trigger] final(self).starts(other)
                     && final(self).chains().from(other) == old(self).chains().from(other)
+                &&& forall|other: int| #[trigger] final(self).starts(other) ==> other == row || old(self).starts(other)
             },
     ))]
     pub fn start(&mut self, item: T) -> Option<usize> {
@@ -316,6 +319,7 @@ impl<T: Copy> Runs<T> {
                 &&& forall|other: int| 0 <= other < row
                     ==> #[trigger] final(self).chains().kept(other) == old(self).chains().kept(other)
                 &&& forall|other: int| old(self).starts(other) ==> #[trigger] final(self).starts(other)
+                &&& forall|other: int| #[trigger] final(self).starts(other) ==> old(self).starts(other)
                 &&& forall|other: int| old(self).starts(other) && other != first
                     ==> #[trigger] final(self).chains().from(other) == old(self).chains().from(other)
             },
