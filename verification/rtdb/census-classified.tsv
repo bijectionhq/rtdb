@@ -829,6 +829,7 @@ rust/crates/identity/src/operator.rs	verify	shell	Trust::validate and OperatorSu
 rust/crates/identity/src/trust.rs	certified	shell	parse_leaf decides; open callees: parse_leaf (identity/src/certificate.rs)
 rust/crates/identity/src/trust.rs	named	shell	certified decides; open callees: leaf (identity/src/certificate.rs)
 rust/crates/identity/src/trust.rs	verify	shell	validate and certified decide; open callees: validate (this file), leaf (identity/src/certificate.rs)
+rust/crates/index/src/section.rs	decode_charging	shell	passes the call to decode_range; open callees: decode_range (this file)
 rust/crates/keys/src/bucket.rs	context	shell	passes the domain and generation to encryption_context
 rust/crates/keys/src/bucket.rs	derive	shell	one HKDF call; its error becomes an envelope error; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/bucket.rs	derived_key	shell	unwraps the master through unwrap_master and passes it to derive; open callees: unwrap_master (this file)
