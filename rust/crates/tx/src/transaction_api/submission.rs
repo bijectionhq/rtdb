@@ -1,39 +1,10 @@
 use rtdb_budget::allocation::allocation_overflow;
 use std::sync::Arc;
 
-use rtdb_typed::client_write::{gate::Owner, owner};
-
-use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, timestamp::Timestamp, value::Value}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, value::Value}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 /// Whether a SQL statement may name a table for a write. The writer clears the same names again before it stages any.
 pub use rtdb_typed::client_write::untyped_may_write;
-
-pub enum MetadataErasureUnit {
-    Table { table: TableRef, id: EntityId },
-}
-
-impl MetadataErasureUnit {
-    fn parse(value: &Value) -> Result<Option<Self>> {
-        let Value::Struct(metadata) = value else { return Ok(None); };
-        let Some(target) = metadata.get("rtdb_erasure_unit_v1") else { return Ok(None); };
-        let invalid = || Anomaly::from_code(crate::errors::METADATA_ERASURE_UNIT,
-            "Metadata erasure requires one table and an exact entity ID");
-        let Value::Struct(fields) = target else { return Err(invalid()); };
-        if fields.len() != 2 { return Err(invalid()); }
-        let id = fields.get("id").ok_or_else(invalid)?;
-        let target = fields.get("table");
-        let id = id.entity_id()?;
-        let unit = match target {
-            Some(Value::Utf8(table)) => {
-                let table = TableRef::parse(table)?;
-                if owner(&table.schema, &table.table) == Owner::Engine { return Err(invalid()); }
-                Self::Table { table, id }
-            }
-            _ => return Err(invalid()),
-        };
-        Ok(Some(unit))
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct UserMetadata { value: Arc<Value>, _reservation: Arc<MemoryReservation> }
@@ -41,13 +12,10 @@ impl UserMetadata {
     pub fn new(mut value: Value, memory: &Arc<MemoryBudget>) -> Result<Self> {
         if !matches!(value, Value::Struct(_)) { return Err(Anomaly::from_code(crate::errors::INVALID_USER_METADATA, "Transaction metadata must be a document")); }
         value.admit_object_dates()?;
-        MetadataErasureUnit::parse(&value)?;
         let reservation = memory.reserve(value.retained_bytes()?.checked_add(128).ok_or_else(allocation_overflow)?)?;
         Ok(Self { value: Arc::new(value), _reservation: reservation })
     }
     pub fn value(&self) -> &Value { &self.value }
-
-    pub fn erasure_unit(&self) -> Result<Option<MetadataErasureUnit>> { MetadataErasureUnit::parse(self.value()) }
 }
 
 #[derive(Clone, Debug)]

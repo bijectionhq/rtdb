@@ -55,8 +55,6 @@ pub const KEPT_EVENT_FORGED: Code = Code::new("rtdb.shard/kept-event-forged", Ki
 pub const KEY_EXPIRED: Code = Code::new("rtdb/key-expired", Kind::NotFound(NotFoundKind::KeyExpired));
 pub const KEY_WINDOW_TOO_LONG: Code = Code::new("rtdb/key-window-too-long", Kind::Incorrect(IncorrectKind::Invalid));
 pub const LABELLED_TIME: Code = Code::new("rtdb/labelled-time", Kind::Unsupported(UnsupportedKind::Unsupported));
-pub const METADATA_ERASURE_UNIT: Code =
-    Code::new("rtdb.tx/metadata-erasure-unit", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MIXED_ENTRY: Code = Code::new("rtdb.log/mixed-entry", Kind::Incorrect(IncorrectKind::Invalid));
 pub const MIXED_VISIBILITY_LABELS: Code =
     Code::new("rtdb/mixed-visibility-labels", Kind::Incorrect(IncorrectKind::Invalid));

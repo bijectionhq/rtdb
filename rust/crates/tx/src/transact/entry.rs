@@ -624,8 +624,9 @@ impl ResolvedTransact {
 
 impl TransactionRecord {
     /// The transaction as a record carries it without an entry of its own: its message, and beside it the owner sections that
-    /// the message leaves out.
-    pub fn carried_payload(&self) -> Result<rtdb_format::log_record::TransactionPayload> {
+    /// the message leaves out. Only a test writes this form.
+    #[cfg(test)]
+    pub(crate) fn carried_payload(&self) -> Result<rtdb_format::log_record::TransactionPayload> {
         let Self::Tx(tx) = self;
         tx.check_owner_sections()?;
         let mut sections = Vec::new();
@@ -646,7 +647,7 @@ impl TransactionRecord {
         Ok(rtdb_format::log_record::TransactionPayload { payload: payload.to_vec(), sections })
     }
 
-    /// The transaction that [`Self::carried_payload`] wrote.
+    /// The transaction of a record that carries its message, and beside it the owner sections that the message leaves out.
     pub fn from_carried(carried: rtdb_format::log_record::TransactionPayloadRef<'_>) -> Result<Self> {
         let Self::Tx(mut tx) = Self::decode(carried.payload).map_err(|error| {
             if error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED {

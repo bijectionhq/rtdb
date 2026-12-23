@@ -1694,7 +1694,6 @@
    "rtdb.tx/invalid-source-transaction",
    "rtdb.tx/invalid-sql-arguments",
    "rtdb.tx/invalid-user-metadata",
-   "rtdb.tx/metadata-erasure-unit",
    "rtdb.tx/mutation-document",
    "rtdb.tx/mutation-schema",
    "rtdb.tx/need-reads",
