@@ -23,7 +23,7 @@ use futures::{Stream, StreamExt, stream::BoxStream};
 use tonic::Status;
 
 use crate::protocol::decode::cell::{
-    DecodedArmedDeadlines, DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDatabaseEnd, DecodedDirectoryDatabase, DecodedDrop,
+    DecodedArmedDeadlines, DecodedAttach, DecodedConfirmScopes, DecodedCreate, DecodedDatabaseEnd, DecodedDirectoryDatabase, DecodedDrop, DecodedForkAttachable,
     DecodedFeedPosition, DecodedFiredDeadlines, DecodedFork, DecodedForkFilterOpeningRequest, DecodedGrantRoots, DecodedHeadsRequest, DecodedPoolHeadReplay, DecodedPoolWatch,
     DecodedListForks, DecodedReadSuspension, DecodedRestore, DecodedRestoreChain, DecodedResume, DecodedRouteChanges, DecodedRouteSnapshot, DecodedSealTerminal, DecodedSealsAfter,
     DecodedSuspend, DecodedWriterContinuation, LifecycleDecodeError,
@@ -1175,6 +1175,23 @@ pub async fn database_route(
             Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::Route, reason, true)),
         };
         proto::RouteReply { database_id, outcome: Some(outcome) }
+    }))
+}
+
+/// Whether a reserved fork can still be attached.
+pub async fn fork_attachable(
+    backend: &BoundHeads,
+    request: proto::ForkAttachableRequest,
+) -> Result<UnaryAnswer<proto::ForkAttachableReply>, Status> {
+    use proto::fork_attachable_reply::Outcome;
+    let asked = DecodedForkAttachable::try_from(request)?;
+    let database_id = Bytes::copy_from_slice(&asked.database.0);
+    Ok(UnaryAnswer::from_unerasable(backend.fork_attachable(asked).await, NoErasable::Directory, |answer| {
+        let outcome = match answer {
+            Ok(state) => Outcome::State(state as i32),
+            Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::ForkAttachable, reason, true)),
+        };
+        proto::ForkAttachableReply { database_id, outcome: Some(outcome) }
     }))
 }
 

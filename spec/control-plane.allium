@@ -2217,6 +2217,9 @@ rule AttachPublishesAReservedFork {
     -- A generic unbound drop or an unrelated terminal head cannot supply the selected discard evidence.
     -- Physical settlement of a staging attempt confers no disposition or head authority.
     -- Attach claims the fork's original principal and retry key against discard.
+    -- Cell/ForkAttachable says whether a reserved fork can still be attached, by the decision that Attach follows (fork_step::attach_step). It writes nothing.
+    -- It answers a capability with Read on the fork, whose audience decides, or that of its parent before the attach gave the fork one. Everybody else is refused alike.
+    -- "Attachable" held when it was read and reserves nothing. Attached, ended, expired and discarded are final, and no other answer is.
     -- The claim records the publication pool before the attach changes anything, and only a pool that is open and shares the preparation pool's class and storage domain is recorded. A retry that names another pool follows the recorded one.
     -- If that pool closes before the attach reserved it, the fork is published in its preparation pool.
     -- An attach is Claimed until it holds its name, and then Attaching. Nothing of the fork moves and no pool is reserved for it before that.

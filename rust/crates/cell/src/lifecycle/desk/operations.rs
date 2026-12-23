@@ -5,6 +5,7 @@ use rtdb_cell_records::standing::errors::STANDING_STATE;
 
 use super::*;
 use super::admission::ReceiptClaim;
+use rtdb_cell_records::records::fork_step::AttachStep;
 use rtdb_cell_records::records::{MoveAdmission, MoveReservation, NamedMove, NamedRecord};
 
 
@@ -419,17 +420,17 @@ impl LifecycleDesk {
                 }
             }
         };
-        match state {
-            ForkDisposition::Ended { .. } => Err(fork_ended()),
-            ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
-            ForkDisposition::Claimed { binding: prior } | ForkDisposition::Attaching { binding: prior } | ForkDisposition::Attached { binding: prior, .. }
+        match (state.attach_step(), state.binding()) {
+            (AttachStep::Over, _) => Err(fork_ended()),
+            (AttachStep::GivenUp, _) => Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork")),
+            (AttachStep::Claim | AttachStep::GoOn | AttachStep::Published, Some(prior))
                 if prior.owner == *reservation_receipt && prior.name.as_deref() == route_name && prior.audience == *audience
                     && prior.export.as_ref().map(|record| (record.source, &record.birth_key))
                        == copy_identity.as_ref().map(|(source, key)| (*source, key)) =>
             {
                 Ok(())
             }
-            ForkDisposition::Claimed { .. } | ForkDisposition::Attaching { .. } | ForkDisposition::Attached { .. } => Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Fork reservation is already attached under another binding")),
+            (AttachStep::Claim | AttachStep::GoOn | AttachStep::Published, _) => Err(Anomaly::from_code(rtdb_cell_records::errors::RETRY_CONFLICT, "Fork reservation is already attached under another binding")),
         }
     }
 

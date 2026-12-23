@@ -1,6 +1,6 @@
 //! Fork attachment and discard state transitions.
 
-use super::{*, fork_step::{Phase, may_follow}};
+use super::{*, fork_step::{AttachHead, AttachStep, AttachTold, Phase, may_follow}};
 
 /// How long the record of an ended attach stands after a control process first saw it. It is far longer than an act runs, and
 /// no call holds an attach between a reservation and the read that follows it for more than one act.
@@ -70,6 +70,9 @@ impl ForkDisposition {
         }
     }
 
+    /// What an attach may do with the fork.
+    pub fn attach_step(&self) -> AttachStep { fork_step::attach_step(Some(self.phase())) }
+
     /// The publication that an attach claimed.
     pub fn binding(&self) -> Option<&ForkPublication> {
         match self {
@@ -92,6 +95,11 @@ impl ForkDisposition {
             _ => false,
         }
     }
+}
+
+/// What a reader hears of a reserved fork whose disposition was read before its head.
+pub fn attach_told(disposition: Option<&ForkDisposition>, head: AttachHead) -> AttachTold {
+    fork_step::attach_told(disposition.map(ForkDisposition::phase), head)
 }
 
 impl ControlRecords {

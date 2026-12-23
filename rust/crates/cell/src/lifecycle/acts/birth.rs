@@ -17,6 +17,7 @@ use crate::lifecycle::desk::{GenesisDatabase, IdClaim};
 use rtdb_cell_records::ended_name::{BoundHead, NameNext, name_next};
 use rtdb_cell_records::name::DatabaseName;
 use rtdb_history::lineage::{BirthStatement, DatabaseClass};
+use rtdb_cell_records::records::fork_step::AttachStep;
 use rtdb_cell_records::records::{DiscardedBirth, ForkDiscard, ForkDiscardFence, ForkDiscardTarget, ForkDisposition, ForkSource, LifecycleOutcome, NamedRecord, Rebuildable, RouteClaim};
 use crate::lifecycle::pool_heads::RetireOutcome;
 use crate::seat::SeatKind;
@@ -507,9 +508,9 @@ impl LifecycleActs {
 
     async fn attach_under_turn(&self, db: Db, name: Option<&DatabaseName>) -> Result<LifecycleOutcome> {
         if let Some(reservation) = self.records.named(&self.cell, db).await?.and_then(|record| record.value.fork_reservation_pool) {
-            if self.records.fork_disposition(&reservation, db).await?.is_some_and(|state| {
-                matches!(state.value, ForkDisposition::Expired | ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
-            }) {
+            if self.records.fork_disposition(&reservation, db).await?
+                .is_some_and(|state| state.value.attach_step() == AttachStep::GivenUp)
+            {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
             }
         }

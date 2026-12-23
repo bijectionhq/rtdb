@@ -5,6 +5,8 @@
 //! fork's readers for life. The Verus area `fork_step` proves both of this decision.
 //!
 //! [`over_fork`] decides what a discard says of a fork that something else ended.
+//!
+//! [`attach_step`] decides what an attach may do with the fork, and [`attach_told`] tells a reader the same by it.
 
 #![allow(unexpected_cfgs)]
 
@@ -64,8 +66,98 @@ pub enum OverFork {
     Unknown,
 }
 
+/// What an attach may do with a fork whose disposition stands as it was read.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum AttachStep {
+    /// Nothing took the fork. An attach may claim it.
+    Claim,
+    /// An attach claimed the fork, and only that one goes on.
+    GoOn,
+    Published,
+    /// The fork ended before its attach did.
+    Over,
+    /// Its expiry or a discard took the fork.
+    GivenUp,
+}
+
+/// What stands under the head of a reserved fork.
+#[derive(Clone, Copy)]
+pub enum AttachHead {
+    /// The fork was not born yet.
+    Missing,
+    Lives,
+    /// It has an End, or its id was retired before any birth.
+    Ended,
+}
+
+/// What a reader hears of a fork that was reserved for an attach.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum AttachTold {
+    /// Nobody claimed the fork when it was read. An expiry, a discard or another attach may take it at once.
+    Attachable,
+    Attaching,
+    Discarding,
+    Attached,
+    Ended,
+    Expired,
+    Discarded,
+    /// Nothing is told. Ask again.
+    Unknown,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+pub open spec fn attach(phase: Option<Phase>) -> AttachStep {
+    match phase {
+        None => AttachStep::Claim,
+        Some(Phase::Claimed) | Some(Phase::Attaching) => AttachStep::GoOn,
+        Some(Phase::Attached) => AttachStep::Published,
+        Some(Phase::Ended) => AttachStep::Over,
+        Some(_) => AttachStep::GivenUp,
+    }
+}
+
+pub open spec fn told(phase: Option<Phase>, head: AttachHead) -> AttachTold {
+    match attach(phase) {
+        AttachStep::GivenUp => if phase == Some(Phase::Expired) { AttachTold::Expired }
+            else if phase == Some(Phase::Discarded) || head is Ended { AttachTold::Discarded }
+            else { AttachTold::Discarding },
+        AttachStep::Over => AttachTold::Ended,
+        _ => if head is Ended { AttachTold::Ended }
+            else if head is Missing { AttachTold::Unknown }
+            else if attach(phase) is Claim { AttachTold::Attachable }
+            else if attach(phase) is Published { AttachTold::Attached }
+            else { AttachTold::Attaching },
+    }
+}
+
+pub open spec fn is_final(told: AttachTold) -> bool {
+    told is Attached || told is Ended || told is Expired || told is Discarded
+}
+
+/// A reader is told "attachable" of exactly the living forks that an attach may claim.
+pub proof fn a_reader_hears_what_an_attach_would_find(phase: Option<Phase>, head: AttachHead)
+    ensures told(phase, head) is Attachable <==> attach(phase) is Claim && head is Lives,
+{}
+
+/// No later disposition and no later head makes a fork attachable again, or leaves it open, after a final answer. `keeps` is that
+/// of [`step`]. An End stays, and a head that was read does not go missing.
+pub proof fn a_final_answer_stays_final(prior: Phase, next: Phase, keeps: bool, head: AttachHead, later: AttachHead)
+    requires
+        is_final(told(Some(prior), head)),
+        next == prior || step(Some(prior), next, keeps),
+        head is Ended ==> later is Ended,
+        head is Lives ==> !(later is Missing),
+    ensures is_final(told(Some(next), later)),
+{}
+
+/// An End decides without any disposition too.
+pub proof fn an_ended_head_is_a_final_answer(phase: Option<Phase>)
+    ensures is_final(told(phase, AttachHead::Ended)),
+{}
 
 /// Which fork it was is told only where the evidence names it.
 pub proof fn no_end_is_told_on_a_guess(shown: ForkShown, end: ForkEnd)
@@ -153,5 +245,32 @@ pub const fn over_fork(shown: ForkShown, end: ForkEnd) -> OverFork {
         (ForkShown::Named, ForkEnd::Ended | ForkEnd::Lost) => OverFork::Told,
         (ForkShown::Forgotten, ForkEnd::Unborn | ForkEnd::Ended) => OverFork::Spent,
         (ForkShown::Forgotten, ForkEnd::Lost) | (ForkShown::Unread, _) => OverFork::Unknown,
+    }
+}
+
+/// What an attach may do with a fork. The attach itself and [`attach_told`] both follow it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == attach(phase)))]
+pub const fn attach_step(phase: Option<Phase>) -> AttachStep {
+    match phase {
+        None => AttachStep::Claim,
+        Some(Phase::Claimed | Phase::Attaching) => AttachStep::GoOn,
+        Some(Phase::Attached) => AttachStep::Published,
+        Some(Phase::Ended) => AttachStep::Over,
+        Some(Phase::Expired | Phase::Discarding | Phase::Discarded) => AttachStep::GivenUp,
+    }
+}
+
+/// What a reader hears of the fork. The disposition was read before the head.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == told(phase, head)))]
+pub const fn attach_told(phase: Option<Phase>, head: AttachHead) -> AttachTold {
+    match (attach_step(phase), phase, head) {
+        (AttachStep::GivenUp, Some(Phase::Expired), _) => AttachTold::Expired,
+        (AttachStep::GivenUp, Some(Phase::Discarded), _) | (AttachStep::GivenUp, _, AttachHead::Ended) => AttachTold::Discarded,
+        (AttachStep::GivenUp, _, _) => AttachTold::Discarding,
+        (AttachStep::Over, _, _) | (_, _, AttachHead::Ended) => AttachTold::Ended,
+        (_, _, AttachHead::Missing) => AttachTold::Unknown,
+        (AttachStep::Claim, _, AttachHead::Lives) => AttachTold::Attachable,
+        (AttachStep::GoOn, _, AttachHead::Lives) => AttachTold::Attaching,
+        (AttachStep::Published, _, AttachHead::Lives) => AttachTold::Attached,
     }
 }

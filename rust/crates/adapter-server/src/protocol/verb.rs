@@ -96,6 +96,7 @@ verbs! {
     WriterContinuation,
     Route,
     DatabaseEnd,
+    ForkAttachable,
     RetirePool,
     RouteChanges,
     RouteSnapshot,

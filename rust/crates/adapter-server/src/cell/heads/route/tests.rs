@@ -1370,6 +1370,59 @@ async fn the_end_of_a_disposed_database_is_told_only_to_its_audience_under_a_gra
 }
 
 #[tokio::test]
+async fn a_reader_of_a_reserved_fork_hears_whether_an_attach_can_still_take_it() {
+    use proto::ForkAttachState as State;
+    use rtdb_cell_records::records::{ForkDisposition, ForkSource};
+    use rtdb_database::attached::TenantAccess;
+    use rtdb_trust::capability::{Coverage, LabelCoverage};
+
+    let store = rtdb_store::register::RegisterStore::in_memory().space().clone();
+    let fixture = Fixture::with_registers(DueStore::new(store.clone()));
+    let issue = route_feed_chains(&fixture, store).await;
+    let open = fixture.bind_with_birth_access("open", 91, Some(TenantAccess::Open)).await;
+    let closed = fixture.bind_with_birth_access("closed", 92, Some(TenantAccess::Hidden)).await;
+    let (cell, pool) = (Cell::new("cell"), Pool::new("pool"));
+    let records = fixture.registers.control_records();
+    let prepared = async |n: u128, parent: Db, born: bool| {
+        let child = Db(Uuid::from_u128(n));
+        let cut = rtdb_value::coord::TerminalCut { position: 0, time_micros: None };
+        let birth = NamedRecord {
+            fork_source: Some(ForkSource { parent, cut }), fork_reservation_pool: Some(pool.clone()),
+            ..NamedRecord::at_birth(None, Some(rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap()))
+        };
+        records.create_named(&cell, child, &birth).await.unwrap();
+        if born { fixture.log.birth(&address(child), logkeeper_contract::Birth::empty(address(child).db, empty_root())).await.unwrap(); }
+        child
+    };
+    let ask = async |db: Db, coverage: Coverage, right: Right| {
+        let asked = crate::protocol::decode::cell::DecodedForkAttachable { database: DatabaseId::from(db.0), birth_key: db.0.as_bytes().to_vec() };
+        Arc::clone(&fixture.heads).bind(issue(coverage, RightSet::only(right)), None).fork_attachable(asked).await.map(|(state, _)| state)
+    };
+    let unknown = || Err(Reason::Unauthorized(Default::default()));
+
+    let fork = prepared(93, open, true).await;
+    assert_eq!(ask(fork, Coverage::Cell, Right::Read).await, Ok(State::Attachable));
+    let own = |birth_key: &[u8]| Coverage::Database { id: fork.0.into_bytes(), birth_key: birth_key.to_vec(), labels: LabelCoverage::All };
+    assert_eq!(ask(fork, own(fork.0.as_bytes()), Right::Read).await, Ok(State::Attachable));
+    assert_eq!(ask(fork, own(b"other"), Right::Read).await, unknown());
+    assert_eq!(ask(fork, Coverage::Cell, Right::ReadFootprint).await, unknown());
+    assert_eq!(ask(prepared(94, closed, true).await, Coverage::Cell, Right::Read).await, unknown());
+    assert_eq!(ask(Db(Uuid::from_u128(95)), Coverage::Cell, Right::Read).await, unknown());
+    assert_eq!(ask(prepared(96, open, false).await, Coverage::Cell, Right::Read).await, Err(Reason::Unavailable(Empty {})));
+
+    records.put_fork_disposition(&pool, fork, None, &ForkDisposition::Expired).await.unwrap();
+    assert_eq!(ask(fork, Coverage::Cell, Right::Read).await, Ok(State::Expired));
+
+    let ended = prepared(97, open, true).await;
+    let log = fixture.logs.of(&pool).await.unwrap().database(ended.0);
+    let hot = log.seal(log.head().await.unwrap().version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
+    log.seal_terminal_at(hot.version, Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() }), Bytes::from_static(b"{}")).await.unwrap();
+    assert_eq!(ask(ended, Coverage::Cell, Right::Read).await, Ok(State::Ended));
+
+    assert_eq!(ask(fixture.create("plain", 98).await, Coverage::Cell, Right::Read).await, Ok(State::NotReserved));
+}
+
+#[tokio::test]
 async fn a_fork_filter_opens_only_for_the_audience_of_the_child_or_of_its_parent_before_the_attach() {
     use rtdb_cell_records::records::ForkSource;
     use rtdb_database::attached::TenantAccess;

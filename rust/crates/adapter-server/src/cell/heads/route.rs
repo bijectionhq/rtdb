@@ -35,6 +35,7 @@ mod pool_watch;
 pub use pool_watch::PoolWatch;
 use super::collaborators::CellHeadsCollaborators;
 mod database_end;
+mod fork_attachable;
 mod footprint;
 pub use footprint::FloorsSealer;
 mod route_feed;

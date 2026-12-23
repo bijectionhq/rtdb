@@ -140,6 +140,24 @@ impl TryFrom<proto::RouteRequest> for DecodedDirectoryDatabase {
     }
 }
 
+/// A question whether a reserved fork, which was born with `birth_key`, can still be attached.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedForkAttachable {
+    pub database: DatabaseId,
+    pub birth_key: Vec<u8>,
+}
+
+impl TryFrom<proto::ForkAttachableRequest> for DecodedForkAttachable {
+    type Error = Status;
+
+    fn try_from(request: proto::ForkAttachableRequest) -> Result<Self, Status> {
+        let database = decode_database_id(&request.database_id)?;
+        let bound = rtdb_log::feed_key::MAX_FEED_KEY;
+        require_at_most(request.birth_key.len(), bound, proto::refusal::LimitKind::FeedKeyBytes, "the birth key is too long")?;
+        Ok(Self { database, birth_key: rtdb_log::feed_key::at_birth(&request.birth_key, database.uuid()) })
+    }
+}
+
 /// A question for the end of a database, which was born with `birth_key`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecodedDatabaseEnd {

@@ -177,6 +177,58 @@ message DatabaseEndReply {
   }
 }
 
+// ForkAttachable: whether a fork that Fork reserved can still be attached. It
+// changes nothing and reserves nothing. The caller is a capability of the cell
+// with Read on the fork. The audience of the fork decides, and before the attach
+// gave it one that of its parent. Everybody else is refused Unauthorized, and
+// so is a question for an id that never existed.
+//
+// ATTACHABLE is a snapshot: an expiry, a discard or another attach may take the
+// fork before the answer arrives. It also does not say that an Attach of this
+// caller is accepted: Attach checks the reservation, its age, the audience, the
+// name and the pool as well. Only Attach decides.
+//
+// ATTACHED, ENDED, EXPIRED and DISCARDED are final: nobody can attach the fork
+// any more. An attached fork can still end, and then it is told as ENDED.
+message ForkAttachableRequest {
+  bytes database_id = 1;
+  // The feed key that the fork was born with, needed once it was disposed of.
+  // Empty means the 16 bytes of its id. It is no secret and admits nobody.
+  bytes birth_key = 2;
+}
+
+enum ForkAttachState {
+  FORK_ATTACH_STATE_UNSPECIFIED = 0;
+  // Nobody had claimed the living fork when it was read.
+  FORK_ATTACH_STATE_ATTACHABLE = 1;
+  // An attach claimed it. That attach can still fail and leave it attachable.
+  FORK_ATTACH_STATE_ATTACHING = 2;
+  // A discard took it and is not finished.
+  FORK_ATTACH_STATE_DISCARDING = 3;
+  // Final.
+  FORK_ATTACH_STATE_ATTACHED = 4;
+  // Final: the fork ended. DatabaseEnd says how, where it tells the caller.
+  FORK_ATTACH_STATE_ENDED = 5;
+  // Final: no attach came in time.
+  FORK_ATTACH_STATE_EXPIRED = 6;
+  // Final.
+  FORK_ATTACH_STATE_DISCARDED = 7;
+  // The database is no fork that waits, or waited, for an Attach.
+  FORK_ATTACH_STATE_NOT_RESERVED = 8;
+}
+
+message ForkAttachableReply {
+  bytes database_id = 100;
+  oneof outcome {
+    ForkAttachState state = 1;
+    // Unavailable: the fork is not born yet, or its head could not be read. Ask
+    // again.
+    // Unauthorized also answers for a fork that expired or was discarded once
+    // its disposal has deleted its birth record.
+    rtdb.data.v1.Refusal refusal = 2;
+  }
+}
+
 // The route feed (wave 46 R14): every change of the cell's route register, in
 // the order the register took them, so a client keeps a complete table of
 // where each database of the cell lives (database -> pool, route generation)

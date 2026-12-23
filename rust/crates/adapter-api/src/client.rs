@@ -87,6 +87,7 @@ pub mod cell_paths {
     pub const WRITER_CONTINUATION: &str = "/rtdb.cell.v1.Cell/WriterContinuation";
     pub const ROUTE: &str = "/rtdb.cell.v1.Cell/Route";
     pub const DATABASE_END: &str = "/rtdb.cell.v1.Cell/DatabaseEnd";
+    pub const FORK_ATTACHABLE: &str = "/rtdb.cell.v1.Cell/ForkAttachable";
     pub const ROUTE_CHANGES: &str = "/rtdb.cell.v1.Cell/RouteChanges";
     pub const ROUTE_SNAPSHOT: &str = "/rtdb.cell.v1.Cell/RouteSnapshot";
     pub const POOL_ENVELOPE: &str = "/rtdb.cell.v1.Cell/PoolEnvelope";
@@ -381,6 +382,10 @@ where
         database_end, cell_paths::DATABASE_END, cell::DatabaseEndRequest, cell::DatabaseEndReply
     );
     unary!(
+        /// Whether a reserved fork can still be attached. `ATTACHABLE` held when it was read and reserves nothing.
+        fork_attachable, cell_paths::FORK_ATTACHABLE, cell::ForkAttachableRequest, cell::ForkAttachableReply
+    );
+    unary!(
         /// One pool's route changes after an exclusive pool-local cursor, under Read on the cell.
         route_changes, cell_paths::ROUTE_CHANGES, cell::RouteChangesRequest, cell::RouteChangesReply
     );
@@ -551,6 +556,7 @@ mod tests {
         client.writer_continuation(cell::WriterContinuationRequest::default()).await.unwrap_err();
         client.database_route(cell::RouteRequest::default()).await.unwrap_err();
         client.database_end(cell::DatabaseEndRequest::default()).await.unwrap_err();
+        client.fork_attachable(cell::ForkAttachableRequest::default()).await.unwrap_err();
         client.route_changes(cell::RouteChangesRequest::default()).await.unwrap_err();
         client.route_snapshot(cell::RouteSnapshotRequest::default()).await.unwrap_err();
         client.pool_envelope(cell::PoolEnvelopeRequest::default()).await.unwrap_err();
@@ -572,7 +578,7 @@ mod tests {
             cell_paths::WATCH_SESSION, cell_paths::HEADS, cell_paths::SEALS_AFTER, cell_paths::RESTORE_CHAIN,
             cell_paths::FORK_FILTER_OPENING, cell_paths::GRANT_ROOTS,
             cell_paths::ROTATE_GRANT_ROOT, cell_paths::FEED_POSITION, cell_paths::POOL_WATCH,
-            cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::WRITER_CONTINUATION, cell_paths::ROUTE, cell_paths::DATABASE_END, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,  cell_paths::CONFIRM_SCOPES,
+            cell_paths::POOL_HEAD_REPLAY, cell_paths::ARMED_DEADLINES, cell_paths::FIRED_DEADLINES, cell_paths::SERVING_SCOPE, cell_paths::WRITER_CONTINUATION, cell_paths::ROUTE, cell_paths::DATABASE_END, cell_paths::FORK_ATTACHABLE, cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,  cell_paths::CONFIRM_SCOPES,
             cell_paths::CREATE,
             cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH, cell_paths::RESTORE,
             cell_paths::SEAL_TERMINAL, cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::LIST_FORKS, cell_paths::RESUME,

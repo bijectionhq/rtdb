@@ -48,6 +48,10 @@ An earlier node still tells it to every capability that names the id and the bir
 A `DiscardFork` of a fork whose reservation expired first, or that ended in another way, was refused as if it named a foreign fork.
 Now it says that the fork was never born (`BirthEndedUnborn`), how it ended (`Gone`), or, once its records are disposed of, that its id is spent (`ForkIdSpent`).
 
+`Cell/ForkAttachable` (`cell.fork-attachable`) says whether a reserved fork can still be attached, to a capability that reads the fork, or its parent before the attach.
+`ATTACHABLE` is a snapshot and reserves nothing.
+Only attached, ended, expired and discarded are final.
+
 The pool feed (`PoolWatch`, the pool feed of a watch session and `PoolHeadReplay`) told a database that a terminal seal ended as `DROPPED`, although its successor carries the data on.
 Now it tells `CONTINUED`, and `DROPPED` stands for drops alone.
 Every earlier `DROPPED` may be false, so whoever deleted or planned to delete anything because of one checks each of those databases.

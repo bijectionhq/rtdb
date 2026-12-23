@@ -4,6 +4,7 @@
     "admission.current-revision",
     "admission.served-revision",
     "cell.database-end",
+    "cell.fork-attachable",
     "cell.genesis-databases",
     "cell.pool-agnostic-policy",
     "cell.pool-envelope",

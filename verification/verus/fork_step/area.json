@@ -1,8 +1,11 @@
 {
-  "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, a fork is attached or discarded, never both, and an attach whose fork ended never goes on. A discard of a fork that something else ended tells which end it was only where the kept evidence names that fork.",
+  "summary": "What may replace a reserved fork's disposition. An attach publishes exactly the binding it claimed, a fork is attached or discarded, never both, and an attach whose fork ended never goes on. A discard of a fork that something else ended tells which end it was only where the kept evidence names that fork. A reader is told that a fork can be attached by the decision that the attach itself follows, and a final answer stays final.",
   "caller_sources": [
     "rust/crates/cell-records/src/records/fork.rs",
-    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
+    "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
+    "rust/crates/cell/src/lifecycle/desk/operations.rs",
+    "rust/crates/cell/src/lifecycle/acts/birth.rs",
+    "rust/crates/cell/src/head_access/fork_attachable.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -16,7 +19,12 @@
     "proof::production::an_ended_attach_stays_ended": "rust/crates/cell-records/src/records/fork_step.rs",
     "proof::production::over_fork": "rust/crates/cell-records/src/records/fork_step.rs",
     "proof::production::no_end_is_told_on_a_guess": "rust/crates/cell-records/src/records/fork_step.rs",
-    "proof::production::a_lost_fork_is_never_called_spent": "rust/crates/cell-records/src/records/fork_step.rs"
+    "proof::production::a_lost_fork_is_never_called_spent": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::attach_step": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::attach_told": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::a_reader_hears_what_an_attach_would_find": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::a_final_answer_stays_final": "rust/crates/cell-records/src/records/fork_step.rs",
+    "proof::production::an_ended_head_is_a_final_answer": "rust/crates/cell-records/src/records/fork_step.rs"
   },
   "controls": {
     "an_attach_goes_on_with_another_binding": {
@@ -168,6 +176,74 @@
         {
           "file": "rust/crates/cell-records/src/records/fork_step.rs",
           "function": "over_fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attach_claims_a_discarded_fork": {
+      "defect": "An attach claims a fork that a discard or its expiry took.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "Some(Phase::Expired | Phase::Discarding | Phase::Discarded) => AttachStep::GivenUp,",
+          "replace": "Some(Phase::Expired | Phase::Discarding | Phase::Discarded) => AttachStep::Claim,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "attach_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_fork_is_told_as_attachable": {
+      "defect": "A fork whose head has an End is told as attachable.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(AttachStep::Over, _, _) | (_, _, AttachHead::Ended) => AttachTold::Ended,",
+          "replace": "(AttachStep::Over, _, _) => AttachTold::Ended,\n        (AttachStep::Claim, _, AttachHead::Ended) => AttachTold::Attachable,\n        (_, _, AttachHead::Ended) => AttachTold::Ended,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "attach_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_claimed_fork_is_told_as_attachable": {
+      "defect": "A fork that an attach claimed is told as attachable.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(AttachStep::GoOn, _, AttachHead::Lives) => AttachTold::Attaching,",
+          "replace": "(AttachStep::GoOn, _, AttachHead::Lives) => AttachTold::Attachable,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "attach_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_discard_is_told_as_final": {
+      "defect": "A discard that is not finished is told as final.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "find": "(AttachStep::GivenUp, _, _) => AttachTold::Discarding,",
+          "replace": "(AttachStep::GivenUp, _, _) => AttachTold::Discarded,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/fork_step.rs",
+          "function": "attach_told",
           "category": "postcondition not satisfied"
         }
       ]
