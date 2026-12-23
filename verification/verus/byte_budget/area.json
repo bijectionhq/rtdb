@@ -1,0 +1,135 @@
+{
+  "summary": "The bytes an account holds stay within its limit when a charge is held, a refused charge names its cause, a release returns no more than is held, and a sum of byte counts is exact or refused.",
+  "caller_sources": [
+    "rust/crates/typed/src/workspace.rs",
+    "rust/crates/typed/src/maintained/ranked_state.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::meter::the_room_is_what_still_fits": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::judge": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::part": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::capped": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::Meter::new": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::Meter::limit": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::Meter::held": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::Meter::peak": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::Meter::room": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::Meter::excess": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::Meter::set_limit": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::Meter::judge": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::Meter::hold": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::meter::Meter::release": "rust/crates/typed/src/workspace/meter.rs",
+    "proof::byte_sums::one_part": "rust/crates/typed/src/maintained/byte_sums.rs",
+    "proof::byte_sums::a_prefix_is_no_larger": "rust/crates/typed/src/maintained/byte_sums.rs",
+    "proof::byte_sums::admit_bytes": "rust/crates/typed/src/maintained/byte_sums.rs",
+    "proof::byte_sums::sum_bytes": "rust/crates/typed/src/maintained/byte_sums.rs",
+    "proof::byte_sums::times": "rust/crates/typed/src/maintained/byte_sums.rs"
+  },
+  "controls": {
+    "a_charge_passes_the_limit": {
+      "defect": "A charge that ends one byte past the limit fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "else if next > limit { Charge::Exhausted }",
+          "replace": "else if limit < u64::MAX && next > limit + 1 { Charge::Exhausted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ceiling_goes_unread": {
+      "defect": "A speculative step charges past its ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "        Some(cap) => next > cap,\n",
+          "replace": "        Some(_) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_release_returns_what_was_asked": {
+      "defect": "A release of more than is held reports it all, so the parent account loses bytes that a sibling holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "        self.held -= released;\n        released\n",
+          "replace": "        self.held -= released;\n        bytes\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_peak_forgets_the_charge": {
+      "defect": "The most held so far does not count the charge just made.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "find": "        if self.peak < self.held { self.peak = self.held; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/workspace/meter.rs",
+          "function": "hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sum_skips_its_first_part": {
+      "defect": "A sum leaves out its first part, so an operator holds more than it charged.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/byte_sums.rs",
+          "find": "    let mut at = 0usize;",
+          "replace": "    let mut at = if parts.len() > 0 { 1usize } else { 0usize };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/byte_sums.rs",
+          "function": "sum_bytes",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "an_operator_passes_its_bound": {
+      "defect": "A charge past the operator bound is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/byte_sums.rs",
+          "find": "if next > max_bytes { Err(RefillReason::MemoryBound) } else { Ok(next) }",
+          "replace": "Ok(next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/byte_sums.rs",
+          "function": "admit_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

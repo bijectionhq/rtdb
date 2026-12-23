@@ -14,6 +14,10 @@ use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 
 use crate::{model::Value, read::Admission};
 
+mod meter;
+
+use meter::{Charge, Meter};
+
 /// The state one request's operators may hold together.
 pub const OPERATOR_STATE_BYTES: u64 = 64 << 20;
 
@@ -22,30 +26,36 @@ fn exhausted() -> Anomaly {
     Anomaly::from_code(kind.code(), "The operators of this request exceed its state budget")
 }
 
+fn admitted(charge: Charge) -> Result<()> {
+    match charge {
+        Charge::Fits => Ok(()),
+        Charge::OverCeiling => Err(crate::optimizer::over_allowance()),
+        Charge::Exhausted => Err(exhausted()),
+    }
+}
+
 /// An in-memory [`Admission`] for operators that run outside a native read.
 #[derive(Debug)]
 pub struct Workspace {
-    limit: u64,
-    held: u64,
-    peak: u64,
+    meter: Meter,
     ceiling: Option<u64>,
 }
 
 impl Workspace {
-    pub fn new(limit: u64) -> Self { Self { limit, held: 0, peak: 0, ceiling: None } }
+    pub fn new(limit: u64) -> Self { Self { meter: Meter::new(limit), ceiling: None } }
 
     /// An account that measures and never refuses, for a replay at ordering: its inputs are already held, and its verdict
     /// may not depend on capacity.
     pub fn unlimited() -> Self { Self::new(u64::MAX) }
 
     /// The maximum bytes this account may hold at once.
-    pub fn limit(&self) -> u64 { self.limit }
+    pub fn limit(&self) -> u64 { self.meter.limit() }
 
     /// The bytes still admissible before hitting [`Self::limit`].
-    pub fn remaining(&self) -> u64 { self.limit.saturating_sub(self.held) }
+    pub fn remaining(&self) -> u64 { self.meter.room() }
 
     /// The most bytes held at once so far. Operator telemetry only.
-    pub fn peak(&self) -> u64 { self.peak }
+    pub fn peak(&self) -> u64 { self.meter.peak() }
 }
 
 impl Default for Workspace {
@@ -54,42 +64,33 @@ impl Default for Workspace {
 
 impl Admission for Workspace {
     fn admit(&mut self, bytes: u64) -> Result<()> {
-        let held = self.held.checked_add(bytes).filter(|held| *held <= self.limit).ok_or_else(exhausted)?;
-        self.held = held;
-        self.peak = self.peak.max(held);
+        admitted(self.meter.judge(bytes, None))?;
+        self.meter.hold(bytes);
         Ok(())
     }
 
-    fn charged(&self) -> u64 { self.held }
+    fn charged(&self) -> u64 { self.meter.held() }
 
-    fn release(&mut self, bytes: u64) { self.held = self.held.saturating_sub(bytes); }
+    fn release(&mut self, bytes: u64) { self.meter.release(bytes); }
 
     fn ceiling(&mut self) -> &mut Option<u64> { &mut self.ceiling }
 
     fn headroom(&self) -> Option<u64> {
-        let room = self.remaining();
-        Some(self.ceiling.map_or(room, |ceiling| room.min(ceiling.saturating_sub(self.held))))
+        Some(meter::capped(self.remaining(), self.ceiling, self.charged()))
     }
-}
-
-#[derive(Debug)]
-struct AccountState {
-    limit: u64,
-    held: u64,
-    peak: u64,
 }
 
 /// One node in a compositional account hierarchy. Locks are acquired strictly child-to-parent so
 /// concurrent charges and releases across sibling sub-accounts never deadlock.
 #[derive(Debug)]
 struct AccountNode {
-    state: Mutex<AccountState>,
+    state: Mutex<Meter>,
     parent: Option<Arc<AccountNode>>,
 }
 
 impl AccountNode {
     fn new(limit: u64, parent: Option<Arc<AccountNode>>) -> Arc<Self> {
-        Arc::new(Self { state: Mutex::new(AccountState { limit, held: 0, peak: 0 }), parent })
+        Arc::new(Self { state: Mutex::new(Meter::new(limit)), parent })
     }
 
     fn admit(&self, bytes: u64) -> Result<()> {
@@ -105,18 +106,11 @@ impl AccountNode {
             return Ok(());
         }
         let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let next = state.held.checked_add(bytes).ok_or_else(exhausted)?;
-        if ceiling.is_some_and(|ceiling| next > ceiling) {
-            return Err(crate::optimizer::over_allowance());
-        }
-        if next > state.limit {
-            return Err(exhausted());
-        }
+        admitted(state.judge(bytes, ceiling))?;
         if let Some(parent) = &self.parent {
             parent.admit_up_to(bytes, None, stop)?;
         }
-        state.held = next;
-        state.peak = state.peak.max(next);
+        state.hold(bytes);
         Ok(())
     }
 
@@ -128,30 +122,21 @@ impl AccountNode {
         if bytes == 0 || stop.is_some_and(|lca| std::ptr::eq(self, lca)) {
             return;
         }
-        let released = {
-            let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let released = bytes.min(state.held);
-            state.held -= released;
-            released
-        };
+        let released = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).release(bytes);
         if released > 0 && let Some(parent) = &self.parent {
             parent.release_up_to(released, stop);
         }
     }
 
     fn set_limit(&self, limit: u64) {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).limit = limit;
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).set_limit(limit);
     }
 
     fn excess(&self) -> u64 {
-        let mut over = {
-            let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            state.held.saturating_sub(state.limit)
-        };
+        let mut over = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).excess();
         let mut ancestor = self.parent.as_deref();
         while let Some(parent) = ancestor {
-            let state = parent.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            over = over.max(state.held.saturating_sub(state.limit));
+            over = over.max(parent.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).excess());
             ancestor = parent.parent.as_deref();
         }
         over
@@ -176,26 +161,22 @@ impl AccountNode {
     }
 
     fn charged(&self) -> u64 {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).held
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).held()
     }
 
     fn peak(&self) -> u64 {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).peak
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).peak()
     }
 
     fn limit(&self) -> u64 {
-        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).limit
+        self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).limit()
     }
 
     fn remaining(&self) -> u64 {
-        let mut room = {
-            let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            state.limit.saturating_sub(state.held)
-        };
+        let mut room = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).room();
         let mut ancestor = self.parent.as_deref();
         while let Some(parent) = ancestor {
-            let state = parent.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            room = room.min(state.limit.saturating_sub(state.held));
+            room = room.min(parent.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).room());
             ancestor = parent.parent.as_deref();
         }
         room
@@ -244,8 +225,7 @@ impl Account {
 
     /// The bytes admissible before hitting this account's own limit, any ancestor's limit, or an active ceiling.
     pub fn remaining(&self) -> u64 {
-        let room = self.node.remaining();
-        self.ceiling.map_or(room, |ceiling| room.min(ceiling.saturating_sub(self.charged())))
+        meter::capped(self.node.remaining(), self.ceiling, self.charged())
     }
 
     /// Whether two handles refer to the same underlying account node.
@@ -321,18 +301,15 @@ impl Hold {
         if more == 0 {
             return Ok(());
         }
-        let next = self.bytes.checked_add(more).ok_or_else(exhausted)?;
-        if ceiling.is_some_and(|ceiling| next > ceiling) {
-            return Err(crate::optimizer::over_allowance());
-        }
+        admitted(meter::judge(self.bytes, more, ceiling, u64::MAX))?;
         self.node.admit(more)?;
-        self.bytes = next;
+        self.bytes += more;
         Ok(())
     }
 
     /// Returns up to `less` bytes immediately, never releasing more than this lease holds.
     pub fn shrink(&mut self, less: u64) {
-        let released = less.min(self.bytes);
+        let released = meter::part(less, self.bytes);
         if released > 0 {
             self.bytes -= released;
             self.node.release(released);
@@ -357,7 +334,7 @@ impl Hold {
 
     /// Transfers up to `bytes` into a fresh [`Hold`] with no double-counting and no uncharged gap.
     pub fn split(&mut self, bytes: u64) -> Self {
-        let moved = bytes.min(self.bytes);
+        let moved = meter::part(bytes, self.bytes);
         self.bytes -= moved;
         Self { node: Arc::clone(&self.node), bytes: moved }
     }
@@ -454,8 +431,7 @@ impl HoldAdmission {
 
     /// Bytes still admissible before hitting this guard's account limits, any ancestor limit, or an active ceiling.
     pub fn remaining(&self) -> u64 {
-        let room = self.hold.remaining();
-        self.ceiling.map_or(room, |ceiling| room.min(ceiling.saturating_sub(self.hold.bytes())))
+        meter::capped(self.hold.remaining(), self.ceiling, self.hold.bytes())
     }
 }
 

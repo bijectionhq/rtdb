@@ -36,6 +36,7 @@ pub use super::fused_top_k::{
     DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS, JoinedMode,
 };
 use super::{
+    byte_sums::{admit_bytes, sum_bytes, times},
     fused_top_k::{
         FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep,
         JoinedPartnerRowChange, MaintainedExactFusedTopK, MaintainedRankedJoinState,
@@ -4078,14 +4079,6 @@ fn check_clear_row(row: &Row) -> Result<(), RefillReason> {
     Ok(())
 }
 
-fn admit_bytes(current: u64, added: u64, max_bytes: u64) -> Result<u64, RefillReason> {
-    let next = current.checked_add(added).ok_or(RefillReason::MemoryBound)?;
-    if next > max_bytes {
-        return Err(RefillReason::MemoryBound);
-    }
-    Ok(next)
-}
-
 fn is_sys_catalog(table: &TableName) -> bool {
     table.schema == "sys" && table.name == "catalog"
 }
@@ -4128,14 +4121,6 @@ fn text_seed_entry_bytes(
     let extra_struct = u64::try_from(stored_text_entry_extra_size::<RankedEntry<Row>>()).ok()?;
     let cand_bytes = text_candidate_overhead_bytes(candidate)?;
     base.checked_add(extra_struct)?.checked_add(cand_bytes)
-}
-
-fn sum_bytes(parts: &[u64]) -> Result<u64, RefillReason> {
-    parts.iter().try_fold(0u64, |total, part| total.checked_add(*part).ok_or(RefillReason::MemoryBound))
-}
-
-fn times(bytes: u64, count: u64) -> Result<u64, RefillReason> {
-    bytes.checked_mul(count).ok_or(RefillReason::MemoryBound)
 }
 
 fn key_bytes(key: &RankedRowKey) -> Result<u64, RefillReason> {
