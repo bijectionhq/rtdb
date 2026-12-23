@@ -592,8 +592,8 @@ mod tests {
         assert!(verify_covered_cut(&fresher, &cut, database).is_err(), "an advert cannot claim a younger cut");
         assert!(verify_covered_cut(&advert, &cut, Uuid::from_u128(1)).is_err());
         let certified = cut.cut().certified(database).unwrap();
-        assert_eq!(certified.cut, &certificate.manifest.databases[1]);
-        assert_eq!((certified.bucket_end, certified.witnessed_now), (Timestamp(20), Timestamp(22)));
+        assert_eq!(certified.cut(), &certificate.manifest.databases[1]);
+        assert_eq!((certified.bucket_end(), certified.witnessed_now()), (Timestamp(20), Timestamp(22)));
         assert!(cut.cut().certified(Uuid::from_u128(3)).is_err());
 
         let mut forged = wire.clone();

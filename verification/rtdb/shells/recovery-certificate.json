@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/keys/src/family_head/recovery/verified.rs"
+      ],
+      "require": {
+        "a fenced database cut opens the latest exact manifest and checks the settled generation, judging no time": "(?s)pub fn verify_fenced_database_cut.*?let VerifiedCoverage\\(cut\\) = verify_latest_cell_cut\\(certificate, cell, view\\)\\?;\\s*if cut\\.digest\\(\\) != manifest_digest.*?let fence = view\\.fence\\(\\).*?fence\\.verify\\(&cut, view\\)[^;]*;\\s*let database = cut\\.database\\(database\\).*?Ok\\(FencedDatabaseCut"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/keys/src/family_head/recovery/shipped.rs"
       ],
       "require": {
@@ -161,7 +169,7 @@
     },
     {
       "paths": [
-        "rust/crates/keys/src/family_head/recovery/cell.rs"
+        "rust/crates/keys/src/family_head/recovery/verified.rs"
       ],
       "require": {
         "certified database projections carry the live bucket end and witness time of the verifying view": "(?s)pub fn verify_cell_cut<'a>\\(.*?for cut in &manifest\\.databases \\{.*?cut\\.check_live\\(live, view\\.now\\)\\?;.*?bucket_ends\\.push\\(cut\\.bucket\\.end\\(live\\.window\\)\\?\\);\\s*\\}\\s*Ok\\(VerifiedCellCut \\{ manifest, digest, bucket_ends, witnessed_now: view\\.now \\}\\)"
@@ -172,7 +180,6 @@
         "rust/crates/keys/src/family_head/recovery/cell.rs"
       ],
       "require": {
-        "a fenced database cut opens the latest exact manifest and checks the settled generation, judging no time": "(?s)pub fn verify_fenced_database_cut.*?let VerifiedCoverage\\(cut\\) = verify_latest_cell_cut\\(certificate, cell, view\\)\\?;\\s*if cut\\.digest\\(\\) != manifest_digest.*?let fence = view\\.fence\\(\\).*?fence\\.verify\\(&cut, view\\)[^;]*;\\s*let database = cut\\.database\\(database\\).*?Ok\\(FencedDatabaseCut",
         "a recovery reader is admitted only on a keeper round that began before its grant ended": "(?s)pub fn reader_live\\(expires_at: Timestamp, now: OnlineBounds\\) -> Result<\\(\\)> \\{\\s*match IrreversibleDeadline::at\\(expires_at\\.0\\)\\.judge\\(now\\.into_bounded_interval\\(\\)\\) \\{\\s*DeadlineVerdict::NotYet => Ok\\(\\(\\)\\),\\s*DeadlineVerdict::Past => Err"
       }
     },

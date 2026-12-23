@@ -29,6 +29,7 @@ mod cose;
 mod destroyed;
 mod opened;
 mod shipped;
+mod verified;
 pub use opened::EligibleBucket;
 pub use shipped::confirm_shipped_cut;
 
