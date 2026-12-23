@@ -40,6 +40,7 @@ pub struct Selection {
 }
 
 /// A selection whose destinations are resolved at registration under the interest's authority.
+#[derive(Clone)]
 pub struct IndexedSelection {
     predicate: Predicate,
     projection: ChangeProjection,

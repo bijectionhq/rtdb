@@ -46,7 +46,7 @@ pub use registry::{
     DefinitionEvent, DefinitionKey, DefinitionRow, HeldDefinition, SketchDrop, SketchGeneration,
     TableCatalog, TableMeta, TableOids,
 };
-pub use successors::{NoSuccessors, Successors};
+pub use successors::{FollowedFile, NoSuccessors, PatchedBy, Successors};
 pub use unit_filter::{
     RecordedUnits, SegmentUnits, UnitEvidence, erasure_units_of, event_units, held_copy_source, posting_unit_of, require_hold_selected, unit_anchor_keys_of,
 };

@@ -118,7 +118,7 @@ pub async fn records_transaction(
     // The key proves itself: a row counts only where both its position and its time are the asked ones. So the cap of a file
     // does not matter here, and this lookup never says what time a version has.
     if let Some(entry) = snapshot.table_entry(&table) {
-        for trie in snapshot.trie_entries(&table) {
+        for trie in snapshot.trie_entries(&table)? {
             if let Some(event) = trie_predecessor(storage, memory, cancellation, &entry.slug, trie, target).await?
                 && event.iid == target
             {

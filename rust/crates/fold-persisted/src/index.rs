@@ -245,12 +245,12 @@ pub async fn section_files<'a>(
 ) -> Result<SectionFiles<'a>> {
     if cold_unsectioned(snapshot, key) != 0 { return Err(uncovered()); }
     let cold = crate::persisted::cold_section_tries(snapshot, storage, memory, key).await?;
-    Ok(SectionFiles { hot: snapshot.trie_entries(&key.table), cold })
+    Ok(SectionFiles { hot: snapshot.trie_entries(&key.table)?, cold })
 }
 
 /// Each live file of `key`'s table in `snapshot` that holds rows of the key's generation and carries no section of it.
 pub fn unsectioned<'a>(snapshot: &'a Snapshot, key: &SectionKey) -> Vec<&'a CatalogTrie> {
-    snapshot.trie_entries(&key.table).into_iter().filter(|trie| matches!(file_section(trie, key), FileSection::Missing)).collect()
+    snapshot.trie_catalog().current_tries(&key.table).into_iter().filter(|trie| matches!(file_section(trie, key), FileSection::Missing)).collect()
 }
 
 /// What the signed sections of one owner say of one index at a cut: how many of the files and live segments the cut
@@ -286,7 +286,7 @@ impl SectionCoverage {
 pub fn section_coverage(snapshot: &Snapshot, key: &SectionKey, cut: u64) -> SectionCoverage {
     let (mut held, mut missing) = (0u64, 0u64);
     let mut stalled = None;
-    for trie in snapshot.trie_entries(&key.table) {
+    for trie in snapshot.trie_catalog().current_tries(&key.table) {
         match file_section(trie, key) {
             FileSection::Predates => {}
             FileSection::Advertised(_) => held += 1,
@@ -1104,7 +1104,7 @@ mod tests {
         let mut assertion = entry(b"kept", 1, 2, Sign::Plus);
         assertion.version = derive::version_of(&kept);
         let sections = [Section::new(vec![redacted, assertion.clone()]), Section::new(vec![retraction])];
-        let files = SectionFiles { hot: snapshot.trie_entries(&table), cold: Vec::new() };
+        let files = SectionFiles { hot: snapshot.trie_entries(&table).unwrap(), cold: Vec::new() };
         for cut in [2, 3] {
             let mask = section_mask(&snapshot, &storage, &table, &files, &sections, cut, &memory, &mut Admission::read(&memory).unwrap())
                 .await.unwrap();

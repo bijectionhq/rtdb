@@ -412,6 +412,8 @@ pub struct CatalogFile {
     pub meta: FileMeta,
     pub descriptor: Arc<publication::File>,
     pub(crate) metadata_followed: bool,
+    /// The erases whose patches `descriptor` reads the file through.
+    pub(crate) patched_by: rtdb_catalog::PatchedBy,
     /// The earliest row version in the file.
     pub first: Version,
     /// Admission in the reader's catalog, zero for inherited files.
@@ -445,7 +447,7 @@ impl TableTries {
                 let admitted = life.admitted_in(own);
                 CatalogFile {
                     meta: file.meta().clone(), descriptor: Arc::clone(file.descriptor()),
-                    metadata_followed: false,
+                    metadata_followed: false, patched_by: rtdb_catalog::PatchedBy::new(),
                     first: life.first, admitted, source_catalog: life.source_catalog, producer: life.producer,
                     capped_at: life.capped_at(own, file),
                     serving_cells: leaf.masks.get(name).and_then(|mask| mask.owned.clone()),
@@ -458,10 +460,11 @@ impl TableTries {
 
     async fn follow(mut self, successors: &dyn Successors) -> Result<Self> {
         for file in &mut self.files {
-            let descriptor = successors.follow(&file.descriptor).await?;
+            let rtdb_catalog::FollowedFile { file: descriptor, patched_by } = successors.follow(&file.descriptor).await?;
             descriptor.require_held_unit_evidence(&self.table)?;
             file.metadata_followed = file.descriptor.metadata != descriptor.metadata;
             file.descriptor = descriptor;
+            file.patched_by = patched_by;
         }
         Ok(self)
     }

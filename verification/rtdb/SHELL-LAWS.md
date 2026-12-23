@@ -6810,3 +6810,4 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | `row-settle`: an in-memory ledger ends the slots a removal names, then applies the frame's own edits. | Retired. The law over `DeadlineEdits::stage` beside it stays. |
 | `row-settle`: Home deadline settlement uses the transaction from its own frame. | Retired. `DeadlineEdits::of_frame` had no caller but a test. The writer reads the staged transaction of the append. |
 | `shard-sweep`: a receiver's adoption of moved expiries only adds. | Retired. No owner hands its expiries to another one. |
+| `scan` / a captured database is masked by the erasures its admission admits | The law `a read keeps the masks that its head was admitted under` of `captured-erasure`, over the same function. |

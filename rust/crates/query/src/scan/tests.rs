@@ -688,7 +688,7 @@ async fn live_page_descriptors_admit_growth_and_release_on_partition_close() {
     let segments = snapshot.segments(&table);
     assert_eq!(segments.len(), 1);
     assert_eq!(segments[0].trie().leaves().len(), 3);
-    assert!(snapshot.trie_entries(&table).is_empty());
+    assert!(snapshot.trie_entries(&table).unwrap().is_empty());
     assert_descriptor_lifetime(snapshot, table, Arc::new(rtdb_unit_store::memory::units()), None).await;
 }
 
@@ -734,7 +734,7 @@ async fn a_published_trie_is_read_under_its_descriptor_object_names() {
     let units = MemoryUnits::new();
     let (state, table, events, store, _) = persisted_pages_on(&units, false, false).await;
     let snapshot = state.value().snapshot();
-    let original = snapshot.trie_entries(&table)[0].clone();
+    let original = snapshot.trie_entries(&table).unwrap()[0].clone();
     let data = store.read_object(&original.data_key(), ObjectRead::Whole).await.unwrap();
     let metadata = store.read_object(&original.metadata_key(), ObjectRead::Whole).await.unwrap();
     let published = published_fixture_trie(&original.key, data.len(), 32);
@@ -788,7 +788,7 @@ async fn a_published_trie_is_read_under_its_descriptor_object_names() {
 async fn spatial_arrow_trie_fallback_visits_iids_and_counts_persisted_events() {
     let (state, table, events, store, _) = persisted_page_fixture().await;
     let snapshot = state.value().snapshot();
-    let trie = snapshot.trie_entries(&table).into_iter().find(|trie| trie.key.level() == 0).unwrap().clone();
+    let trie = snapshot.trie_entries(&table).unwrap().into_iter().find(|trie| trie.key.level() == 0).unwrap().clone();
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let (_, execution, _) = descriptor_scan(snapshot, table, Arc::clone(&storage));
     let context = execution.context.as_ref();
@@ -2671,7 +2671,7 @@ async fn scans_succeed_on_pools_sharing_a_cache_smaller_than_their_files() {
 async fn persisted_page_descriptors_admit_growth_before_opening_the_data_file() {
     let (state, table, _, store, metadata) = persisted_page_fixture().await;
     let snapshot = absorbed_fixture_snapshot(&state);
-    assert_eq!(snapshot.trie_entries(&table).len(), 1);
+    assert_eq!(snapshot.trie_entries(&table).unwrap().len(), 1);
     assert!(snapshot.segments(&table).is_empty());
     assert_descriptor_lifetime(snapshot.clone(), table.clone(), Arc::clone(&store), Some(metadata)).await;
     assert_combined_summary_replacement(snapshot, table, store).await;
@@ -2761,7 +2761,7 @@ async fn assert_combined_summary_replacement(snapshot: Snapshot, table: TableRef
         recency: None,
     }).unwrap();
     let mixed = write.snapshot().unwrap();
-    assert_eq!(mixed.trie_entries(&table).len(), 1);
+    assert_eq!(mixed.trie_entries(&table).unwrap().len(), 1);
     assert_eq!(mixed.segments(&table).len(), 1);
     assert_eq!(mixed.segments(&table)[0].trie().leaves().len(), 1);
     let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));

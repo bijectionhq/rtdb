@@ -980,6 +980,12 @@ impl LineageErasures {
         Ok(earliest)
     }
 
+    /// Whether these masks hold the erase that the ledger of `issuer` names at `position`: its entry was read, or the ledger
+    /// retired it, and then no file holds a row it erased.
+    pub fn holds_erase_of(&self, issuer: [u8; 16], position: Version) -> bool {
+        self.entries.contains(&(issuer, position)) || self.retired.get(&issuer).is_some_and(|through| *through >= position.0)
+    }
+
     /// Whether these masks hold the erase at `at` of the reading database's history, which before each fork of
     /// `ancestors` is that ancestor's: the ledger it owes an entry to was read through `at`.
     pub fn hold_erase_at(&self, ancestors: &[Ancestor], at: u64) -> bool {
@@ -1254,6 +1260,20 @@ mod tests {
         masks.erase_through(&table, iid, EraseMark { time, version: 6, ordinal: 0 });
         assert_eq!(masks.slot(&table, iid, time, 5, 1), Some(Slot::Erased));
         assert_eq!(masks.slot(&table, iid, time, 7, 1), None);
+    }
+
+    #[test]
+    fn masks_hold_an_erase_whose_entry_they_read_or_whose_ledger_retired_it() {
+        let (issuer, other, table) = ([1; 16], [2; 16], TableRef::new("public", "docs"));
+        let mut masks = LineageErasures::default();
+        assert!(!masks.holds_erase_of(issuer, Version(4)));
+        masks.record_boundaries(issuer, &ErasedSubjects { version: 4, ..erase(10, &table, &[1]) });
+        assert!(masks.holds_erase_of(issuer, Version(4)));
+        assert!(!masks.holds_erase_of(issuer, Version(5)));
+        assert!(!masks.holds_erase_of(other, Version(4)), "a position is one of its own ledger");
+        masks.retire_through(other, 4);
+        assert!(masks.holds_erase_of(other, Version(3)) && masks.holds_erase_of(other, Version(4)));
+        assert!(!masks.holds_erase_of(other, Version(5)));
     }
 
     #[test]

@@ -8,6 +8,7 @@ pub(crate) use drops::TableDrops;
 pub use drops::ShownRows;
 pub use hold::{ReadHolds, SnapshotMemos};
 pub use snapshot::Snapshot;
+pub(crate) use snapshot::SnapshotMasks;
 pub use basis::ReadBasis;
 
 use rtdb_value::{error::Anomaly, timestamp::Timestamp};

@@ -895,6 +895,22 @@ entity ReceiptOfAnErase {
 -- A deadline bound is a premise, not evidence: X20's legal deadline is met only under rtdb.allium Premise ledger X-17 (the scheduler runs deadline-driven removal), X-8 and X-9 (the object store and both key-home buckets delete what a settled tombstone names within the provider's stated window) and X-14 (copies outside them).
 -- A status that reports family_masked reports that the erase is hidden; only purged reports physical destruction, and neither implies the other's evidence.
 
+invariant MasksHoldEveryPatchRead {
+    -- The masks of a read are taken when it is admitted, and the files of a table are followed to their successors later, one after another.
+    -- An erase committed in between can have patched one file and not yet another, so an older version would show again, or a count be wrong.
+    -- So each successor names the erase whose patch it is, by issuer and position, and a read uses a file only when its masks hold each erase that the file is read through (`Snapshot::check_patches_held`).
+    -- That is one check for the rows, the index sections and the counts of hot files and cold runs. A reader that uses only names or sizes of files is outside it.
+    -- A caller that shows masked rows again, to apply the masks itself, is judged by the masks it was admitted under.
+    -- A head that no masks were admitted to, as a replay folds it, is outside it.
+    -- A read that fails the check refuses `rtdb/erased-since-basis`. While nothing of its answer was delivered, the server runs it once more under a fresh admission. After that, or in a later part of an answer, the client opens the read again.
+    -- A read in a transaction keeps the basis of the transaction, so a second attempt can refuse as well.
+    -- A writer follows the successors and reads the ledgers anew, and decides once more.
+    -- A chain of successors that a pass folded names only its last erase. An erase of another issuer in the folded part is not judged.
+    for read in Reads:
+        for patch in read.patches_followed:
+            patch.erase in read.admitted_masks
+}
+
 invariant DisposalKeepsOwedErases {
     -- An obligation of the reclaim code (reclamation.DestroyDisposedGenerationSeries), on which the settlement of every erase rests.
     -- No database, erase ledger or masking mark is destroyed, and no mark is closed for good below an erase, while an erase it owes has no durable record outside it.

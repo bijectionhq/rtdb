@@ -1122,7 +1122,6 @@ async fn a_certified_image_replays_a_sealed_ledger_erase_and_its_replacement_owe
 /// hold both.
 #[tokio::test]
 async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
-    use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_format::event::EventOp;
 
     use rtdb_typed::{model::{ColumnDef, ColumnType, TableDef, TableName}, submit::{self as adapter, Mutation, Submit}};
@@ -1168,7 +1167,7 @@ async fn a_replacement_writes_no_cell_that_an_unpurged_erase_closed() {
         let cold = cell.storage.import_image(REPLACEMENT, &image, &image.binding([9; 32]), &replacement_realm()).await.unwrap();
         cell.logs.bear(REPLACEMENT, &cold).await.unwrap();
         let replacement = cell.reader(REPLACEMENT).await;
-        let head = replacement.head().with_lineage_erasures(LineageErasures::none());
+        let head = replacement.head().without_masks();
         let (cut, memory) = (head.cut(), rtdb_budget::memory::MemoryBudget::new(64 << 20));
         let rows = rtdb_fold_persisted::persisted::whole_rows_at_cut(
             &head, &replacement.buffers, &memory, &table.table_ref(), cut.basis.position(), cut.system_time).await.unwrap().rows;

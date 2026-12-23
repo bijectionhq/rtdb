@@ -31,7 +31,7 @@
       "require": {
         "a coverage answer covers only where an owner answered and none misses a section (SHARD-v2 ix-guard)": "pub fn complete\\(&self\\) -> bool \\{ self\\.counts\\(\\)\\.complete\\(\\) \\}",
         "a speculative overlay that did not derive the projection owes the section (SHARD-v2 ix-guard)": "let overlay = u64::from\\(!snapshot\\.covers_overlay_sections\\(key\\)\\);",
-        "an owner's evidence is the section each file and live segment carries, not a row count (SHARD-v2 ix-guard)": "(?s)for trie in snapshot\\.trie_entries\\(&key\\.table\\) \\{\\s*match file_section\\(trie, key\\) \\{\\s*FileSection::Predates => \\{\\}\\s*FileSection::Advertised\\(_\\) => held \\+= 1,\\s*FileSection::Missing => \\{\\s*missing \\+= 1;.*?snapshot\\.live\\(\\)\\.section_coverage\\(key, cut\\)",
+        "an owner's evidence is the section each file and live segment carries, not a row count (SHARD-v2 ix-guard)": "(?s)for trie in snapshot\\.trie_catalog\\(\\)\\.current_tries\\(&key\\.table\\) \\{\\s*match file_section\\(trie, key\\) \\{\\s*FileSection::Predates => \\{\\}\\s*FileSection::Advertised\\(_\\) => held \\+= 1,\\s*FileSection::Missing => \\{\\s*missing \\+= 1;.*?snapshot\\.live\\(\\)\\.section_coverage\\(key, cut\\)",
         "the SQL declarations at a cut are those of the table definitions in force at its version (SHARD-v2 ix-cut)": "meta\\.tables_at_version\\(version\\)\\.flat_map\\(\\|\\(_, table\\)\\| table\\.side_indexes\\.values\\(\\)\\.cloned\\(\\)\\)",
         "coverage counts preserve every field of the admitted observation": "rtdb_index::lifecycle::SectionCoverage \\{ held: self\\.held, missing: self\\.missing, owners: self\\.owners \\}"
       },

@@ -51,7 +51,7 @@ pub async fn count_rows_erased_after(
     let mut gone = BTreeMap::new();
     let Some((others, erased)) = crate::read::masks(head).without_rows_erased_above(parent, cut.basis.position()) else { return Ok(gone) };
     let others = head.meta.source_erasures(&others).into_owned();
-    let open = head.with_lineage_erasures(Arc::new(rtdb_fold_core::erasure::LineageErasures::default()));
+    let open = head.without_masks();
     for (table, iids) in erased {
         let Some(CountedTable { definition, generation, last }) = CountedTable::at(head, &table, cut) else { continue };
         let resident = open.make_resident(std::slice::from_ref(&table)).await?;
@@ -106,13 +106,11 @@ pub async fn rebuild_census(
 ) -> Result<crate::census::CensusFold> {
     use crate::{census};
 
-    let masks = crate::read::masks(head);
-    let head = head.with_lineage_erasures(masks);
     let mut census = census::CensusFold::empty(register);
     census.advance(cut.system_time)?;
     let tables = head.catalog().tables().chain(head.snapshot().table_names()).collect::<BTreeSet<_>>();
     for table in tables {
-        let Some(CountedTable { definition, generation, last }) = CountedTable::at(&head, table, cut) else { continue };
+        let Some(CountedTable { definition, generation, last }) = CountedTable::at(head, table, cut) else { continue };
         let resident = head.make_resident(std::slice::from_ref(table)).await?;
         let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
         let table_id = census::table_id(head.snapshot().lineage_keys(), table);
@@ -155,7 +153,6 @@ pub async fn folded_row_deadlines(
         return Ok(WrittenArmings::default());
     }
     let masks = crate::read::masks(head);
-    let head = head.with_lineage_erasures(Arc::clone(&masks));
     let resident = head.make_resident(std::slice::from_ref(&table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
     let mut entries = Vec::new();
@@ -246,7 +243,7 @@ pub async fn unmasked_row_keys(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, iids: &BTreeSet<Iid>,
 ) -> Result<Vec<Vec<u8>>> {
     if iids.is_empty() { return Ok(Vec::new()); }
-    let open = head.with_lineage_erasures(Arc::new(rtdb_fold_core::erasure::LineageErasures::default()));
+    let open = head.without_masks();
     let resident = open.make_resident(std::slice::from_ref(table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
     let iids: Vec<Iid> = iids.iter().copied().collect();

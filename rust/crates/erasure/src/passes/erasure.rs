@@ -41,14 +41,14 @@ use rtdb_catalog::proto::publication;
 use rtdb_value::object::published_object_key;
 use rtdb_value::ordered_hex::{parse_simple_uuid, parse_u64_hex16};
 use rtdb_catalog::CatalogTrie;
-use rtdb_catalog::Successors;
+use rtdb_catalog::{FollowedFile, PatchedBy, Successors};
 use rtdb_blob::{Walked, key::ObjectKey};
 use rtdb_unit_store::{recovery_point::{Reached, Recorded}, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeyringRead, PublicationKeys, Successor};
 use rtdb_reclaim_ledger::collection::{Claim, CollectionRecords};
 use rtdb_unit_store::retirement::RetirementState;
-use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp}, rtdb_value::object::ObjectName, rtdb_keys::names::UnitSeal};
 use rtdb_log::{DeadlineVerdict, KeeperTime, deadline::EndedCopies};
 use uuid::Uuid;
 
@@ -87,6 +87,13 @@ pub(crate) async fn condemned_until(store: &UnitStore, units: &UnitStore, domain
         until = Some(until.map_or(erase_by, |until: Timestamp| until.min(erase_by)));
     }
     Ok(until)
+}
+
+/// The erase whose patch a reader follows, as its masks name it. A patch that names none refuses the read, which could not
+/// tell whether it holds the erase.
+fn patching_erase(patch: &str) -> Result<([u8; 16], Version)> {
+    let (issuer, position) = condemned_by(patch).ok_or_else(|| corrupt(format!("The patch {patch} names no erase")))?;
+    Ok((*issuer.as_bytes(), Version(position)))
 }
 
 /// Every prefix `issuer`'s patches live under in `domain`.
@@ -250,8 +257,10 @@ impl LineageSuccessors {
         Ok(overlay)
     }
 
-    async fn follow_with(&self, file: &Arc<publication::File>, read: ChainRead) -> Result<Option<publication::File>> {
+    /// `file` through every successor it has here, with the erases whose patches the walk met, or `None` where it has none.
+    async fn follow_with(&self, file: &Arc<publication::File>, read: ChainRead) -> Result<Option<FollowedFile>> {
         let mut followed: Option<publication::File> = None;
+        let mut patched_by = PatchedBy::new();
         let mut patch_overlay: Option<BTreeMap<u32, PatchPage>> = None;
         let mut metadata = sealed_object(file.metadata.as_ref())?;
         let mut links = 0;
@@ -261,6 +270,7 @@ impl LineageSuccessors {
             if links > SUCCESSOR_CHAIN {
                 return Err(corrupt(format!("{} links more than {SUCCESSOR_CHAIN} successors", file.trie_key.as_deref().unwrap_or("a file"))));
             }
+            patched_by.insert(patching_erase(&successor.patch)?);
             let patch = read_metadata_patch(self.store.as_ref(), &successor).await?;
             if patch.overlay.is_some() {
                 patch_overlay = patch.overlay;
@@ -299,13 +309,14 @@ impl LineageSuccessors {
                 None => self.overlay(&key, seal, pages, read).await?,
             };
             if !overlay.is_empty() {
+                for page in overlay.values() { patched_by.insert(patching_erase(page.patch.as_str())?); }
                 let view = PageView::new(key, overlay)?;
                 let replaced = followed.get_or_insert_with(|| file.as_ref().clone());
                 let sealed = replaced.data.as_mut().and_then(|data| data.sealed.as_mut()).ok_or_else(|| corrupt("a patched data object is unsealed"))?;
                 sealed.overlay = Some(rtdb_catalog::page_overlay(&view));
             }
         }
-        Ok(followed)
+        Ok(followed.map(|file| FollowedFile { file: Arc::new(file), patched_by }))
     }
 }
 
@@ -350,7 +361,7 @@ impl std::fmt::Debug for LineageSuccessors {
 
 #[async_trait::async_trait]
 impl Successors for LineageSuccessors {
-    async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
+    async fn follow(&self, file: &Arc<publication::File>) -> Result<FollowedFile> {
         let followed = self.follow_with(file, self.read).await?;
         // A file's metadata object and data object may sit on different keyrings or expire across
         // lease boundaries; once leased reads observe any metadata or page successor, re-resolve
@@ -361,13 +372,13 @@ impl Successors for LineageSuccessors {
         } else {
             followed
         };
-        Ok(resolved.map_or_else(|| Arc::clone(file), Arc::new))
+        Ok(resolved.unwrap_or_else(|| FollowedFile::unpatched(file)))
     }
 }
 
 #[async_trait::async_trait]
 impl Successors for PrimarySuccessors {
-    async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
+    async fn follow(&self, file: &Arc<publication::File>) -> Result<FollowedFile> {
         self.0.follow(file).await
     }
 }

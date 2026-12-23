@@ -122,7 +122,7 @@ impl DomainJobs {
             let table_plan = async {
                 let resident = head.make_resident(std::slice::from_ref(table)).await?;
                 let cold = resident.cold_archive(table).is_some();
-                if resident.snapshot().trie_entries(table).is_empty() && !cold { return Ok(()); }
+                if !resident.snapshot().trie_catalog().has_current_tries(table) && !cold { return Ok(()); }
                 plan.requests.extend(Self::cold_erasure_requests(db_id, root, &ledger, &resident, table));
                 let maintained = self.maintained(&resident, &storage, table).await?;
                 for key in &maintained.keys {

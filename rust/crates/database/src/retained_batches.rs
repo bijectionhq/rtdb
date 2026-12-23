@@ -149,7 +149,7 @@ pub async fn read_applied_batches(
             snapshot, storage.engine_files(), memory, &table,
             ColdReadWindow { from: window.from, to: window.through }, None, None,
         ).await?;
-        let mut tries = snapshot.trie_entries_covering(&table, Version(window.after), Version(window.upper));
+        let mut tries = snapshot.trie_entries_covering(&table, Version(window.after), Version(window.upper))?;
         tries.extend(cold.iter().filter(|trie| trie.covers(Version(window.after), Version(window.upper))));
         for trie in tries {
             storage.visit_full_trie_events(memory, &cancellation, &entry.slug, trie, |events| {

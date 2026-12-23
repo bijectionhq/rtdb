@@ -134,14 +134,17 @@ pub(super) async fn matching_cold_tries(
 
 /// The scan view of one cold run: its descriptor read through the successors the reading database follows, under the
 /// run's own inherited cap, exactly as a hot file's descriptor is read. Its rows and its index sections are both read
-/// through this one view.
+/// through this one view. Refuses `rtdb/erased-since-basis` where the masks of `snapshot` miss the erase of a patch it
+/// follows.
 pub async fn cold_run_trie(snapshot: &Snapshot, table: &TableRef, entry: &ColdRunEntry) -> Result<CatalogTrie> {
     let cap = snapshot.inherited_cold_cap(table, entry.trie_key.through());
     let Some(source) = &entry.source else { return entry.to_catalog_trie(cap) };
     let original = Arc::new(source.file()?);
-    let file = source.read_through(snapshot.cold_successors.follow(&original).await?)?;
+    let rtdb_catalog::FollowedFile { file: followed, patched_by } = snapshot.cold_successors.follow(&original).await?;
+    let file = source.read_through(followed)?;
     file.require_held_unit_evidence(table)?;
-    let mut trie = CatalogTrie::published(&file)?.with_fork_cap(cap);
+    let mut trie = CatalogTrie::published(&file)?.with_fork_cap(cap).with_patched_by(patched_by);
+    snapshot.check_patches_held(table, &trie)?;
     if trie.metadata_object().is_none() || trie.metadata_file_size.is_none() {
         return Err(rtdb_value::error::Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST,
             "A selected cold run requires sealed metadata identity and length"));

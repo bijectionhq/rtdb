@@ -81,6 +81,8 @@ pub struct CatalogTrie {
     pub owned: Option<Arc<CellMask>>,
     /// The `iid` prefixes the file's published summary records, `None` when it records none.
     pub iids: Option<IidPrefixRange>,
+    /// The erases whose patches this view reads the file through.
+    patched_by: crate::PatchedBy,
 }
 
 /// The index sections a published file carries beside its rows (wave 46 I1): the position of the last row it holds,
@@ -229,7 +231,7 @@ impl CatalogTrie {
         Ok(Self {
             key, data_file_size, data_format, metadata,
             metadata_file_size, run_index, data, metadata_file, owner_view, derived, sections, unit_filter, unit_set,
-            first: None, fork_cap: None, owned: None, iids,
+            first: None, fork_cap: None, owned: None, iids, patched_by: crate::PatchedBy::new(),
         })
     }
 
@@ -304,6 +306,7 @@ impl CatalogTrie {
             fork_cap,
             owned: None,
             iids: entry.iids,
+            patched_by: crate::PatchedBy::new(),
         })
     }
 
@@ -318,6 +321,15 @@ impl CatalogTrie {
         self.owner_view = OwnerView::Patched { metadata_key: self.metadata_file.key.to_string() };
         self
     }
+
+    /// This trie as the successor walk opened it, through the patches of the erases `patched_by`.
+    pub fn with_patched_by(mut self, patched_by: crate::PatchedBy) -> Self {
+        self.patched_by = patched_by;
+        self
+    }
+
+    /// The erases whose patches this view reads the file through.
+    pub fn patched_by(&self) -> &crate::PatchedBy { &self.patched_by }
 
     /// The index sections this file carries.
     pub fn index_sections(&self) -> &TrieSections { &self.sections }

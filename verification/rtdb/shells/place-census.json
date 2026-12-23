@@ -134,7 +134,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "each held hosted continuation takes the confirmed head (R81)": "Start::Resume\\(token\\)\\s+=>\\s+\\{\\s+let\\s+cursor\\s+=\\s+self\\.tokens\\.open_place_census_cursor\\(&token\\)\\.await\\?;\\s+let\\s+\\(at,\\s+head\\)\\s+=\\s+if\\s+request\\.hold\\.is_some\\(\\)\\s+\\{\\s+\\(None,\\s+Some\\(self\\.handle\\.confirm_head_read_captured\\(\\)\\.await\\?\\)\\)\\s+\\}\\s+else\\s+\\{\\s+\\(Some\\(cursor\\.cut\\.basis\\.position\\(\\)\\),\\s+None\\)\\s+\\};\\s+\\(at,\\s+Some\\(cursor\\),\\s+head\\)\\s+\\}"
+        "each held hosted continuation takes the confirmed head (R81)": "Start::Resume\\(token\\)\\s+=>\\s+\\{\\s+let\\s+cursor\\s+=\\s+self\\.tokens\\.open_place_census_cursor\\(token\\)\\.await\\?;\\s+let\\s+\\(at,\\s+head\\)\\s+=\\s+if\\s+request\\.hold\\.is_some\\(\\)\\s+\\{\\s+\\(None,\\s+Some\\(self\\.handle\\.confirm_head_read_captured\\(\\)\\.await\\?\\)\\)\\s+\\}\\s+else\\s+\\{\\s+\\(Some\\(cursor\\.cut\\.basis\\.position\\(\\)\\),\\s+None\\)\\s+\\};\\s+\\(at,\\s+Some\\(cursor\\),\\s+head\\)\\s+\\}"
       }
     },
     {

@@ -1766,6 +1766,15 @@ async fn a_read_that_an_erase_overtakes_after_part_of_its_answer_tells_the_calle
 }
 
 #[tokio::test]
+async fn a_read_whose_masks_miss_an_erase_after_part_of_its_answer_is_told_to_open_again() {
+    use rtdb_database::read_progress::{ERASED_SINCE_BASIS, erased_since_basis};
+    let (_cell, _writer, _seat, cursor, _) = half_delivered().await;
+    let outran = Anomaly::from_code(ERASED_SINCE_BASIS, "An erase outran the read");
+    let told = rtdb_session::restart::after_delivery(outran, &cursor.statement_read(), |_| async { Ok(false) }).await;
+    assert!(erased_since_basis(&told));
+}
+
+#[tokio::test]
 async fn a_read_that_finds_a_file_of_the_newest_root_damaged_after_part_of_its_answer_tells_the_damage() {
     let (cell, writer, _seat, mut cursor, unread) = half_delivered().await;
     for unit in unread {
@@ -2849,7 +2858,7 @@ async fn a_lost_total_section_rederives_the_retraction_from_retained_rows() {
 
     let table = notes().table_ref();
     let head = writer.applied_head().await.unwrap().make_resident(std::slice::from_ref(&table)).await.unwrap();
-    let lost = head.snapshot().trie_entries(&table).into_iter()
+    let lost = head.snapshot().trie_entries(&table).unwrap().into_iter()
         .flat_map(|trie| {
             let sections = trie.index_sections();
             sections.sections.iter().filter(move |((identity, _), _)| *identity == projection)
@@ -2921,7 +2930,7 @@ async fn a_pruned_total_rebuilds_surviving_slices_before_one_section_is_lost() {
     let table = notes().table_ref();
     let head = seat.maintenance().applied_head().await.unwrap().make_resident(std::slice::from_ref(&table)).await.unwrap();
     assert_eq!(head.catalog().pruned_through(&table), Some(floor.system_time));
-    let sections = head.snapshot().trie_entries(&table).into_iter().flat_map(|trie| {
+    let sections = head.snapshot().trie_entries(&table).unwrap().into_iter().flat_map(|trie| {
         trie.index_sections().sections.iter().filter(|((identity, _), _)| *identity == projection)
             .map(|(_, object)| object.key.clone())
     }).collect::<Vec<_>>();

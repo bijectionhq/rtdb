@@ -335,7 +335,7 @@ impl HeadState {
         let held = self.snapshot();
         let snapshot = Snapshot::new(
             Arc::clone(held.trie_catalog_ref()), Arc::clone(held.shared_table_catalog()), Arc::new(live), held.lineage_keys().clone(),
-        ).with_lineage_erasures(Arc::clone(held.lineage_erasures()));
+        ).with_masks(held.masks());
         self.clone().with_snapshot(snapshot)
     }
 
@@ -350,6 +350,11 @@ impl HeadState {
     /// This head reading under `erased`, the erases of its lineage chain as of the caller's latest ledger read.
     pub fn with_lineage_erasures(&self, erased: Arc<rtdb_fold_core::erasure::LineageErasures>) -> Self {
         self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(erased))
+    }
+
+    /// This head as [`Snapshot::without_masks`] reads it.
+    pub fn without_masks(&self) -> Self {
+        self.clone().with_snapshot(self.snapshot().clone().without_masks())
     }
 
     /// This head as a reader sees it under `erased`. The held copies that no closing record keeps yet are hidden, as if their
@@ -913,7 +918,7 @@ impl HeadState {
             live = Arc::new((*live).clone().without_batch_history());
         }
         let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot().lineage_keys().clone())
-            .with_lineage_erasures(Arc::clone(self.snapshot().lineage_erasures()));
+            .with_masks(self.snapshot().masks());
         let record = match event { CatalogEvent::Publish(record) => Some(record), _ => None };
         let meta = if let Some(cold) = record.and_then(rtdb_catalog::PublishRecord::cold_replacement) {
             self.check_cold_archive(cold)?;
@@ -1070,7 +1075,8 @@ fn with_registry(catalog: BoundedCatalog, registry: TableCatalog) -> Result<Boun
 fn scan_tries(tries: &TableTries, meta: &DbHead) -> Result<Vec<CatalogTrie>> {
     tries.files().iter().map(|file| {
         let trie = CatalogTrie::published(&file.descriptor)?.with_first(file.first)
-            .with_fork_cap(meta.inherited_file_cap(tries.table(), file.capped_at)).with_owned(file.serving_cells.clone());
+            .with_fork_cap(meta.inherited_file_cap(tries.table(), file.capped_at)).with_owned(file.serving_cells.clone())
+            .with_patched_by(file.patched_by.clone());
         Ok(if file.metadata_followed { trie.with_followed_metadata() } else { trie })
     })
         .collect()
@@ -1122,6 +1128,13 @@ mod tests {
 
     /// The `Publish` of `table`'s level-0 file `seq` holding the rows of `(0, hi]`.
     fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
+        let (output, descriptor) = file(hi, seq);
+        let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![], tail: Some((Version(0), Version(hi))), outputs: vec![output],
+            drop_markers_below: None, absorbs_erase: None, horizon: None };
+        CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap())
+    }
+
+    fn file(hi: u64, seq: u64) -> (ObjectRef, publication::File) {
         let output = ObjectRef { name: allocated(seq), digest: [seq as u8; 32] };
         let descriptor = publication::File {
             data: Some(publication::PhysicalObject { sealed: None, name: Some(output.name.into()), sha256: Some(output.digest.to_vec()), length: Some(64), version: None }),
@@ -1134,9 +1147,7 @@ mod tests {
             trie_key: Some(TrieKey::l0(Version(hi)).unwrap().to_string()),
             ..Default::default()
         };
-        let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![], tail: Some((Version(0), Version(hi))), outputs: vec![output],
-            drop_markers_below: None, absorbs_erase: None, horizon: None };
-        CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap())
+        (output, descriptor)
     }
 
     fn empty(store: &Arc<UnitStore>) -> HeadState { empty_with(store, PageCache::new(MemoryBudget::new(1 << 20))) }
@@ -1209,10 +1220,10 @@ mod tests {
     fn a_flush_is_visible_to_scans_and_absorbed_once_every_table_has_published_it() {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (first, both) = flushed_head(&store);
-        assert_eq!(first.snapshot().trie_entries(&docs()).len(), 1);
+        assert_eq!(first.snapshot().trie_entries(&docs()).unwrap().len(), 1);
         assert_eq!(first.live().row_count(), 2, "the other table's rows stay live until its own Publish is folded");
-        assert_eq!(both.snapshot().trie_entries(&docs()).len(), 1);
-        assert_eq!(both.snapshot().trie_entries(&other()).len(), 1);
+        assert_eq!(both.snapshot().trie_entries(&docs()).unwrap().len(), 1);
+        assert_eq!(both.snapshot().trie_entries(&other()).unwrap().len(), 1);
         assert_eq!(both.live().row_count(), 0);
         assert_eq!(both.live().flushed().map(|key| key.tx_id), Some(TxId(2)));
     }
@@ -1329,7 +1340,7 @@ mod tests {
         let indexes = restored.snapshot().trie_catalog().restoring_indexes();
         for table in [docs(), other()] {
             assert_eq!(indexes.table(&table), 1);
-            assert_eq!(restored.snapshot().trie_entries(&table)[0].fork_cap, Some(rtdb_catalog::ForkCap { at: 5, position: 1, system_time: Timestamp(1), valid_time: None }));
+            assert_eq!(restored.snapshot().trie_entries(&table).unwrap()[0].fork_cap, Some(rtdb_catalog::ForkCap { at: 5, position: 1, system_time: Timestamp(1), valid_time: None }));
         }
     }
 
@@ -1337,11 +1348,11 @@ mod tests {
     fn a_scanned_file_carries_its_first_position_so_a_change_feed_skips_files_ending_before_it() {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (first, _) = flushed_head(&store);
-        let [trie] = first.snapshot().trie_entries(&docs())[..] else { panic!("one flushed file") };
+        let [trie] = first.snapshot().trie_entries(&docs()).unwrap()[..] else { panic!("one flushed file") };
         assert_eq!(trie.first, Some(Version(1)), "the file holds the rows of its tail, (0, 2]");
-        assert_eq!(first.snapshot().trie_entries_covering(&docs(), Version(0), Version(2)).len(), 1);
-        assert!(first.snapshot().trie_entries_covering(&docs(), Version(2), Version(9)).is_empty(), "the file ends at the feed's start");
-        assert!(first.snapshot().trie_entries_covering(&docs(), Version(1), Version(1)).is_empty());
+        assert_eq!(first.snapshot().trie_entries_covering(&docs(), Version(0), Version(2)).unwrap().len(), 1);
+        assert!(first.snapshot().trie_entries_covering(&docs(), Version(2), Version(9)).unwrap().is_empty(), "the file ends at the feed's start");
+        assert!(first.snapshot().trie_entries_covering(&docs(), Version(1), Version(1)).unwrap().is_empty());
         let later = (*trie).clone().with_first(Version(2));
         assert!(!later.covers(Version(0), Version(1)));
         assert!(later.covers(Version(0), Version(2)));
@@ -1354,16 +1365,16 @@ mod tests {
 
     #[async_trait::async_trait]
     impl rtdb_catalog::Successors for Followed {
-        async fn follow(&self, file: &Arc<publication::File>) -> Result<Arc<publication::File>> {
+        async fn follow(&self, file: &Arc<publication::File>) -> Result<rtdb_catalog::FollowedFile> {
             let mut followed = file.as_ref().clone();
             followed.metadata.as_mut().expect("a metadata object").name = followed.data.as_ref().and_then(|data| data.name.clone());
-            Ok(Arc::new(followed))
+            Ok(rtdb_catalog::FollowedFile::unpatched(&Arc::new(followed)))
         }
     }
 
     /// Whether `head`'s view names a file of `docs` as published, past its successor.
     fn reads_unfollowed(head: &HeadState) -> bool {
-        head.snapshot().trie_entries(&docs()).iter().any(|trie| trie.metadata_file.name != trie.data.name)
+        head.snapshot().trie_entries(&docs()).unwrap().iter().any(|trie| trie.metadata_file.name != trie.data.name)
     }
 
     #[test]
@@ -1407,8 +1418,94 @@ mod tests {
         let scoped = cached.following(Arc::new(Followed));
         assert_eq!(scoped.unresident([&docs()]), [docs()]);
         let resolved = scoped.make_resident(&[docs()]).await.unwrap();
-        assert_eq!(resolved.snapshot().trie_entries(&docs()).len(), 1);
+        assert_eq!(resolved.snapshot().trie_entries(&docs()).unwrap().len(), 1);
         assert!(!reads_unfollowed(&resolved));
+    }
+
+    /// An erase as a patch of it is named: its issuer and its position in the issuer's ledger.
+    const ERASE: ([u8; 16], Version) = ([7; 16], Version(9));
+
+    /// A successor whose every file is read through the patch of [`ERASE`].
+    #[derive(Debug)]
+    struct Patched;
+
+    #[async_trait::async_trait]
+    impl rtdb_catalog::Successors for Patched {
+        async fn follow(&self, file: &Arc<publication::File>) -> Result<rtdb_catalog::FollowedFile> {
+            Ok(rtdb_catalog::FollowedFile { file: Arc::clone(file), patched_by: [ERASE].into() })
+        }
+    }
+
+    /// The masks of a read admitted once the erases `held` were in their ledgers.
+    fn masks_of(held: &[([u8; 16], Version)]) -> Arc<rtdb_fold_core::erasure::LineageErasures> {
+        let mut masks = rtdb_fold_core::erasure::LineageErasures::default();
+        for &(issuer, version) in held {
+            masks.record_boundaries(issuer, &rtdb_fold_core::erasure::ErasedSubjects {
+                t_e: Timestamp(50), version: version.0, tables: BTreeMap::new(), versions: BTreeMap::new(),
+            });
+        }
+        Arc::new(masks)
+    }
+
+    fn outrun<T>(read: Result<T>) -> bool {
+        read.err().is_some_and(|error| error.code == rtdb_fold_core::errors::ERASED_SINCE_BASIS)
+    }
+
+    #[test]
+    fn a_read_refuses_a_table_of_which_one_file_shows_an_erase_that_its_masks_miss() {
+        let earlier = ([7; 16], Version(8));
+        for patched in [[true, false], [false, true]] {
+            let tries = [(1, 10), (2, 11)].into_iter().zip(patched).map(|((hi, seq), patched)| {
+                let trie = CatalogTrie::published(&file(hi, seq).1).unwrap().with_first(Version(hi));
+                if patched { trie.with_patched_by([ERASE].into()) } else { trie }
+            });
+            let tries = rtdb_catalog::TrieCatalog::default().with_live_tries(docs(), tries).unwrap();
+            let snapshot = Snapshot::new(Arc::new(tries), Arc::default(), Arc::new(LiveIndex::new(None, TrieConfig::default())),
+                rtdb_keys::memory::lineage_keys());
+            assert_eq!(snapshot.trie_entries(&docs()).unwrap().len(), 2, "no masks were admitted to the head that a replay folds");
+
+            let older = snapshot.clone().with_lineage_erasures(masks_of(&[earlier]));
+            assert!(outrun(older.trie_entries(&docs())));
+            assert!(outrun(older.trie_entries_covering(&docs(), Version(0), Version(2))));
+            assert!(outrun(older.without_masks().trie_entries(&docs())), "a caller that masks its rows itself reads the same files");
+            let none = snapshot.clone().with_lineage_erasures(rtdb_fold_core::erasure::LineageErasures::none());
+            assert!(outrun(none.trie_entries(&docs())), "masks that hold nothing were admitted as well");
+
+            let held = snapshot.with_lineage_erasures(masks_of(&[earlier, ERASE]));
+            assert_eq!(held.trie_entries(&docs()).unwrap().len(), 2);
+            assert_eq!(held.without_masks().trie_entries(&docs()).unwrap().len(), 2);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_resident_head_carries_the_erases_that_its_files_were_followed_through() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let (_, cached) = flushed_head(&store);
+        for (masks, refuses) in [(masks_of(&[]), true), (masks_of(&[ERASE]), false)] {
+            let head = cached.following(Arc::new(Patched)).with_lineage_erasures(masks).make_resident(&[docs()]).await.unwrap();
+            assert_eq!(outrun(head.snapshot().trie_entries(&docs())), refuses);
+            assert_eq!(outrun(head.without_masks().snapshot().trie_entries(&docs())), refuses);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cold_run_is_refused_like_a_hot_file() {
+        let space = rtdb_value::coord::SpaceId([3; 32]);
+        let file = file(2, 10).1;
+        let run = rtdb_catalog::ColdRunEntry {
+            source: Some(rtdb_catalog::ColdSource {
+                descriptor: file.descriptor_body(), source_catalog: space, producer: space, admitted: Version(2), sections_view: None,
+            }),
+            ..rtdb_catalog::ColdRunEntry::from_catalog_trie(&CatalogTrie::published(&file).unwrap().with_first(Version(1)),
+                Timestamp(1), Timestamp(2), Timestamp(1), Timestamp(2), None, Version(0)).unwrap()
+        };
+        let mut snapshot = Snapshot::new(Arc::default(), Arc::default(), Arc::new(LiveIndex::new(None, TrieConfig::default())),
+            rtdb_keys::memory::lineage_keys());
+        snapshot.cold_successors = Arc::new(Patched);
+        for (masks, refuses) in [(masks_of(&[]), true), (masks_of(&[ERASE]), false)] {
+            let snapshot = snapshot.clone().with_lineage_erasures(masks);
+            assert_eq!(outrun(crate::persisted::cold_run_trie(&snapshot, &docs(), &run).await), refuses);
+        }
     }
 
     #[tokio::test]
@@ -1425,9 +1522,9 @@ mod tests {
             rtdb_keys::memory::lineage_keys()).unwrap();
         assert!(!reads_unfollowed(&restored), "nor does a head rebuilt from the stepped catalog");
         let resident = stepped.make_resident(&[docs()]).await.unwrap();
-        assert_eq!(resident.snapshot().trie_entries(&docs()).len(), 1, "a resident head reads the file");
+        assert_eq!(resident.snapshot().trie_entries(&docs()).unwrap().len(), 1, "a resident head reads the file");
         assert!(!reads_unfollowed(&resident), "through its successor");
-        let [trie] = resident.snapshot().trie_entries(&docs())[..] else { panic!("one resident file") };
+        let [trie] = resident.snapshot().trie_entries(&docs()).unwrap()[..] else { panic!("one resident file") };
         let metadata = &trie.metadata_file;
         assert!(metadata.view.is_none());
         assert_eq!(trie.owner_view(), rtdb_format::derived::OwnerView::Patched { metadata_key: metadata.key.to_string() });
@@ -1445,7 +1542,7 @@ mod tests {
         assert!(matches!(verdict, CatalogApplyOutcome::Unchanged(CatalogRefusal(crate::catalog::BoundedCatalogDecision::Table(Decision::AlreadyApplied)))));
         assert_eq!(both.catalog().with_sealed_sketches(store.as_ref()).await.unwrap().top_digest(rtdb_value::coord::Lsn(0)).unwrap(), before);
         assert_eq!(both.catalog().at(), Version(4));
-        assert_eq!(both.snapshot().trie_entries(&docs()).len(), 1);
+        assert_eq!(both.snapshot().trie_entries(&docs()).unwrap().len(), 1);
     }
 
     #[tokio::test]
@@ -1500,12 +1597,12 @@ mod tests {
         let limits = HeadLimits { tables: 3, ..HeadLimits::default() };
         assert_eq!(head.meta.limits(), HeadLimits::default(), "limits are not part of the image");
         assert_eq!(head.with_limits(limits).unwrap().meta.limits(), limits);
-        assert!(head.snapshot().trie_entries(&docs()).is_empty(), "an installed table's leaves are not read until a request needs them");
+        assert!(head.snapshot().trie_entries(&docs()).unwrap().is_empty(), "an installed table's leaves are not read until a request needs them");
         let resident = head.make_resident(&[docs()]).await.unwrap();
-        assert_eq!(resident.snapshot().trie_entries(&docs()).len(), 1);
-        assert!(resident.snapshot().trie_entries(&other()).is_empty());
+        assert_eq!(resident.snapshot().trie_entries(&docs()).unwrap().len(), 1);
+        assert!(resident.snapshot().trie_entries(&other()).unwrap().is_empty());
         let opened_again = install().await.unwrap();
-        assert!(opened_again.snapshot().trie_entries(&docs()).is_empty(), "a warm table cache does not make the attachment hold the leaves");
+        assert!(opened_again.snapshot().trie_entries(&docs()).unwrap().is_empty(), "a warm table cache does not make the attachment hold the leaves");
     }
 
     /// An object name under a producer's allocation, which a published object's store key requires.

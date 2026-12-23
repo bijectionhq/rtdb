@@ -90,8 +90,7 @@ impl HeadState {
         let table_id = crate::census::table_id(self.snapshot().lineage_keys(), table);
         let Some(version) = self.meta.census_fold().visible_version(table_id, iid) else { return Ok(RowEvidence::Uncounted) };
         let definition_iid = self.snapshot().row_iid(&registry, &EntityId::Binary(definition_id(&name)), None)?;
-        let unmasked = Arc::new(rtdb_fold_core::erasure::LineageErasures::default());
-        let open = self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(unmasked));
+        let open = self.without_masks();
         let keys: BTreeSet<ReadKey> = [
             ReadKey::Point { table: registry.clone(), iid: definition_iid },
             ReadKey::Point { table: table.clone(), iid },

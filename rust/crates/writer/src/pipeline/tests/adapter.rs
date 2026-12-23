@@ -7933,7 +7933,6 @@ async fn a_full_pipeline_drains_for_a_family_resolution() {
 
 #[tokio::test(start_paused = true)]
 async fn family_erasure_is_resolved_and_masked_in_flush_files() {
-    use rtdb_fold_core::erasure::LineageErasures;
     use rtdb_fold_persisted::persisted::{ReadKey, history::ForkFrom, read_with_limit};
     use rtdb_format::event::StoredOperation;
 
@@ -7966,7 +7965,7 @@ async fn family_erasure_is_resolved_and_masked_in_flush_files() {
         assert!(resolution_of(&member, CHILD, DATABASE, position).await.is_some());
 
         let table = adapter_table().table_ref();
-        let head = member.state().transactions.head().with_lineage_erasures(LineageErasures::none());
+        let head = member.state().transactions.head().without_masks();
         assert!(!head.live().oldest_rows().contains_key(&table));
         let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
         let read = read_with_limit(&head, &member.buffers, &[range].into_iter().collect(), head.cut(), 16 << 20).await.unwrap();

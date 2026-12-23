@@ -363,7 +363,7 @@ pub async fn seek_iid_window<T: Send>(
     let hi = Iid(((cells.end_wide() - 1) << 64 | u128::from(u64::MAX)).to_be_bytes());
     let selection = EventSelection::Span(lo, hi);
     let cold_tries = reader.resolve_cold_files(table, None).await?;
-    let tries: Vec<_> = reader.history_files(table).into_iter().chain(cold_tries.iter()).filter(|trie| {
+    let tries: Vec<_> = reader.history_files(table)?.into_iter().chain(cold_tries.iter()).filter(|trie| {
         trie.iids.is_none_or(|iids| {
             let (lo, hi) = iids.bounds();
             selection.meets(lo, hi)
@@ -524,11 +524,11 @@ pub(super) fn view_at(head: &impl ReadBasis, cut: Cut) -> Result<(Snapshot, i64,
 /// system time both at or after it: a historical file is skipped once its date does not pass the floor, unless a fork's
 /// cap hides the version that closed one of its rows. A dated file does hold current versions: compaction files a row
 /// with a bounded valid time under the date that time ends by.
-pub(super) fn files_at<'s>(snapshot: &'s Snapshot, floor: Option<Timestamp>, table: &TableRef, iid: Option<Iid>) -> Vec<&'s CatalogTrie> {
-    snapshot.trie_entries(table).into_iter().filter(|trie| {
+pub(super) fn files_at<'s>(snapshot: &'s Snapshot, floor: Option<Timestamp>, table: &TableRef, iid: Option<Iid>) -> Result<Vec<&'s CatalogTrie>> {
+    Ok(snapshot.trie_entries(table)?.into_iter().filter(|trie| {
         floor.is_none_or(|floor| trie.may_hold_at(floor))
             && iid.is_none_or(|iid| rtdb_format::metadata::iid_path::path_contains(trie.key.part(), iid))
-    }).collect()
+    }).collect())
 }
 
 /// How a batch names `label`: as its digest under the lineage secret, because a batch's row and record outlive the erase of

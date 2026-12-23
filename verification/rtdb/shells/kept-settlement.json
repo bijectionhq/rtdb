@@ -81,7 +81,7 @@
         "rust/crates/fold-persisted/src/head/row_lookup.rs"
       ],
       "require": {
-        "the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)": "let\\s*open\\s*=\\s*self\\.clone\\(\\)\\.with_snapshot\\(self\\.snapshot\\(\\)\\.clone\\(\\)\\.with_lineage_erasures\\(unmasked\\)\\);",
+        "the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)": "let\\s*open\\s*=\\s*self\\.without_masks\\(\\);",
         "a masked row counts where it did at its erase: alive then in the totals that keep erased rows, expired then in those that fold": "(?s)counts_ended\\(projection, deadline, erased_at\\.0\\).*?let named = erased\\.tombstoned_at\\(iid, from, version, ordinal\\)\\.map\\(\\|\\(time, _\\)\\| time\\);\\s*let Some\\(erased_at\\) = named\\.or_else\\(\\|\\| erased\\.t_e\\(iid\\)\\) else \\{ continue \\};",
         "inherited masks capture exact version erases and require the mask to end the selected source version": "(?s)erased\\.marks\\(\\)\\.map\\(\\|\\(iid, _\\)\\| iid\\)\\s*\\.chain\\(erased\\.exact\\(\\)\\.map\\(\\|\\(iid, _, _\\)\\| iid\\)\\)\\.collect\\(\\);.*?if !erased\\.erases\\(iid, from, version, ordinal\\) \\{ continue; \\}"
       }

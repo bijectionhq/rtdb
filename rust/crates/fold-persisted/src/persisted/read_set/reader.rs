@@ -163,13 +163,13 @@ impl<'a> Reader<'a> {
             && !crate::census::hidden_by_drop(header, self.shown_from)
     }
 
-    pub(super) fn files(&self, table: &TableRef, iid: Option<Iid>) -> Vec<&CatalogTrie> {
+    pub(super) fn files(&self, table: &TableRef, iid: Option<Iid>) -> Result<Vec<&CatalogTrie>> {
         files_at(&self.snapshot, self.at_head.then(|| self.floor()), table, iid)
     }
 
     /// Recency partitions use both time axes. A file can hold a version
     /// valid only in the past that still stands at the current system cut.
-    pub(super) fn history_files(&self, table: &TableRef) -> Vec<&CatalogTrie> {
+    pub(super) fn history_files(&self, table: &TableRef) -> Result<Vec<&CatalogTrie>> {
         self.snapshot.trie_entries(table)
     }
 
@@ -386,7 +386,7 @@ impl<'a> Reader<'a> {
             ).await?;
             &loaded
         };
-        for trie in self.files(table, selected.point()).into_iter().chain(cold_tries.iter()) {
+        for trie in self.files(table, selected.point())?.into_iter().chain(cold_tries.iter()) {
             let check = || if self.cancellation.is_cancelled() { Err(page_reader::point_cancelled()) } else { Ok(()) };
             check()?;
             let files = Files::of(trie);
@@ -649,7 +649,7 @@ impl<'a> Reader<'a> {
             _ => None,
         };
         let cold_tries = self.resolve_cold_files(table, single_point_iid).await?;
-        let mut tries = self.history_files(table);
+        let mut tries = self.history_files(table)?;
         tries.extend(cold_tries.iter());
         tries.retain(|trie| {
             let Ok((path_lo, path_hi)) = rtdb_format::metadata::iid_path::path_range(trie.key.part()) else {
@@ -1028,7 +1028,7 @@ impl<'a> Reader<'a> {
         let source_columns = with_units.as_deref().or(put_columns);
 
         let cold_tries = self.resolve_cold_files(table, None).await?;
-        let mut tries = self.history_files(table);
+        let mut tries = self.history_files(table)?;
         tries.extend(cold_tries.iter());
         let mut keyed = self.open_history_files(table, &tries).await?;
         for opened in &mut keyed {
@@ -1647,7 +1647,7 @@ impl<'a> Reader<'a> {
             }
         }
         if let Some(entry) = self.snapshot.table_entry(&table) {
-            let mut files = self.files(&table, None);
+            let mut files = self.files(&table, None)?;
             let bound = |file: &CatalogTrie| batch_upper_bound(target, file.first, file.key.through(), file.fork_cap);
             files.sort_by_key(|file| std::cmp::Reverse(bound(file)));
             for trie in files {

@@ -127,6 +127,7 @@ value PurgeLine {
 -- A manifest's summary records the keys every one of its runs advertises or predates, so coverage is decided from summaries without loading a manifest, and a read loads only the manifests it opens.
 -- A served seek of an ordered index finds each row that is visible at its cut and that the filter selects, and otherwise the read refuses (Lean `RTDB.Read.OrderedPostings.a_seek_loses_no_row`, Link area `ordered_postings`).
 -- So it finds each committed row that a read at the cut shows and the filter selects, through any writes, restores, purges, merges, backfills and forks, and it finds no other (Lean `RTDB.System.CommittedPostings`).
+-- An erase that patched only some of the files changes none of this, because a read uses no patch of an erase that its masks miss (erasure.allium `MasksHoldEveryPatchRead`).
 -- S2 No return: no operation moves a run from cold to hot; an index added after offload is answered from cold sections, and nothing is rehydrated.
 -- S3 Successor manifest: section maintenance derives a key's section of each run of a manifest that owes it, from the run as every reader views it and its rows' retained history, and publishes the manifest's successor, which records each outcome on its run's descriptor and changes nothing else.
 -- The successor applies iff the archive holds the predecessor's exact summary, no restore follows its planning frontier, it was planned after the table's latest erase and the predecessor's erasure settlement reaches that erase; it is already applied iff the archive holds the successor.

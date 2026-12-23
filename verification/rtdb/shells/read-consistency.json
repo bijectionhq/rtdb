@@ -239,7 +239,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "a speculative read admits its position and family closure and passes the generation to delivery": "(?s)pub async fn adapter_read_speculative\\(.*?let \\(head, generation, position\\) = self\\.handle\\.writes\\.speculative_head\\(epoch, pool\\)\\.await\\?;\\s*let \\(admission, _\\) = self\\.handle\\.admit_speculative_read\\(generation, position, epoch, pool\\)\\.await\\?;\\s*let release = SpeculativeReadRelease \\{.*?generation, position, epoch, pool: pool\\.map\\(str::to_owned\\),.*?mask: admission\\.family_closure\\(\\)\\.read_fingerprint\\(\\),\\s*\\};.*?protected_answer\\(Arc::clone\\(&self\\.memory\\), &admission, capture, Some\\(release\\).*?read_typed_at\\(&head, &storage, &queries, cut, register, scope, options, None, work\\)\\.await"
+        "a speculative read admits its position and family closure and passes the generation to delivery": "(?s)pub async fn adapter_read_speculative\\(.*?let \\(head, generation, position\\) = self\\.handle\\.writes\\.speculative_head\\(epoch, pool\\)\\.await\\?;\\s*let \\(admission, _\\) = self\\.handle\\.admit_speculative_read\\(generation, position, epoch, pool\\)\\.await\\?;\\s*let release = SpeculativeReadRelease \\{.*?generation, position, epoch, pool: pool\\.map\\(str::to_owned\\),.*?mask: admission\\.family_closure\\(\\)\\.read_fingerprint\\(\\),\\s*\\};.*?protected_answer\\(Arc::clone\\(&self\\.memory\\), &admission, capture, Some\\(release\\).*?read_typed_at\\(&head, &storage, queries, cut, register, scope, options, None, work\\)\\.await"
       }
     },
     {

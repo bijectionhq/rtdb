@@ -527,7 +527,6 @@ impl<W: ScanEvaluator> PartitionScan<W> {
         let visibility_test = PageTest::for_visibility(&self.visibility, seed);
         let zone_map_query = self.scan_zone_map_query();
         let table = &self.read.scan.table.name.table;
-        let catalog = self.read.snapshot.trie_catalog();
         let pruning = self.pruning();
         // A trie without rows has no temporal bounds to record, and a candidate without bounds stops the selection below
         // from pruning any other: compaction writes such a current trie whenever every row it merges has a finite recency.
@@ -558,7 +557,7 @@ impl<W: ScanEvaluator> PartitionScan<W> {
                     summary: PageSummary { page_index: 0, temporal, recency: Some(Timestamp::MAX), iid_range: Some((lower, upper)), iid_filter: None } }, self.read.evaluator.memory())
             })?;
         }
-        let hot_tries: Vec<&CatalogTrie> = catalog.iter_tries(table).filter(|trie| candidate(trie)).collect();
+        let hot_tries: Vec<&CatalogTrie> = self.read.snapshot.trie_entries(table)?.into_iter().filter(|trie| candidate(trie)).collect();
         let cold_tries = load_scan_cold_tries(
             &self.read.snapshot, &self.read.storage, self.read.evaluator.memory(), table, pruning, &hot_tries, &pages.entries,
         ).await?;

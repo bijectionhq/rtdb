@@ -44,6 +44,10 @@ What stays assumed, by reading:
 * `rows` and `masks` are what `CommittedRead` says of them.
 * Where some runs are derived again and the others keep their entries, the whole is `rebuilt` or `cleared`, by
   `RunDerivation`. A row of which an archived run holds an older event keeps its whole history (`keep_rows_held_outside`).
+* `through ≤ mark` is what the check of a read gives (`a_checked_read_reaches_what_its_index_applied`): the masks of the read
+  hold the erase of each patch that it reads its files through (`Snapshot::check_patches_held`). That the walk of the
+  successors names each of these erases, and that masks which hold an erase hold each earlier one of its ledger, is by reading.
+  A chain that a pass folded names only its last erase.
 * The child of a fork reads the parent's records through its cut, each under the valid time of the fork (`inherits`).
 * That the runs of a table hold the entries of its rows, each version once, is `OrderedPostings.Table`.
 
@@ -925,6 +929,38 @@ theorem a_seek_finds_each_committed_row [DecidableEq (K × Version V)] {κ : Typ
 
 end
 
+/-! ## What the check of a read gives -/
+
+/-- What a read asks before it uses its files: its masks hold the erase of each patch that it reads them through. -/
+def PatchesHeld (mark : Nat) (patches : List Nat) : Prop := ∀ erase ∈ patches, erase ≤ mark
+
+/-- The newest erase that the index applied reached a file as a patch, or the index applied none. So the mark of a read that
+the check let through reached it. -/
+theorem a_checked_read_reaches_what_its_index_applied {through mark : Nat} {patches : List Nat}
+    (newest : through = 0 ∨ through ∈ patches) (held : PatchesHeld mark patches) : through ≤ mark := by
+  rcases newest with none_ | among
+  · rw [none_]
+    exact Nat.zero_le mark
+  · exact held through among
+
+section
+variable [DecidableEq K] {undo : Rec → Option Nat} {rows : Rec → List (Write K V)} {masks : Rec → K → Version V → Bool}
+  {image : Version V → Bool} {t : Int} {old : K → Version V → Bool} {f : Nat → Rec} {n horizon through : Nat}
+  {table : List (Row K V)}
+
+/-- **A read that the check lets through finds each committed row in the index**, also where an erase patched some of its
+files and not the others. -/
+theorem a_checked_read_finds_each_committed_row (derived : Derived undo rows masks image t old f n horizon through table)
+    {patches : List Nat} (newest : through = 0 ∨ through ∈ patches) {k : K} {cut mark : Nat} (held : PatchesHeld mark patches)
+    (kept : horizon ≤ cut) (within : cut ≤ n) (stands : ∀ p cap, cut < p → p ≤ n → undo (f p) = some cap → cut ≤ cap)
+    {v : Version V} (posts : image v = true)
+    (shows : judge (hidden (old k) masks f k mark) (show_ (committed undo rows f k cut) t) = some v) :
+    ∃ row ∈ table, row.version = (k, v) ∧ row.life.stands cut = true :=
+  a_committed_row_stands_in_its_index derived kept within (a_checked_read_reaches_what_its_index_applied newest held) stands
+    posts shows
+
+end
+
 /-! ## The other way round -/
 
 /-- The edits of a row cover the instant and lie in the order of the commits, none of them after `n`. -/
@@ -1101,10 +1137,21 @@ theorem an_event_that_ends_nothing_finds_two_rows :
         row.life.stands 2).length = 1 := by
   decide
 
+/-- An erase took both versions of a row, and its patch reached only the file of the newer one. Without the check, a read whose
+masks miss the erase finds the older version, which had ended. -/
+theorem half_an_erase_finds_a_row_that_ended :
+    let old : Version Nat := ⟨0, 10, false, 1, 7⟩
+    let new : Version Nat := ⟨0, 10, false, 2, 8⟩
+    (shown (fun _ => false) 2 [new, old] 5).map Version.value = some 8 ∧
+      (([⟨(0, old), 1, []⟩] : List (Row Nat Nat)).filter fun row => row.life.stands 2).map (fun row =>
+        row.version.2.value) = [7] := by
+  decide
+
 #print axioms an_edit_writes_its_entry
 #print axioms Derived.posts
 #print axioms a_committed_row_stands_in_its_index
 #print axioms a_seek_finds_each_committed_row
+#print axioms a_checked_read_finds_each_committed_row
 #print axioms Derived.in_order
 #print axioms a_standing_posting_is_a_committed_row
 

@@ -142,10 +142,9 @@ fn read_prefix(root: &HeadState, suffix: Option<Suffix<'_>>, cut: ReadCut) -> Re
             (snapshot.with_staged(suffix.writes)?, Arc::clone(suffix.meta))
         }
     };
-    let masks = Arc::clone(snapshot.lineage_erasures());
     let label_version = if reads_suffix { meta.head().basis.version() } else { cut.basis.version() };
     let label_columns = label_columns_at(&meta, label_version);
-    let snapshot = snapshot.with_lineage_erasures(masks).with_label_columns(label_columns);
+    let snapshot = snapshot.with_label_columns(label_columns);
     let snapshot = snapshot.with_drops(drops_at(&meta, label_version, cut.recorded_time.unwrap_or(Timestamp::MIN)));
     Ok(Read { head: HeadState::new(snapshot, Arc::clone(root.catalog()), meta), cut })
 }

@@ -72,7 +72,7 @@ async fn read_history(
     let table = &request.scan.table.name.table;
     let mut charge = request.memory.reserve(4096usize.saturating_add(keys.len().saturating_mul(480)))?;
     let mut histories = BTreeMap::<Iid, Vec<LocatedHistoryEvent<()>>>::new();
-    let mut sources = request.snapshot.trie_catalog().iter_tries(table).filter(|trie| keys.iter().any(|key| path_contains(trie.key.part(), *key)));
+    let mut sources = request.snapshot.trie_entries(table)?.into_iter().filter(|trie| keys.iter().any(|key| path_contains(trie.key.part(), *key)));
     let entry = request.snapshot.table_entry(table);
     let mut reads = futures::stream::FuturesOrdered::new();
     let mut count = 0usize;

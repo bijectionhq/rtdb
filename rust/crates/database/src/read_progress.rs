@@ -351,6 +351,26 @@ pub enum FeedAdvance {
     FamilyMaskAdvanced,
 }
 
+pub use rtdb_fold_core::errors::ERASED_SINCE_BASIS;
+
+/// Whether `error` says that an erase outran the masks of a read. A new read at a fresh basis takes the masks again.
+pub fn erased_since_basis(error: &Anomaly) -> bool { error.code == ERASED_SINCE_BASIS }
+
+/// The answer of `read`, which admits, captures and reads on its own. It runs once more where an erase outran the masks of its
+/// first run, because nothing of that run left the server. What the first run counted into `report` is dropped.
+pub(crate) async fn read_past_erase<T, F: Future<Output = Result<T>>>(
+    report: Option<&rtdb_typed::read::ReadReport>, read: impl Fn() -> F,
+) -> Result<T> {
+    let first = read().await;
+    match first {
+        Err(error) if erased_since_basis(&error) => {
+            if let Some(report) = report { report.discard(); }
+            read().await
+        }
+        answered => answered,
+    }
+}
+
 impl InflightBasis {
     pub fn of(basis: &impl EraseBasis) -> Self {
         let (head, restore) = basis.erase_head();
@@ -509,4 +529,26 @@ fn an_empty_erase_suffix_requires_the_captured_history() {
     ] {
         assert!(head.erases_since(stale.head, stale.restore).is_err());
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_read_that_an_erase_outran_runs_once_more_and_then_refuses() {
+    let outran = || Anomaly::from_code(ERASED_SINCE_BASIS, "An erase outran the read");
+    let other = || Anomaly::from_code(crate::errors::OPERATION_CANCELLED, "Operation was cancelled");
+    for (refusals, runs, answers) in [(0, 1, true), (1, 2, true), (2, 2, false)] {
+        let ran = std::cell::Cell::new(0);
+        let answer = read_past_erase(None, || async {
+            ran.set(ran.get() + 1);
+            if ran.get() <= refusals { Err(outran()) } else { Ok(()) }
+        }).await;
+        assert_eq!((ran.get(), answer.is_ok()), (runs, answers));
+        assert!(answer.err().is_none_or(|error| erased_since_basis(&error)));
+    }
+    let ran = std::cell::Cell::new(0);
+    let refused = read_past_erase::<(), _>(None, || async {
+        ran.set(ran.get() + 1);
+        Err(other())
+    }).await.unwrap_err();
+    assert_eq!((ran.get(), refused.code), (1, crate::errors::OPERATION_CANCELLED));
 }

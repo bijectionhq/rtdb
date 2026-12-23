@@ -1221,9 +1221,9 @@ class ReadShellTests(ShellCase):
     def test_a_certified_join_plan_applies_and_selects_its_exact_cut(self):
         for law, original, mutants in (
             ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
-             ("        cancellation.run_until_cancelled(async {\n"
+             ("        cancellation.run_until_cancelled(read_past_erase(Some(report), || async {\n"
               "            let (admission, captured_head) = self.admit_cut(at).await?;"),
-             (("        cancellation.run_until_cancelled(async {\n"
+             (("        cancellation.run_until_cancelled(read_past_erase(Some(report), || async {\n"
                "            let (admission, captured_head) = unchecked;"),)),
             ("a certified replica read admits the live floor and family closure and must apply and select its exact cut",
              "                    let exact = at.selected(&head)?;", ("                    let exact = None;",)),

@@ -2399,7 +2399,7 @@ These facts are read and not proved:
 - The deltas of a block are its entries, each at its position, and `SectionSummary::add` adds them (`SummaryBlock::new`).
 - A whole block's sum is used only when the reader admits each entry it selects, and the wide sums are exact.
 - `derive_event` stamps each entry with its event's commit, and one image derives the same key for both signs.
-- `CommittedPostings`: the index posts each put that its projection takes and that is of the table's generation. A projection without valid slices, or one that folds expiry, is covered as the file's header says. That each production function makes the step named for it in `Derived` is by reading.
+- `CommittedPostings`: the index posts each put that its projection takes and that is of the table's generation. A projection without valid slices, or one that folds expiry, is covered as the file's header says. That each production function makes the step named for it in `Derived` is by reading. `through ≤ mark` is the check of `Snapshot::check_patches_held` (`a_checked_read_finds_each_committed_row`); that the walk of the successors names each erase whose patch it reads is by reading.
 - The history a write or a repair derives from is the row's whole retained history (`RowHistories`, `section_histories`).
 - A row that a pruning merge shares with an archived run is found by an event its hot inputs lack. Every hot file is an input of such a merge.
 

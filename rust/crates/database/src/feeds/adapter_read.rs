@@ -776,7 +776,7 @@ async fn open_typed_sections<'a>(
     let snap = head.fold().snapshot();
     let pool = storage.engine_files();
     let cut_key = (cut.basis.database_id(), cut.basis.position(), cut.system_time.0);
-    let defs_tries = snap.trie_entries(&defs_table);
+    let defs_tries = snap.trie_entries(&defs_table)?;
     let memoizable_defs = head.fold().unresident([&defs_table]).is_empty() && snap.cold_archive(&defs_table).is_none();
     let cached_defs = if memoizable_defs && !rtdb_effects::buggify!("database::definitions_cache_miss") {
         let memo = snap.memo(TypedDefinitionsMemo::default);
@@ -1547,7 +1547,7 @@ impl DurableSnapshotStats<'_> {
         if snapshot.iter_segments(table_ref).next().is_some() {
             return true;
         }
-        snapshot.trie_entries(table_ref).into_iter().any(|trie| {
+        snapshot.trie_catalog().iter_tries(table_ref).any(|trie| {
             trie.may_contain_units(
                 table_ref,
                 erasures.closed_units().map(rtdb_value::unit_digest::UnitDigest),
@@ -2932,8 +2932,8 @@ fn table_has_any_units(head: &CapturedHead, table: &TableName) -> bool {
     let snap = head.fold().snapshot();
     snap.iter_segments(&units_table).next().is_some()
         || snap
-            .trie_entries(&units_table)
-            .iter()
+            .trie_catalog()
+            .iter_tries(&units_table)
             .any(|trie| !trie.metadata.as_ref().is_some_and(|m| m.row_count == Some(0)))
 }
 
@@ -5601,7 +5601,7 @@ mod covering_scan_tests {
         let captured = CapturedHead::from(absent);
         let opened = OrderedRanges::open(&captured, &files, head.cut(), &BTreeSet::from([table.clone()])).await.unwrap();
         let restored = rtdb_fold_persisted::index::section_snapshot(opened.head(), &table).unwrap();
-        assert!(!restored.trie_entries(&table).is_empty());
+        assert!(!restored.trie_entries(&table).unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -8035,8 +8035,8 @@ mod covering_scan_tests {
                 &CatalogEvent::Publish(PublishRecord::fixture(&item_pub, vec![item_descriptor]).unwrap()),
             ).unwrap(),
         );
-        assert!(!head.fold().snapshot().trie_entries(&defs_table).is_empty(), "sys.definitions must be flushed");
-        assert!(!head.fold().snapshot().trie_entries(&table).is_empty(), "app.items must be flushed");
+        assert!(!head.fold().snapshot().trie_entries(&defs_table).unwrap().is_empty(), "sys.definitions must be flushed");
+        assert!(!head.fold().snapshot().trie_entries(&table).unwrap().is_empty(), "app.items must be flushed");
 
         let point_q = Query {
             predicate: Predicate {
@@ -8148,7 +8148,7 @@ mod covering_scan_tests {
         assert_eq!(scan_warm.columnar_answers[&0], scan_cold.columnar_answers[&0]);
 
         // Compact PointDirectory lookup caches in DecodedBatchCache with zero transfers on repeat.
-        let item_tries = head.fold().snapshot().trie_entries(&table);
+        let item_tries = head.fold().snapshot().trie_entries(&table).unwrap();
         let item_trie = item_tries[0];
         let (pd_cold_pool, pd_cold_io) = storage_pool.observe_io();
         let _ = read_point_directory(&pd_cold_pool, &item_meta_key, Some(item_trie), &memory).await.unwrap().unwrap();

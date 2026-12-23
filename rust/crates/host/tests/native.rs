@@ -1601,7 +1601,7 @@ async fn ordered_index_publishes_its_own_roots_and_seeks_both_directions_at_a_ba
     placed.flush("rtdb").await;
     placed.compact_all("rtdb").await;
 
-    assert!(placed.head("rtdb").await.snapshot().trie_entries(&TableRef::new("public", "orders")).iter().all(|trie| trie.key.level() == 0));
+    assert!(placed.head("rtdb").await.snapshot().trie_entries(&TableRef::new("public", "orders")).unwrap().iter().all(|trie| trie.key.level() == 0));
 
     let warm = "SELECT _id FROM orders WHERE customer = 'a' ORDER BY priority, _id LIMIT 1";
     assert_eq!(rows(session.query_sql(warm, vec![]).await.unwrap()).await, [vec![Value::I64(1)]]);

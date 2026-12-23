@@ -1142,10 +1142,30 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             "captured-erasure", "reopened reads get the same captured erases", apply, ("",),
         )
-        mask = ".with_lineage_erasures(masks)"
+        kept = "let snapshot = root.snapshot().clone().with_read_floor("
         self.check_rejected_replacements(
-            "captured-erasure", "initial capture masks the snapshot using the admitted erases", mask, ("",),
+            "captured-erasure", "a read keeps the masks that its head was admitted under", kept,
+            ("let snapshot = root.snapshot().clone().without_masks().with_read_floor(",),
         )
+
+    def test_a_read_holds_the_erase_of_each_patch_that_it_reads(self):
+        for law, original, mutants in (
+            ("a reader of files refuses a patch of an erase that its admitted masks miss",
+             "        for trie in &tries { self.check_patches_held(table, trie)?; }\n", ("",)),
+            ("a reader of files refuses a patch of an erase that its admitted masks miss",
+             "patched_by().iter().all(", ("patched_by().iter().any(",)),
+            ("a reader of files refuses a patch of an erase that its admitted masks miss",
+             "let Some(admitted) = &self.visible.admitted else", ("let Some(admitted) = Some(&self.visible.erased) else",)),
+            ("a snapshot that shows masked rows again keeps the masks it was admitted under",
+             "let admitted = self.visible.admitted.clone();\n        self.masked_by(Arc::new(LineageErasures::default()), admitted)",
+             ("self.masked_by(Arc::new(LineageErasures::default()), None)",)),
+            ("a cold run is refused like a hot file", "    snapshot.check_patches_held(table, &trie)?;\n", ("",)),
+            ("the successor walk names the erase of each patch it follows",
+             "            patched_by.insert(patching_erase(&successor.patch)?);\n", ("",)),
+            ("the successor walk names the erase of each patch it follows",
+             "                for page in overlay.values() { patched_by.insert(patching_erase(page.patch.as_str())?); }\n", ("",)),
+        ):
+            self.check_rejected_replacements("captured-erasure", law, original, mutants)
 
     def test_the_mask_uses_both_coordinates_and_includes_the_erase_boundary(self):
         includes = "(system_from, version, ordinal) <= (self.time, self.version, self.ordinal)"
@@ -1520,7 +1540,7 @@ class HistoryShellTests(ShellCase):
              ('iid: self.row, system_from: self.version.0, version: self.version.1, ordinal: self.version.2,\n            },\n            deadline: None,',
               'iid: self.row, system_from: self.version.0, version: 0, ordinal: self.version.2,\n            },\n            deadline: self.deadline,',)),
             ('the payload-free row lookup reads the head under no lineage mask, so the evidence of a row the mask will end is still found (SHARD-v2 R44)',
-             'let open = self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(unmasked));',
+             'let open = self.without_masks();',
              ('let open = self.clone();',)),
             ("a kept event settles once per (event, place): the settle-once ledger is keyed by the place and the event's identity (SHARD-v2 R44)",
              "let key = (section, event.place.clone(), event.id());",

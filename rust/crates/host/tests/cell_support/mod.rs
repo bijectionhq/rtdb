@@ -1772,7 +1772,7 @@ impl Node {
         let index = definition.side_indexes.get(name).expect("the search index is declared");
         let targets = sql::targets(index, definition.generation)?;
         let key = &targets.first().expect("the search index has a signed section").key;
-        Ok(read.snapshot().trie_entries(&table).into_iter()
+        Ok(read.snapshot().trie_entries(&table)?.into_iter()
             .filter(|trie| matches!(file_section(trie, key), FileSection::Advertised(_)))
             .count())
     }

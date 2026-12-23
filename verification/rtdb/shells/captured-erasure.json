@@ -22,7 +22,9 @@
         "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
       ],
       "require": {
-        "freshly attached and refreshed ledger masks bind to the captured history": "(?s)pub fn with_lineage_erasures\\(.*?Some\\(history\\) => project_masks\\(history, erased\\).*?pub async fn remasked\\(.*?handle\\.reader\\.remasked\\(&handle\\.ledgers, &self\\.visible\\.erased\\)\\.await\\?;.*?Some\\(history\\) => project_masks\\(history, masks\\)"
+        "freshly attached and refreshed ledger masks bind to the captured history": "(?s)pub fn with_lineage_erasures\\(.*?Some\\(history\\) => project_masks\\(history, erased\\).*?pub async fn remasked\\(.*?handle\\.reader\\.remasked\\(&handle\\.ledgers, &self\\.visible\\.erased\\)\\.await\\?;.*?Some\\(history\\) => project_masks\\(history, masks\\)",
+        "a reader of files refuses a patch of an erase that its admitted masks miss": "let tries = self\\.visible\\.trie_catalog\\.current_tries\\(table\\);\\s*for trie in &tries \\{ self\\.check_patches_held\\(table, trie\\)\\?; \\}\\s*Ok\\(tries\\)[\\s\\S]*?pub fn check_patches_held\\([^{]*\\{\\s*let Some\\(admitted\\) = &self\\.visible\\.admitted else \\{ return Ok\\(\\(\\)\\) \\};\\s*if trie\\.patched_by\\(\\)\\.iter\\(\\)\\.all\\(\\|&\\(issuer, position\\)\\| admitted\\.holds_erase_of\\(issuer, position\\)\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,",
+        "a snapshot that shows masked rows again keeps the masks it was admitted under": "pub fn without_masks\\(self\\) -> Self \\{\\s*let admitted = self\\.visible\\.admitted\\.clone\\(\\);\\s*self\\.masked_by\\(Arc::new\\(LineageErasures::default\\(\\)\\), admitted\\)\\s*\\}"
       }
     },
     {
@@ -106,7 +108,7 @@
       ],
       "require": {
         "the capture admits erase positions through the seen head": "let\\s+Some\\(erase\\)\\s*=\\s*head\\.catalog\\(\\)\\.last_erase\\(table\\)\\.filter\\(\\|erase\\|\\s*erase\\.0\\s*>\\s*cut\\.position\\(\\)\\)\\s*else\\s*\\{\\s*continue;\\s*\\};\\s*if\\s+masks\\.hold_erase_at\\(head\\.meta\\.ancestors\\(\\),\\s*erase\\.0\\)\\s*\\{\\s*continue;\\s*\\}",
-        "initial capture masks the snapshot using the admitted erases": "let\\s+masks\\s*=\\s*Arc::clone\\(snapshot\\.lineage_erasures\\(\\)\\);[\\s\\S]*?let\\s+snapshot\\s*=\\s*snapshot\\.with_lineage_erasures\\(masks\\)\\.with_label_columns\\(label_columns\\);",
+        "a read keeps the masks that its head was admitted under": "fn read_prefix\\([^{]*\\{\\s*let snapshot = root\\.snapshot\\(\\)\\.clone\\(\\)\\.with_read_floor\\((?:(?!with_lineage_erasures|without_masks)[\\s\\S])*?Ok\\(Read \\{ head: HeadState::new\\(snapshot, Arc::clone\\(root\\.catalog\\(\\)\\), meta\\), cut \\}\\)",
         "reopened reads get the same captured erases": "pub async fn open\\(head: &HeadState, cut: TimedCut, tables: &\\[TableRef\\]\\) -> Result<Read> \\{\\s*check_erasure_pending\\(head, cut\\.basis, tables\\)\\.await\\?;\\s*head\\.meta\\.check_held_copies_shown\\(cut\\.basis\\.version\\(\\), tables\\)\\?;\\s*read\\(&head\\.make_resident\\(tables\\)\\.await\\?, None, cut\\)\\s*\\}"
       }
     },
@@ -478,6 +480,22 @@
       ],
       "require": {
         "a live snapshot reads the mark of its whole chain afresh for each read": "async fn committed_masks\\(&self\\)[\\s\\S]*?let chain = rtdb_maintenance::jobs::lineage_chain\\([\\s\\S]*?\\)\\.await\\?;\\s*return snapshot\\.erasures\\.refresh\\(&chain, rtdb_erase_ledger::erase_ledger::AncestorMarks::Fresh\\)\\.await;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/cold_manifests.rs"
+      ],
+      "require": {
+        "a cold run is refused like a hot file": "\\.with_patched_by\\(patched_by\\);\\s*snapshot\\.check_patches_held\\(table, &trie\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "the successor walk names the erase of each patch it follows": "async fn follow_with\\([\\s\\S]*?patched_by\\.insert\\(patching_erase\\(&successor\\.patch\\)\\?\\);[\\s\\S]*?for page in overlay\\.values\\(\\) \\{ patched_by\\.insert\\(patching_erase\\(page\\.patch\\.as_str\\(\\)\\)\\?\\); \\}[\\s\\S]*?Ok\\(followed\\.map\\(\\|file\\| FollowedFile \\{ file: Arc::new\\(file\\), patched_by \\}\\)\\)"
       }
     }
   ]

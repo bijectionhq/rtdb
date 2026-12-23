@@ -31,6 +31,13 @@ fn require_within_arm_fence(
     }
 }
 
+/// Whether a decision failed because an erase of an ancestor outran the successors or the ledgers this writer holds. It
+/// follows them anew and decides again.
+fn lags_an_erase(error: &Anomaly) -> bool {
+    error.code == rtdb_fold_core::errors::ERASED_SINCE_BASIS
+        || error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost))
+}
+
 fn needs_erasure_admit(request: &GuardedWrite) -> bool {
     request.uses_erasure()
         || request.adapter_submit().is_some_and(|(_, submit)| {
@@ -1601,7 +1608,7 @@ impl WriterCore {
         let labels = order.authority().and_then(|authority| authority.labels);
         let claims = verify_claims_in(self.options.database, self.tokens.as_ref(), request.claims(), labels).await;
         let judged = match self.writes().decide_fresh_gated(request, order, &claims, None, premises, None).await {
-            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
+            Err(error) if lags_an_erase(&error) => {
                 self.erasure_work().follow_successors().await?;
                 self.erasure_work().refresh_ledgers_now().await?;
                 self.writes().decide_fresh_gated(request, order, &claims, None, premises, None).await
@@ -1633,7 +1640,7 @@ impl WriterCore {
         )
         .await;
         let decided = match self.writes().decide_fresh_gated(request, order, &claims, None, premises, firing).await {
-            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
+            Err(error) if lags_an_erase(&error) => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
