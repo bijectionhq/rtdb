@@ -21,6 +21,8 @@ mod adapter;
 
 #[path = "flight_support/multi.rs"]
 mod support;
+#[path = "support/storage_law.rs"]
+mod storage_law;
 use support::{DEFAULT_DATABASE, FlightServer, ManualClock, Metrics, Running, pool_sessions};
 
 #[path = "flight_support/client.rs"]

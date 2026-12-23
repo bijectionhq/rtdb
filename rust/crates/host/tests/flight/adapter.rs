@@ -2225,6 +2225,16 @@ use rtdb_adapter_server::data::service::DataRoutes;
         client.client.erase_status(request).await.unwrap().into_inner().outcome.unwrap()
     }
 
+    /// Wakes the parked database and serves it as `tenant`.
+    async fn attach(running: &Running, cell: &HostedCell) -> Seat {
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory)).with_attachment_access(rtdb_database::serving::AttachmentAccess::Open)));
+        let epoch = serving.placed().local_writer_epoch().await.unwrap();
+        let permit = running.node.try_reserve_attachment_open().unwrap().unwrap();
+        running.node.attach_hosted("tenant".into(), serving, AttachmentGeneration { database: DATABASE, writer_epoch: epoch }, permit).await.unwrap();
+        seat
+    }
+
     /// How many rows of `app.notes` read at `at`, the head when `None`.
     async fn count(client: &mut Data, at: Option<u64>) -> u64 {
         count_with_edep(client, at).await.0
@@ -3335,7 +3345,19 @@ use rtdb_adapter_server::data::service::DataRoutes;
             assert_eq!(count(&mut client, at).await, 1, "only the kept unit's row reads at {at:?}");
         }
         let recorded = crate::fixtures::suspension::erase_ledger_entry(&cell, "test", DATABASE, erased_at).await;
-        match status(&mut client, &erasure).await {
+        // The receipt is a line that never goes back once it is decided (`RTDB.System.Sim.settlementWatch`).
+        let mut settlement = crate::storage_law::SettlementWatch::default();
+        let mut observe = |state: &erase_status_reply::Outcome| {
+            let verdict = match state {
+                erase_status_reply::Outcome::Pending(_) => logkeeper_contract::Verdict::Pending,
+                erase_status_reply::Outcome::Purged(_) => logkeeper_contract::Verdict::Decided("purged"),
+                other => panic!("a recorded erase is pending or purged: {other:?}"),
+            };
+            settlement.observe("purge receipt", verdict).unwrap_or_else(|violation| panic!("{violation}"));
+        };
+        let accepted = status(&mut client, &erasure).await;
+        observe(&accepted);
+        match accepted {
             erase_status_reply::Outcome::Pending(pending) => {
                 assert_eq!(pending.erased.map(|cut| (cut.position, cut.time_micros)), Some((erased_at, Some(recorded.t_e.0))));
                 assert_eq!(pending.erase_by_micros, recorded.erase_by.0, "the pending deadline is the one the ledger entry recorded");
@@ -3357,7 +3379,17 @@ use rtdb_adapter_server::data::service::DataRoutes;
         for outcome in outcomes.values() {
             assert!(outcome.audit == Some(Default::default()), "{outcome:?}");
         }
-        match status(&mut client, &erasure).await {
+        let covered = status(&mut client, &erasure).await;
+        observe(&covered);
+        assert!(matches!(covered, erase_status_reply::Outcome::Pending(_)), "the log still holds the erased rows: {covered:?}");
+
+        running.node.detach_local("tenant".into()).await.unwrap();
+        seat.shutdown().await.unwrap();
+        cell.settle_erase(DATABASE, erased_at).await;
+        let _seat = attach(&running, &cell).await;
+        let purged = status(&mut client, &erasure).await;
+        observe(&purged);
+        match purged.clone() {
             erase_status_reply::Outcome::Purged(receipt) => {
                 assert_eq!(receipt.erasure, erasure);
                 assert_eq!(receipt.erased.map(|cut| cut.position), Some(erased_at));
@@ -3370,8 +3402,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
                 assert!(matches!(member.discharge,
                     Some(proto::purge_receipt::member_settlement::Discharge::CoveredThrough(through)) if through >= erased_at));
             }
-            other => panic!("the erase job covered the erase: {other:?}"),
+            other => panic!("every review of the erase settled: {other:?}"),
         }
+        cell.collector().run_erasures(DATABASE).await.unwrap();
+        let again = status(&mut client, &erasure).await;
+        observe(&again);
+        assert_eq!(again, purged, "a published receipt is the answer from then on");
+        settlement.settled().unwrap_or_else(|violation| panic!("{violation}"));
         assert!(matches!(status(&mut client, &sibling).await,
             erase_status_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::NoDecision(_)), .. })));
         for at in [Some(written), None] {
@@ -3417,7 +3454,11 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(cancelled.address.as_ref().unwrap().row_key, rtdb_value::place::row_key(PLACE, ERASED_KEY));
         let [erasure] = applied.erasures.as_slice() else { panic!("one erasure id per erase: {applied:?}") };
         seat.maintenance().retained_root(None).await.unwrap();
-        cell.collector().run_erasures(DATABASE).await.unwrap();
+        let erased_at = applied.cut.unwrap().position;
+        running.node.detach_local("tenant".into()).await.unwrap();
+        seat.shutdown().await.unwrap();
+        cell.settle_erase(DATABASE, erased_at).await;
+        let _seat = attach(&running, &cell).await;
         assert!(matches!(status(&mut client, erasure).await, erase_status_reply::Outcome::Purged(_)));
 
         assert_eq!(cell.objects_holding(ERASED_KEY).await, Default::default());
@@ -3534,6 +3575,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
         recovery.hold_updates.store(false, Ordering::SeqCst);
         collector.run_erasures(DATABASE).await.unwrap();
         assert!(progress.evidence(DATABASE, position).await.unwrap().recovery_settled());
+        assert!(matches!(seat.handle().erase_status(erased, &head).await.unwrap(),
+            ErasureState::Pending { family_masked: true, .. }), "the log still holds the erased row");
+        running.node.detach_local("tenant".into()).await.unwrap();
+        seat.shutdown().await.unwrap();
+        cell.settle_erase(DATABASE, position).await;
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let head = seat.handle().applied_head().await.unwrap();
         assert!(matches!(seat.handle().erase_status(erased, &head).await.unwrap(),
             ErasureState::Purged { erased: purged, .. } if purged.basis == erased));
         running.stop().await;

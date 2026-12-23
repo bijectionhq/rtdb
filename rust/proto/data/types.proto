@@ -19,6 +19,11 @@ package rtdb.data.v1;
 // optionally _system_from: Timestamp(Microsecond, "UTC") (nullable: present when
 // Query.PrimaryRows.include_system_from is true; null for staged rows),
 // and, in a ranked answer, _score: Float64.
+//
+// _units names the erasure units of the row. The name of a unit must not be
+// guessable: give it at least 16 random bytes, never an e-mail address or a
+// phone number, nor a plain digest of one. RTDB stores a plain digest of the
+// name in a few records that no key protects, where a guess can be tested.
 
 message Empty {}
 
@@ -282,6 +287,9 @@ message TableDef {
   ValidMode valid_mode = 4;
   bool expires = 5;
   // The Binary label column, including intrinsic _place.
+  // A label must not hold personal data. The labels of erased rows stay stored
+  // after the erase, because they decide which readers are told of it. Where
+  // _place is the label column, this holds for every place of the table.
   // A definition can establish a stable visibility column before the table has rows.
   // Omission preserves any visibility already declared.
   Visibility visibility = 6;

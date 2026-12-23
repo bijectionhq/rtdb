@@ -31,6 +31,10 @@ message Hold {
 // versions do not all carry an erased unit keeps its visible versions that
 // carry none, put back at the batch.
 message EraseUnits {
+  // The names of the units. A name must not be guessable: no e-mail address and
+  // no phone number, nor a plain digest of one (see _units of a typed row).
+  // The labels of the erased rows stay stored: they decide which readers are
+  // told of the erase.
   repeated bytes units = 1;
   // 32 bytes. Stored in the erase record for audit; RTDB does not judge it.
   bytes permit_digest = 2;

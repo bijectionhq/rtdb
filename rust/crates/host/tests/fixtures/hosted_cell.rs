@@ -392,6 +392,33 @@ impl HostedCell {
         self.collection.reclamation(&storage, self.logs.keeper_time(db_id)).collect_db(&self.logs.observer(db_id)).await
     }
 
+    /// Runs what a cell runs after the erase at `position` of `db_id`, which has no fork, until the frames and the images from
+    /// before the erase are gone. It takes `db_id` over and leaves it parked.
+    pub async fn settle_erase(&self, db_id: Uuid, position: u64) {
+        use rtdb_erasure::Standing;
+
+        let mut held = String::new();
+        for _ in 0..10 {
+            self.collector().run_erasures(db_id).await.unwrap();
+            let writer = self.writer(db_id, 1).await;
+            writer.retained_root(None).await.unwrap();
+            let parked = writer.park_cold().await.unwrap();
+            writer.seal_parked(parked).await.unwrap();
+            drop(writer);
+            // Longer than every lease. All rounds together stay inside the history window.
+            let now = self.keeper_time(db_id).witness_scope().await.unwrap().upper().0;
+            self.logs.set_time(now + 100_000_000_000);
+            self.past_lease();
+            self.collect(db_id).await.unwrap();
+            let (collector, log) = (self.collector(), self.logs.observer(db_id));
+            let frames = collector.review_frames(&log, db_id, position).await.unwrap();
+            let images = collector.review_images(&log, db_id, position).await.unwrap();
+            if matches!((&frames, &images), (Standing::Settled, Standing::Settled)) { return; }
+            held = format!("frames {frames:?}, images {images:?}");
+        }
+        panic!("the erase at {position} of {db_id} is still held: {held}");
+    }
+
     /// The cell's databases' heads and segments, for their keepers' clocks and for a node that calls them through a
     /// wrapper.
     pub fn logs(&self) -> &CellLogs {

@@ -4440,7 +4440,7 @@ async fn a_parked_database_is_suspended_with_the_epoch_it_was_served_at() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
+async fn a_family_erase_covers_idle_members_without_waking_or_resolving_them() {
     use rtdb_database::DatabaseHandle;
     use rtdb_typed::purge::ErasureState;
     use rtdb_erase_ledger::erase_ledger;
@@ -4498,50 +4498,34 @@ async fn a_family_erase_purges_idle_members_without_waking_or_resolving_them() {
         units: [b"unit/private".to_vec()].into(), permit: [8; 32], hold: None,
         requested_at: None,
     })]).await;
-    // SHARD-v2 R53: nothing wakes either member. The issuer's erase job claims the family window, rewrites every member's
-    // files from durable roots and settles the receipt; no member resolves the erase (guessed fixture: unrun).
+    // The issuer's erase job claims the family window and rewrites every member's files from durable roots. It wakes no member
+    // and no member resolves the erase. The receipt also waits for the log frames and the images of every member, which the
+    // follow-up reviews judge later and for which a parked member is woken once.
     node.checkpoint(parent).await.unwrap();
     drop(issuer);
     let log = node.log().database(parent.0);
     let reader = node.storage().recorded_reader_at_head(log.clone(), log.head().await.unwrap()).await.unwrap();
     let reader = DatabaseHandle::open(std::sync::Arc::new(reader));
     let current = reader.applied_head().await.unwrap();
-    // `storage_law::SettlementWatch` (`RTDB.System.Sim.settlementWatch`): the purge receipt is the record that waits
-    // (`Logkeeper.Settlement`), pending until every line is proved and never pending again once purged.
-    let receipt = format!("purge receipt {}@{}", parent.0, erased.position());
-    let mut settlement = storage_law::SettlementWatch::default();
-    let purge_verdict = |state: &ErasureState| match state {
-        ErasureState::Pending { .. } => logkeeper_contract::Verdict::Pending,
-        ErasureState::Purged { .. } => logkeeper_contract::Verdict::Decided("purged"),
-    };
     let pending = reader.erase_status(erased, &current).await.unwrap();
     assert!(matches!(pending, ErasureState::Pending { family_masked: true, .. }));
-    settlement.observe(&receipt, purge_verdict(&pending)).unwrap_or_else(|violation| panic!("{violation}"));
     let time = rtdb_log::KeeperTime::new(&node.log().database(parent.0));
     Collector::over(&node.collection().erasure(node.storage()), time).run_erasures(parent.0).await.unwrap();
-    assert!(matches!(head(&node, parked).await, Head::Cold(..)), "the purge woke no member");
-    assert!(matches!(head(&node, suspended).await, Head::Cold(..)), "the purge woke no member");
+    assert!(matches!(head(&node, parked).await, Head::Cold(..)), "the pass woke no member");
+    assert!(matches!(head(&node, suspended).await, Head::Cold(..)), "the pass woke no member");
     for member in [parked, suspended] {
         let resolved = erase_ledger::resolution(node.storage().store().as_ref(), node.storage().domain_name(), member.0, parent.0, erased.position())
             .await.unwrap();
         assert_eq!(resolved.last, None, "no member resolved the erase");
     }
-    let purged = reader.erase_status(erased, &current).await.unwrap();
-    settlement.observe(&receipt, purge_verdict(&purged)).unwrap_or_else(|violation| panic!("{violation}"));
-    let time = rtdb_log::KeeperTime::new(&node.log().database(parent.0));
-    Collector::over(&node.collection().erasure(node.storage()), time).run_erasures(parent.0).await.unwrap();
-    let again = reader.erase_status(erased, &current).await.unwrap();
-    assert_eq!(again, purged, "a published receipt is the answer from then on");
-    settlement.observe(&receipt, purge_verdict(&again)).unwrap_or_else(|violation| panic!("{violation}"));
-    settlement.settled().unwrap_or_else(|violation| panic!("{violation}"));
-    let ErasureState::Purged { evidence, .. } = purged
-        else { panic!("the family window's receipt settles from the issuer's job alone") };
-    let (entry, subjects) = erase_ledger::subjects(
-        node.storage().store().as_ref(), node.storage().domain_name(), parent.0, erased.position(),
-    ).await.unwrap();
-    assert_eq!(evidence.family_mask_digest, Some(erase_ledger::family_mask_digest(parent.0, &entry.units, &subjects)));
-    assert_eq!(evidence.databases.into_iter().collect::<std::collections::BTreeSet<_>>(),
-        [parent.0, parked.0, suspended.0].map(rtdb_value::coord::DatabaseId::from_uuid).into());
+    let evidence = rtdb_erasure::progress::EraseProgressRecords::new(node.storage().store().as_ref(), node.storage().domain_name())
+        .evidence(parent.0, erased.position()).await.unwrap();
+    assert!(evidence.audits.passed());
+    for member in [parent, parked, suspended] {
+        assert!(evidence.covered.contains_key(&member.0), "the issuer's job covers {}", member.0);
+        assert!(!evidence.frames_destroyed(member.0) && !evidence.images_retired(member.0), "no pass judges the frames or the images");
+    }
+    assert!(matches!(reader.erase_status(erased, &current).await.unwrap(), ErasureState::Pending { family_masked: true, .. }));
     node.kill().await;
 }
 
