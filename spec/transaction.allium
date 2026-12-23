@@ -2082,7 +2082,15 @@ rule RefuseIncompatibleDefinition {
 -- === R126 deciding-owner counters ===
 --
 -- The selected arm's valid blind adds fold in the same ordered record as its row effects and retry receipt.
--- The counter address is the logical database, deciding owner, writer tenure, window end and opaque metering scope.
+-- The counter address is the logical database, deciding owner, writer tenure, stable actor, window end and opaque metering scope.
+-- The actor is the authenticated stable actor that also owns fence lineages, so it survives a rotated key and a narrower grant.
+-- An add names no actor and takes its caller's, so nobody raises, closes or uses up the counter of another actor.
+-- A caller without a stable actor adds to no counter.
+-- Every delegate of one actor shares that actor's counters.
+-- The sweep page names the actor of each counter to an unrestricted reader alone, and a settlement repeats that name.
+-- One actor holds at most 1024 pending counters in a database, and an add that would open another is refused Busy.
+-- A replay does not ask that bound again.
+-- A stored counter without an actor belongs to a superseded schema identity and is refused BehindSchema.
 -- A distributed decision assigns its counter effects only to the coordinator and adds no participant.
 -- Staging, unselected arms, unrecorded refusals and retained retries contribute no add.
 -- Every replay of the record claims its counter section with the batch, and refuses that section without one.

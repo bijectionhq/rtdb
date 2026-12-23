@@ -357,7 +357,7 @@
         "rust/crates/tx/src/family/request.rs"
       ],
       "require": {
-        "a canonical request carries a fence submit's lineage name with its fence writes": "let \\(actor, name\\) = fence_lineage\\.unzip\\(\\);\\s*submission\\.submit\\.fence_lineage = name;\\s*submission\\.fence_actor = actor;\\s*if !submission\\.submit\\.fence_lineage_matches_writes\\(\\) \\{\\s*return Err\\("
+        "a canonical request carries a fence submit's lineage name with its fence writes": "let \\(actor, name\\) = fence_lineage\\.unzip\\(\\);\\s*submission\\.submit\\.fence_lineage = name\\.flatten\\(\\);\\s*submission\\.fence_actor = actor;\\s*if !submission\\.submit\\.fence_lineage_matches_writes\\(\\) \\{\\s*return Err\\("
       }
     },
     {

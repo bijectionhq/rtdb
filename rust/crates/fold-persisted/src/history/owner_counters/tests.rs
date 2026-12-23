@@ -20,10 +20,16 @@ fn add(scope: u8, amount: u64) -> Add {
     }
 }
 
+const ACTOR: FenceActor = FenceActor::new([7; 32]);
+
 fn adds(adds: Vec<Add>) -> OwnerCounterEdit {
+    adds_of(ACTOR, adds)
+}
+
+fn adds_of(actor: FenceActor, adds: Vec<Add>) -> OwnerCounterEdit {
     OwnerCounterEdit {
         tenure: TENURE,
-        decision: CounterDecision::Add(adds),
+        decision: CounterDecision::Add { actor, adds },
     }
 }
 
@@ -201,4 +207,73 @@ fn pages_past_a_parked_counter_and_refuses_stale_settlement_independently() {
             .len(),
         PAGE_SIZE - 2
     );
+}
+
+#[test]
+fn an_actor_neither_raises_nor_blocks_the_counter_of_another() -> Result<()> {
+    let stranger = FenceActor::new([8; 32]);
+    let other_close = Add {
+        close_at_micros: 30,
+        ..add(1, 100)
+    };
+    let mut counters = OwnerCounterSnapshot::default();
+    counters.fold(&adds_of(stranger, vec![other_close]), Timestamp(4), Version(1))?;
+    counters.fold(&adds(vec![add(1, 3)]), Timestamp(5), Version(2))?;
+    counters.fold(&adds(vec![add(1, 5)]), Timestamp(6), Version(3))?;
+    let counters = OwnerCounterSnapshot::try_decode(&counters.encode()?)?;
+    let page = counters.page(TENURE, Version(3), Timestamp(30), Timestamp(30), None);
+    let amounts: Vec<_> = page
+        .counters
+        .iter()
+        .map(|counter| (counter.address.actor, counter.amount))
+        .collect();
+    assert_eq!(amounts, [(ACTOR, 8), (stranger, 100)]);
+    Ok(())
+}
+
+#[test]
+fn a_counter_without_an_actor_does_not_decode() {
+    let edit = adds(vec![add(1, 3)]);
+    let mut wire = <crate::proto::OwnerCounterEdit as prost::Message>::decode(edit.encode().unwrap().as_slice()).unwrap();
+    wire.actor = None;
+    assert!(OwnerCounterEdit::try_decode(&prost::Message::encode_to_vec(&wire)).is_err());
+
+    let mut counters = OwnerCounterSnapshot::default();
+    counters.fold(&edit, Timestamp(4), Version(1)).unwrap();
+    let mut wire = <crate::proto::OwnerCounterSnapshot as prost::Message>::decode(counters.encode().unwrap().as_slice()).unwrap();
+    wire.counters[0].address.as_mut().unwrap().actor.clear();
+    assert!(OwnerCounterSnapshot::try_decode(&prost::Message::encode_to_vec(&wire)).is_err());
+}
+
+#[test]
+fn a_full_quota_refuses_a_new_counter_of_its_actor_alone() -> Result<()> {
+    let scoped = |scope: usize| Add {
+        key: Key {
+            window_end_micros: 10,
+            scope: scope.to_be_bytes().to_vec(),
+        },
+        ..add(0, 1)
+    };
+    let head = DbHead::genesis(TENURE.database.0).advance(rtdb_value::coord::TimedCut {
+        basis: rtdb_value::coord::Cut::new(TENURE.database.0, 1),
+        system_time: Timestamp(4),
+    })?;
+    let every = adds((0..MAX_ACTOR_COUNTERS).map(scoped).collect());
+    head.require_owner_counter_room(&every)?;
+    let full = head.with_owner_counter_edit(&every)?;
+    let new = vec![scoped(MAX_ACTOR_COUNTERS)];
+    let refused = full.require_owner_counter_room(&adds(new.clone())).unwrap_err();
+    assert!(refused.is(&Kind::Busy(BusyKind::Busy)));
+    full.require_owner_counter_room(&adds(vec![scoped(0)]))?;
+    full.require_owner_counter_room(&adds_of(FenceActor::new([8; 32]), new.clone()))?;
+
+    let page = full.owner_counter_page(TENURE, Version(1), Timestamp(21), Timestamp(30), None);
+    let first = &page.counters[0];
+    let settled = full
+        .advance(rtdb_value::coord::TimedCut {
+            basis: rtdb_value::coord::Cut::new(TENURE.database.0, 2),
+            system_time: Timestamp(22),
+        })?
+        .with_owner_counter_edit(&settle(first.address.clone(), first.revision, Outcome::Retire))?;
+    settled.require_owner_counter_room(&adds(new))
 }

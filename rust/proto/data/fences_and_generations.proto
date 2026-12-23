@@ -150,7 +150,8 @@ message ReadFenceActorReply {
 }
 
 // The selected mutation arm adds to the deciding owner's counter range.
-// The Store assigns the owner and tenure, and the add names no data cell.
+// The Store assigns the owner, the tenure and the actor, which is the caller's stable fence actor, so an add never reaches
+// the counter of another actor. The add names no data cell.
 message OwnerCounterAdd {
   sint64 window_end_micros = 1;
   bytes scope = 2;
@@ -164,6 +165,8 @@ message OwnerCounterAddress {
   uint64 epoch = 3;
   sint64 window_end_micros = 4;
   bytes scope = 5;
+  // The 32-byte digest of the stable actor whose adds the counter holds. A settlement repeats it from the page.
+  bytes actor = 6;
 }
 
 // A standalone Submit mutation. The exact revision names the closed image.

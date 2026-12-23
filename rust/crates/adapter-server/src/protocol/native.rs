@@ -764,6 +764,7 @@ mod tests {
                 epoch: 1,
                 window_end_micros: 10,
                 scope: Bytes::from_static(b"meter"),
+                actor: Bytes::copy_from_slice(&[5; 32]),
             }),
             revision: 1,
             serving_owner: 0,

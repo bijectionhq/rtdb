@@ -3,7 +3,7 @@
 use rtdb_value::coord::{DatabaseId, Version};
 use serde::Serialize;
 
-use crate::model::MAX_KEY_BYTES;
+use crate::{fence::FenceActor, model::MAX_KEY_BYTES};
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Key {
@@ -26,6 +26,8 @@ impl Add {
 
 pub const FEATURE: &str = "typed.owner-counters";
 pub const PAGE_SIZE: usize = 64;
+/// The counters that one actor may hold pending in one database.
+pub const MAX_ACTOR_COUNTERS: usize = 1024;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Tenure {
@@ -34,9 +36,12 @@ pub struct Tenure {
     pub epoch: u64,
 }
 
+/// A counter belongs to the authenticated, stable actor whose adds it holds. An add names no actor, so no caller reaches the
+/// counter of another one.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 pub struct Address {
     pub tenure: Tenure,
+    pub actor: FenceActor,
     pub key: Key,
 }
 

@@ -19,6 +19,8 @@ message CounterAddress {
   CounterTenure tenure = 1;
   sint64 window_end_micros = 2;
   bytes scope = 3;
+  // The digest of the authenticated, stable actor whose adds the counter holds.
+  bytes actor = 4;
 }
 
 message OwnerCounterSettlement {
@@ -41,6 +43,8 @@ message OwnerCounterEdit {
   repeated OwnerCounterAdd adds = 2;
   OwnerCounterSettlement settlement = 3;
   optional sint64 witnessed_lo_micros = 4;
+  // The actor of the adds. Absent for a settlement, whose address names it.
+  optional bytes actor = 5;
 }
 
 message OwnerCounterSnapshot {

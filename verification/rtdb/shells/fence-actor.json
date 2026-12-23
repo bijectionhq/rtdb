@@ -43,7 +43,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a fence-writing submit without a stable actor is refused before ordering": "let fence_actor = match \\(&submit\\.fence_lineage, fence_actor\\) \\{\\s*\\(Some\\(_\\), None\\) => return Err\\(Reason::NoStableActor\\(proto::Empty \\{\\}\\)\\),\\s*\\(Some\\(_\\), actor\\) => actor,\\s*\\(None, _\\) => None,\\s*\\};[\\s\\S]*?generation_lease: order\\.generation_lease,\\s*fence_actor,"
+        "a fence-writing submit without a stable actor is refused before ordering": "let fence_actor = match \\(submit\\.needs_actor\\(\\), fence_actor\\) \\{\\s*\\(true, None\\) => return Err\\(Reason::NoStableActor\\(proto::Empty \\{\\}\\)\\),\\s*\\(true, actor\\) => actor,\\s*\\(false, _\\) => None,\\s*\\};[\\s\\S]*?generation_lease: order\\.generation_lease,\\s*fence_actor,"
       }
     },
     {
@@ -76,7 +76,7 @@
       ],
       "require": {
         "a named lineage never orders without its authenticated actor": "Some\\(\\(Some\\(actor\\), name\\)\\) => bind_fence_lineage\\(payload, actor, name\\),\\s*Some\\(\\(None, _\\)\\) => return Err\\(",
-        "a decoded request restores the actor that travelled beside its lineage name": "let \\(actor, name\\) = fence_lineage\\.unzip\\(\\);\\s*submission\\.submit\\.fence_lineage = name;\\s*submission\\.fence_actor = actor;",
+        "a decoded request restores the actor that travelled beside its lineage name": "let \\(actor, name\\) = fence_lineage\\.unzip\\(\\);\\s*submission\\.submit\\.fence_lineage = name\\.flatten\\(\\);\\s*submission\\.fence_actor = actor;",
         "the canonical request carries the whole actor beside the lineage name": "\\[FENCE_LINEAGE_CANONICAL, &actor\\.digest\\(\\), &\\[name\\.len\\(\\) as u8\\], name, &payload\\]\\.concat\\(\\)[\\s\\S]*?let \\(actor, named\\) = named\\.split_first_chunk::<32>\\(\\)\\.ok_or_else\\(invalid_record\\)\\?;"
       }
     },

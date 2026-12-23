@@ -7,10 +7,13 @@ use std::{
 };
 
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
-use rtdb_typed::owner_counter::{Add, Address, Outcome, PAGE_SIZE, Settlement, Tenure};
+use rtdb_typed::{
+    fence::FenceActor,
+    owner_counter::{Add, Address, MAX_ACTOR_COUNTERS, Outcome, PAGE_SIZE, Settlement, Tenure},
+};
 use rtdb_value::{
     coord::Version,
-    error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result},
+    error::{Anomaly, BusyKind, ConflictKind, IncorrectKind, Kind, Result},
     schema::Schema,
     timestamp::Timestamp,
 };
@@ -24,7 +27,10 @@ pub use wire::{
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CounterDecision {
-    Add(Vec<Add>),
+    Add {
+        actor: FenceActor,
+        adds: Vec<Add>,
+    },
     Settle {
         settlement: Settlement,
         witnessed_lo: Timestamp,
@@ -99,6 +105,8 @@ pub struct OwnerCounterSnapshot(Arc<Counters>);
 struct Counters {
     histories: BTreeMap<Address, History>,
     pending: BTreeSet<(i64, Address)>,
+    /// How many of the pending counters each actor holds.
+    held: BTreeMap<FenceActor, usize>,
     first_attempt: BTreeSet<Address>,
 }
 
@@ -110,9 +118,23 @@ impl Counters {
             ..
         } = image
         {
-            self.pending.insert((*due_micros, address.clone()));
+            if self.pending.insert((*due_micros, address.clone())) {
+                *self.held.entry(address.actor).or_default() += 1;
+            }
             if *attempt == 0 {
                 self.first_attempt.insert(address.clone());
+            }
+        }
+    }
+
+    fn end_pending(&mut self, address: &Address, due_micros: i64) {
+        if !self.pending.remove(&(due_micros, address.clone())) {
+            return;
+        }
+        if let Some(held) = self.held.get_mut(&address.actor) {
+            *held -= 1;
+            if *held == 0 {
+                self.held.remove(&address.actor);
             }
         }
     }
@@ -152,13 +174,14 @@ impl OwnerCounterSnapshot {
     ) -> Result<BTreeMap<Address, (i64, Image)>> {
         let mut planned = BTreeMap::new();
         match &edit.decision {
-            CounterDecision::Add(adds) => {
+            CounterDecision::Add { actor, adds } => {
                 for add in adds {
                     if !add.valid() || at.0 >= add.key.window_end_micros {
                         return Err(moved());
                     }
                     let address = Address {
                         tenure: edit.tenure,
+                        actor: *actor,
                         key: add.key.clone(),
                     };
                     let prior = self.0.histories.get(&address).and_then(|history| {
@@ -347,21 +370,24 @@ impl OwnerCounterSnapshot {
                     close_at_micros,
                     images: ValueLine::new(),
                 });
-            if let Some((
-                _,
-                Image::Pending {
-                    due_micros,
-                    attempt,
-                    ..
-                },
-            )) = history.images.last()
-            {
-                counters.pending.remove(&(*due_micros, address.clone()));
-                if *attempt == 0 {
+            let ended = match history.images.last() {
+                Some((
+                    _,
+                    Image::Pending {
+                        due_micros,
+                        attempt,
+                        ..
+                    },
+                )) => Some((*due_micros, *attempt)),
+                _ => None,
+            };
+            history.images.enter(version, image.clone());
+            if let Some((due_micros, attempt)) = ended {
+                counters.end_pending(&address, due_micros);
+                if attempt == 0 {
                     counters.first_attempt.remove(&address);
                 }
             }
-            history.images.enter(version, image.clone());
             counters.index_image(&address, &image);
         }
         Ok(())
@@ -425,6 +451,33 @@ fn counter_due(original: Tenure, serving: Tenure, due_micros: i64, attempt: u32)
 impl DbHead {
     pub fn check_owner_counter_edit(&self, edit: &OwnerCounterEdit, time: Timestamp) -> Result<()> {
         self.index.owner_counters.plan(edit, time).map(drop)
+    }
+
+    /// Refuses adds that would open more counters than their actor may hold. The decision asks it and a replay does not, so
+    /// the bound can change without a change to what a record means.
+    pub fn require_owner_counter_room(&self, edit: &OwnerCounterEdit) -> Result<()> {
+        let CounterDecision::Add { actor, adds } = &edit.decision else {
+            return Ok(());
+        };
+        let counters = &self.index.owner_counters.0;
+        let opened = adds
+            .iter()
+            .map(|add| Address {
+                tenure: edit.tenure,
+                actor: *actor,
+                key: add.key.clone(),
+            })
+            .filter(|address| !counters.histories.contains_key(address))
+            .collect::<BTreeSet<_>>()
+            .len();
+        let held = counters.held.get(actor).copied().unwrap_or_default();
+        if opened > 0 && held.saturating_add(opened) > MAX_ACTOR_COUNTERS {
+            return Err(Anomaly::from_code(
+                Kind::Busy(BusyKind::Busy).code(),
+                "The owner counter quota of this actor is full",
+            ));
+        }
+        Ok(())
     }
 
     pub fn with_owner_counter_edit(&self, edit: &OwnerCounterEdit) -> Result<Self> {

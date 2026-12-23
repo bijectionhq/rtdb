@@ -784,6 +784,20 @@ fn a_fence_lineage_travels_in_the_canonical_request_with_its_bound_actor_and_sco
     assert_eq!(unfenced.fence_namespace(), None);
     assert_eq!(unfenced.canonical_request()?, request_value(vec![4; 16]).canonical_request()?, "an actor without a lineage name adds no bytes");
 
+    let counted = rtdb_typed::submit::Submit {
+        fence_lineage: None,
+        ops: vec![rtdb_typed::submit::Mutation::AddOwnerCounter(rtdb_typed::owner_counter::Add {
+            key: rtdb_typed::owner_counter::Key { window_end_micros: 10, scope: b"meter".to_vec() }, close_at_micros: 11, amount: 1,
+        })],
+        ..named("installation-a")
+    };
+    assert!(GuardedWrite::adapter(principal, counted.clone()).canonical_request().is_err(), "a counter never orders without its actor");
+    let counted = GuardedWrite::adapter(principal, counted).with_fence_actor(Some(actor));
+    let encoded = counted.canonical_request()?;
+    let decoded = GuardedWrite::decode_canonical_request(encoded.as_bytes())?;
+    assert_eq!(decoded.canonical_request()?, encoded, "a request restores the actor of its counter");
+    assert_eq!(decoded.fence_namespace(), None, "a counter names no lineage");
+
     let ordinary = request_value(vec![4; 16]).canonical_request()?;
     assert!(ordinary.as_bytes().windows(FENCE_LINEAGE_CANONICAL.len()).all(|window| window != FENCE_LINEAGE_CANONICAL),
             "an unfenced request keeps its bytes");

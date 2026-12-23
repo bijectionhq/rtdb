@@ -304,14 +304,18 @@ async fn an_owner_counter_add_replays_with_its_batch() {
     let add = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::AddOwnerCounter(Add {
         key: Key { window_end_micros: 1 << 60, scope: b"meter".to_vec() }, close_at_micros: (1 << 60) + 1, amount: 7,
     })]);
-    assert!(matches!(submit(&mut writer, epoch, add).await.adapter, Some(Evidence::Applied { .. })));
+    let visibility = DecisionVisibility::unrestricted;
+    let anonymous = submission(&cell, &writer, 2, vec![], add.ops.clone());
+    assert!(writer.writes().adapter_submit(epoch, PRINCIPAL, anonymous, visibility()).await.is_err(), "a counter belongs to an actor");
+    let applied = writer.writes().adapter_submit_as(epoch, PRINCIPAL, Some(FENCE_ACTOR), add, visibility()).await.unwrap();
+    assert!(matches!(applied.adapter, Some(Evidence::Applied { .. })));
 
     let reader = cell.reader(DATABASE).await;
     let head = reader.head();
     let serving = Tenure { database: DatabaseId::from_uuid(DATABASE), owner: HOME_OWNER, epoch: 1 };
     let end = Timestamp(i64::MAX);
     let page = head.meta.owner_counter_page(serving, head.cut().basis.version(), end, end, None);
-    assert_eq!(page.counters.iter().map(|counter| counter.amount).collect::<Vec<_>>(), [7]);
+    assert_eq!(page.counters.iter().map(|counter| (counter.address.actor, counter.amount)).collect::<Vec<_>>(), [(FENCE_ACTOR, 7)]);
 }
 
 #[tokio::test]

@@ -267,13 +267,14 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             // global record, which only home decides (V6'), so it holds exactly the copies lying at home's own places.
             let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
             decided.metadata.set_globals(writes);
-            if let Some(decision) = counter_decision(selected, witnessed_lower)? {
+            if let Some(decision) = counter_decision(selected, adapter.fence_actor, witnessed_lower)? {
                 use rtdb_fold_persisted::history::OwnerCounterEdit;
                 use rtdb_typed::owner_counter::Tenure;
                 let epoch = counter_epoch.filter(|epoch| epoch.0 != 0).ok_or_else(invalid_record)?;
                 let tenure = Tenure { database: cut.basis.database, owner: HOME_OWNER, epoch: epoch.0 };
                 let edit = OwnerCounterEdit { tenure, decision };
                 view.meta().check_owner_counter_edit(&edit, cut.system_time)?;
+                view.meta().require_owner_counter_room(&edit)?;
                 decided.metadata.set_owner_counter_edit(Some(edit));
             }
             decided.metadata.set_generation_floors(rtdb_typed::generation_floor::GenerationFloors::of_arm(selected));
@@ -418,7 +419,7 @@ pub(super) fn revoked_action(
 }
 
 pub(super) fn counter_decision(
-    ops: &[adapter::Mutation], witnessed_lo: Option<Timestamp>,
+    ops: &[adapter::Mutation], actor: Option<rtdb_typed::fence::FenceActor>, witnessed_lo: Option<Timestamp>,
 ) -> Result<Option<rtdb_fold_persisted::history::CounterDecision>> {
     use rtdb_fold_persisted::history::CounterDecision;
     if let [adapter::Mutation::SettleOwnerCounter(settlement)] = ops {
@@ -429,7 +430,8 @@ pub(super) fn counter_decision(
         adapter::Mutation::AddOwnerCounter(add) => Some(add.clone()),
         _ => None,
     }).collect::<Vec<_>>();
-    Ok((!adds.is_empty()).then_some(CounterDecision::Add(adds)))
+    if adds.is_empty() { return Ok(None); }
+    Ok(Some(CounterDecision::Add { actor: actor.ok_or_else(invalid_record)?, adds }))
 }
 
 fn clock_refused() -> Anomaly {

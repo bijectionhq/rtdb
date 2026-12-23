@@ -498,17 +498,20 @@ fn split_client_admission_tag(bytes: &[u8]) -> Result<(Option<&[u8; 32]>, &[u8])
     Ok((Some(tag), payload))
 }
 
-// The optional v2 prefix names a fence-writing submit's authenticated stable actor and lineage name. It immediately
-// precedes the protobuf body, so a request without a fence write keeps its exact bytes.
+// The optional v2 prefix names the authenticated stable actor of a submit that writes a fence or adds to an owner counter,
+// and its lineage name, which is empty without a fence write. It immediately precedes the protobuf body, so every other
+// request keeps its exact bytes.
 pub(crate) const FENCE_LINEAGE_CANONICAL: &[u8] = b"\xffrtdb.fence-lineage.v2\0";
 
 /// The authenticated actor and its lineage name, before the frozen request body.
-fn bind_fence_lineage(payload: Vec<u8>, actor: rtdb_typed::fence::FenceActor, lineage: &rtdb_typed::fence::FenceLineageName) -> Vec<u8> {
-    let name = lineage.as_str().as_bytes();
+fn bind_fence_lineage(
+    payload: Vec<u8>, actor: rtdb_typed::fence::FenceActor, lineage: Option<&rtdb_typed::fence::FenceLineageName>,
+) -> Vec<u8> {
+    let name = lineage.map_or(&[][..], |name| name.as_str().as_bytes());
     [FENCE_LINEAGE_CANONICAL, &actor.digest(), &[name.len() as u8], name, &payload].concat()
 }
 
-type BoundLineage = (rtdb_typed::fence::FenceActor, rtdb_typed::fence::FenceLineageName);
+type BoundLineage = (rtdb_typed::fence::FenceActor, Option<rtdb_typed::fence::FenceLineageName>);
 
 fn split_fence_lineage(bytes: &[u8]) -> Result<(Option<BoundLineage>, &[u8])> {
     let Some(named) = bytes.strip_prefix(FENCE_LINEAGE_CANONICAL) else {
@@ -517,7 +520,9 @@ fn split_fence_lineage(bytes: &[u8]) -> Result<(Option<BoundLineage>, &[u8])> {
     let (actor, named) = named.split_first_chunk::<32>().ok_or_else(invalid_record)?;
     let (&len, rest) = named.split_first().ok_or_else(invalid_record)?;
     let (name, payload) = rest.split_at_checked(usize::from(len)).ok_or_else(invalid_record)?;
-    let name = std::str::from_utf8(name).ok().and_then(rtdb_typed::fence::FenceLineageName::new).ok_or_else(invalid_record)?;
+    let name = (!name.is_empty()).then(|| {
+        std::str::from_utf8(name).ok().and_then(rtdb_typed::fence::FenceLineageName::new).ok_or_else(invalid_record)
+    }).transpose()?;
     Ok((Some((rtdb_typed::fence::FenceActor::new(*actor), name)), payload))
 }
 
@@ -542,9 +547,11 @@ impl GuardedWrite {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A cell nests more deeply than a record can hold"));
         }
         let payload = guarded_write(self).encode_to_vec();
-        let payload = match self.adapter.as_ref().and_then(|submission| submission.submit.fence_lineage.as_ref().map(|name| (submission.fence_actor, name))) {
+        let payload = match self.adapter.as_ref().filter(|submission| submission.submit.needs_actor())
+            .map(|submission| (submission.fence_actor, submission.submit.fence_lineage.as_ref()))
+        {
             Some((Some(actor), name)) => bind_fence_lineage(payload, actor, name),
-            Some((None, _)) => return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence lineage needs its authenticated actor")),
+            Some((None, _)) => return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence lineage and an owner counter need their authenticated actor")),
             None => payload,
         };
         let payload = bind_client_admission(payload, self.client_admission_digest());
@@ -581,7 +588,7 @@ impl GuardedWrite {
         request.anchor = anchor;
         if let Some(submission) = &mut request.adapter {
             let (actor, name) = fence_lineage.unzip();
-            submission.submit.fence_lineage = name;
+            submission.submit.fence_lineage = name.flatten();
             submission.fence_actor = actor;
             if !submission.submit.fence_lineage_matches_writes() {
                 return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "A fence write and its lineage name travel together"));

@@ -929,6 +929,8 @@ impl Adapter {
             epoch: owner_epoch,
             window_end_micros: end,
             scope: scope.clone().into(),
+            // The caller learns its own actor from the page, which only an unrestricted reader receives.
+            actor: counter.address.as_ref().map(|address| address.actor.clone()).unwrap_or_default(),
         };
         if counter.address.as_ref() != Some(&address)
             || counter.revision != position

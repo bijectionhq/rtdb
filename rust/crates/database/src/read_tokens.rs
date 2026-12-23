@@ -48,8 +48,8 @@ struct OwnerCounterCursor;
 pub const MAX_OWNER_COUNTER_CURSOR_BYTES: usize = OwnerCounterCursor::MAX_SEALED_BYTES;
 
 impl TokenPayload for OwnerCounterCursor {
-    const PURPOSE: &'static str = "rtdb.read/owner-counter-cursor/v1";
-    const MAX_BYTES: usize = rtdb_typed::model::MAX_KEY_BYTES + 128;
+    const PURPOSE: &'static str = "rtdb.read/owner-counter-cursor/v2";
+    const MAX_BYTES: usize = rtdb_typed::model::MAX_KEY_BYTES + 192;
 
     fn invalid() -> rtdb_value::error::Anomaly {
         rtdb_value::error::Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "Invalid owner counter cursor")

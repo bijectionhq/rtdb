@@ -28,7 +28,7 @@ pub fn add_from_wire(wire: &proto::OwnerCounterAdd) -> Result<Add, Status> {
     Ok(add)
 }
 
-use rtdb_typed::owner_counter::{Address, Outcome, Settlement, Tenure};
+use rtdb_typed::{fence::FenceActor, owner_counter::{Address, Outcome, Settlement, Tenure}};
 use rtdb_value::coord::{DatabaseId, Version};
 
 pub fn address_to_wire(address: &Address) -> proto::OwnerCounterAddress {
@@ -38,6 +38,7 @@ pub fn address_to_wire(address: &Address) -> proto::OwnerCounterAddress {
         epoch: address.tenure.epoch,
         window_end_micros: address.key.window_end_micros,
         scope: Bytes::copy_from_slice(&address.key.scope),
+        actor: Bytes::copy_from_slice(&address.actor.digest()),
     }
 }
 
@@ -48,6 +49,12 @@ pub fn address_from_wire(wire: &proto::OwnerCounterAddress) -> Result<Address, S
             .try_into()
             .map_err(|_| invalid_request_status("Invalid counter database"))?,
     );
+    let actor = wire
+        .actor
+        .as_ref()
+        .try_into()
+        .map(FenceActor::new)
+        .map_err(|_| invalid_request_status("Invalid counter actor"))?;
     let key = Key {
         window_end_micros: wire.window_end_micros,
         scope: wire.scope.to_vec(),
@@ -61,6 +68,7 @@ pub fn address_from_wire(wire: &proto::OwnerCounterAddress) -> Result<Address, S
             owner: wire.owner,
             epoch: wire.epoch,
         },
+        actor,
         key,
     })
 }

@@ -37,7 +37,7 @@ impl FenceIncarnation {
     }
 }
 
-/// The authenticated, stable actor that owns fence lineages: the digest `rtdb_auth::Principal::fence_actor` derives
+/// The authenticated, stable actor that owns fence lineages and owner counters: the digest `rtdb_auth::Principal::fence_actor` derives
 /// from the proved actor (a key-only chain's `CapabilityKey { cell, first-delegated key }`, or a proved account's
 /// issuer-qualified identity). It never comes from a data-plane request; only the cell operator names one explicitly.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]

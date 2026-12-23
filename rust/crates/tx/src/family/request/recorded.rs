@@ -232,7 +232,7 @@ impl RecordedSubmission {
             names_binding: message.names_binding.is_some(),
         };
         let kept_names_binding = submission.submit.binding_points().next().is_some();
-        if submission.fence_actor.is_some() != submission.submit.fence_lineage.is_some()
+        if submission.fence_actor.is_some() != submission.submit.needs_actor()
             || (submission.submit.has_fence_writes() && submission.submit.fence_lineage.is_none())
             // The lineage may be for a fence that a withheld arm writes. With no arm withheld it is the kept arm's.
             || (primary && submission.alternative.is_none() && !submission.submit.fence_lineage_matches_writes())
@@ -291,7 +291,9 @@ impl Recorded {
                 Body::Typed(Box::new(RecordedSubmission {
                     principal: adapter.principal,
                     fences: adapter.fences.clone(),
-                    fence_actor: submit.fence_lineage.as_ref().and(adapter.fence_actor),
+                    // The counters of a withheld arm took no add, so only the kept arm's need the actor.
+                    fence_actor: adapter.fence_actor.filter(|_| submit.fence_lineage.is_some()
+                        || ops.iter().any(|op| matches!(op, Mutation::AddOwnerCounter(_)))),
                     publication_manifest: adapter.publication_manifest,
                     publication_intent: adapter.publication_intent,
                     answered,

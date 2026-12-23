@@ -1270,11 +1270,11 @@ impl WriteCall {
             {
                 return Err(Reason::Unauthorized(Default::default()));
             }
-            // A fence write acts in the lineage its stable actor owns; a principal without one writes no fence.
-            let fence_actor = match (&submit.fence_lineage, fence_actor) {
-                (Some(_), None) => return Err(Reason::NoStableActor(proto::Empty {})),
-                (Some(_), actor) => actor,
-                (None, _) => None,
+            // A fence lineage and an owner counter belong to a stable actor; a principal without one writes neither.
+            let fence_actor = match (submit.needs_actor(), fence_actor) {
+                (true, None) => return Err(Reason::NoStableActor(proto::Empty {})),
+                (true, actor) => actor,
+                (false, _) => None,
             };
             let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
             let span = self.span_for_guard(every)?;

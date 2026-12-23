@@ -68,7 +68,8 @@ pub struct AdapterSubmitOptions {
     pub span: bool,
     pub basis_generation: Option<rtdb_value::coord::SpeculativeGeneration>,
     pub generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
-    /// The authenticated stable actor that owns the submission's named fence lineage; never a request field.
+    /// The authenticated stable actor that owns the submission's named fence lineage and the counters it adds to; never a
+    /// request field.
     pub fence_actor: Option<rtdb_typed::fence::FenceActor>,
     pub decided: Option<tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>>,
     /// The structural epochs a fresh decision requires; an exact retry replays its retained receipt first.

@@ -1312,6 +1312,13 @@ impl Submit {
         self.all_ops().any(|op| matches!(op, Mutation::Fence(_)))
     }
 
+    pub fn adds_owner_counters(&self) -> bool {
+        self.all_ops().any(|op| matches!(op, Mutation::AddOwnerCounter(_)))
+    }
+
+    /// Whether the submission acts in state that belongs to its authenticated, stable actor: a fence lineage or a counter.
+    pub fn needs_actor(&self) -> bool { self.fence_lineage.is_some() || self.adds_owner_counters() }
+
     pub fn has_issued_fence_writes(&self) -> bool {
         self.all_ops().any(|op| matches!(op, Mutation::Fence(write) if write.issuer().is_some()))
     }

@@ -1,5 +1,5 @@
 use prost::Message;
-use rtdb_typed::owner_counter::Key;
+use rtdb_typed::{fence::FenceActor, owner_counter::Key};
 use rtdb_value::{coord::DatabaseId, schema::SchemaId};
 
 use super::*;
@@ -58,7 +58,15 @@ fn encode_address(address: &Address) -> proto::CounterAddress {
         tenure: Some(encode_tenure(address.tenure)),
         window_end_micros: address.key.window_end_micros,
         scope: address.key.scope.clone(),
+        actor: address.actor.digest().to_vec(),
     }
+}
+
+fn decode_actor(wire: Vec<u8>) -> Result<FenceActor> {
+    let digest = wire
+        .try_into()
+        .map_err(|_| invalid("An owner counter names its actor"))?;
+    Ok(FenceActor::new(digest))
 }
 
 fn decode_address(wire: Option<proto::CounterAddress>) -> Result<Address> {
@@ -72,6 +80,7 @@ fn decode_address(wire: Option<proto::CounterAddress>) -> Result<Address> {
     }
     Ok(Address {
         tenure: decode_tenure(wire.tenure)?,
+        actor: decode_actor(wire.actor)?,
         key,
     })
 }
@@ -127,8 +136,9 @@ impl Schema for OwnerCounterEdit {
     const ID: SchemaId = OWNER_COUNTER_EDIT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let (adds, settlement, witnessed_lo_micros) = match &self.decision {
-            CounterDecision::Add(adds) => (
+        let (actor, adds, settlement, witnessed_lo_micros) = match &self.decision {
+            CounterDecision::Add { actor, adds } => (
+                Some(actor.digest().to_vec()),
                 adds.iter().map(encode_owner_counter_add).collect(),
                 None,
                 None,
@@ -137,6 +147,7 @@ impl Schema for OwnerCounterEdit {
                 settlement,
                 witnessed_lo,
             } => (
+                None,
                 Vec::new(),
                 Some(encode_owner_counter_settlement(settlement)),
                 Some(witnessed_lo.0),
@@ -147,6 +158,7 @@ impl Schema for OwnerCounterEdit {
             adds,
             settlement,
             witnessed_lo_micros,
+            actor,
         }
         .encode_to_vec())
     }
@@ -155,17 +167,20 @@ impl Schema for OwnerCounterEdit {
         let wire = proto::OwnerCounterEdit::decode(bytes).map_err(malformed)?;
         let tenure = decode_tenure(wire.tenure)?;
         let decision = match (
+            wire.actor,
             wire.adds.is_empty(),
             wire.settlement,
             wire.witnessed_lo_micros,
         ) {
-            (false, None, None) => CounterDecision::Add(
-                wire.adds
+            (Some(actor), false, None, None) => CounterDecision::Add {
+                actor: decode_actor(actor)?,
+                adds: wire
+                    .adds
                     .into_iter()
                     .map(decode_owner_counter_add)
                     .collect::<Result<_>>()?,
-            ),
-            (true, Some(settlement), Some(lo)) => CounterDecision::Settle {
+            },
+            (None, true, Some(settlement), Some(lo)) => CounterDecision::Settle {
                 settlement: decode_owner_counter_settlement(settlement)?,
                 witnessed_lo: Timestamp(lo),
             },

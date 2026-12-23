@@ -228,9 +228,9 @@ pub(in crate::transact) fn check_record(
             if owner == HOME_OWNER {
                 let lo = edit.and_then(|edit| match &edit.decision {
                     CounterDecision::Settle { witnessed_lo, .. } => Some(*witnessed_lo),
-                    CounterDecision::Add(_) => None,
+                    CounterDecision::Add { .. } => None,
                 }).filter(|lo| *lo <= receipt.system_time);
-                let expected = super::judgment::counter_decision(ops, lo)?;
+                let expected = super::judgment::counter_decision(ops, adapter.fence_actor, lo)?;
                 if edit.map(|edit| &edit.decision) != expected.as_ref() {
                     return Err(invalid_record());
                 }

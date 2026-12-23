@@ -502,11 +502,11 @@ impl GuardedWrite {
         Some((self.fence_namespace()?, self.adapter.as_ref()?.fence_read_count?))
     }
 
-    /// Binds the authenticated stable actor that owns the submission's named lineage. A submission without a
-    /// lineage name keeps no actor, so its canonical bytes are unchanged.
+    /// Binds the authenticated stable actor that owns the submission's named lineage and the counters it adds to. A
+    /// submission with neither keeps no actor, so its canonical bytes are unchanged.
     pub fn with_fence_actor(mut self, actor: Option<rtdb_typed::fence::FenceActor>) -> Self {
         if let Some(adapter) = &mut self.adapter {
-            adapter.fence_actor = actor.filter(|_| adapter.submit.fence_lineage.is_some());
+            adapter.fence_actor = actor.filter(|_| adapter.submit.needs_actor());
         }
         self
     }
