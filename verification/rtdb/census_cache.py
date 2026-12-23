@@ -21,7 +21,7 @@ import pickle
 import subprocess
 import sys
 import tempfile
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor
 from pathlib import Path
 
 DIRECTORY = ".cache/census-v1"
@@ -178,6 +178,44 @@ class Sources:
     def part(self, path: str, number: int):
         """One part of a file's record, a new object at each call."""
         return pickle.loads(self.records[self.blobs[path]][number])
+
+
+_shared = None
+
+
+def _call(function, argument):
+    return function(_shared, argument)
+
+
+class Aside:
+    """Processes that work on this one's memory as it is at the first `submit`.
+
+    A function is called with `shared` and one argument; only the argument and the answer are
+    sent. No other thread may run when the first one is submitted, so close one `Aside` before
+    the next."""
+
+    def __init__(self, workers: int, shared):
+        self.workers, self.shared, self.pool = workers, shared, None
+
+    def __enter__(self):
+        global _shared
+        _shared = self.shared
+        if "fork" in multiprocessing.get_all_start_methods():
+            self.pool = ProcessPoolExecutor(self.workers, multiprocessing.get_context("fork"))
+        return self
+
+    def submit(self, function, argument) -> Future:
+        if self.pool:
+            return self.pool.submit(_call, function, argument)
+        done = Future()
+        done.set_result(function(self.shared, argument))
+        return done
+
+    def __exit__(self, *failure):
+        global _shared
+        _shared = None
+        if self.pool:
+            self.pool.shutdown(cancel_futures=bool(failure[0]))
 
 
 class Results:

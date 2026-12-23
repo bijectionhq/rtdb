@@ -6,11 +6,14 @@ does not determine, and must never be certified. `accepted` cases keep the rule 
 """
 
 import json
+import pickle
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 import census
+from census_cache import Results, Sources
 from glue import certify
 
 CONFIG = json.loads((census.HERE / "census-scope.json").read_text())["mechanical_glue"]
@@ -495,6 +498,47 @@ class Accepted(unittest.TestCase):
         self.accept("fn f(&self, held: std::sync::MutexGuard<'_, Inner>, n: u64) -> Result<u64, Failure> { "
                     "held.checked(n) }")
         self.accept("fn f(&mut self, n: u64) { self.names.push(n); }")
+
+
+def upper(text: str) -> tuple[bytes]:
+    return (pickle.dumps(text.upper()),)
+
+
+class KeptTest(unittest.TestCase):
+    """What `census_cache` keeps is only used for the content it was made from."""
+
+    def setUp(self):
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        self.root = Path(held.name)
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        (self.root / "a.rs").write_text("one")
+
+    def read(self) -> str:
+        sources = Sources(self.root, upper, "engine")
+        sources.prepare(["a.rs"])
+        return sources.part("a.rs", 0)
+
+    def test_an_edit_is_read(self):
+        self.assertEqual([self.read(), self.read()], ["ONE", "ONE"])
+        subprocess.run(["git", "add", "a.rs"], cwd=self.root, check=True)
+        self.assertEqual(self.read(), "ONE")
+        (self.root / "a.rs").write_text("two")
+        self.assertEqual(self.read(), "TWO")
+
+    def test_an_answer_made_during_an_edit_is_not_kept(self):
+        results, inputs, made = Results(self.root, "engine"), ["before"], []
+
+        def compute():
+            made.append(inputs[0])
+            inputs[0] = "after"
+            return len(made)
+
+        self.assertEqual(results.of("n", lambda: list(inputs), compute), 1)
+        inputs[0] = "before"
+        self.assertEqual(results.of("n", lambda: list(inputs), compute), 2)
+        self.assertEqual(results.of("n", lambda: list(inputs), compute), 3)
+        self.assertEqual(results.of("n", lambda: list(inputs), compute), 3)
 
 
 if __name__ == "__main__":

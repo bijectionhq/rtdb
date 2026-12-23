@@ -29,7 +29,9 @@ import tomllib
 from collections import defaultdict
 from pathlib import Path
 
-from rust_ast import (NAMES, Adt, Alias, Const, Decides, FORMAT_MACROS, Fn, Impl, Module, TRACE_MACROS, Trait, read_tree)
+from census_cache import Aside
+from rust_ast import (Adt, Alias, Const, Decides, FORMAT_MACROS, Fn, Impl, Module, NAMES, TRACE_MACROS,
+                      Trait, read_tree)
 
 COVERED = ("verified", "linked", "glue")
 BASIS = "mechanical: no branch, calls only covered code"
@@ -1408,36 +1410,69 @@ class Judge:
         return lib(RESULT, value, answer[2] if answer and answer[0] == "value" else None)
 
 
-def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None) -> None:
+def find_index(config: dict, root: Path, files, library_dirs=(), tree=None) -> Index:
+    """The index of the production sources `files`, which does not depend on what is covered."""
+    own = [f for f in files if not f.startswith(tuple(library_dirs))]
+    return Index(root, own, config.get("macros", ()), library_dirs, tree)
+
+
+# Below this many functions processes cost more than they save.
+JUDGED_ASIDE = 4000
+
+
+def judge_rows(shared, part: tuple[int, int]) -> list[tuple[str | None, list[int], bool]]:
+    """For each function of one part of `wanted`: the reason it decides, or None with the ids of the
+    functions that it calls, and whether it is a table of names. An `Aside` has the ids of its parent."""
+    index, config, wanted = shared
+    out = []
+    for (path, line), r in wanted[part[0]:part[1]]:
+        needs: list[Fn] = []
+        table = False
+        try:
+            fns = index.fns.get((path, line, r["name"]))
+            if not fns:
+                raise Decides("is in a file no crate's module tree reaches, or could not be read")
+            for fn in fns:
+                block = "has no readable body" if fn.body is None else fn.body
+                if isinstance(block, str):
+                    raise Decides(block)
+                needs += Judge(index, config, fn).judge(block)
+                table = table or block == NAMES
+            out.append((None, [id(fn) for fn in needs], table))
+        except Decides as reason:
+            out.append((str(reason), [], False))
+    return out
+
+
+def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None, index: Index | None = None) -> None:
     """Mark mechanical functions `glue`; leave the reason on every other open one.
 
     `files` are all production sources, also those without a function: module
     declarations, re-exports and types decide what a name means."""
     live = [r for r in rows if r["kind"] == "fn"]
     wanted = {(r["path"], r["line"]): r for r in live if r["status"] == "open" and not r["item"].get("divergent")}
-    own = [f for f in files if not f.startswith(tuple(library_dirs))]
-    index = Index(root, own, config.get("macros", ()), library_dirs, tree)
+    index = index or find_index(config, root, files, library_dirs, tree)
     for r in live:
         for fn in index.fns.get((r["path"], r["line"], r["name"]), ()):
             fn.row = r
     calls: dict[int, tuple[dict, list[Fn]]] = {}
     tables: dict[int, str] = {}  # id(row) -> the basis of a table of names
-    for (path, line), r in wanted.items():
-        r["reason"] = "is in a file no crate's module tree reaches, or could not be read"
-        needs: list[Fn] = []
-        try:
-            fns = index.fns.get((path, line, r["name"]))
-            for fn in fns or ():
-                block = "has no readable body" if fn.body is None else fn.body
-                if isinstance(block, str):
-                    raise Decides(block)
-                needs += Judge(index, config, fn).judge(block)
-                if block == NAMES:
-                    tables[id(r)] = NAMES_BASIS
-            if fns:
-                calls[id(r)] = (r, needs)
-        except Decides as reason:
-            r["reason"] = str(reason)
+    shared = (index, config, list(wanted.items()))
+    if len(wanted) < JUDGED_ASIDE:
+        judged = judge_rows(shared, (0, len(wanted)))
+    else:
+        size = len(wanted) // 32 + 1
+        with Aside(min(os.cpu_count() or 1, 8), shared) as aside:
+            running = [aside.submit(judge_rows, (at, at + size)) for at in range(0, len(wanted), size)]
+            judged = [answer for part in running for answer in part.result()]
+    named = {id(fn): fn for fns in index.fns.values() for fn in fns}
+    for r, (reason, needs, table) in zip(wanted.values(), judged):
+        # Until `settle` says otherwise.
+        r["reason"] = reason
+        if reason is None:
+            calls[id(r)] = (r, [named[fn] for fn in needs])
+            if table:
+                tables[id(r)] = NAMES_BASIS
     settle(calls.values(), tables)
     for r, needs in calls.values():
         if r["status"] == "glue":
@@ -1446,8 +1481,9 @@ def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None) -
         r["reason"] = f"calls {blocked.name} ({blocked.file}:{blocked.line}), which is not covered"
 
 
-def settle(judged, tables) -> None:
-    """Mark each row whose every callee is covered, until no more follow: the least fixpoint."""
+def settle(judged, tables: dict[int, str]) -> None:
+    """Mark each row whose every callee is covered, until no more follow: the least fixpoint.
+    `tables` gives the basis of a row that is no glue by its calls."""
     waits: dict[int, tuple[dict, set[int]]] = {}
     users: dict[int, list[int]] = defaultdict(list)
     ready = []

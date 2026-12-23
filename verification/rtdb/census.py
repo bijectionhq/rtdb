@@ -30,8 +30,9 @@ classifications (`census-classified.tsv`) beside this script.
   census.py --why PATH      say what keeps each open function under PATH from being glue
   census.py --score         print the scoreboard line
   census.py --score --report-drift
-                            the same, and every in-place control whose edit no longer fits its
-                            source; without the flag such a control stops the census
+                            the same, and every entry that no longer fits the source: an in-place
+                            control's edit, or a function that a composition law covers. Without
+                            the flag such entries stop the census, which names all of them
 
 What a run reads of each file, and its answer, are kept in `.cache/census-v1` (census_cache.py),
 under the content of every input. `--no-cache` neither reads nor writes there. A file that git
@@ -453,7 +454,7 @@ class Repo:
         self.engine: str | None = None
         self.known: Sources | None = None
         self.report_drift = False
-        self.drifted: list[str] = []  # in-place controls whose edit no longer fits its source
+        self.drifted: list[str] = []  # the entries that no longer fit the source
         self.units = sorted(self.scope["units"], key=lambda u: -len(u["prefix"]))
         for unit in self.units:
             if unit["tier"] not in TIERS:
@@ -971,6 +972,7 @@ def main(argv=None):
     parser.add_argument("--report-drift", action="store_true")
     parser.add_argument("--no-cache", action="store_true")
     args = parser.parse_args(argv)
+    gc.disable()  # for the whole run: a collection over a kept census takes seconds
     if args.report_drift and not args.score:
         parser.error("--report-drift goes with --score")
     scope_path = HERE / "census-scope.json"
@@ -998,10 +1000,9 @@ def main(argv=None):
     if args.score:
         print(answer["score"])
         if args.report_drift:
-            print(f"drifted controls: {len(answer['drifted'])}" if scope.get("in_place_controls")
-                  else "drifted controls: this census reads no in-place controls")
-            for control in answer["drifted"]:
-                print(f"  {control}")
+            print(f"drifted entries: {len(answer['drifted'])}")
+            for entry in answer["drifted"]:
+                print(f"  {entry}")
         return 0
     (files_tsv, units_tsv), stale, issues = answer["tables"], answer["stale"], answer["issues"]
     targets = {HERE / "census.tsv": files_tsv, HERE / "census-units.tsv": units_tsv}
