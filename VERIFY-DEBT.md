@@ -7943,3 +7943,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the build of `rtdb-format`, `rtdb-fold-persisted` and `rtdb-query-scan`, `cargo test --locked -p rtdb-format --lib` and the Verus area `segment_chunks`.
 - **A page summary has one stored form (format, 2026-12-24, by reading).** The new Verus area `zone_map_entry` proves the reader and the writer against each other. The reader now refuses bytes that are not zero in an epoch or a tag whose flag is absent; no writer makes them.
   Owes the Verus area `zone_map_entry` with its four controls, the build of `rtdb-format` and `cargo test --locked -p rtdb-format --lib zone_map`.
+- **The stored bytes of a sketch are checked and merged under contract (format, 2026-12-24, by reading).** `Hll::from_bytes` and `combine_hll_registers` forward to `hll/registers.rs`.
+  Owes the Verus area `sketch_bytes` with its four controls, the build of `rtdb-format` and `cargo test --locked -p rtdb-format --lib hll`.
