@@ -3191,7 +3191,7 @@ mod erase_retirement {
     }
 
     #[tokio::test]
-    async fn a_late_fork_outside_the_published_receipt_keeps_the_selector() {
+    async fn a_late_fork_that_nothing_proves_and_that_lives_keeps_the_selector() {
         let (cell, ledger, writer) = retirement_fixture();
         lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
         publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
@@ -3204,6 +3204,36 @@ mod erase_retirement {
         cell.world.lock().unwrap().set_time(EXPIRED);
         assert_eq!(cell.reclamation(DATABASE).retire_erases(DATABASE).await.unwrap().pending, 1);
         assert!(retirement::frontier(&cell.store, DOMAIN, DATABASE).await.unwrap().is_none());
+    }
+
+    /// Unrun. The fork is still listed in the family after its settled end.
+    #[tokio::test]
+    async fn a_fork_that_joined_after_the_receipt_holds_the_record_until_it_ends_and_no_longer() {
+        use rtdb_erase_ledger::settled::{Settled, frontier};
+
+        let (cell, ledger, writer) = retirement_fixture();
+        lineage_secrets::write_birth(&cell.store, DATABASE, DATABASE).await.unwrap();
+        lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
+        publish_erase(&ledger, &writer, 8, &[[1; 32]], Default::default()).await;
+        let plain = cell.erasure.clone().with_retirement_windows(None);
+        let archive = plain.purge_archive().unwrap();
+        let entry = erase_ledger::entry(&cell.store, DOMAIN, DATABASE, 8).await.unwrap();
+        archive.prepare(DATABASE, 8, &entry, observed_receipt(&cell, 8).await).await.unwrap();
+        archive.publish(DATABASE, 8, &entry).await.unwrap();
+        record_child_clear(&cell, 8, 25).await;
+        end_images(&cell, DATABASE, 8).await;
+        settle_disposal(&cell, CHILD, 1).await;
+        let late = Uuid::from_u128(110);
+        lineage::record_child(&cell.store, DATABASE, late, lineage::Birth::fork(1, None, None), None).await.unwrap();
+        cell.world.lock().unwrap().set_time(EXPIRED);
+        let reviewed = async || {
+            Reclamation::over(&plain, cell.keeper_time(DATABASE)).retire_erases(DATABASE).await.unwrap();
+            frontier(&cell.store, DOMAIN, DATABASE).await.unwrap()
+        };
+        assert_eq!(reviewed().await, None, "nothing proves its birth");
+        settle_disposal(&cell, late, 1).await;
+        assert!(crate::passes::erasure::erase_scope(&plain, DATABASE).await.unwrap().contains(&late));
+        assert_eq!(reviewed().await, Some(Settled { through: 8, entries: 1 }));
     }
 
     /// The review of a fork below a fork reads the entry of the issuer, its own resolution and that of the fork between.
@@ -3682,7 +3712,7 @@ mod erase_retirement {
         let writing = stages.start(stages.prepare(Uuid::from_u128(31), EXPIRED + 100).await.unwrap()).await.unwrap();
         lineage::acquire_filtered_copy(&cell.store, DATABASE, CHILD, 1).await.unwrap();
         let records = crate::settlement::ErasureRecords::new(&cell.store, DOMAIN, DATABASE, cell.erasure.masking_marks());
-        assert!(records.sources_current(&receipt, &entry, &SCOPE, EXPIRED).await.unwrap().is_some());
+        assert!(records.sources_current(&receipt, &entry, EXPIRED).await.unwrap().is_some());
         lineage::fence_forks(&cell.store, DATABASE, 13).await.unwrap();
         let staged = cell.store.with_fork_staging(writing.clone());
         let tag = UploadTag::writer(Arc::new(staged.clone()), CHILD, WriterEpoch::GENESIS);

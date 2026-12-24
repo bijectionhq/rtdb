@@ -9708,3 +9708,4 @@ verification/verus/binding_probe/laws.rs	-	verus	keep	r-w1-core	BINDING-PROBE-1:
 verification/verus/binding_probe/laws.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
 verification/verus/binding_probe/proof.rs	-	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
 verification/verus/binding_probe/proof.rs	binding_probe	verus	keep	r-w1-core	BINDING-PROBE-1: a batch is taken only with one settled answer for each question, and one taken batch ends the questions (binding_probe)	design	active
+rust/crates/erase-ledger/src/settled/family.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	design	active

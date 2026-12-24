@@ -16,7 +16,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{catalog::{BoundedCatalog, root_ref}, durable_roots::{self, ColdRoot}, history::StagingPageReader};
-use rtdb_erase_ledger::erase_ledger;
+use rtdb_erase_ledger::{erase_ledger, settled::Joined};
 use rtdb_lineage::lineage::{self, Birth};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::Lsn, error::Result, unit_digest::UnitDigest};
@@ -94,12 +94,18 @@ impl Joins {
     }
 
     /// Judges the databases of `scope` that no pass has proved anything of. `evidence` was read after `scope`.
-    pub(super) async fn unwalked(store: &UnitStore, scope: &[Uuid], evidence: &EraseEvidence) -> Result<Self> {
+    pub(in crate::passes) async fn unwalked(store: &UnitStore, scope: &[Uuid], evidence: &EraseEvidence) -> Result<Self> {
         let walks = &evidence.walks;
         // Before the first walk nothing is proven, so no birth needs reading.
         if walks.is_empty() { return Ok(Self::default()); }
         let unwalked = scope.iter().copied().filter(|database| !walks.contains_key(database));
         Self::of(store, unwalked, evidence).await
+    }
+
+    /// What the review of a settled erase asks of them. One that ended meanwhile is judged by the next review.
+    pub(in crate::passes) fn answers_for(&self) -> Vec<Joined> {
+        let of = |databases: &BTreeSet<Uuid>, proven| databases.iter().map(move |_| Joined { ended: false, proven }).collect::<Vec<_>>();
+        [of(&self.clean, true), of(&self.unproven, false)].concat()
     }
 
     async fn of(store: &UnitStore, databases: impl Iterator<Item = Uuid>, evidence: &EraseEvidence) -> Result<Self> {

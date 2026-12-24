@@ -1,6 +1,6 @@
-use rtdb_erase_ledger::{erase_ledger, retirement::{self, EnabledRetirement}, settled::{self, Review, Step}};
+use rtdb_erase_ledger::{erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement}, settled::{self, Joined, Review, Step}};
 use rtdb_lineage::lineage::{Ancestry, Birth, fence_forks};
-use rtdb_value::error::Result;
+use rtdb_value::{coord::DatabaseId, error::Result};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
 
@@ -67,6 +67,35 @@ impl Reclamation<'_> {
         }
     }
 
+    /// Judges each database of `scope` that `receipt` does not count, and adds it to those of `images` whose images the review
+    /// reads: beside an erase whose passes prove its birth, or beside the erase itself. `scope` was read before.
+    async fn join_reviewed(
+        &self, receipt: &ArchivedPurge, issuer: Uuid, position: u64, scope: &[Uuid], images: &mut BTreeMap<u64, BTreeSet<Uuid>>,
+    ) -> Result<Vec<Joined>> {
+        let counted = receipt.evidence.durable_settlement.as_ref();
+        let late: Vec<Uuid> = scope.iter().copied()
+            .filter(|database| counted.is_none_or(|counted| !counted.members.contains_key(&DatabaseId::from_uuid(*database)))).collect();
+        if late.is_empty() { return Ok(Vec::new()); }
+        let store = self.storage.store().as_ref();
+        let records = crate::progress::EraseProgressRecords::new(store, self.storage.domain_name());
+        let mut proven = BTreeMap::new();
+        for at in images.keys().copied().collect::<Vec<_>>() {
+            let evidence = records.evidence(issuer, at).await?;
+            let joins = crate::passes::erasure::walks::Joins::unwalked(store, scope, &evidence).await?;
+            for database in &late {
+                if joins.clean.contains(database) || evidence.walks.contains_key(database) { proven.entry(*database).or_insert(at); }
+            }
+        }
+        let disposals = CollectionRecords::new(store);
+        let mut joined = Vec::with_capacity(late.len());
+        for database in late {
+            let at = proven.get(&database).copied();
+            joined.push(Joined { ended: disposals.disposal_settled(database).await?.is_some(), proven: at.is_some() });
+            images.entry(at.unwrap_or(position)).or_default().insert(database);
+        }
+        Ok(joined)
+    }
+
     /// Reviews the erases of `issuer` in their order, up to the first that waits. The readings and their order are those of
     /// [`Review`], for the record of the settled erases as for the retirement, which `enabled` asks for and which needs more:
     /// the windows of its policy, the named erases retired, and no new fork below the erase.
@@ -122,11 +151,16 @@ impl Reclamation<'_> {
             let Some(review) = Review::of(position, entry.number).passed(Step::Receipt, covered) else { result.pending += 1; break };
             let scope = crate::passes::erasure::erase_scope(self.storage, issuer).await?;
             *held = Some((position, HeldBy::Sources));
-            let Some(images) = records.sources_current(receipt, &entry, &scope, now.lower().0).await? else {
+            let Some(mut images) = records.sources_current(receipt, &entry, now.lower().0).await? else {
                 result.pending += 1;
                 break;
             };
-            let Some(review) = review.passed(Step::Sources, true) else { break };
+            let joined = self.join_reviewed(receipt, issuer, position, &scope, &mut images).await?;
+            let Some(review) = review.passed(Step::Sources, settled::all_answered(&joined)) else {
+                *held = Some((position, HeldBy::Family));
+                result.pending += 1;
+                break;
+            };
             let mut retiring = None;
             if let Some(enabled) = enabled {
                 *held = Some((position, HeldBy::Window));
@@ -220,12 +254,14 @@ impl Reclamation<'_> {
             }
             let Some(review) = review.passed(Step::Images, true) else { break };
             *held = Some((position, HeldBy::Family));
-            // A fork that joined meanwhile is covered where it was born on a root the erase's passes proved.
-            if !crate::passes::erasure::walks::Joins::since(self.storage, issuer, position, &scope).await?.unproven.is_empty() {
+            // A fork that joined meanwhile is covered where it was born on a root the erase's passes proved. Nobody asked it for its
+            // deadlines, so an entry that leaves waits for the next review, which knows the fork.
+            let joins = crate::passes::erasure::walks::Joins::since(self.storage, issuer, position, &scope).await?;
+            let reads = settled::second_reading(&joins.answers_for(), retiring.is_some() && !named.is_empty());
+            let Some(review) = review.passed(Step::Family, reads) else {
                 result.pending += 1;
                 break;
-            }
-            let Some(review) = review.passed(Step::Family, true) else { break };
+            };
             // Nothing is stored for a database whose disposal ended its erases, however long this review slept.
             let (marks, marking) = self.storage.issuer_marks(issuer).await?;
             if settled::raise(store, marking.as_ref(), domain, issuer, review).await?.is_none_or(|standing| standing.through < position) {

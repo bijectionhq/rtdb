@@ -253,16 +253,13 @@ impl<'a> ErasureRecords<'a> {
     /// Reopen every archived discharge at its source, including the issuer's own.
     /// Coverage in a sibling job cannot supply a missing claim or disposal end.
     /// Return every log whose historical image verdict needs a live review after fencing.
+    /// A database that joined the family since is in no record here, and the caller judges it.
     pub(crate) async fn sources_current(
-        &self, receipt: &ArchivedPurge, entry: &Entry, scope: &[Uuid], lower: i64,
+        &self, receipt: &ArchivedPurge, entry: &Entry, lower: i64,
     ) -> Result<Option<BTreeMap<u64, BTreeSet<Uuid>>>> {
         let Some(settlement) = &receipt.evidence.durable_settlement else { return Ok(None) };
         let own = receipt.erased.basis.position();
-        if !settlement.settles(DatabaseId::from_uuid(self.issuer), own)
-            || scope.iter().any(|db| !settlement.members.contains_key(&DatabaseId::from_uuid(*db)))
-        {
-            return Ok(None);
-        }
+        if !settlement.settles(DatabaseId::from_uuid(self.issuer), own) { return Ok(None); }
         let mut sources = BTreeMap::<u64, Vec<(Uuid, MemberDischarge)>>::new();
         sources.entry(own).or_default();
         let collection = CollectionRecords::new(self.store);

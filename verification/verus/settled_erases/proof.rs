@@ -10,6 +10,9 @@ mod retirement {
 #[path = "../../../rust/crates/erase-ledger/src/settled/order.rs"]
 mod order;
 
+#[path = "../../../rust/crates/erase-ledger/src/settled/family.rs"]
+mod family;
+
 mod laws;
 
 fn main() {}

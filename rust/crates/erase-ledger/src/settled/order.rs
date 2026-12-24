@@ -21,9 +21,11 @@ use crate::retirement::window::following;
 pub enum Step {
     /// The receipt is archived, covers the entry, and its whole review still passes.
     Receipt,
-    /// Each job and member is as the receipt counted it.
+    /// Each job and member is as the receipt counted it, and each database that joined since ended or was born clean.
     Sources,
-    /// No database of the family has a deadline of a row that the entry names.
+    /// No database that the review knew has a deadline of a row that the entry names. It says nothing of a later fork: one from
+    /// a cut before the erase can hold such a deadline. So whoever leaves the rows of a settled erase out reads them from the
+    /// ledger before it takes a deadline as ended.
     Deadlines,
     /// Each root that a member keeps reflects the erase, and no upload is open.
     Images,

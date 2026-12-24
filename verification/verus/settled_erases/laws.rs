@@ -1,4 +1,5 @@
-use crate::order::{Review, Settled, Step, raised};
+use crate::family::{Joined, answered, second_reading};
+use crate::order::{Review, Settled, Step, is_next, raised};
 use vstd::prelude::*;
 
 verus! {
@@ -73,6 +74,34 @@ fn the_family_is_read_after_the_images(review: Review)
 {
     let early = review.passed(Step::Family, true);
     assert(early is None);
+}
+
+/// No fork holds the record for ever. Once each one that joined ended or is known to be born clean, and its images were read, the
+/// record rises by the next entry, whatever the receipt says of the fork.
+fn the_record_rises_once_each_fork_that_joined_was_read_or_ended(
+    settled: Option<Settled>, position: u64, number: u64, late: &[Joined], later: &[Joined],
+) -> (out: Option<Settled>)
+    requires
+        is_next(settled, position, number),
+        forall|i: int| 0 <= i < late@.len() ==> answered(#[trigger] late@[i]),
+        forall|i: int| 0 <= i < later@.len() ==> answered(#[trigger] later@[i]),
+    ensures out matches Some(next) && next.through == position && next.entries == number,
+{
+    let review = Review::of(position, number).passed(Step::Receipt, true);
+    let Some(review) = review else { return None; };
+    let Some(review) = review.passed(Step::Sources, crate::family::all_answered(late)) else { return None; };
+    let Some(review) = review.passed(Step::Deadlines, true) else { return None; };
+    let Some(review) = review.passed(Step::Images, true) else { return None; };
+    let Some(review) = review.passed(Step::Family, second_reading(later, false)) else { return None; };
+    raised(settled, review)
+}
+
+/// An entry that names versions never leaves while a fork joined that nobody asked for its deadlines, clean or not.
+fn a_fork_that_was_not_asked_keeps_the_times_of_the_entry(review: Review, later: &[Joined])
+    requires later@.len() > 0,
+{
+    let over = review.passed(Step::Family, second_reading(later, true));
+    assert(over is None);
 }
 
 }

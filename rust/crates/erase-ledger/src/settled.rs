@@ -15,8 +15,10 @@ use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_value::{error::Result, ordered_hex::parse_u64_hex16};
 use uuid::Uuid;
 
+mod family;
 mod order;
 
+pub use family::{Joined, all_answered, second_reading};
 pub use order::{Review, Settled, Step};
 
 /// The directory of `issuer`'s markers in `domain`.

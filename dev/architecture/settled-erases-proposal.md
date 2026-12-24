@@ -67,6 +67,8 @@ The review has five readings, not four: between 2 and 3 it asks that no database
 The markers are swept together with the ledger, never before it.
 A ledger that retired entries before this record existed is never settled, because its first entry is gone. No such ledger exists.
 The record goes to no recovery point, so a database that is opened from one finds nothing settled.
+A fork that registers after the receipt is in none of its records. It answers by its birth, which the walks of the erase prove, or by its settled end, and its images are read like those of the others. Without this, a customer who branches often would never have a settled erase.
+With retirement on, an entry that names versions waits for one review more where a database joined during this one.
 Because nothing is fenced for the record, it also waits until the images of every relative were read or the relative is gone.
 Two things of the retirement are not asked: its windows, and that an erase which the entry resolves is retired.
 
@@ -80,6 +82,7 @@ So these readers need the rows too, beside the ones in the table [below](#a-requ
 | A read that meets a page without a key (`explain_missing_page` in `fold-persisted/src/read.rs`) | the loss is not explained, and the read fails |
 | A restore to a cut before the erase, for the reactions to wake (`rows_consumed_at`) | a reaction keeps its copy of an erased row |
 | The census of a fork at a cut before the erase (`without_rows_erased_above`) | the fork counts too few rows |
+| Whether a deadline ended (`has_ended`), whose row the erase took | the deadline of a fork from a cut before the erase counts as ended and never fires. The review asks for deadlines, but a fork can be born after it |
 | The sketches of a table that an ancestor erased from (`inherited_t_e`) | an old sketch is used again. One time for each table is enough and can stay in memory |
 
 Each of them can read the ledger from the bucket when it asks. Until each does, an opening must keep the rows.
