@@ -5,9 +5,11 @@ Each check lists path globs and regular expressions or a structural law.
 Every glob must match a file.
 A required expression must match at least one file in the check.
 The mutation selftests that hold each law to its bound source live in the `shell_tests` package and run under --selftest.
+`shell_audit.py --check` asks `broken`: each rule against the source, and whether each planted error still has its text.
 """
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -315,6 +317,125 @@ def check_shell(tree, manifest, *, chain=(), missing_only=False):
             if not any(regex.search(source) for source in sources.values()):
                 failures.append(f"{manifest.stem}: missing {name} in {', '.join(check['paths'])}")
     return failures
+
+
+def planted_errors(path):
+    """The planted errors that a selftest writes in plain text: (line, kind, shell, law, original, occurrences).
+
+    A call takes its values from its own arguments and from the loops around it over a literal table. One that computes
+    them, or that reads another repository, is left to the selftest itself. The second result counts the calls left.
+    """
+    found, left = [], 0
+
+    def bind(target, value, names):
+        if isinstance(target, ast.Name):
+            return {**names, target.id: value}
+        if isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)) \
+                and len(target.elts) == len(value.elts):
+            for part, item in zip(target.elts, value.elts):
+                names = bind(part, item, names)
+        return names
+
+    def text(node, names, depth=0):
+        """The value of an expression, or None where only a run of the test gives it."""
+        if depth > 8:
+            return None
+        if isinstance(node, ast.Name):
+            return text(names[node.id], names, depth + 1) if node.id in names else None
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            sides = text(node.left, names, depth + 1), text(node.right, names, depth + 1)
+            return "".join(sides) if all(isinstance(side, str) for side in sides) else None
+        try:
+            return ast.literal_eval(node)
+        except ValueError:
+            return None
+
+    def read(call, names):
+        nonlocal left
+        if not isinstance(call.func, ast.Attribute) \
+                or call.func.attr not in ("check_rejected_replacements", "check_forbidden_replacements"):
+            return
+        options = {word.arg: word.value for word in call.keywords}
+        values = [text(argument, names) for argument in call.args[:3]]
+        times = text(options["occurrences"], names) if "occurrences" in options else 1
+        if len(values) == 3 and all(isinstance(value, str) for value in values) and isinstance(times, int) \
+                and not options.keys() & {"source", "manifest"}:
+            found.append((call.lineno, "require" if "rejected" in call.func.attr else "forbid", *values, times))
+        else:
+            left += 1
+
+    def run(statements, names):
+        """Read the statements in their order, since a name may get a new value between two calls."""
+        for statement in statements:
+            if isinstance(statement, ast.For):
+                table = statement.iter
+                while isinstance(table, ast.Name) and table.id in names:
+                    table = names[table.id]
+                if isinstance(table, (ast.Tuple, ast.List)):
+                    for row in table.elts:
+                        run(statement.body, bind(statement.target, row, dict(names)))
+                    continue
+            nested = [node for node in ast.iter_child_nodes(statement) if isinstance(node, ast.stmt)]
+            for part in ast.iter_child_nodes(statement):
+                if not isinstance(part, ast.stmt):
+                    for node in ast.walk(part):
+                        if isinstance(node, ast.Call):
+                            read(node, names)
+            if isinstance(statement, (ast.FunctionDef, ast.ClassDef)):
+                run(nested, dict(names))
+            elif nested:
+                run(nested, names)
+            if isinstance(statement, ast.Assign) and len(statement.targets) == 1:
+                names = bind(statement.targets[0], frozen(statement.value, names), names)
+
+    def frozen(value, names):
+        """What a name holds now, as text where it is text: a later value of another name must not change it."""
+        held = text(value, names)
+        return value if held is None or not isinstance(held, str) else ast.Constant(held)
+
+    run(ast.parse(path.read_text(encoding="utf-8")).body, {})
+    return found, left
+
+
+def stale_planted_errors(tree, manifests, folder):
+    """Planted errors whose rule or whose original text is gone. Such a control tests nothing."""
+    stale, left = [], 0
+    rules = {name: json.loads(path.read_text(encoding="utf-8"))["checks"] for name, path in manifests.items()}
+    for path in sorted(folder.glob("*.py")):
+        if path.name in ("__init__.py", "base.py"):
+            continue
+        planted, computed = planted_errors(path)
+        left += computed
+        for line, kind, shell, law, original, times in planted:
+            place = f"{path.relative_to(folder.parent).as_posix()}:{line}: {shell}"
+            check = next((check for check in rules.get(shell, ()) if law in check.get(kind, {})), None)
+            if check is None:
+                stale.append(f"{place}: no rule {law!r}")
+                continue
+            try:
+                paths = tree.paths(check["paths"], check.get("exclude", ()))
+            except MissingShellPaths as error:
+                stale.append(f"{place}: {law}: {error}")
+                continue
+            counts = [count for count in (tree.read(source).count(original) for source in paths) if count]
+            if counts != [times]:
+                stale.append(f"{place}: {law}: the text of the planted error stands {sum(counts)} times in "
+                             f"{len(counts)} files, and {times} in one is right: {original!r}")
+    return stale, left
+
+
+def broken(tree=REPOSITORY, rules=RULES, folder=HERE / "shell_tests"):
+    """What `shell_audit.py --check` refuses: a rule that the code no longer meets, and a planted error that no longer fits."""
+    manifests = {path.stem: path for path in sorted(rules.glob("*.json"))}
+    failures = []
+    for name, manifest in manifests.items():
+        try:
+            failures.extend(check_shell(tree, manifest))
+        except (*ERRORS, KeyError, TypeError, re.error) as error:
+            failures.append(f"{name}: {error}")
+    stale, left = stale_planted_errors(tree, manifests, folder)
+    # A rule that others require is checked with each of them.
+    return [*dict.fromkeys([*failures, *stale])], left
 
 
 def main():

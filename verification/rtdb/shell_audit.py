@@ -26,7 +26,9 @@ another one has its own row in the census and does not count in the outer one.
     --by-crate                one line for each crate instead
     --json                    the same as JSON
   shell_audit.py --check      refuse a shell above CEILING without a row in `shell-budget.tsv`, one
-                              above the budget of its row, and a row that no shell needs
+                              above the budget of its row, and a row that no shell needs. With a
+                              `shell_gate.py` beside this script, also refuse a rule of the shells
+                              that the source no longer meets and a planted error whose text is gone
   shell_audit.py --tighten    lower each budget to the present score and drop the rows not needed
 
 `shell-budget.tsv` holds the shells that were above the ceiling when the gate came, and is burned
@@ -277,6 +279,14 @@ def tightened(found: list[Shell], budgets: dict[tuple[str, str], tuple[int, str]
             if key in present and present[key].score > CEILING}
 
 
+def broken_rules(folder: Path = HERE) -> list[str]:
+    """What the rules of the shells say against the source. Only a repository with such rules has the script."""
+    if not (folder / "shell_gate.py").is_file():
+        return []
+    import shell_gate
+    return shell_gate.broken()[0]
+
+
 # ---------------------------------------------------------------- reports
 
 def parts(shell: Shell) -> str:
@@ -320,7 +330,7 @@ def main(argv=None) -> int:
     above = sum(s.score > CEILING for s in found)
     total = f"{len(found)} reviewed shells, {above} above the ceiling of {CEILING}, score {sum(s.score for s in found)}"
     if args.check:
-        refused = refusals(found, read_budgets())
+        refused = refusals(found, read_budgets()) + broken_rules()
         print("\n".join([*refused, f"shell_audit: {total}; {len(refused)} refused"]))
         return 1 if refused else 0
     if args.tighten:

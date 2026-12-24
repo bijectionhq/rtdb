@@ -3109,10 +3109,10 @@ class WriterShellTests(ShellCase):
             ("self.handle.watch_applied().position() < parked_cut", "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
-        settled = "crate::acknowledged::settled(state.head, writer.acknowledged, writer.next, writer.pipeline.in_flight())"
+        settled = "crate::acknowledged::settled(state.head, writer.acknowledged, writer.next, writer.pipeline.in_flight()).then_some(epoch)"
         self.check_rejected_replacements(
             shell, "a root cut waits for the acknowledged fold with no queued work", settled,
-            ("true", settled.replace("writer.pipeline.in_flight()", "0"), settled.replace("writer.next", "next(state.head)?")),
+            ("true.then_some(epoch)", settled.replace("writer.pipeline.in_flight()", "0"), settled.replace("writer.next", "next(state.head)?")),
         )
 
     def test_writer_activation_requires_catch_up_ledger_refresh_and_epoch_validation(self):

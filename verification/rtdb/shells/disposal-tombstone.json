@@ -22,6 +22,7 @@
       ],
       "exclude": [
         "rust/crates/log/src/database_scope/keeper_release.rs",
+        "rust/crates/cell/src/lifecycle/pool_heads.rs",
         "rust/crates/*/src/**/tests.rs",
         "rust/crates/*/src/**/tests/**/*.rs",
         "rust/crates/*/src/**/test_support/**/*.rs",
@@ -31,6 +32,13 @@
       ],
       "forbid": {
         "no other module builds a request that changes a keeper": "SegRequest::(?:Append|Genesis|Beacon|Fence|Repair|Drop)\\s*\\{(?!\\s*\\.\\.\\s*\\})"
+      }
+    },
+    {
+      "note": "Its test module plays a thief that signs records with a writer's key. The rest of the file builds none.",
+      "paths": ["rust/crates/cell/src/lifecycle/pool_heads.rs"],
+      "forbid": {
+        "no shipped line of the pool heads builds a request that changes a keeper": "\\A(?:(?!^#\\[cfg\\(test\\)\\]\\nmod )[\\s\\S])*?SegRequest::(?:Append|Genesis|Beacon|Fence|Repair|Drop)\\s*\\{(?!\\s*\\.\\.\\s*\\})"
       }
     },
     {
