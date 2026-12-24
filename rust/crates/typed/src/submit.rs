@@ -11,8 +11,9 @@ mod disclosure;
 mod erase_only;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-mod fit;
+pub(crate) mod fit;
 pub mod global_changes;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod instant;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod label_ceiling;
@@ -885,6 +886,7 @@ pub struct BoundGroup {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize)))]
 pub enum BoundDisposition {
     Refuse,
     OweDebt,

@@ -4,15 +4,15 @@
 use std::collections::BTreeMap;
 
 use crate::model::Value;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::fit::holds;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
+use crate::submit::fit::holds;
+#[cfg(verus_keep_ghost)]
 use rtdb_value::comparison::{comparison, same};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::btree::*};
 
 /// The one row `active` admits, if any. `None` refuses two: a row's versions never overlap in valid time.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|i: int| 0 <= i < rows@.len() ==> #[trigger] call_requires(active, (&rows@[i],)),
     ensures
         out is None ==> exists|i: int, j: int| 0 <= i < j < rows@.len()
@@ -25,7 +25,7 @@ use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::btree::*};
 pub(super) fn sole<'a, R, F: Fn(&R) -> bool>(rows: &'a [R], active: &F) -> Option<Option<&'a R>> {
     let mut found: Option<usize> = None;
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= rows.len(),
             forall|i: int| 0 <= i < rows@.len() ==> #[trigger] call_requires(active, (&rows@[i],)),
@@ -47,7 +47,7 @@ pub(super) fn sole<'a, R, F: Fn(&R) -> bool>(rows: &'a [R], active: &F) -> Optio
 }
 
 /// What a row adds to a bounded quantity: one where the bound counts rows, or the value of its sum column.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == if counts { 1int } else { match cell { Some(Value::Int64(value)) => *value as int, _ => 0 } },
 ))]
 pub(super) fn amount(counts: bool, cell: Option<&Value>) -> i128 {
@@ -61,7 +61,7 @@ pub(super) fn amount(counts: bool, cell: Option<&Value>) -> i128 {
 /// The open group of each key.
 pub(super) struct Groups<K>(BTreeMap<K, usize>);
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
     impl<K: Ord> Groups<K> {
         /// Every group is below `count` and has one key.
@@ -97,15 +97,15 @@ verus! {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<K: Ord> Groups<K> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires obeys_cmp::<K>(),
         ensures out.within(0), forall|key: K, g: int| !#[trigger] out.opens(key, g),
     ))]
     pub(super) fn new() -> Self { Self(BTreeMap::new()) }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires obeys_cmp::<K>(), exists|count: int| #[trigger] self.within(count),
         ensures
             out matches Some(group) ==> self.opens(*key, group as int),
@@ -113,7 +113,7 @@ impl<K: Ord> Groups<K> {
     ))]
     pub(super) fn find(&self, key: &K) -> Option<usize> {
         let found = self.0.get(key);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             comparison::<K>();
             if let Some(group) = found {
@@ -126,7 +126,7 @@ impl<K: Ord> Groups<K> {
     }
 
     /// Opens `group`, newer than any other, for a key without one.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         requires
             obeys_cmp::<K>(), old(self).within(group as int), forall|g: int| !#[trigger] old(self).opens(key, g),
         ensures
@@ -134,10 +134,10 @@ impl<K: Ord> Groups<K> {
             forall|k: K, g: int| #[trigger] final(self).opens(k, g) == if same(key, k) { g == group } else { old(self).opens(k, g) },
     ))]
     pub(super) fn enter(&mut self, key: K, group: usize) {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = *self; let ghost entered = key; }
         self.0.insert(key, group);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             comparison::<K>();
             assert forall|k: K| #[trigger] before.0@.contains_key(k) implies !same(entered, k) by {
@@ -176,17 +176,17 @@ impl<K: Ord> Groups<K> {
     }
 
     /// Ends the key's group. A later row of the key opens another.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         requires obeys_cmp::<K>(), exists|count: int| #[trigger] old(self).within(count),
         ensures
             forall|count: int| #[trigger] old(self).within(count) ==> final(self).within(count),
             forall|k: K, g: int| #[trigger] final(self).opens(k, g) == (!same(*key, k) && old(self).opens(k, g)),
     ))]
     pub(super) fn end(&mut self, key: &K) {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = *self; }
         self.0.remove(key);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             comparison::<K>();
             assert forall|k: K| #[trigger] self.0@.contains_key(k) == (before.0@.contains_key(k) && !same(*key, k)) by {

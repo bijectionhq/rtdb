@@ -8,19 +8,20 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use super::properties::{
     Approximation, CompositionRefusal, Continuation, FastPathRefusal, GovernedMaintenanceObligations, Maintenance,
     Multiplicity, Properties, ValidTime,
 };
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::properties::{governable, maintainable, obligations, rankable, retainable, seekable};
 
 /// Approximation tolerance explicitly requested by the caller or logical plan.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RequestedApproximation {
     /// Caller requires exact evaluation (`exact: true`, `recall >= 1.0`, or non-approximate family).
     ExactOnly,
@@ -30,9 +31,9 @@ pub enum RequestedApproximation {
     DepthBounded,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RequestedApproximation {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self is RecallBoundedAllowed)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is RecallBoundedAllowed)))]
     pub const fn allows_approximate(self) -> bool {
         matches!(self, Self::RecallBoundedAllowed)
     }
@@ -41,6 +42,7 @@ impl RequestedApproximation {
 /// Logical intent requested by the caller before physical or disclosure eligibility is applied.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RequestedProperties {
     pub multiplicity: Multiplicity,
     pub valid_time: ValidTime,
@@ -53,6 +55,7 @@ pub struct RequestedProperties {
 /// Which maintained answer class live admission evidence licenses.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum MaintainedKind {
     /// Plain public atemporal relational delta view (`can_use_maintained_answers`).
     PlainDelta,
@@ -63,9 +66,9 @@ pub enum MaintainedKind {
     RankedTopK,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl MaintainedKind {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self == other)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self == other)))]
     const fn same_as(self, other: Self) -> bool {
         match self {
             Self::PlainDelta => matches!(other, Self::PlainDelta),
@@ -87,6 +90,7 @@ impl MaintainedKind {
 /// for another read, cut, authority, or epoch.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct MaintainedScopeBinding {
     read_digest: [u8; 32],
     cut_pos: u64,
@@ -102,6 +106,7 @@ pub struct MaintainedScopeBinding {
 /// verified by [`AdmittedPlan::validate_maintained_admission`].
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct MaintainedLiveCheck {
     pub kind: MaintainedKind,
     /// Scope binding computed from the live admitted read attempt (includes `cut_pos`).
@@ -147,6 +152,7 @@ pub struct MaintainedLiveCheck {
 /// [`DeliveredProperties::realize`].
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct MaintainedAdmissionEvidence {
     kind: MaintainedKind,
     scope: MaintainedScopeBinding,
@@ -160,6 +166,7 @@ pub struct MaintainedAdmissionEvidence {
 /// Fast paths (`MaintainedAnswers`, `RetainedPages`, `OrderedSeek`) take `&AdmittedPlan` so
 /// serving without prior authoritative RTDB algebra admission is unrepresentable.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct AdmittedPlan {
     requested: RequestedProperties,
     eligible: Properties,
@@ -169,6 +176,7 @@ pub struct AdmittedPlan {
 /// Closed, disclosure-safe reason why execution fell back from an eligible fast path or router.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FallbackReason {
     CacheMiss,
     NotSeeded,
@@ -197,6 +205,7 @@ pub enum FallbackReason {
 /// Actual runtime source that produced an answer page.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ExecutionSource {
     Fresh,
     MaintainedDeltaHit(MaintainedAdmissionEvidence),
@@ -213,6 +222,7 @@ pub enum ExecutionSource {
 /// Actual watch/view maintenance achieved during execution (distinct from static eligibility).
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AchievedMaintenance {
     NotMaintained,
     MaintainedDeltaHit,
@@ -226,6 +236,7 @@ pub enum AchievedMaintenance {
 /// Runtime execution facts observed when serving an admitted plan.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ExecutionOutcome {
     pub source: ExecutionSource,
     pub approximation: Approximation,
@@ -235,7 +246,7 @@ pub struct ExecutionOutcome {
     pub truncated: bool,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 impl MaintainedScopeBinding {
@@ -408,15 +419,15 @@ pub open spec fn deliverable(plan: AdmittedPlan, outcome: ExecutionOutcome) -> b
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (*left == *right)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*left == *right)))]
 fn same(left: &[u8; 32], right: &[u8; 32]) -> bool {
     let same = *left == *right;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { if same { assert(*left =~= *right); } }
     same
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (bound matches Some(bound) && bound <= at)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (bound matches Some(bound) && bound <= at)))]
 const fn reached(bound: Option<i64>, at: i64) -> bool {
     match bound {
         Some(bound) => bound <= at,
@@ -424,7 +435,7 @@ const fn reached(bound: Option<i64>, at: i64) -> bool {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == earlier(a, b)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == earlier(a, b)))]
 const fn first(a: Option<i64>, b: Option<i64>) -> Option<i64> {
     match a {
         Some(x) => match b {
@@ -435,7 +446,7 @@ const fn first(a: Option<i64>, b: Option<i64>) -> Option<i64> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == last_page(next)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == last_page(next)))]
 const fn is_last(next: Continuation) -> bool { matches!(next, Continuation::None | Continuation::Forbidden) }
 
 pub const ZERO_DIGEST: [u8; 32] = [
@@ -443,10 +454,10 @@ pub const ZERO_DIGEST: [u8; 32] = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl MaintainedScopeBinding {
     /// Construct a scope binding, refusing uninitialized all-zero digests.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is Ok == (set(read_digest) && set(authority_epoch_digest)),
             out matches Ok(scope) ==> scope.read() == read_digest && scope.cut() == cut_pos && scope.authority() == authority_epoch_digest,
@@ -462,57 +473,57 @@ impl MaintainedScopeBinding {
         Ok(Self { read_digest, cut_pos, authority_epoch_digest })
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.read()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.read()))]
     pub const fn read_digest(&self) -> [u8; 32] {
         self.read_digest
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.cut()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.cut()))]
     pub const fn cut_pos(&self) -> u64 {
         self.cut_pos
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.authority()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.authority()))]
     pub const fn authority_epoch_digest(&self) -> [u8; 32] {
         self.authority_epoch_digest
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (*self == *other)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == *other)))]
     fn equals(&self, other: &Self) -> bool {
         self.cut_pos == other.cut_pos && same(&self.read_digest, &other.read_digest)
             && same(&self.authority_epoch_digest, &other.authority_epoch_digest)
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl MaintainedAdmissionEvidence {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.licenses()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.licenses()))]
     pub const fn kind(&self) -> MaintainedKind {
         self.kind
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.bound_to()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.bound_to()))]
     pub const fn scope(&self) -> MaintainedScopeBinding {
         self.scope
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.epochs()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.epochs()))]
     pub const fn epochs_digest(&self) -> [u8; 32] {
         self.epochs_digest
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.made_at()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.made_at()))]
     pub const fn present_micros(&self) -> i64 {
         self.present_micros
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.ends()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.ends()))]
     pub const fn valid_until_micros(&self) -> Option<i64> {
         self.valid_until_micros
     }
 
     /// Project this validated evidence into the matching [`ExecutionSource`] variant.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == match self.licenses() {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match self.licenses() {
             MaintainedKind::PlainDelta => ExecutionSource::MaintainedDeltaHit(self),
             MaintainedKind::GovernedDelta => ExecutionSource::MaintainedGovernedDeltaHit(self),
             MaintainedKind::RankedTopK => ExecutionSource::MaintainedRankedHit(self),
@@ -527,7 +538,7 @@ impl MaintainedAdmissionEvidence {
 
     /// Whether this evidence legally licenses `GroupStrategy::MaintainedDelta`
     /// over `props` in [`crate::planning::plan_group`].
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (!(self.licenses() is RankedTopK) && allows(*props, self.licenses()))))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!(self.licenses() is RankedTopK) && allows(*props, self.licenses()))))]
     pub fn satisfies_group_properties(&self, props: &Properties) -> bool {
         match self.kind {
             MaintainedKind::PlainDelta => props.can_use_maintained_answers().is_ok(),
@@ -537,10 +548,10 @@ impl MaintainedAdmissionEvidence {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ExecutionSource {
     /// Whether a delivery from this source may claim `maintenance`.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == claims_its_source(*self, maintenance)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == claims_its_source(*self, maintenance)))]
     const fn is_claimed_as(&self, maintenance: AchievedMaintenance) -> bool {
         match self {
             Self::MaintainedDeltaHit(_) | Self::MaintainedGovernedDeltaHit(_) => {
@@ -558,20 +569,20 @@ impl ExecutionSource {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl AchievedMaintenance {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self is MaintainedDeltaHit || self is MaintainedRankedHit)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is MaintainedDeltaHit || self is MaintainedRankedHit)))]
     pub const fn is_direct_hit(&self) -> bool {
         matches!(self, Self::MaintainedDeltaHit | Self::MaintainedRankedHit)
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl AdmittedPlan {
     /// Admit `eligible` properties against caller `requested` intent, refusing any
     /// contradiction (such as recall-bounded eligibility when exact-only was requested,
     /// unclear fields, or paging an approximate ranking).
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is Ok == admissible(requested, eligible),
             out matches Ok(plan) ==> plan.wants() == requested && plan.holds() == eligible && plan.scoped() is None,
@@ -594,7 +605,7 @@ impl AdmittedPlan {
 
     /// Bind this admitted plan to one concrete maintained read execution scope
     /// (`read_digest`, `cut_pos`, and host `authority_epoch_digest`).
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.wants() == self.wants() && out.holds() == self.holds(),
             out.scoped() == Some(scope),
@@ -603,24 +614,24 @@ impl AdmittedPlan {
         Self { requested: self.requested, eligible: self.eligible, maintained_scope: Some(scope) }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.scoped()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.scoped()))]
     pub const fn maintained_scope(&self) -> Option<MaintainedScopeBinding> {
         self.maintained_scope
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures *out == self.wants()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.wants()))]
     pub const fn requested(&self) -> &RequestedProperties {
         &self.requested
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures *out == self.holds()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.holds()))]
     pub const fn eligible(&self) -> &Properties {
         &self.eligible
     }
 
     /// Refine eligible properties after an additional admitted composition stage (such as
     /// `group_page_properties`) while preserving the original requested intent and bound scope.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is Ok == admissible(self.wants(), eligible),
             out matches Ok(plan) ==> plan.wants() == self.wants() && plan.holds() == eligible && plan.scoped() == self.scoped(),
@@ -630,17 +641,17 @@ impl AdmittedPlan {
         Ok(Self { requested: refined.requested, eligible: refined.eligible, maintained_scope: self.maintained_scope })
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == retainable(self.holds())))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == retainable(self.holds())))]
     pub const fn can_use_retained_pages(&self) -> Result<(), FastPathRefusal> {
         self.eligible.can_use_retained_pages()
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == maintainable(self.holds())))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == maintainable(self.holds())))]
     pub const fn can_use_maintained_answers(&self) -> Result<(), FastPathRefusal> {
         self.eligible.can_use_maintained_answers()
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is Ok == governable(self.holds()),
             out matches Ok(owed) ==> owed == obligations(self.holds()),
@@ -651,18 +662,18 @@ impl AdmittedPlan {
         self.eligible.check_governed_maintained_structure()
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == seekable(self.holds())))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == seekable(self.holds())))]
     pub const fn can_use_ordered_seek(&self) -> Result<(), FastPathRefusal> {
         self.eligible.can_use_ordered_seek()
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == rankable(self.holds())))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == rankable(self.holds())))]
     pub const fn can_use_ranked_top_k_maintenance(&self) -> Result<(), FastPathRefusal> {
         self.eligible.can_use_ranked_top_k_maintenance()
     }
 
     /// Whether the properties allow a view of this kind, and if so whether the view must bound the time it holds for.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is Ok == allows(self.holds(), kind),
             out matches Ok(owed) ==> owed == obligations(self.holds()).requires_time_boundary,
@@ -675,7 +686,7 @@ impl AdmittedPlan {
             },
             MaintainedKind::RankedTopK => self.can_use_ranked_top_k_maintenance()?,
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { a_shared_view_owes_nothing(self.holds()); }
         Ok(false)
     }
@@ -684,7 +695,7 @@ impl AdmittedPlan {
     /// and its bound scope, producing scope-bound [`MaintainedAdmissionEvidence`]
     /// only when every algebraic, scope, 3-way epoch, cut-coverage, erasure,
     /// standing, valid-time, and monotonic-clock invariant holds.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is Ok == (self.scoped() matches Some(scope) && licensed(self.holds(), scope, *check)),
             out matches Ok(evidence) ==> evidence.licenses() == check.kind && self.scoped() == Some(evidence.bound_to()),
@@ -769,7 +780,7 @@ impl AdmittedPlan {
     }
 
     /// Whether the evidence is for a view of `kind` that this plan allows, and for the read that this plan is bound to.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == accepted(*self, evidence, kind)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == accepted(*self, evidence, kind)))]
     fn accept(&self, evidence: MaintainedAdmissionEvidence, kind: MaintainedKind) -> Result<(), FastPathRefusal> {
         self.owes_time_bound(kind)?;
         if !evidence.kind.same_as(kind) {
@@ -782,7 +793,7 @@ impl AdmittedPlan {
     }
 
     /// Whether the plan allows the source that the answer comes from.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == may_serve(*self, *outcome)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == may_serve(*self, *outcome)))]
     fn check_source(&self, outcome: &ExecutionOutcome) -> Result<(), CompositionRefusal> {
         let allowed = match outcome.source {
             ExecutionSource::RetainedPageHit => self.can_use_retained_pages(),
@@ -820,7 +831,7 @@ impl AdmittedPlan {
 
     /// Refuses an outcome that the plan does not allow or that contradicts itself: a bounded recall nobody asked for, a next
     /// page where none may follow, a source without its evidence, or a claim of maintenance that the source did not make.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == deliverable(*self, *outcome)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == deliverable(*self, *outcome)))]
     pub fn check_delivery(&self, outcome: &ExecutionOutcome) -> Result<(), CompositionRefusal> {
         let last = is_last(outcome.continuation);
         if outcome.approximation.is_recall_bounded() && !(self.requested.approximation.allows_approximate() && last) {

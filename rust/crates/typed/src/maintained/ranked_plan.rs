@@ -4,18 +4,19 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use crate::{read::ExactFallback, request_limit::ranked_window};
 
 /// Maximum retained entries (`limit + lookahead`) one bounded top-k operator holds.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_MAINTAINED_TOP_K: usize = 5_120;
 
 /// Why a bounded top-k maintainer cannot step incrementally and requires native recomputation/refill.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RefillReason {
     /// Deletions emptied the lookahead buffer below `limit` while unseen entries exist beyond `cutoff`.
     LookaheadExhausted,
@@ -54,6 +55,7 @@ pub enum RefillReason {
 /// and recomputed approximate plans.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RankedMaintenance {
     /// Exact row-local ranking maintained with a bounded lookahead buffer (`limit + lookahead`).
     MaintainedTopK { limit: usize, lookahead: usize },
@@ -68,6 +70,7 @@ pub enum RankedMaintenance {
 /// Logical ranked query family passed to [`classify_ranked_maintenance`].
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RankedPlanKind {
     /// BM25 text ranking: scores depend on corpus statistics (`N`, `avgdl`, `df`).
     Text,
@@ -91,6 +94,7 @@ pub enum RankedPlanKind {
 /// Eligibility inputs for classifying a ranked/spatial watch plan.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RankedPlanEligibility {
     pub kind: RankedPlanKind,
     pub limit: usize,
@@ -100,7 +104,7 @@ pub struct RankedPlanEligibility {
     pub row_local_eligible: bool,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The plan ranks by a learned router, so its answer is approximate.
@@ -136,11 +140,11 @@ pub open spec fn maintainable(plan: RankedPlanEligibility) -> bool {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl RefillReason {
     /// Whether a caller may attempt bounded in-place native refill after this reason
     /// (as opposed to mandatory full rebaseline or invalidation).
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out == (self is LookaheadExhausted || self is ScoreDropBelowCutoff || self is CorpusStatsDrifted
                 || self is FusedRankShift || self is PartnerKeyUncached),
@@ -159,7 +163,7 @@ impl RefillReason {
 }
 
 /// The entries that a window keeps, or `None` past the most that an operator may keep.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == (if limit + lookahead <= MAX_MAINTAINED_TOP_K { Some((limit + lookahead) as usize) } else { None }),
 ))]
@@ -171,7 +175,7 @@ pub(super) fn kept_window(limit: usize, lookahead: usize) -> Option<usize> {
 }
 
 /// Refuses a window without a list or without rows past it, and one that is too large.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Ok == bounded(limit, lookahead),
 ))]
@@ -200,7 +204,7 @@ pub(super) fn check_window(limit: usize, lookahead: usize) -> Result<(), RefillR
 ///   and exact `SpatialDistance`/`SpatialRegion` plans are eligible for `MaintainedTopK` when
 ///   `row_local_eligible && limit > 0 && lookahead > 0 && limit + lookahead <= MAX_MAINTAINED_TOP_K`,
 ///   otherwise `WakeOnlyWitness { calibrated: false }`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == (if approximate(plan.kind) {
             RankedMaintenance::RecomputeOnly { approximate: true, calibrated: true }

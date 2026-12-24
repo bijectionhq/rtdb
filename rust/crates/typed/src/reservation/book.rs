@@ -48,6 +48,7 @@ pub struct Grant {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Refusal {
     Disabled,
     EmptyFootprint,
@@ -70,6 +71,7 @@ pub enum Refusal {
 /// issued. `cap` is the restore's cut position and `cap_time` its time, which the refusal names with the marker.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct RestoreFence {
     pub through: u64,
     pub marker: u64,
@@ -82,6 +84,7 @@ pub struct RestoreFence {
 /// [`Refusal::Succeeded`]. The writer reads it from the lineage of its head ([`Book::succeed`]).
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Succession {
     pub predecessor: [u8; 16],
     pub successor: [u8; 16],

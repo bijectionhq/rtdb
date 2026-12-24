@@ -87,6 +87,18 @@ class Gates(unittest.TestCase):
         (gap,) = self.gaps()
         self.assertEqual((gap.name, gap.text), ("small::rule::Room::yes", STEP))
 
+    def test_of_two_types_of_one_name_the_one_beside_the_method_is_meant(self):
+        beside, above = f"{CRATE}/src/rule/room.rs", f"{CRATE}/src/other.rs"
+        self.write(STEP, WHOLE.replace(f"{TYPE}\npub struct Room(u8);", "use super::room::Room;"))
+        self.write(RULE, "mod room;\nmod step;\n")
+        self.write(LIB, f"{gates.MODULE}\npub mod rule;\nmod other;\n")
+        for file in (beside, above):
+            self.write(file, f"{TYPE}\npub struct Room(u8);\n")
+        self.entry = {"required": {"small::rule::room::Room::small": STEP}}
+        self.assertEqual(self.gaps(), [])
+        self.write(f"{CRATE}/src/rule/hall.rs", f"{TYPE}\npub struct Room(u8);\n")
+        self.assertIn("several files or none define Room", str(self.gaps()[0]))
+
     def test_a_module_below_one_that_opted_in_needs_no_line(self):
         self.write(RULE, WHOLE + "mod step;\n")
         self.write(STEP, "#[derive(Debug)]\nstruct Bare;\n")

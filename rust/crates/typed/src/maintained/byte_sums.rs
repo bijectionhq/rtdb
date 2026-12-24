@@ -5,10 +5,10 @@
 
 use super::top_k::RefillReason;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub open spec fn total(parts: Seq<u64>) -> nat
@@ -45,7 +45,7 @@ proof fn a_prefix_is_no_larger(parts: Seq<u64>, n: int)
 }
 
 /// `added` beside `current`, within the operator's bound.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == within(current + added, max_bytes)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == within(current + added, max_bytes)))]
 pub(super) fn admit_bytes(current: u64, added: u64, max_bytes: u64) -> Result<u64, RefillReason> {
     match current.checked_add(added) {
         Some(next) => if next > max_bytes { Err(RefillReason::MemoryBound) } else { Ok(next) },
@@ -53,18 +53,18 @@ pub(super) fn admit_bytes(current: u64, added: u64, max_bytes: u64) -> Result<u6
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == within(total(parts@) as int, u64::MAX)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == within(total(parts@) as int, u64::MAX)))]
 pub(super) fn sum_bytes(parts: &[u64]) -> Result<u64, RefillReason> {
     let mut sum = 0u64;
     let mut at = 0usize;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= parts@.len(),
             sum == total(parts@.take(at as int)),
         decreases parts@.len() - at,
     ))]
     while at < parts.len() {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             one_part(parts@, at as int);
             a_prefix_is_no_larger(parts@, at + 1);
@@ -75,12 +75,12 @@ pub(super) fn sum_bytes(parts: &[u64]) -> Result<u64, RefillReason> {
         }
         at += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(parts@.take(at as int) =~= parts@); }
     Ok(sum)
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == within(bytes * count, u64::MAX)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == within(bytes * count, u64::MAX)))]
 pub(super) fn times(bytes: u64, count: u64) -> Result<u64, RefillReason> {
     match bytes.checked_mul(count) {
         Some(product) => Ok(product),

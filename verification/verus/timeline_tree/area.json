@@ -827,8 +827,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
-          "find": "                return None;\n            }\n        }\n    }\n    #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n    proof! { assert(rest@",
-          "replace": "                return Some(rows);\n            }\n        }\n    }\n    #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n    proof! { assert(rest@"
+          "find": "                return None;\n            }\n        }\n    }\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(rest@",
+          "replace": "                return Some(rows);\n            }\n        }\n    }\n    #[cfg(verus_keep_ghost)]\n    proof! { assert(rest@"
         }
       ],
       "expect": [

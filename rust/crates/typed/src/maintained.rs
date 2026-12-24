@@ -3,6 +3,7 @@
 //! circuit on error, including any output already produced in this step.
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod byte_sums;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counts;
@@ -16,6 +17,7 @@ mod prior;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod publication;
 mod ranked_answer;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod ranked_plan;
 pub mod ranked_state;
 pub mod relational;

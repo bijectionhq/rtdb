@@ -49,6 +49,7 @@ mod rows;
 mod verdict;
 /// The disposition `debits.rs` matches. Its exhaustive match compiles against this declaration and the crate's.
 mod submit {
+    pub(crate) use crate::fit;
     use vstd::prelude::*;
 
     verus! {

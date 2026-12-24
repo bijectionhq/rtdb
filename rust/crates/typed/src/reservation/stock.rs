@@ -7,13 +7,14 @@
 use std::num::{NonZeroU32, NonZeroU64};
 
 use rtdb_value::error::{ReservationStock, ReservationStockExhaustion};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use super::Refusal;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Limits {
     pub outstanding: NonZeroU32,
     pub attempt_lease_micros: NonZeroU64,
@@ -23,6 +24,7 @@ pub struct Limits {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct StockLimit {
     pub count: NonZeroU32,
     pub lease_micros: NonZeroU64,
@@ -32,6 +34,7 @@ pub struct StockLimit {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct ChargingLimits {
     pub attempt_lease_micros: NonZeroU64,
     pub stock: StockLimit,
@@ -40,6 +43,7 @@ pub struct ChargingLimits {
 /// One live turn's stock charge.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct LiveCharge {
     pub lease_micros: u64,
 }
@@ -49,7 +53,7 @@ struct StockLeft {
     lease_micros: u64,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The leases of the first `n` turns together.
@@ -80,9 +84,9 @@ pub proof fn more_turns_lease_more(live: Seq<LiveCharge>, n: int, all: int)
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl StockLeft {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> old(self).count > 0 && lease_micros <= old(self).lease_micros,
         out is Ok ==> final(self).count == old(self).count - 1 && final(self).lease_micros == old(self).lease_micros - lease_micros,
         out matches Err(refusal) ==> refusal == Refusal::StockExhausted(ReservationStockExhaustion {
@@ -102,9 +106,9 @@ impl StockLeft {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ChargingLimits {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.outstanding == self.stock.count, out.attempt_lease_micros == self.attempt_lease_micros,
     ))]
     pub fn turn_limits(self) -> Limits {
@@ -112,17 +116,17 @@ impl ChargingLimits {
     }
 
     /// Admits the new charge beside every live one against the database limits at the same ordered cut.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Ok <==> self.stock.holds(live@.len() + 1, leased(live@, live@.len() as int) + proposed.lease_micros),
         out matches Err(refusal) ==> refusal is StockExhausted,
     ))]
     pub fn require_stock(self, proposed: LiveCharge, live: &[LiveCharge]) -> Result<(), Refusal> {
         let mut stock = StockLeft { count: self.stock.count.get(), lease_micros: self.stock.lease_micros.get() };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { more_turns_lease_more(live@, 0, live@.len() as int); }
         if let Err(full) = stock.take(proposed.lease_micros) { return Err(full); }
         let mut at: usize = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 at <= live@.len(),
                 stock.count == self.stock.count@ - 1 - at,
@@ -130,7 +134,7 @@ impl ChargingLimits {
             decreases live@.len() - at,
         ))]
         while at < live.len() {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { more_turns_lease_more(live@, at + 1, live@.len() as int); }
             if let Err(full) = stock.take(live[at].lease_micros) { return Err(full); }
             at += 1;

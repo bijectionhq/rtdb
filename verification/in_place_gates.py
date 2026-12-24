@@ -92,6 +92,8 @@ class Crate:
     def name(self, file: str, owner: str, function: str) -> str | None:
         """How Verus names the function: a method stands under the module that defines its type."""
         homes = self.types.get(owner, set()) if owner else {file}
+        if len(homes) > 1 and file not in homes:  # Namesakes: the one beside the file.
+            homes = {home for home in homes if posixpath.dirname(home) == posixpath.dirname(file)}
         home = file if file in homes else next(iter(homes)) if len(homes) == 1 else None
         return home and "::".join(filter(None, (self.library, self.module(home), owner, function)))
 

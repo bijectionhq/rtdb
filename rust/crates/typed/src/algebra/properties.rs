@@ -7,11 +7,12 @@
 
 use crate::read::ExactFallback;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// One ordering key in a grouped or sorted output.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct OrderTerm {
     pub column: String,
     pub descending: bool,
@@ -21,6 +22,7 @@ pub struct OrderTerm {
 /// Which ranking criterion orders a ranked read.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RankOrder {
     TextBm25,
     VectorDistance,
@@ -31,6 +33,7 @@ pub enum RankOrder {
 
 /// Exact row or group order delivered by an operator.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Order {
     Unordered,
     Index { leading: Vec<String>, descending: bool, tie_broken_by_id: bool },
@@ -41,7 +44,7 @@ pub enum Order {
     LeftMajorRightIndex,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub open spec fn tie_broken(order: Order) -> bool {
@@ -160,11 +163,11 @@ pub proof fn a_view_without_evidence_is_plain(held: Properties)
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Order {
     /// Whether the order is total and deterministic across duplicate keys, so a stateless seek
     /// cursor cannot drop or repeat tied rows across a page boundary.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == tie_broken(*self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == tie_broken(*self)))]
     pub const fn is_tie_broken(&self) -> bool {
         match self {
             Self::Unordered => false,
@@ -179,6 +182,7 @@ impl Order {
 /// What uniquely identifies an emitted item.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Identity {
     /// One application fact `_id`.
     FactId,
@@ -192,9 +196,9 @@ pub enum Identity {
     Anonymous,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Identity {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == !(self is Anonymous)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(self is Anonymous)))]
     pub const fn is_stable(self) -> bool {
         !matches!(self, Self::Anonymous)
     }
@@ -207,6 +211,7 @@ impl Identity {
 /// multiplicity collapse or double-counting across downstream operators.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Multiplicity {
     /// Zero or one item (point lookup or global unkeyed total).
     AtMostOne,
@@ -221,6 +226,7 @@ pub enum Multiplicity {
 /// What multiplicity encoding an operator accepts from an input.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum MultiplicityNeed {
     Any,
     UniqueOnly,
@@ -233,6 +239,7 @@ pub enum MultiplicityNeed {
 /// Temporal semantics and clock coupling of an operator.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ValidTime {
     Atemporal,
     /// Evaluated at one explicit instant at the cut; carries no valid-time clock edge.
@@ -244,16 +251,16 @@ pub enum ValidTime {
     Interval { closed: bool },
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ValidTime {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self is MovingPresent)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is MovingPresent)))]
     pub const fn requires_clock_invalidation(self) -> bool {
         matches!(self, Self::MovingPresent)
     }
 
     /// The time of an answer over two inputs. An interval in either covers more than one instant, so it covers the answer.
     /// That the other input moves with the present is then kept by the dependency ([`Properties::basis`]).
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is Interval == (self is Interval || other is Interval),
             !(out is Interval) ==> out is MovingPresent == (self is MovingPresent || other is MovingPresent),
@@ -284,6 +291,7 @@ impl ValidTime {
 /// Visibility, column clearance, custody, and live-present expiry properties.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Disclosure {
     /// Row-level label or placement admission can hide individual rows.
     /// Forbids existence shortcuts that bypass per-row admission and forbids disclosing
@@ -299,10 +307,10 @@ pub struct Disclosure {
     pub expiry_enforced: bool,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Disclosure {
     /// Combine two inputs conservatively without escalating clearance or dropping custody/expiry.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.per_row_admitted == (self.per_row_admitted || other.per_row_admitted),
             out.clear_fields_only == (self.clear_fields_only && other.clear_fields_only),
@@ -322,6 +330,7 @@ impl Disclosure {
 /// How a watch or live view follows an operator's result.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Maintenance {
     /// Snapshot read set only; no incremental view.
     SnapshotOnly,
@@ -335,10 +344,10 @@ pub enum Maintenance {
     RankedLookahead { calibrated: bool },
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Maintenance {
     /// Combine two input maintenance modes to the strongest sound shared mode.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is SnapshotOnly == (self is SnapshotOnly || other is SnapshotOnly),
             out is DeltaMaintained == (self is DeltaMaintained && other is DeltaMaintained),
@@ -365,6 +374,7 @@ impl Maintenance {
 /// Read-set, watch maintenance, and non-write invalidation triggers.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Dependency {
     pub maintenance: Maintenance,
     /// True iff wall-clock passage without any write can invalidate the answer.
@@ -373,9 +383,9 @@ pub struct Dependency {
     pub erasure_bound: bool,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Dependency {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out == (Dependency { maintenance: Maintenance::SnapshotOnly, clock_bound, erasure_bound }),
     ))]
@@ -383,7 +393,7 @@ impl Dependency {
         Self { maintenance: Maintenance::SnapshotOnly, clock_bound, erasure_bound }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.clock_bound == (self.clock_bound || other.clock_bound),
             out.erasure_bound == (self.erasure_bound || other.erasure_bound),
@@ -398,7 +408,7 @@ impl Dependency {
     }
 
     /// The dependency of an answer that also rests on the time and the custody of its rows.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.maintenance == self.maintenance,
             out.clock_bound == (self.clock_bound || valid_time is MovingPresent || disclosure.expiry_enforced),
@@ -419,6 +429,7 @@ impl Dependency {
 /// despite caller allowing approximation) and [`Self::RecallBounded`] (approximate answer).
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Approximation {
     /// Exact over all admitted inputs.
     Exact,
@@ -430,19 +441,19 @@ pub enum Approximation {
     DepthTruncated,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Approximation {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == exact(self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == exact(self)))]
     pub const fn is_exact(self) -> bool {
         matches!(self, Self::Exact | Self::ExactFallback(_))
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self is RecallBounded)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is RecallBounded)))]
     pub const fn is_recall_bounded(self) -> bool {
         matches!(self, Self::RecallBounded { .. })
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out == match self { Approximation::ExactFallback(reason) => Some(reason), _ => None },
     ))]
@@ -454,7 +465,7 @@ impl Approximation {
     }
 
     /// Combine two inputs: weaker approximation dominates without fabricating recall.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             exact(out) == (exact(self) && exact(other)),
             out is RecallBounded == (self is RecallBounded || other is RecallBounded),
@@ -482,6 +493,7 @@ impl Approximation {
 /// What a sealed continuation binds to fail closed on staleness, authority change, or erasure.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct CursorBinding {
     pub cut: bool,
     pub query: bool,
@@ -493,6 +505,7 @@ pub struct CursorBinding {
 /// Honest pagination and continuation contract.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Continuation {
     /// Single unpaged answer.
     None,
@@ -506,9 +519,9 @@ pub enum Continuation {
     Forbidden,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Continuation {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self is RecomputesPerPage)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is RecomputesPerPage)))]
     pub const fn recomputes_per_page(self) -> bool {
         matches!(self, Self::RecomputesPerPage { .. })
     }
@@ -517,6 +530,7 @@ impl Continuation {
 /// Independent logical, work, memory, and reply bounds.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Bounds {
     /// Declared logical cap (`atMost`, `first`, `size`). Never changes answer semantics.
     pub logical_limit: Option<u64>,
@@ -528,9 +542,9 @@ pub struct Bounds {
     pub reply_byte_split: bool,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Bounds {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.logical_limit == logical_limit,
             out.work_charged == (self.work_charged && other.work_charged),
@@ -549,6 +563,7 @@ impl Bounds {
 
 /// Delivered properties of a query plan or operator output.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Properties {
     pub order: Order,
     pub identity: Identity,
@@ -564,16 +579,17 @@ pub struct Properties {
 /// What decides when an answer ends and who may read it: the part of the properties that a join of two inputs must not lose.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Basis {
     pub valid_time: ValidTime,
     pub disclosure: Disclosure,
     pub dependency: Dependency,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Basis {
     /// The basis of an answer over two inputs. It keeps every bound of either.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.valid_time is Interval == (self.valid_time is Interval || other.valid_time is Interval),
             out.valid_time is Atemporal == (self.valid_time is Atemporal && other.valid_time is Atemporal),
@@ -594,6 +610,7 @@ impl Basis {
 /// Requirements an operator imposes on an input before composition is admitted.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Requirements {
     pub multiplicity: MultiplicityNeed,
     pub requires_exact: bool,
@@ -609,6 +626,7 @@ pub struct Requirements {
 /// Typed refusal when composing operators would violate an algebraic or safety invariant.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CompositionRefusal {
     /// Operator would silently squash or miscount a [`Multiplicity::CountedBag`].
     MultiplicityCollapse,
@@ -637,11 +655,11 @@ pub enum CompositionRefusal {
     InconsistentDelivery,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Properties {
     /// What an answer over this input rests on. Its dependency names the clock and the erasures also where only the time or the
     /// custody of the rows does.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.valid_time == self.valid_time,
             out.disclosure == self.disclosure,
@@ -658,7 +676,7 @@ impl Properties {
     }
 
     /// Check whether these delivered properties satisfy `req`.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == meets(*self, req)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == meets(*self, req)))]
     pub const fn satisfies(&self, req: Requirements) -> Result<(), CompositionRefusal> {
         match req.multiplicity {
             MultiplicityNeed::Any | MultiplicityNeed::WeightAware => {},
@@ -706,7 +724,7 @@ impl Properties {
     /// Rejects non-exact results, unclear fields, erasure-unit sensitivity, live-present expiry,
     /// non-atemporal valid time (including nested timelines), clock/erasure dependency, and
     /// forbidden continuation.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == retainable(*self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == retainable(*self)))]
     pub const fn can_use_retained_pages(&self) -> Result<(), FastPathRefusal> {
         if !self.approximation.is_exact() {
             return Err(FastPathRefusal::NotExact);
@@ -733,7 +751,7 @@ impl Properties {
     }
 
     /// Whether an admitted read may consult plain host-maintained incremental relational answers.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == maintainable(*self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == maintainable(*self)))]
     pub const fn can_use_maintained_answers(&self) -> Result<(), FastPathRefusal> {
         if let Err(refusal) = self.can_use_retained_pages() {
             return Err(refusal);
@@ -752,7 +770,7 @@ impl Properties {
     /// Returns the database invariants ([`GovernedMaintenanceObligations`]) that
     /// live bound admission evidence must satisfy at actual lookup; never licenses
     /// delivery on its own.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is Ok == governable(*self),
             out matches Ok(owed) ==> owed == obligations(*self),
@@ -792,7 +810,7 @@ impl Properties {
     }
 
     /// Whether an admitted read may stream pages via stateless deterministic ordered seek.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == seekable(*self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == seekable(*self)))]
     pub const fn can_use_ordered_seek(&self) -> Result<(), FastPathRefusal> {
         if !self.approximation.is_exact() {
             return Err(FastPathRefusal::NotExact);
@@ -810,7 +828,7 @@ impl Properties {
     }
 
     /// Whether a right join relation may use grouped existence probes (`JoinAccess::Existence`).
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out == (self.disclosure.clear_fields_only && !self.disclosure.per_row_admitted),
     ))]
@@ -827,7 +845,7 @@ impl Properties {
     /// are always refused with [`FastPathRefusal::NotExact`], and plain non-ranked index
     /// joins (`Maintenance::DeltaMaintained`) are refused with
     /// [`FastPathRefusal::UnsupportedRankOrder`].
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out is Ok == rankable(*self)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out is Ok == rankable(*self)))]
     pub const fn can_use_ranked_top_k_maintenance(&self) -> Result<(), FastPathRefusal> {
         if self.approximation.is_recall_bounded()
             || matches!(self.dependency.maintenance, Maintenance::RankedLookahead { calibrated: true })
@@ -870,6 +888,7 @@ impl Properties {
 /// `MaintainedSpatialTopK`) is algebraically ineligible or failed live admission.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FastPathRefusal {
     NotExact,
     DisclosureRestricted,
@@ -897,10 +916,10 @@ pub enum FastPathRefusal {
     IncompleteCoverage,
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FastPathRefusal {
     /// An erasure and a refused continuation stay apart from every other refusal.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out is ErasureUnitUnsafe == (self is ErasureUnitSensitive || self is ContinuationForbidden),
             out is ApproximateNotAllowed == (self is NotExact),
@@ -936,6 +955,7 @@ impl FastPathRefusal {
 /// never licenses delivery on its own.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct GovernedMaintenanceObligations {
     /// True iff any participating table requires governed maintenance beyond
     /// plain public atemporal tables (per-row admitted, erasable, expiring, or
