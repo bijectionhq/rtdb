@@ -16,6 +16,8 @@ pub(crate) mod accounting;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod asked;
 mod descent;
+mod nowhere;
+mod segment_read;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod walk;
 
@@ -225,44 +227,42 @@ impl DatabaseLog {
         &self, segment: &SegmentRef, end: Lsn, from: u64, last: u64, owes: impl Fn(Lsn, u64) -> bool,
         destroyed: &dyn DestroyedStores,
     ) -> std::result::Result<SegmentAccount<UnreadableEvidence>, Stop> {
-        let last = last.min(end.0);
-        let mut owes_erase = false;
-        let mut at = from;
-        while at <= last {
-            let batch = match self.retained_frame_batch(segment, Lsn(at), Some(end)).await {
-                Ok(HistoryRead::Held(batch)) => batch,
-                read => {
-                    let retired = match &read {
-                        Ok(HistoryRead::Released(HistoryRelease::Dropped { segment, .. })) => Some(*segment),
-                        _ => None,
+        let owes = &owes;
+        let read = |ask: segment_read::Ask| async move {
+            let (at, last) = match ask {
+                segment_read::Ask::Batch { at, last } => (at, last),
+                segment_read::Ask::Loss { at } => {
+                    let named = Named {
+                        db: segment.db(), id: segment.id, members: segment.members(), issued_by_ms: segment.genesis.issued_ms(),
+                        base: segment.genesis.base, end,
                     };
-                    let evidence = if let Some(segment) = retired {
-                        UnreadableEvidence::KeyRetired { segment }
-                    } else {
-                        let named = Named {
-                            db: segment.db(), id: segment.id, members: segment.members(), issued_by_ms: segment.genesis.issued_ms(),
-                            base: segment.genesis.base, end,
-                        };
-                        self.stored_nowhere(&named, at, destroyed).await?
-                    };
-                    return Ok(SegmentAccount { through: last, unread: Some((at, evidence)), owes_erase });
+                    return self.stored_nowhere(&named, at, destroyed).await.map(segment_read::Told::Lost);
                 }
             };
+            let batch = match self.retained_frame_batch(segment, Lsn(at), Some(end)).await {
+                Ok(HistoryRead::Held(batch)) => batch,
+                Ok(HistoryRead::Released(HistoryRelease::Dropped { segment: retired, .. })) =>
+                    return Ok(segment_read::Told::Retired(UnreadableEvidence::KeyRetired { segment: retired })),
+                Ok(HistoryRead::Released(_) | HistoryRead::Uncommitted | HistoryRead::Lost(_)) | Err(_) =>
+                    return Ok(segment_read::Told::Closed),
+            };
             let seal = batch.witness().seal.ok_or_else(|| log_error(Refusal::Corrupted))?;
-            if batch.witness().genesis != segment.genesis || seal.previous_last.0 >= at || seal.last.0 < at {
-                return Err(log_error(Refusal::Corrupted).into());
-            }
-            for (offset, frame) in batch.frames().iter().enumerate() {
+            let span = segment_read::Span {
+                own: batch.witness().genesis == segment.genesis, previous_last: seal.previous_last.0, last: seal.last.0,
+            };
+            let mut owes_erase = false;
+            // The frames of a batch that does not fit are not looked at.
+            let frames = if segment_read::fits(at, span) { batch.frames() } else { &[] };
+            for (offset, frame) in frames.iter().enumerate() {
                 let position = Lsn(seal.previous_last.0 + 1 + offset as u64);
                 frame.verify(batch.witness(), position)?;
                 let version = frame.opening.header.coordinates()?.version(position)?;
                 owes_erase |= position.0 >= at && position.0 <= last && owes(position, version.0);
             }
-            let through = seal.last.0.min(last);
-            let Some(next) = through.checked_add(1) else { break };
-            at = next;
-        }
-        Ok(SegmentAccount { through: last, unread: None, owes_erase })
+            Ok(segment_read::Told::Batch { span, owes_erase })
+        };
+        drive(segment_read::begin(end.0, from, last), read).await?
+            .map_err(|_: segment_read::Refusal| log_error(Refusal::Corrupted).into())
     }
 
     /// Descends from the checked end to what holds `at`. Unlike [`DatabaseLog::segment_holding_from`], it passes through
@@ -486,46 +486,42 @@ impl DatabaseLog {
         &self, named: &Named<'_>, from: u64, destroyed: &dyn DestroyedStores,
     ) -> std::result::Result<UnreadableEvidence, Stop> {
         let undecided = |waits| Stop::Undecided(UndecidedSegment { segment: named.id, from, waits });
-        if named.members.is_empty() { return Err(log_error(Refusal::InvalidBasis).into()); }
-        let owing = match self.members_not_empty(named.db, named.id, named.members, named.issued_by_ms).await {
-            Ok(owing) => owing,
-            Err(Refusal::NotInScope) => return Err(undecided(UndecidedOn::OtherPool { pool: named.db.pool.name.as_str().to_owned() })),
-            Err(refusal) => return Err(log_error(refusal).into()),
-        };
-        let mut stated = Vec::with_capacity(owing.len());
-        for owing in owing {
-            // An answer decides alone, so a record that cannot be read changes nothing.
-            let statement = if owing.answered {
-                if let Ok(Some(statement)) = destroyed.statement(&owing.member).await {
-                    destroyed.answered(&owing.member, &statement);
+        // The request borrows the members, so the closure takes its type from `drive`.
+        let judged = drive(nowhere::begin(named.members), |ask| async move {
+            Ok::<_, Stop>(match ask {
+                nowhere::Ask::Members(members) => {
+                    match self.members_not_empty(named.db, named.id, members, named.issued_by_ms).await {
+                        Ok(owing) => nowhere::Told::Owing(
+                            owing.into_iter().map(|Owing { member, answered }| nowhere::Owes { member, answered }).collect(),
+                        ),
+                        Err(Refusal::NotInScope) => nowhere::Told::OtherPool,
+                        Err(refusal) => return Err(log_error(refusal).into()),
+                    }
                 }
-                None
-            } else {
-                destroyed.statement(&owing.member).await?
-            };
-            stated.push((owing, statement));
+                nowhere::Ask::Statement { member } => {
+                    let statement = destroyed.statement(&member).await?;
+                    nowhere::Told::Stated { member, statement }
+                }
+                // An answer decides alone, so a record that cannot be read changes nothing.
+                nowhere::Ask::Answering { member } => {
+                    if let Ok(Some(statement)) = destroyed.statement(&member).await {
+                        destroyed.answered(&member, &statement);
+                    }
+                    nowhere::Told::Reported { member }
+                }
+            })
+        }).await?;
+        match judged {
+            Ok(stated) => Ok(UnreadableEvidence::StoredNowhere {
+                segment: named.id,
+                destroyed: stated.into_iter().map(|(member, statement)| DestroyedStore { member, statement }).collect(),
+            }),
+            Err(nowhere::Refusal::OtherPool) =>
+                Err(undecided(UndecidedOn::OtherPool { pool: named.db.pool.name.as_str().to_owned() })),
+            Err(nowhere::Refusal::Members { silent, answering }) => Err(undecided(UndecidedOn::Members { silent, answering })),
+            Err(nowhere::Refusal::NoMembers) => Err(log_error(Refusal::InvalidBasis).into()),
+            Err(nowhere::Refusal::Stray) => Err(log_error(Refusal::Corrupted).into()),
         }
-        settled_members(named.id, stated).map_err(undecided)
-    }
-}
-
-/// Judges the members of `segment` that did not say themselves that they store nothing of it, each with the operator's
-/// statement about its store. A member that answers has a store, whatever a statement says.
-fn settled_members(
-    segment: SegmentId, owing: Vec<(Owing, Option<String>)>,
-) -> std::result::Result<UnreadableEvidence, UndecidedOn> {
-    let (mut destroyed, mut silent, mut answering) = (Vec::new(), Vec::new(), Vec::new());
-    for (Owing { member, answered }, statement) in owing {
-        match accounting::owes(answered, statement) {
-            accounting::Owes::Answering => answering.push(member),
-            accounting::Owes::Destroyed(statement) => destroyed.push(DestroyedStore { member, statement }),
-            accounting::Owes::Silent => silent.push(member),
-        }
-    }
-    if silent.is_empty() && answering.is_empty() {
-        Ok(UnreadableEvidence::StoredNowhere { segment, destroyed })
-    } else {
-        Err(UndecidedOn::Members { silent, answering })
     }
 }
 
@@ -553,26 +549,35 @@ mod tests {
     }
 
     /// Two of three members hold nothing and never appear here. What the third does decides.
+    fn third_member(answered: Option<bool>, statement: Option<&str>) -> std::result::Result<Vec<(Member, String)>, nowhere::Refusal<Member>> {
+        use rtdb_effects::plan::{Next, Plan};
+
+        let members = [member(1), member(2), member(3)];
+        let mut next = nowhere::begin(&members);
+        loop {
+            next = match next {
+                Next::Done(end) => return end,
+                Next::Ask(nowhere::Ask::Members(_), read) => read.step(nowhere::Told::Owing(
+                    answered.into_iter().map(|answered| nowhere::Owes { member: member(3), answered }).collect(),
+                )),
+                Next::Ask(nowhere::Ask::Statement { member }, read) =>
+                    read.step(nowhere::Told::Stated { member, statement: statement.map(str::to_owned) }),
+                Next::Ask(nowhere::Ask::Answering { member }, read) => read.step(nowhere::Told::Reported { member }),
+            };
+        }
+    }
+
     #[test]
     fn a_silent_member_keeps_the_range_until_its_exact_store_is_stated_destroyed() {
-        let segment = SegmentId(7);
-        let owing = |answered, statement: Option<&str>| {
-            settled_members(segment, vec![(Owing { member: member(3), answered }, statement.map(str::to_owned))])
-        };
-        assert_eq!(owing(false, None), Err(UndecidedOn::Members { silent: vec![member(3)], answering: vec![] }));
-        assert_eq!(owing(false, Some("disk shredded")), Ok(UnreadableEvidence::StoredNowhere {
-            segment, destroyed: vec![DestroyedStore { member: member(3), statement: "disk shredded".into() }],
-        }));
-        assert_eq!(settled_members(segment, Vec::new()),
-            Ok(UnreadableEvidence::StoredNowhere { segment, destroyed: Vec::new() }));
+        assert_eq!(third_member(Some(false), None), Err(nowhere::Refusal::Members { silent: vec![member(3)], answering: vec![] }));
+        assert_eq!(third_member(Some(false), Some("disk shredded")), Ok(vec![(member(3), "disk shredded".to_owned())]));
+        assert_eq!(third_member(None, None), Ok(vec![]));
     }
 
     #[test]
     fn a_member_that_answers_again_outranks_the_statement_that_its_store_is_destroyed() {
-        assert_eq!(
-            settled_members(SegmentId(7), vec![(Owing { member: member(3), answered: true }, Some("disk shredded".into()))]),
-            Err(UndecidedOn::Members { silent: vec![], answering: vec![member(3)] }),
-        );
+        assert_eq!(third_member(Some(true), Some("disk shredded")),
+            Err(nowhere::Refusal::Members { silent: vec![], answering: vec![member(3)] }));
     }
 
     #[test]

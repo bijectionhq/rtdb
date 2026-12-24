@@ -1619,7 +1619,8 @@ class ReclamationShellTests(ShellCase):
         ):
             self.check_rejected_replacements("disposal-tombstone", cov_law, original, (replacement,))
         for law, original, replacement in (
-            ("a member that answers is never excused by a destroyed-store statement", "accounting::Owes::Answering => answering.push(member),", ""),
+            ("a silent member is judged by the operator's statement about its own store",
+             "let statement = destroyed.statement(&member).await?;", "let statement = Some(String::new());"),
             ("a described segment is given up only with a copy of its own genesis and the proof that no keeper stores it",
              "if segment.id != id || !segment.db()", "if !segment.db()"),
             ("a described segment is given up only with a copy of its own genesis and the proof that no keeper stores it",

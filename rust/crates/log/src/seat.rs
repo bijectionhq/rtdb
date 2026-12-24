@@ -17,6 +17,7 @@ use logkeeper_contract::{
     VerifiedAppendError, Versioned, WriteError, WriteResult, Writer, effects::Monotonic,
 };
 use rtdb_history::writer_evidence::segment_genesis_digest;
+use rtdb_effects::plan::drive;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time::Instant};
 
@@ -29,10 +30,13 @@ mod owed;
 mod owned;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod selection;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod settle_claims;
 mod settlement;
 
 use owed::{OwedRows, Reply};
-use settlement::{Found, Judged, Seen};
+use settle_claims::{Disagrees, Settled};
+use settlement::{Found, Seen};
 pub use {held::PacketsHeldNow, owed::NoneOwedNow, owned::HeadOwnedNow};
 
 /// The physical segment installed by the seal, as opened to the seat's registrar.
@@ -1765,19 +1769,24 @@ enum RecoveryEvidence<'a> {
     Rolled(logkeeper_contract::InstalledCut<'a>),
 }
 
-/// Reads the settlement of each claim and acts on what [`settlement::judge`] says of it. An inaccessible packet leaves
-/// custody on the unknown opening. A contradiction withdraws the capability. Loss never confers authority to continue
-/// writing.
+/// Reads the settlement of each claim until one disagrees with the end, and acts on what [`settle_claims`] says of it. An
+/// inaccessible packet leaves custody on the unknown opening. A contradiction withdraws the capability. Loss never confers
+/// authority to continue writing.
 async fn settlement_agrees(
     log: &DatabaseLog, stand: &Stand, claims: &[RetainedClaim], evidence: RecoveryEvidence<'_>,
 ) -> WriteResult<bool> {
-    for &entry in claims {
+    let evidence = &evidence;
+    let seen = match evidence {
+        RecoveryEvidence::Live(end) => Seen::Live { through: end.0 },
+        RecoveryEvidence::Rolled(_) => Seen::Rolled,
+    };
+    let settle = |entry: RetainedClaim| async move {
         let claim = entry.expectation();
-        let (seen, settled) = match &evidence {
-            RecoveryEvidence::Live(end) => (Seen::Live { through: end.0 }, claim.settle(
+        let settled = match evidence {
+            RecoveryEvidence::Live(_) => claim.settle(
                 log.head_reads.as_ref(), log.segments.as_ref(), &stand.segment, log.verifier.as_ref(),
-            ).await),
-            RecoveryEvidence::Rolled(cut) => (Seen::Rolled, cut.settle(&claim, log.segments.as_ref()).await),
+            ).await,
+            RecoveryEvidence::Rolled(cut) => cut.settle(&claim, log.segments.as_ref()).await,
         };
         let found = match settled {
             Ok(AppendSettlement::Admitted(_)) => Found::Admitted,
@@ -1786,17 +1795,17 @@ async fn settlement_agrees(
             Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => Found::Contradicted,
             Ok(AppendSettlement::Undecided) | Err(_) => Found::Unread,
         };
-        match settlement::judge(matches!(entry, RetainedClaim::Verified(_)), claim.last().0, seen, found) {
-            Judged::Agrees => {}
-            Judged::Contradicts => return Ok(false),
-            Judged::Fenced => {
-                stand.mark_fenced();
-                return Err(Refusal::Fenced.into());
-            }
-            Judged::Unsettled => return Err(WriteError::unknown(UnknownCause::Append)),
+        Ok::<_, WriteError>(Settled { acknowledged: matches!(entry, RetainedClaim::Verified(_)), last: claim.last().0, found })
+    };
+    match drive(settle_claims::begin(claims, seen), settle).await? {
+        Ok(()) => Ok(true),
+        Err(Disagrees::Contradicts) => Ok(false),
+        Err(Disagrees::Fenced) => {
+            stand.mark_fenced();
+            Err(Refusal::Fenced.into())
         }
+        Err(Disagrees::Unsettled) => Err(WriteError::unknown(UnknownCause::Append)),
     }
-    Ok(true)
 }
 
 /// `outcome` of a call on the capability `stand` names, marking its segment when the call was answered `Fenced` or

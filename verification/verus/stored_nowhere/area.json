@@ -1,0 +1,90 @@
+{
+  "summary": "Whether a segment is stored nowhere any more. Every member said itself that it stores nothing, or was silent while the operator had stated that its store is destroyed. A member that gives any other answer is never excused.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/unread.rs"
+  ],
+  "required_functions": {
+    "proof::nowhere::begin": "rust/crates/log/src/unread/nowhere.rs",
+    "proof::nowhere::still_excused": "rust/crates/log/src/unread/nowhere.rs",
+    "proof::nowhere::first_taken": "rust/crates/log/src/unread/nowhere.rs",
+    "proof::nowhere::NowhereRead::next": "rust/crates/log/src/unread/nowhere.rs",
+    "proof::laws::an_answer_outranks_a_statement": "verification/verus/stored_nowhere/laws.rs"
+  },
+  "controls": {
+    "a_silent_member_is_forgotten": {
+      "defect": "A silent member without a statement does not keep the segment undecided.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/nowhere.rs",
+          "find": "                silent.push(member);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/nowhere.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_answering_member_is_asked_about_like_a_silent_one": {
+      "defect": "A member that answered can be excused by a statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/nowhere.rs",
+          "find": "if answered {\n            (Ask::Answering",
+          "replace": "if false {\n            (Ask::Answering"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/nowhere.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "answering_members_do_not_count": {
+      "defect": "The segment is lost although a member that answered may hold it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/nowhere.rs",
+          "find": "if silent.len() == 0 && answering.len() == 0 {",
+          "replace": "if silent.len() == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/nowhere.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_excused_member_is_not_named": {
+      "defect": "A member that a statement excuses is not named in the evidence.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/unread/nowhere.rs",
+          "find": "                destroyed.push((member, statement));\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/unread/nowhere.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

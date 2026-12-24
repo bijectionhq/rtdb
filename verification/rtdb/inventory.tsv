@@ -8696,3 +8696,32 @@ verification/verus/quarantine_record/laws.rs	-	verus	keep	r-w1-core	QUARANTINE-1
 verification/verus/quarantine_record/laws.rs	quarantine_record	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active
 verification/verus/quarantine_record/proof.rs	-	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active
 verification/verus/quarantine_record/proof.rs	quarantine_record	verus	keep	r-w1-core	QUARANTINE-1..2: the evidence of an open incident stays, and an accepted segment is not quarantined again	design	active
+rust/crates/log/src/unread/segment_read.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+rust/crates/log/src/unread/walk.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+rust/crates/log/src/unread/asked.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+rust/crates/log/src/unread/accounting.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+rust/crates/log/src/ended/drop_read.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+rust/crates/effects/src/plan/contract.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+verification/verus/segment_account/area.json	-	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+verification/verus/segment_account/area.json	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+verification/verus/segment_account/laws.rs	-	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+verification/verus/segment_account/laws.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+verification/verus/segment_account/proof.rs	-	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+verification/verus/segment_account/proof.rs	segment_account	verus	keep	r-w1-core	Each asked position of a segment opened, or the rest is given up as lost (segment_account)	design	active
+rust/crates/log/src/unread/nowhere.rs	stored_nowhere	verus	keep	r-w1-core	A segment is gone only when each member said so or is silent with its store stated destroyed (stored_nowhere)	design	active
+rust/crates/effects/src/plan/contract.rs	stored_nowhere	verus	keep	r-w1-core	A segment is gone only when each member said so or is silent with its store stated destroyed (stored_nowhere)	design	active
+verification/verus/stored_nowhere/area.json	-	verus	keep	r-w1-core	A segment is gone only when each member said so or is silent with its store stated destroyed (stored_nowhere)	design	active
+verification/verus/stored_nowhere/area.json	stored_nowhere	verus	keep	r-w1-core	A segment is gone only when each member said so or is silent with its store stated destroyed (stored_nowhere)	design	active
+verification/verus/stored_nowhere/laws.rs	-	verus	keep	r-w1-core	A segment is gone only when each member said so or is silent with its store stated destroyed (stored_nowhere)	design	active
+verification/verus/stored_nowhere/laws.rs	stored_nowhere	verus	keep	r-w1-core	A segment is gone only when each member said so or is silent with its store stated destroyed (stored_nowhere)	design	active
+verification/verus/stored_nowhere/proof.rs	-	verus	keep	r-w1-core	A segment is gone only when each member said so or is silent with its store stated destroyed (stored_nowhere)	design	active
+verification/verus/stored_nowhere/proof.rs	stored_nowhere	verus	keep	r-w1-core	A segment is gone only when each member said so or is silent with its store stated destroyed (stored_nowhere)	design	active
+rust/crates/log/src/seat/settle_claims.rs	settle_claims	verus	keep	r-w1-core	A seat goes on only when every retained claim was read and agrees with the end (settle_claims)	design	active
+rust/crates/log/src/seat/settlement.rs	settle_claims	verus	keep	r-w1-core	A seat goes on only when every retained claim was read and agrees with the end (settle_claims)	design	active
+rust/crates/effects/src/plan/contract.rs	settle_claims	verus	keep	r-w1-core	A seat goes on only when every retained claim was read and agrees with the end (settle_claims)	design	active
+verification/verus/settle_claims/area.json	-	verus	keep	r-w1-core	A seat goes on only when every retained claim was read and agrees with the end (settle_claims)	design	active
+verification/verus/settle_claims/area.json	settle_claims	verus	keep	r-w1-core	A seat goes on only when every retained claim was read and agrees with the end (settle_claims)	design	active
+verification/verus/settle_claims/laws.rs	-	verus	keep	r-w1-core	A seat goes on only when every retained claim was read and agrees with the end (settle_claims)	design	active
+verification/verus/settle_claims/laws.rs	settle_claims	verus	keep	r-w1-core	A seat goes on only when every retained claim was read and agrees with the end (settle_claims)	design	active
+verification/verus/settle_claims/proof.rs	-	verus	keep	r-w1-core	A seat goes on only when every retained claim was read and agrees with the end (settle_claims)	design	active
+verification/verus/settle_claims/proof.rs	settle_claims	verus	keep	r-w1-core	A seat goes on only when every retained claim was read and agrees with the end (settle_claims)	design	active
