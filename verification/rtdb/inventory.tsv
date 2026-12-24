@@ -9581,3 +9581,21 @@ verification/verus/settled_erases/laws.rs	-	verus	keep	r-w1-core	RTDB.Erase (no 
 verification/verus/settled_erases/laws.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	design	active
 verification/verus/settled_erases/proof.rs	-	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	design	active
 verification/verus/settled_erases/proof.rs	settled_erases	verus	keep	r-w1-core	RTDB.Erase (no Lean rule): the record of the settled erases never passes one that is not settled (settled_erases)	design	active
+rust/crates/typed/src/fence/lineage.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+verification/verus/fence_line/area.json	-	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+verification/verus/fence_line/area.json	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+verification/verus/fence_line/laws.rs	-	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+verification/verus/fence_line/laws.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+verification/verus/fence_line/proof.rs	-	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+verification/verus/fence_line/proof.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/typed/src/fence.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/typed/src/fence/authority.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/byte_order_keys.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/coord/cut.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/coord/line.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/id/table.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/lawful_keys.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/lex.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/text_order.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/timestamp.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active
+rust/crates/value/src/unit_digest/stored.rs	fence_line	verus	keep	r-w1-core	A seal takes exactly the lineages that its range names (fence_line)	design	active

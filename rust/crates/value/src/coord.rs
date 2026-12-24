@@ -42,8 +42,6 @@ impl DatabaseId {
 
     pub fn from_log_number(log_number: u128) -> Self { Self(log_number.to_be_bytes()) }
 
-    pub fn log_number(self) -> u128 { u128::from_be_bytes(self.0) }
-
     /// The simple hex form: catalog names and `rank` keys.
     pub fn hex(self) -> String { self.uuid().simple().to_string() }
 }
@@ -343,7 +341,6 @@ fn database_id_round_trips_uuid_log_number_and_simple_hex() {
     assert_eq!(id, DatabaseId::from(uuid));
     assert_eq!(id, DatabaseId::from_log_number(number));
     assert_eq!(id.uuid(), uuid);
-    assert_eq!(id.log_number(), number);
     assert_eq!(id.hex(), uuid.simple().to_string());
     assert_eq!(id.to_string(), uuid.simple().to_string());
 }

@@ -1,0 +1,191 @@
+{
+  "summary": "The line of fence lineages and the span of it that one seal takes. Lineages stand by ledger, marker and epoch, and that order is lawful. A range is admitted where it names some lineages of one ledger, and its span takes exactly those. The seal of one lineage takes that lineage alone, ranges that meet leave none between them, and the first lineage of the next ledger ends a ledger only where no ledger stands between the two.",
+  "caller_sources": [
+    "rust/crates/typed/src/fence.rs",
+    "rust/crates/typed/src/fence/authority.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::lineage::two_ledgers": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::two_lineages": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::three_lineages": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::lineages_are_ordered": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::nothing_between": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::something_between": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::neighbouring": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::steps_once": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::FenceLineage::eq": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::FenceLineage::partial_cmp": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::FenceLineage::cmp": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::FenceLineage::first": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::FenceLineage::precedes": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::FenceLineage::upper": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::FenceSpan::new": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::FenceSpan::lineage": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::FenceSpan::from": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::FenceSpan::upper": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::lineage::FenceSpan::contains": "rust/crates/typed/src/fence/lineage.rs",
+    "proof::laws::a_seal_of_one_lineage_takes_no_other": "verification/verus/fence_line/laws.rs",
+    "proof::laws::ranges_that_meet_are_one_range": "verification/verus/fence_line/laws.rs",
+    "proof::laws::a_range_stays_on_its_ledger": "verification/verus/fence_line/laws.rs",
+    "proof::laws::a_refused_range_has_no_span": "verification/verus/fence_line/laws.rs",
+    "proof::laws::no_lineage_stands_before_the_first": "verification/verus/fence_line/laws.rs"
+  },
+  "controls": {
+    "a_span_takes_its_end": {
+      "defect": "The seal of a lineage takes the next one too, so the owner that moved on is shut out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "FenceUpper::To(end) => lineage.precedes(end),",
+          "replace": "FenceUpper::To(end) => !end.precedes(lineage),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_leaves_out_its_start": {
+      "defect": "The lineage that a seal names stays open for its fenced writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "&& !lineage.precedes(self.from)",
+          "replace": "&& self.from.precedes(lineage)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_next_lineage_of_the_last_epoch_is_skipped": {
+      "defect": "The span of a lineage at its last epoch takes the first epoch of the next marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "marker: self.marker + 1, epoch: 0 })",
+          "replace": "marker: self.marker + 1, epoch: 1 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "upper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_epoch_ends_the_ledger": {
+      "defect": "The span of a lineage at its last epoch takes every later marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "} else if self.marker < u64::MAX {",
+          "replace": "} else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "upper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_lineage_is_sealed_to_the_end": {
+      "defect": "The seal of one lineage takes the rest of its ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "let span = Self { from: only, upper: only.upper() };",
+          "replace": "let span = Self { from: only, upper: FenceUpper::IdEnd };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "lineage",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_empty_range_is_a_span": {
+      "defect": "A range that ends where it starts is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "if !from.precedes(to) { return None; }",
+          "replace": "if to.precedes(from) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ledger_between_is_skipped": {
+      "defect": "A range to a later ledger whose bytes after the step did not roll over reads as one that ends its own ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "if one.0[after] != 255 || next.0[after] != 0 {",
+          "replace": "if next.0[after] != 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "steps_once",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_later_epoch_stands_first": {
+      "defect": "Two epochs of one marker stand in the wrong order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": "} else if self.epoch < other.epoch {\n                    Ordering::Less",
+          "replace": "} else if self.epoch < other.epoch {\n                    Ordering::Greater"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_epochs_are_one_lineage": {
+      "defect": "Two epochs of one marker are equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "find": " && self.epoch == other.epoch",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/fence/lineage.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
