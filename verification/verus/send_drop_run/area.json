@@ -1,0 +1,126 @@
+{
+  "summary": "How the drop of a live log segment is sent. The key goes only after the segment's row names the sender, the database was seen to send drops after that, and the debt of the keepers is stored. The caller hears that the segment is dropped only once the row says so. A sender takes itself off the row only when it was the only one and its drop was refused.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection.rs"
+  ],
+  "required_functions": {
+    "proof::send_drop_run::begin": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+    "proof::send_drop_run::SendDropRun::on": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+    "proof::send_drop_run::SendDropRun::step": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+    "proof::laws::a_barred_database_drops_no_key": "verification/verus/send_drop_run/laws.rs",
+    "proof::laws::a_refusal_beside_another_sender_withdraws_nothing": "verification/verus/send_drop_run/laws.rs",
+    "proof::laws::a_refusal_after_an_earlier_drop_ends_dropped": "verification/verus/send_drop_run/laws.rs",
+    "proof::laws::a_key_goes_after_the_debt_is_stored": "verification/verus/send_drop_run/laws.rs"
+  },
+  "controls": {
+    "the_lease_row_is_not_asked": {
+      "defect": "A database whose segments went to a new owner still destroys the key of one, and the owner's records are gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "Next::Ask(Act::Open, SendDropRun { stage: Stage::Opening(only) })",
+          "replace": "Next::Ask(Act::Owe, SendDropRun { stage: Stage::Owing(only) })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_key_goes_before_the_debt": {
+      "defect": "The key goes and the sender dies. A keeper that missed the drop keeps an erased person's bytes, and nobody asks it again.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "Next::Ask(Act::Owe, SendDropRun { stage: Stage::Owing(only) })",
+          "replace": "Next::Ask(Act::Drop, SendDropRun { stage: Stage::Dropping(only) })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dropped_is_told_before_the_row_settles": {
+      "defect": "The writer forgets the segment while its row still asks for the drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "Next::Ask(Act::Settle(gone), SendDropRun { stage: Stage::Settling })",
+          "replace": "{ let _ = gone; Next::Done(Ok(Sent::Dropped)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_is_not_reconciled": {
+      "defect": "An earlier send destroyed the key, and the caller is told that the segment is still there.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "Next::Ask(Act::Reconcile, SendDropRun { stage: Stage::Reconciling(only, why) })",
+          "replace": "{ let _ = (only, why); Next::Done(Ok(Sent::StillNeeded)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_segment_counts_as_dropped": {
+      "defect": "Logkeeper does not know the segment, no proof of its deletion exists, and the writer forgets it.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "(Refused::NotFound, _) => Next::Done(Ok(Sent::Pending))",
+          "replace": "(Refused::NotFound, _) => Next::Done(Ok(Sent::Dropped))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_competing_sender_is_withdrawn": {
+      "defect": "The row loses the generation of a sender whose drop can still land.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "find": "(Refused::Needed, None) => Next::Done(Ok(Sent::StillNeeded))",
+          "replace": "(Refused::Needed, None) => Next::Ask(Act::Withdraw(0), SendDropRun { stage: Stage::Withdrawing })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/send_drop_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

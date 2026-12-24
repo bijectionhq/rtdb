@@ -1,0 +1,51 @@
+//! Orders of events in which the drop of a live segment is sent, refused or taken back.
+
+use crate::{contract::{Law, Next}, send_drop_run::*};
+use vstd::prelude::*;
+
+verus! {
+
+/// **A segment that a new owner of its records needs stays**, once the database sends no more drops.
+fn a_barred_database_drops_no_key<G, F>(only: Option<u128>) -> (out: Turn<G, F>)
+    ensures out == ended::<G, F>(Sent::StillNeeded),
+{
+    let run = SendDropRun { stage: Stage::Admitting };
+    let asked: Turn<G, F> = run.on(Told::Admitted { only });
+    match asked {
+        Next::Ask(_, run) => run.on(Told::Open(false)),
+        other => other,
+    }
+}
+
+/// **A second sender is not taken off the row by the first one's refusal.** It can have the key destroyed already.
+fn a_refusal_beside_another_sender_withdraws_nothing<G, F>() -> (out: Turn<G, F>)
+    ensures out == ended::<G, F>(Sent::StillNeeded),
+{
+    let run = SendDropRun { stage: Stage::Dropping(None) };
+    let asked: Turn<G, F> = run.on(Told::Refused(Refused::Needed));
+    match asked {
+        Next::Ask(_, run) => run.on(Told::Reconciled { settled: false }),
+        other => other,
+    }
+}
+
+/// **A refused drop of a key that an earlier send destroyed is told as dropped.**
+fn a_refusal_after_an_earlier_drop_ends_dropped<G, F>(only: Option<u128>) -> (out: Turn<G, F>)
+    ensures out == ended::<G, F>(Sent::Dropped),
+{
+    let run = SendDropRun { stage: Stage::Dropping(only) };
+    let asked: Turn<G, F> = run.on(Told::Refused(Refused::Needed));
+    match asked {
+        Next::Ask(_, run) => run.on(Told::Reconciled { settled: true }),
+        other => other,
+    }
+}
+
+/// **No key goes before the debt of its keepers is stored**, for whoever waits for the drop.
+proof fn a_key_goes_after_the_debt_is_stored<G, F>(run: SendDropRun<F>)
+    requires <SendDropRun<F> as Law<Act<G>, Told<G, F>, End<F>>>::awaits(&run, Act::Drop),
+    ensures admitted(), sends_open(), owed(),
+{
+}
+
+}

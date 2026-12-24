@@ -1,0 +1,73 @@
+{
+  "summary": "How a database is asked whether segments wait for collection, and how the hint that led to the question goes. The hint goes only after it was read and the empty row was written again over its reading, so a registration that wrote it can't store a segment that nobody looks for.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection.rs"
+  ],
+  "required_functions": {
+    "proof::demand_run::begin": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+    "proof::demand_run::DemandRun::on": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+    "proof::demand_run::DemandRun::step": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+    "proof::laws::a_registration_that_won_keeps_its_hint": "verification/verus/demand_run/laws.rs",
+    "proof::laws::a_deleted_hint_leads_to_nothing": "verification/verus/demand_run/laws.rs"
+  },
+  "controls": {
+    "the_hint_goes_without_the_fence": {
+      "defect": "A registration stores its segment just after the hint went, and the segment is never collected.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "find": "Next::Ask(Act::Fence(row, hint), DemandRun { stage: Stage::Fencing })",
+          "replace": "{ let _ = row; Next::Ask(Act::Unhint(hint), DemandRun { stage: Stage::Unhinting }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_row_counts_as_sealed": {
+      "defect": "An empty row that still takes segments loses its hint without a fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "find": "Next::Ask(Act::ReadHint, DemandRun { stage: Stage::ReadingHint(Some(row)) })",
+          "replace": "{ let _ = row; Next::Ask(Act::ReadHint, DemandRun { stage: Stage::ReadingHint(None) }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pending_segment_is_not_told": {
+      "defect": "Segments wait, and the collector is told that there are none.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "find": "(Stage::ReadingRow, Told::Pending) => Next::Done(Ok(true))",
+          "replace": "(Stage::ReadingRow, Told::Pending) => Next::Done(Ok(false))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/demand_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

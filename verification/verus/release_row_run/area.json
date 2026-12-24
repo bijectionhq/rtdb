@@ -1,0 +1,75 @@
+{
+  "summary": "How one attempt writes down what the keepers of a dropped segment answered. The row goes only over the reading in which every member had settled, and nobody hears that it is gone after a lost swap.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection/keeper_release.rs"
+  ],
+  "required_functions": {
+    "proof::release_row_run::begin": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+    "proof::release_row_run::ReleaseRowRun::on": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+    "proof::release_row_run::ReleaseRowRun::step": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+    "proof::release::settle_row": "rust/crates/reclaim-ledger/src/collection/release.rs",
+    "proof::laws::a_lost_delete_clears_nothing": "verification/verus/release_row_run/laws.rs",
+    "proof::laws::a_cleared_row_is_gone": "verification/verus/release_row_run/laws.rs",
+    "proof::laws::a_silent_keeper_keeps_the_row": "verification/verus/release_row_run/laws.rs"
+  },
+  "controls": {
+    "a_changed_row_is_deleted": {
+      "defect": "A keeper still owes, and the row that asks it is gone. Its bytes stay on disk for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+          "find": "(Stage::Reading, Told::Changed(row)) => Next::Ask(Act::Store(row), ReleaseRowRun { stage: Stage::Storing })",
+          "replace": "(Stage::Reading, Told::Changed(row)) => Next::Ask(Act::Delete(row), ReleaseRowRun { stage: Stage::Deleting })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_delete_counts_as_cleared": {
+      "defect": "The row changed and still stands, and the ended database is forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+          "find": "(Stage::Deleting, Told::Written(false)) => Next::Done(Err(Unfinished::Moved))",
+          "replace": "(Stage::Deleting, Told::Written(false)) => Next::Done(Ok(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_standing_debt_counts_as_cleared": {
+      "defect": "A keeper was silent, and the database is forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+          "find": "(Stage::Reading, Told::Same) => Next::Done(Ok(false))",
+          "replace": "(Stage::Reading, Told::Same) => Next::Done(Ok(true))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release_row_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

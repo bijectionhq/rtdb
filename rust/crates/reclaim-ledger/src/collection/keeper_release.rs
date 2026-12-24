@@ -8,13 +8,14 @@
 //! deleted only when every genesis member answered or its store is recorded as destroyed. An ended database is forgotten
 //! only once it has no row left ([`DropsCompleted`]).
 
-use std::time::Duration;
+use std::{convert::Infallible, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::{
     CellId, DbId, DbRef, DomainId, KeeperId, Member, PoolId, PoolName, Refusal, SegmentId, StoreIncarnation, Zone,
 };
-use rtdb_blob::{CreateOutcome, DeleteOutcome, ReplaceOutcome, key::ObjectKey};
+use rtdb_blob::{CreateOutcome, DeleteOutcome, ReplaceOutcome, Tag, key::ObjectKey};
+use rtdb_effects::plan::drive;
 use rtdb_log::{DatabaseLog, database_scope::{EndedLog, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers}};
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::collection_kind::CollectionKind;
@@ -22,7 +23,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{CollectionKey, CollectionRecords, SegmentRetirement, bad_key};
+use super::{CollectionKey, CollectionRecords, SegmentRetirement, bad_key, release::{RowNext, settle_row}, release_row_run};
 pub use super::release::{MemberBytes, MemberEvidence, drops_complete, journal_settles_log, release_complete, settle_member};
 
 const KEEPER_RELEASE_FORMAT: u8 = 2;
@@ -301,30 +302,52 @@ impl CollectionRecords<'_> {
                 Some(_) => MemberEvidence::Answered,
                 None => MemberEvidence::Silent,
             }).collect();
-        let key = row.key().encode()?;
+        let key = &row.key().encode()?;
+        let evidence = evidence.as_slice();
         let mut backoff = self.store.cas_backoff();
         loop {
             backoff.wait().await;
-            let Some((bytes, tag)) = self.store.get_tagged(&key).await? else { return Ok(true) };
-            let mut current = KeeperRelease::decode(&key, log.database(), &bytes)?;
-            if current.kept != row.kept {
-                return Err(malformed_release());
-            }
-            let before = current.members.clone();
-            for (state, evidence) in current.members.iter_mut().zip(&evidence) {
-                *state = settle_member(*state, *evidence);
-            }
-            // The tombstone is permanent, so it still holds at this write.
-            if release_complete(true, &current.members) {
-                if matches!(self.store.delete_tagged(&key, &tag).await?, DeleteOutcome::Deleted) {
-                    return Ok(true);
-                }
-            } else if current.members == before
-                || matches!(self.store.replace(&key, &tag, current.encode()?).await?, ReplaceOutcome::Replaced(_))
-            {
-                return Ok(false);
+            let port = |act| async move {
+                Ok::<_, Infallible>(
+                    self.release_row_act(log.database(), key, row, evidence, act).await.unwrap_or_else(release_row_run::Told::Failed),
+                )
+            };
+            let Ok(end) = drive(release_row_run::begin(), port).await;
+            match end {
+                Ok(cleared) => return Ok(cleared),
+                Err(release_row_run::Unfinished::Moved) => {}
+                Err(release_row_run::Unfinished::Other | release_row_run::Unfinished::Mismatch) => return Err(malformed_release()),
+                Err(release_row_run::Unfinished::Failed(error)) => return Err(error),
             }
         }
+    }
+
+    /// Carries out one act of [`release_row_run`] on the row at `key`. `evidence` holds what each member of `asked` answered,
+    /// after the segment's key was seen tombstoned in both regions. An error says nothing of whether a write landed.
+    async fn release_row_act(
+        &self, database: Uuid, key: &ObjectKey, asked: &KeeperRelease, evidence: &[MemberEvidence],
+        act: release_row_run::Act<(KeeperRelease, Tag)>,
+    ) -> Result<release_row_run::Told<(KeeperRelease, Tag), Anomaly>> {
+        use release_row_run::{Act, Told};
+        Ok(match act {
+            Act::Read => {
+                let Some((bytes, tag)) = self.store.get_tagged(key).await? else { return Ok(Told::Gone) };
+                let mut current = KeeperRelease::decode(key, database, &bytes)?;
+                if current.kept != asked.kept { return Ok(Told::Other); }
+                let (members, next) = settle_row(&current.members, evidence);
+                current.members = members;
+                match next {
+                    // The tombstone is permanent, so it still holds at the write.
+                    RowNext::Delete => Told::Paid((current, tag)),
+                    RowNext::Store => Told::Changed((current, tag)),
+                    RowNext::Keep => Told::Same,
+                }
+            }
+            Act::Delete((_, tag)) =>
+                Told::Written(matches!(self.store.delete_tagged(key, &tag).await?, DeleteOutcome::Deleted)),
+            Act::Store((next, tag)) =>
+                Told::Written(matches!(self.store.replace(key, &tag, next.encode()?).await?, ReplaceOutcome::Replaced(_))),
+        })
     }
 }
 

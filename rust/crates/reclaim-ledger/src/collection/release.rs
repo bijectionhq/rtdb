@@ -37,6 +37,22 @@ use MemberBytes::*;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// What the row says of a member after one observation of it.
+pub open spec fn settled(before: MemberBytes, evidence: MemberEvidence) -> MemberBytes {
+    if before is Owed && evidence is Answered {
+        Released
+    } else if before is Owed && evidence is StoreDestroyed {
+        StoreDestroyed
+    } else {
+        before
+    }
+}
+
+/// What a pass observed of the member at `i`. It observed nothing of a member that it did not ask.
+pub open spec fn observed(evidence: Seq<MemberEvidence>, i: int) -> MemberEvidence {
+    if i < evidence.len() { evidence[i] } else { MemberEvidence::Silent }
+}
+
 pub open spec fn all_released(members: Seq<MemberBytes>) -> bool {
     members.len() > 0 && forall|i: int| 0 <= i < members.len() ==> !(#[trigger] members[i] is Owed)
 }
@@ -47,12 +63,7 @@ pub open spec fn all_released(members: Seq<MemberBytes>) -> bool {
 /// member's silence leaving the debt in place, and on a settled member never owing again.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        !(before is Owed) ==> out == before,
-        before is Owed ==> out == (match evidence {
-            MemberEvidence::Answered => Released,
-            MemberEvidence::StoreDestroyed => StoreDestroyed,
-            _ => Owed,
-        }),
+        out == settled(before, evidence),
 ))]
 pub fn settle_member(before: MemberBytes, evidence: MemberEvidence) -> MemberBytes {
     match (before, evidence) {
@@ -60,6 +71,58 @@ pub fn settle_member(before: MemberBytes, evidence: MemberEvidence) -> MemberByt
         (Owed, MemberEvidence::StoreDestroyed) => StoreDestroyed,
         _ => before,
     }
+}
+
+/// What follows for the row of a dropped segment whose key is gone, once the answers of its members are written in.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum RowNext {
+    /// Every member settled, so the row goes.
+    Delete,
+    /// A member still owes, and another one settled.
+    Store,
+    /// A member still owes, and the row says all that is known.
+    Keep,
+}
+
+/// Writes what each member answered into the row. The caller deletes the row on `Delete` and keeps it as it is on `Keep`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.0@.len() == members@.len(),
+        forall|i: int| 0 <= i < members@.len() ==> #[trigger] out.0@[i] == settled(members@[i], observed(evidence@, i)),
+        out.1 is Delete <==> all_released(out.0@),
+        out.1 is Keep ==> forall|i: int| 0 <= i < members@.len() ==> #[trigger] out.0@[i] == members@[i],
+))]
+pub fn settle_row(members: &[MemberBytes], evidence: &[MemberEvidence]) -> (Vec<MemberBytes>, RowNext) {
+    let mut next: Vec<MemberBytes> = Vec::with_capacity(members.len());
+    let mut changed = false;
+    let mut place = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            place <= members.len(),
+            next@.len() == place,
+            forall|i: int| 0 <= i < place ==> #[trigger] next@[i] == settled(members@[i], observed(evidence@, i)),
+            !changed ==> forall|i: int| 0 <= i < place ==> #[trigger] next@[i] == members@[i],
+        decreases members.len() - place,
+    ))]
+    while place < members.len() {
+        let before = members[place];
+        let seen = if place < evidence.len() { evidence[place] } else { MemberEvidence::Silent };
+        let after = settle_member(before, seen);
+        if matches!(before, Owed) && !matches!(after, Owed) {
+            changed = true;
+        }
+        next.push(after);
+        place += 1;
+    }
+    let row = if release_complete(true, next.as_slice()) {
+        RowNext::Delete
+    } else if changed {
+        RowNext::Store
+    } else {
+        RowNext::Keep
+    };
+    (next, row)
 }
 
 /// Whether the row may be deleted. The caller forgets the segment for good on `true`, so it relies on the key being gone

@@ -133,7 +133,8 @@
     "proof::laws::stopped_prefix": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::proposal_at_prefix": "verification/verus/reclaim_kernel/laws.rs",
     "proof::laws::gap_before_overflow": "verification/verus/reclaim_kernel/laws.rs",
-    "proof::laws::gap_excludes_overflow": "verification/verus/reclaim_kernel/laws.rs"
+    "proof::laws::gap_excludes_overflow": "verification/verus/reclaim_kernel/laws.rs",
+    "proof::release::settle_row": "rust/crates/reclaim-ledger/src/collection/release.rs"
   },
   "controls": {
     "a_named_segment_ignores_its_settled_row": {
@@ -1831,6 +1832,40 @@
         {
           "file": "rust/crates/reclaim-ledger/src/collection/frontier.rs",
           "function": "predecessor_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "release_row_drops_a_last_debt": {
+      "defect": "Delete the row of a segment although one of its members still owes.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "find": "let row = if release_complete(true, next.as_slice()) {",
+          "replace": "let row = if changed || release_complete(true, next.as_slice()) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "function": "settle_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "release_row_forgets_an_answer": {
+      "defect": "Keep the row as it was although a member answered, so the answer is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "find": "    } else if changed {\n",
+          "replace": "    } else if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/release.rs",
+          "function": "settle_row",
           "category": "postcondition not satisfied"
         }
       ]

@@ -27,8 +27,9 @@
 //! - [`Tombstone`] (`collection/tombstone/<db>/<version>`): create-only disposal admission naming the parent and log end.
 //! - [`DisposalSettled`] (`collection/disposal-settled/<db>`): permanent proof of a completed disposal.
 
+use rtdb_effects::plan::drive;
 use rtdb_unit_store::unit_store::UnitStore;
-use std::collections::{BTreeMap, BTreeSet};
+use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible};
 
 use bytes::Bytes;
 use logkeeper_contract::{Lsn, Refusal, RootFetch, SegmentId, SegmentRef, WriteError};
@@ -836,6 +837,7 @@ pub struct CollectionRecords<'a> {
     store: &'a UnitStore,
 }
 
+mod demand_run;
 mod ending;
 pub use ending::StoredEnding;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -849,7 +851,9 @@ mod loss_holds;
 mod loss_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod release;
+mod release_row_run;
 mod retirement;
+mod send_drop_run;
 mod staged_payload;
 pub use retirement::{SegmentExtent, SegmentRetirementState, SweepStep, settles_before_barrier, sweep_step};
 #[cfg(test)]
@@ -1522,51 +1526,71 @@ impl<'a> CollectionRecords<'a> {
         }
     }
 
+    /// [`send_drop_run`] decides each step.
     async fn send_segment_drop(
         &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, basis: &TrimBasis, request: LiveDrop,
     ) -> std::result::Result<DropDisposition, DropCoveredError> {
-        let id = Uuid::from_u128(segment.id.0);
-        let Some(row) = self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))
-            .await.map_err(DropCoveredError::Evidence)? else {
-            return Ok(DropDisposition::StillNeeded);
+        let port = |act| async move {
+            Ok::<_, Infallible>(
+                self.send_drop_act(log, segment, extent, basis, request, act).await.unwrap_or_else(send_drop_run::Told::Failed),
+            )
         };
-        if row.state.deadline().is_some() {
-            return Ok(DropDisposition::Dropped);
+        let Ok(end) = drive(send_drop_run::begin(), port).await;
+        match end {
+            Ok(send_drop_run::Sent::Dropped) => Ok(DropDisposition::Dropped),
+            Ok(send_drop_run::Sent::StillNeeded) => Ok(DropDisposition::StillNeeded),
+            Ok(send_drop_run::Sent::Pending) => Ok(DropDisposition::Pending),
+            Err(send_drop_run::Unfinished::Failed(error)) => Err(error),
+            Err(send_drop_run::Unfinished::Mismatch) => Err(DropCoveredError::Evidence(malformed_retirement())),
         }
-        if !row.state.prepared()
-            || !self.segment_sends_open(log.database()).await.map_err(DropCoveredError::Evidence)?
-        {
-            return Ok(DropDisposition::StillNeeded);
-        }
+    }
 
-        // The keepers' debt is durable before the key can go. `Ok` below means only that the key is gone: a keeper that
-        // missed the drop, or every keeper when the segment belongs to another pool, still stores the bytes.
-        self.take_over_segment(log, segment.into()).await.map_err(DropCoveredError::Evidence)?;
-        let refusal = match log.drop_covered_segment(segment, Lsn(extent.end), basis).await {
-            Ok(acknowledgement) => {
+    /// Carries out one act of [`send_drop_run`]. An error says nothing of whether a write or the drop landed.
+    async fn send_drop_act(
+        &self, log: &DatabaseLog, segment: &SegmentRef, extent: SegmentExtent, basis: &TrimBasis, request: LiveDrop,
+        act: send_drop_run::Act<RegionalSegmentDrop>,
+    ) -> std::result::Result<send_drop_run::Told<RegionalSegmentDrop, DropCoveredError>, DropCoveredError> {
+        use send_drop_run::{Act, Refused, Told};
+        let id = Uuid::from_u128(segment.id.0);
+        Ok(match act {
+            Act::Admit => match self.edit_segment_drop(log.database(), id, DropEdit::Send(extent, request))
+                .await.map_err(DropCoveredError::Evidence)? {
+                None => Told::Barred,
+                Some(row) if row.state.deadline().is_some() => Told::Settled,
+                Some(row) if !row.state.prepared() => Told::Barred,
+                Some(row) => Told::Admitted {
+                    only: if let SegmentRetirementState::First(generation) = row.state { Some(generation) } else { None },
+                },
+            },
+            Act::Open => Told::Open(self.segment_sends_open(log.database()).await.map_err(DropCoveredError::Evidence)?),
+            // A key that is gone says nothing of the keepers: one that missed the drop, or every keeper when the segment
+            // belongs to another pool, still stores the bytes.
+            Act::Owe => {
+                self.take_over_segment(log, segment.into()).await.map_err(DropCoveredError::Evidence)?;
+                Told::Owed
+            }
+            Act::Drop => match log.drop_covered_segment(segment, Lsn(extent.end), basis).await {
+                Ok(acknowledgement) => Told::Gone(acknowledgement),
+                Err(WriteError::Definite(Refusal::Needed { .. })) => Told::Refused(Refused::Needed),
+                Err(WriteError::Definite(Refusal::NotFound)) => Told::Refused(Refused::NotFound),
+                Err(WriteError::Definite(refusal)) =>
+                    Told::Refused(Refused::Other(DropCoveredError::Log(rtdb_log::segment_log::log_error(refusal)))),
+                Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::write_error(error))),
+            },
+            Act::Settle(acknowledgement) => {
                 self.acknowledge_segment_drop(log, extent, acknowledgement).await.map_err(DropCoveredError::Evidence)?;
-                return Ok(DropDisposition::Dropped);
+                Told::Reconciled { settled: true }
             }
-            Err(WriteError::Definite(refusal)) => refusal,
-            Err(error) => return Err(DropCoveredError::Log(rtdb_log::segment_log::write_error(error))),
-        };
-        let outcome = self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence)?;
-        // Needed bars a fresh delete after a split. It cannot undo the
-        // earlier sender's regional acknowledgement and settled journal.
-        if outcome == DropDisposition::Dropped {
-            return Ok(outcome);
-        }
-        match refusal {
-            Refusal::Needed { .. } => {
-                if let SegmentRetirementState::First(generation) = row.state {
-                    let _ = self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(generation))
-                        .await.map_err(DropCoveredError::Evidence)?;
-                }
-                Ok(DropDisposition::StillNeeded)
+            Act::Reconcile => {
+                let outcome = self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence)?;
+                Told::Reconciled { settled: outcome == DropDisposition::Dropped }
             }
-            Refusal::NotFound => Ok(outcome),
-            error => Err(DropCoveredError::Log(rtdb_log::segment_log::log_error(error))),
-        }
+            Act::Withdraw(generation) => {
+                let _ = self.edit_segment_drop(log.database(), id, DropEdit::Withdraw(generation))
+                    .await.map_err(DropCoveredError::Evidence)?;
+                Told::Withdrawn
+            }
+        })
     }
 
     /// Follows existing tombstones and counts rows whose key retirement is still unproven.
@@ -1972,21 +1996,43 @@ impl<'a> CollectionRecords<'a> {
     /// absence) before deleting the observed hint, so an earlier advertisement
     /// cannot authorize a delayed empty-to-pending CAS after cleanup.
     pub async fn segment_collection_due(&self, database: Uuid) -> Result<bool> {
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.demand_act(database, act).await.unwrap_or_else(demand_run::Told::Failed))
+        };
+        let Ok(end) = drive(demand_run::begin(), port).await;
+        end.map_err(|unfinished| match unfinished {
+            demand_run::Unfinished::Failed(error) => error,
+            demand_run::Unfinished::Mismatch => malformed_retirement(),
+        })
+    }
+
+    /// Carries out one act of [`demand_run`]. An error says nothing of whether a write landed.
+    async fn demand_act(
+        &self, database: Uuid, act: demand_run::Act<(RetiredKeyLeases, Option<Tag>), Tag>,
+    ) -> Result<demand_run::Told<(RetiredKeyLeases, Option<Tag>), Tag, Anomaly>> {
+        use demand_run::{Act, Told};
         let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
-        let (row, tag) = self.tagged_lease_row(&key).await?;
-        if matches!(&row, LeaseRow::Open(leases) if !leases.pending_segments.is_empty()) {
-            return Ok(true);
-        }
         let hint = CollectionKey::SegmentDemand { database }.encode()?;
-        let Some((_, observed)) = self.store.get_tagged(&hint).await? else { return Ok(false) };
-        if let LeaseRow::Open(leases) = row
-            && !self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Open(leases)).await?
-        {
-            return Ok(false);
-        }
-        // Sealed is permanent. A conflict leaves the successor for another pass.
-        let _ = self.store.delete_tagged(&hint, &observed).await?;
-        Ok(false)
+        Ok(match act {
+            Act::ReadRow => match self.tagged_lease_row(&key).await? {
+                (LeaseRow::Sealed, _) => Told::Sealed,
+                (LeaseRow::Open(leases), _) if !leases.pending_segments.is_empty() => Told::Pending,
+                (LeaseRow::Open(leases), tag) => Told::Empty((leases, tag)),
+            },
+            Act::ReadHint => match self.store.get_tagged(&hint).await? {
+                Some((_, observed)) => Told::Hint(observed),
+                None => Told::NoHint,
+            },
+            // The same row under a fresh write, so its tag is another one.
+            Act::Fence((leases, tag), observed) => {
+                if self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Open(leases)).await? { Told::Fenced(observed) } else { Told::Moved }
+            }
+            // A conflict leaves the successor for another pass.
+            Act::Unhint(observed) => {
+                let _ = self.store.delete_tagged(&hint, &observed).await?;
+                Told::Unhinted
+            }
+        })
     }
 
     pub async fn retired_key_leases(&self, database: Uuid) -> Result<RetiredKeyLeases> {
