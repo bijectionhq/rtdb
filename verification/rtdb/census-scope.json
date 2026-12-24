@@ -22,7 +22,8 @@
     "methods": ["clone", "as_ref", "as_mut", "borrow", "borrow_mut", "as_slice", "as_str", "as_bytes", "as_path",
                 "to_vec", "to_owned", "into", "iter", "iter_mut", "into_iter", "into_inner", "cloned", "copied",
                 "by_ref", "as_deref",
-                "into_bytes", "as_u128", "simple", "to_be_bytes", "to_le_bytes", "to_bits", "extend_from_slice", "child_token"]
+                "into_bytes", "as_u128", "simple", "to_be_bytes", "to_le_bytes", "to_bits", "extend_from_slice", "child_token",
+                "len", "is_empty", "is_some", "is_none"]
   },
   "units": [
     {"prefix": "rust/crates/", "tier": "kernel"},

@@ -8015,3 +8015,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the Verus areas `directory_parts` with its four controls and `directory_sections`, the shell `directory-sections` with its planted tests, the build of `rtdb-format` and `cargo test --locked -p rtdb-format --lib page_directory`.
 - **Calls that only view, wrap or hand on a value count as deciding nothing (verification, 2026-12-24, by reading).** The list in `census-scope.json` gains exact conversions of identities and numbers, constructors that wrap what they are given, and holders of the same value. 104 functions become glue, 18 of them reviewed shells; each body was read.
   Owes `python3 -m unittest test_glue` in `verification/rtdb` (`Accepted`).
+- **A length and a presence count as read, not decided (verification, 2026-12-24, by reading).** `len`, `is_empty`, `is_some` and `is_none` join the list, as in Logkeeper since a35f0b940. Whoever branches on the answer is still refused. 202 functions become glue, 15 of them reviewed shells.
+  Owes `python3 -m unittest test_glue` in `verification/rtdb` (`Rejected`).

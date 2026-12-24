@@ -115,12 +115,31 @@ class Rejected(unittest.TestCase):
 
     def test_deciding_library_calls(self):
         for expression in ("n.min(3)", "n.saturating_sub(1)", "n.checked_add(1).unwrap_or(0)", "std::cmp::max(n, 3)",
-                           "u64::min(n, 3)", "self.names.get(0).copied().unwrap_or_default()", "self.names.len()",
+                           "u64::min(n, 3)", "self.names.get(0).copied().unwrap_or_default()",
                            "self.names.iter().sum()", "self.names.first().map(checked).unwrap_or(n)"):
             self.reject("fn f(&self, n: u64) -> u64 { " + expression + " }")
-        for expression in ("self.names.is_empty()", "self.names.contains(&n)", "n.eq(&3)", "matches!(n, 0)",
+        for expression in ("self.names.contains(&n)", "n.eq(&3)", "matches!(n, 0)",
                            "self.names.iter().any(|x| true)"):
             self.reject("fn f(&self, n: u64) -> bool { " + expression + " }")
+
+    def test_a_listed_question_loses_nothing(self):
+        """A call that asks a value for a fact is listed or not by each repository. One that rounds,
+        that drops why something failed or that chooses a memory order decides, and none lists it."""
+        for name, function in {
+            "len": "fn f(&self, x: Vec<u64>) -> usize { x.len() }",
+            "is_empty": "fn f(&self, x: Vec<u64>) -> bool { x.is_empty() }",
+            "is_some": "fn f(&self, x: Option<u64>) -> bool { x.is_some() }",
+            "is_none": "fn f(&self, x: Option<u64>) -> bool { x.is_none() }",
+            "as_nanos": "fn f(&self, x: std::time::Duration) -> u128 { x.as_nanos() }",
+            "kind": "fn f(&self, x: std::io::Error) -> std::io::ErrorKind { x.kind() }",
+        }.items():
+            (Accepted.accept if name in CONFIG["methods"] else Rejected.reject)(self, function)
+        for function in ("fn f(&self, x: Result<u64, Failure>) -> bool { x.is_ok() }",
+                         "fn f(&self, x: Result<u64, Failure>) -> Option<u64> { x.ok() }",
+                         "fn f(&self, x: Option<u64>) -> u64 { x.unwrap_or_default() }",
+                         "fn f(&self, x: std::time::Duration) -> u128 { x.as_micros() }",
+                         "fn f(&self, x: std::sync::atomic::AtomicU64) -> u64 { x.load(std::sync::atomic::Ordering::Relaxed) }"):
+            self.reject(function)
 
     def test_closures_and_function_values(self):
         for body, reason in {
