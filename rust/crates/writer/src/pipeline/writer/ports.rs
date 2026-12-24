@@ -785,7 +785,7 @@ impl WriterHandle {
         let mut probes = ProbeRound::new(descendant_reader);
         loop {
             let mut applied = self.watch_applied();
-            let result = self.call_after_cut(|reply| AfterCutControl::PublishParts {
+            let result = self.call_publication(|reply| AfterCutControl::PublishParts {
                 admission, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(),
                 turn: turn.clone(), require_turn_support, custody_edep, write_admission: write_admission.clone(),
                 generation_lease: generation_lease.clone(), adoption: probes.evidence(), reply,
@@ -818,11 +818,19 @@ impl WriterHandle {
     }
 
     async fn call_control<T>(&self, control: impl FnOnce(Reply<T>) -> WriterControl) -> Result<T> {
-        self.request(|reply| Submission::Control(Box::new(control(reply)))).await
+        let (reply, result) = oneshot::channel();
+        self.answered(asked::boxed(reply, control, Submission::Control), result, asked::Asked::Step).await
     }
 
     pub(super) async fn call_after_cut<T>(&self, control: impl FnOnce(Reply<T>) -> AfterCutControl) -> Result<T> {
-        self.request(|reply| Submission::AfterCut(Box::new(control(reply)))).await
+        let (reply, result) = oneshot::channel();
+        self.answered(asked::boxed(reply, control, Submission::AfterCut), result, asked::Asked::Step).await
+    }
+
+    /// [`Self::call_after_cut`] for the control that decides a publication: a lost answer leaves its outcome unknown.
+    async fn call_publication<T>(&self, control: impl FnOnce(Reply<T>) -> AfterCutControl) -> Result<T> {
+        let (reply, result) = oneshot::channel();
+        self.answered(asked::boxed(reply, control, Submission::AfterCut), result, asked::Asked::Publication).await
     }
 
     /// What is recorded under `key`. [`crate::errors::TRANSACTION_PENDING`] says that it is not settled, and asking again

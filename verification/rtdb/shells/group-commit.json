@@ -209,7 +209,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "every command that ends the writer asks it to leave before it is sent": "self\\.control\\(\\|reply\\| Control::Shutdown\\(self\\.leave\\.ask\\(\\), reply\\)\\)\\.await[\\s\\S]*?self\\.control\\(\\|reply\\| Control::End\\(self\\.leave\\.ask\\(\\), reply\\)\\)\\.await[\\s\\S]*?self\\.control\\(\\|reply\\| Control::FenceForMove\\(self\\.leave\\.ask\\(\\), basis, reply\\)\\)\\.await[\\s\\S]*?self\\.control\\.send\\(control\\(reply\\)\\)\\.await"
+        "every command that ends the writer asks it to leave before it is sent": "self\\.control\\(\\|reply\\| Control::Shutdown\\(self\\.leave\\.ask\\(\\), reply\\)\\)\\.await[\\s\\S]*?self\\.control\\(\\|reply\\| Control::End\\(self\\.leave\\.ask\\(\\), reply\\)\\)\\.await[\\s\\S]*?self\\.control\\(\\|reply\\| Control::FenceForMove\\(self\\.leave\\.ask\\(\\), basis, reply\\)\\)\\.await[\\s\\S]*?self\\.control\\.send\\(asked::handed\\(reply, control\\)\\)\\.await"
       }
     },
     {
