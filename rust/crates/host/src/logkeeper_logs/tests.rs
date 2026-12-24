@@ -8,7 +8,7 @@ use logkeeper_proto::{Admission, HintState, KeeperHint, NamedBuckets, index_hint
 use rtdb_store::register::{Pool, RegisterStore};
 use rtdb_log::CellLimits;
 
-async fn wake_as(
+pub(super) async fn wake_as(
     log: &rtdb_log::DatabaseLog,
     expected: logkeeper_contract::HeadVersion,
 ) -> (logkeeper_contract::Versioned<Head>, Box<dyn logkeeper_contract::Writer>) {
@@ -23,7 +23,7 @@ use logkeeper_contract::PoolId;
 
 mod owner_feed;
 
-const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
+pub(super) const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 
 
 
@@ -154,7 +154,7 @@ async fn neither_sweep_can_redirect_an_unretired_alias_to_a_tombstoned_key() {
     assert!(port.unretired_page(db, None, 2).await.is_err());
 }
 
-async fn test_key_home() -> Arc<keyhome::KeyHome> {
+pub(super) async fn test_key_home() -> Arc<keyhome::KeyHome> {
     Arc::new(keyhome::KeyHome::open(
         logkeeper_testkit::TEST_DOMAIN,
         Arc::new(keyhome::MemoryKeyBucket::new("serving")),
@@ -295,6 +295,34 @@ async fn logs_for_pool_with_port(
     keys: Arc<dyn SegmentKeys>,
     port: impl FnOnce(KeyDigest, LogNode, CellId, PoolId) -> Arc<dyn logkeeper::KeeperPort>,
 ) -> (Arc<super::LogkeeperLogs>, KeyDigest) {
+    let records = rtdb_cell_records::records::ControlRecords::on(RegisterStore::in_memory());
+    logs_of_node(keepers, store, pool, keys, test_key_home().await, records, port).await
+}
+
+/// Two nodes of the pool `pool` over the same head registers, keepers, control records and key home.
+pub(super) async fn two_nodes(
+    keepers: &logkeeper_testkit::MemoryKeepers, home: &Arc<keyhome::KeyHome>, records: &rtdb_cell_records::records::ControlRecords,
+) -> [Arc<super::LogkeeperLogs>; 2] {
+    let store = Arc::new(logkeeper::MemoryRegisters::new());
+    let kms = Arc::new(keyhome::MemoryKms::new(keyhome::Key32::new([1; 32]), rtdb_effects::system::entropy()));
+    let keys: Arc<dyn SegmentKeys> = Arc::new(keyhome::SegmentKeys::new(Arc::clone(home), kms));
+    let node = || async {
+        logs_of_node(keepers, &store, "pool", Arc::clone(&keys), Arc::clone(home), records.clone(), |key, node, cell, pool| {
+            keepers.port(key, node, cell, pool)
+        }).await.0
+    };
+    [node().await, node().await]
+}
+
+async fn logs_of_node(
+    keepers: &logkeeper_testkit::MemoryKeepers,
+    store: &Arc<logkeeper::MemoryRegisters>,
+    pool: &str,
+    keys: Arc<dyn SegmentKeys>,
+    home: Arc<keyhome::KeyHome>,
+    records: rtdb_cell_records::records::ControlRecords,
+    port: impl FnOnce(KeyDigest, LogNode, CellId, PoolId) -> Arc<dyn logkeeper::KeeperPort>,
+) -> (Arc<super::LogkeeperLogs>, KeyDigest) {
     let authority = rtdb_identity::local::LocalAuthority::new(rtdb_effects::system::wall(), Duration::from_secs(3600), rtdb_identity::UrnSubjectCodec::logkeeper()).unwrap();
     let identity = certified(&authority, pool).await;
     let me = identity.key().digest();
@@ -312,8 +340,8 @@ async fn logs_for_pool_with_port(
     }
     let directory = directory_over(hints, members.iter().map(|member| member.zone.as_str().to_owned()));
     let keepers_boundary = rtdb_log::keeper::KeeperBoundary::standard(port, rtdb_log::keeper::Placement::Hints(directory));
-    let logs = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), keepers_boundary, store.clone(), rtdb_cell_records::records::ControlRecords::on(RegisterStore::in_memory()), LIMITS,
-        rtdb_log::keeper::Scale::default(), keepers.identities(), keys, test_key_home().await, None, None, &rtdb_history::frame_facts::AlignedFacts,
+    let logs = super::LogkeeperLogs::over(&identity, &rtdb_keys::StorageDomain::new(logkeeper_testkit::TEST_DOMAIN).unwrap(), keepers_boundary, store.clone(), records, LIMITS,
+        rtdb_log::keeper::Scale::default(), keepers.identities(), keys, home, None, None, &rtdb_history::frame_facts::AlignedFacts,
         &rtdb_effects::system::effects(), None).unwrap();
     assert_eq!(logs.refresh_keepers().await.unwrap(), 6);
     (logs, me)
@@ -576,7 +604,7 @@ async fn a_node_exports_the_rival_batches_of_its_writer_key() {
 }
 
 /// A clock that a test moves.
-struct Moved(std::time::Instant, std::sync::atomic::AtomicU64);
+pub(super) struct Moved(pub(super) std::time::Instant, pub(super) std::sync::atomic::AtomicU64);
 
 impl logkeeper_contract::effects::Monotonic for Moved {
     fn now(&self) -> logkeeper_contract::effects::Tick {
@@ -705,7 +733,7 @@ fn a_node_leaves_only_with_the_word_of_another_one_and_the_pool_s_exit() {
 }
 
 /// A node of `logs`, as its pool names it.
-fn node_of(logs: &super::LogkeeperLogs) -> rtdb_store::register::NodeId {
+pub(super) fn node_of(logs: &super::LogkeeperLogs) -> rtdb_store::register::NodeId {
     rtdb_store::register::NodeId::new(uuid::Uuid::from_u128(logs.client().unwrap().node().0).to_string())
 }
 
@@ -713,10 +741,9 @@ fn node_of(logs: &super::LogkeeperLogs) -> rtdb_store::register::NodeId {
 async fn the_own_logs_of_an_ended_node_end_only_without_an_open_claim() {
     use rtdb_log::ended_node::{Claims, NodeLog, Standing};
 
-    let store = Arc::new(logkeeper::MemoryRegisters::new());
     let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
-    let (gone, _) = logs_for_pool(&keepers, &store, "pool").await;
-    let (stays, _) = logs_for_pool(&keepers, &store, "pool").await;
+    let records = rtdb_cell_records::records::ControlRecords::on(RegisterStore::in_memory());
+    let [gone, stays] = two_nodes(&keepers, &test_key_home().await, &records).await;
     let node = node_of(&gone);
     let served = Arc::clone(gone.own_claims().unwrap());
     served.open().await.unwrap();

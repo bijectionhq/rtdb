@@ -152,6 +152,7 @@ rtdb-adapter-api.workspace = true
 rtdb-blob = { workspace = true, features = ["test-support"] }
 rtdb-adapter-server.workspace = true
 rtdb-cell = { workspace = true, features = ["test-support"] }
+rtdb-cell-membership = { workspace = true, features = ["test-fixtures"] }
 rtdb-cell-records = { workspace = true, features = ["test-fixtures"] }
 rtdb-columnar.workspace = true
 rtdb-crypto = { workspace = true, features = ["test-support"] }
