@@ -11,6 +11,8 @@ use crate::proto;
 use grants::{Book, Edit};
 
 pub(crate) mod grants;
+#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
+mod listed;
 mod standing;
 
 pub use grants::{LiveReservation, ReservationRedemption};
@@ -81,7 +83,7 @@ impl ReservationRegister {
     /// 0, a footprint within [`rtdb_typed::reservation::MAX_FOOTPRINT_BYTES`] and a lapse that is a time. A conflict decided
     /// below `closed` can no longer be redeemed. The writer asks this before it appends a grant, so no replay refuses one.
     pub(super) fn folded(&self, record: &ReservationRecord, closed: u64) -> Result<Self> {
-        use rtdb_typed::reservation::{ConflictId, Footprint, MAX_FOOTPRINT_BYTES};
+        use rtdb_typed::reservation::{ConflictId, MAX_FOOTPRINT_BYTES};
 
         let edit = match &record.event {
             ReservationEvent::Reserved { principal, lapse, footprint } => {
@@ -91,9 +93,7 @@ impl ReservationRegister {
                 Edit::Reserved { principal: *principal, lapse: *lapse, footprint: footprint.clone() }
             }
             ReservationEvent::Redeemed { principal, lapse, footprint, predecessor, attempt, lease_micros } => {
-                if footprint.len() as u64 > MAX_FOOTPRINT_BYTES
-                    || !Footprint::decode_all(footprint).is_ok_and(|footprint| !footprint.is_empty())
-                {
+                if !guards(footprint) {
                     return Err(invalid("A redemption requires an encoded footprint within its byte budget"));
                 }
                 Edit::Redeemed {
@@ -265,47 +265,45 @@ impl ReservationRegister {
         Ok(register)
     }
 
+    /// The book that `snapshot` lists. A root is refused here, where it is decoded, under the rules by which
+    /// [`Self::folded`] takes a record, so no opened book holds a turn that the log would refuse.
     fn from_snapshot(snapshot: proto::DedicatedTurnSnapshot) -> Result<Self> {
-        let field = |name| invalid(format!("The reservation snapshot requires {name}"));
+        use rtdb_typed::reservation::{ConflictId, MAX_FOOTPRINT_BYTES, RestoreFence};
+
+        let field = |name: &str| invalid(format!("The reservation snapshot requires {name}"));
         let through_sequence = snapshot.through_sequence.ok_or_else(|| field("the recorded sequence floor"))?;
         let mut turns = Vec::with_capacity(snapshot.turns.len());
         for entry in snapshot.turns {
-            let turn = LiveReservation {
-                principal: entry.principal.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte reservation principal"))?,
-                lapse: entry.lapse.ok_or_else(|| field("a reservation's lapse"))?,
-                footprint: entry.footprint.ok_or_else(|| field("a reservation's footprint"))?,
-                lease_micros: None,
-            };
-            if turn.footprint.len() as u64 > rtdb_typed::reservation::MAX_FOOTPRINT_BYTES {
-                return Err(invalid("A reservation is held within its footprint's byte budget"));
-            }
-            turns.push((entry.sequence.ok_or_else(|| field("a reservation's sequence"))?, turn));
+            turns.push(listed::turn(entry.sequence, entry.principal, entry.lapse, entry.footprint, MAX_FOOTPRINT_BYTES).map_err(field)?);
         }
         let mut receipts = Vec::with_capacity(snapshot.redemptions.len());
         for entry in snapshot.redemptions {
-            let conflict = rtdb_typed::reservation::ConflictId {
-                predecessor: entry.predecessor.ok_or_else(|| field("a redemption's predecessor"))?,
-                attempt: entry.attempt.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte redemption attempt"))?,
-            };
-            let receipt = ReservationRedemption {
-                sequence: entry.sequence.ok_or_else(|| field("a redemption's sequence"))?,
-                lapse: entry.lapse.ok_or_else(|| field("a redemption's lapse"))?,
-                lease_micros: entry.lease_micros.ok_or_else(|| field("a redemption's lease"))?,
-                principal: entry.principal.map(|bytes| bytes.try_into().map_err(|_| field("a 32-byte redemption principal"))).transpose()?,
-            };
+            let ((predecessor, attempt), receipt) = listed::receipt(
+                entry.predecessor, entry.attempt, entry.sequence, entry.lapse, entry.lease_micros, entry.principal,
+            ).map_err(field)?;
+            let conflict = ConflictId { predecessor, attempt };
             receipts.push((conflict, receipt));
         }
-        let reservation_fence = snapshot.fence.map(|fence| Ok::<_, Anomaly>(rtdb_typed::reservation::RestoreFence {
-            through: fence.through.filter(|through| *through <= through_sequence).ok_or_else(|| field("a reservation fence's sequence"))?,
-            marker: fence.marker.ok_or_else(|| field("a reservation fence's restore marker"))?,
-            cap: fence.cap.ok_or_else(|| field("a reservation fence's cut"))?,
-            cap_time: fence.cap_time,
-        })).transpose()?;
+        let reservation_fence = snapshot.fence.map(|fence| {
+            let (through, marker, cap) = listed::fence(through_sequence, fence.through, fence.marker, fence.cap).map_err(field)?;
+            Ok::<_, Anomaly>(RestoreFence { through, marker, cap, cap_time: fence.cap_time })
+        }).transpose()?;
         let book = Self { through_sequence, reservation_fence, ..Self::default() };
         let fence = book.fenced_through();
         grants::reopened(book, through_sequence, fence, turns, receipts, |a, b| a == b).ok_or_else(|| invalid(
             "A turn is held once, above the restore fence and at or below the sequence floor, and a conflict redeems one turn once, under a positive lease, with the turn's holder and lapse",
-        ))
+        ))?.guarded()
+    }
+
+    /// This book, unless it holds a redeemed turn that guards nothing.
+    fn guarded(self) -> Result<Self> {
+        let bare = self.reservations().find(|(_, turn)| turn.lease_micros.is_some() && !guards(&turn.footprint)).map(|(sequence, _)| sequence);
+        match bare {
+            Some(sequence) => Err(invalid(format!(
+                "The redeemed turn {sequence} requires an encoded footprint within its byte budget that is not empty"
+            ))),
+            None => Ok(self),
+        }
     }
 }
 
@@ -367,6 +365,13 @@ impl Schema for ReservationSnapshot {
         }
         Ok(Self(snapshot))
     }
+}
+
+/// Whether `footprint` is one that a redeemed turn can hold: it is within its byte budget, decodes and names something.
+fn guards(footprint: &[u8]) -> bool {
+    use rtdb_typed::reservation::{Footprint, MAX_FOOTPRINT_BYTES};
+
+    footprint.len() as u64 <= MAX_FOOTPRINT_BYTES && Footprint::decode_all(footprint).is_ok_and(|footprint| !footprint.is_empty())
 }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
@@ -547,6 +552,25 @@ mod tests {
             assert_eq!(reopened.redemption_state(ConflictId { predecessor: 9, attempt: [5; 32] }, [1; 32]), RedemptionState::Fresh);
             assert_eq!(folded(&reopened, &reserve(3)).unwrap().reservations().count(), 0);
             assert!(folded(&reopened, &reserve(4)).is_err());
+        }
+    }
+
+    /// The log refuses such a redemption. A root that opened with one would hold a turn that no rival yields to.
+    #[test]
+    fn a_root_with_a_redeemed_turn_that_guards_nothing_does_not_open() {
+        use rtdb_typed::reservation::Footprint;
+
+        let book = folded(&ReservationRegister::default(), &reserved(2, 900)).unwrap();
+        let book = folded(&book, &redeemed(3, 2, &guarded("events"))).unwrap();
+        assert_eq!(reopen(&book), book, "a turn recorded without a redemption keeps its bytes as they are");
+        for footprint in [Vec::new(), vec![9, 9], Footprint::encode_all(&[]).unwrap()] {
+            assert!(folded(&ReservationRegister::default(), &redeemed(3, 2, &footprint)).is_err());
+            let mut damaged = book.clone();
+            Arc::make_mut(&mut damaged.reservations).get_mut(&3).unwrap().footprint = footprint;
+            let root = Entry::new(damaged.snapshot().unwrap().into_iter().collect()).unwrap();
+            let refused = ReservationRegister::restore(&root).unwrap_err();
+            assert_eq!(refused.code, crate::errors::RESERVATION_INVALID);
+            assert!(refused.message.as_deref().unwrap().contains("turn 3"), "{refused}");
         }
     }
 

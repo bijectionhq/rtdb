@@ -9938,3 +9938,12 @@ rust/crates/value/src/algebra/fold.rs	tenant_share	verus	keep	r-w1-core	Shared i
 rust/crates/value/src/tally.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
 rust/crates/budget/src/fair_share.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
 rust/crates/budget/src/fair/shares.rs	tenant_share	verus	keep	r-w1-core	Shared input of tenant_share	design	active
+rust/crates/fold-persisted/src/history/reservation/grants.rs	listed_turns	verus	keep	r-w1-core	what an image lists of a reserved turn, a receipt and a fence reads back as it was held (listed_turns)	design	active
+rust/crates/fold-persisted/src/history/reservation/listed.rs	listed_turns	verus	keep	r-w1-core	what an image lists of a reserved turn, a receipt and a fence reads back as it was held (listed_turns)	design	active
+rust/crates/fold-persisted/src/history/reservation.rs	listed_turns	verus	keep	r-w1-core	what an image lists of a reserved turn, a receipt and a fence reads back as it was held (listed_turns)	inferred	active
+verification/verus/listed_turns/area.json	-	verus	keep	r-w1-core	what an image lists of a reserved turn, a receipt and a fence reads back as it was held (listed_turns)	design	active
+verification/verus/listed_turns/area.json	listed_turns	verus	keep	r-w1-core	what an image lists of a reserved turn, a receipt and a fence reads back as it was held (listed_turns)	design	active
+verification/verus/listed_turns/laws.rs	-	verus	keep	r-w1-core	what an image lists of a reserved turn, a receipt and a fence reads back as it was held (listed_turns)	design	active
+verification/verus/listed_turns/laws.rs	listed_turns	verus	keep	r-w1-core	what an image lists of a reserved turn, a receipt and a fence reads back as it was held (listed_turns)	design	active
+verification/verus/listed_turns/proof.rs	-	verus	keep	r-w1-core	what an image lists of a reserved turn, a receipt and a fence reads back as it was held (listed_turns)	design	active
+verification/verus/listed_turns/proof.rs	listed_turns	verus	keep	r-w1-core	what an image lists of a reserved turn, a receipt and a fence reads back as it was held (listed_turns)	design	active

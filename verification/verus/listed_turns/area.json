@@ -1,0 +1,122 @@
+{
+  "summary": "The fields that an image lists of the reservation book (LISTED-TURNS-1). A turn, a receipt and a restore fence are taken exactly if every field is there, each digest has 32 bytes, a footprint is within its budget and the fence is at or below the sequence floor. What was written of each reads back as it was held, and a turn has no charge before its receipt is read, which is what `reopened` asks of its lists.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/reservation.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::listed::digest": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+    "proof::listed::turn": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+    "proof::listed::receipt": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+    "proof::listed::fence": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+    "proof::laws::a_turn_is_read_back": "verification/verus/listed_turns/laws.rs",
+    "proof::laws::a_receipt_is_read_back": "verification/verus/listed_turns/laws.rs",
+    "proof::laws::a_fence_is_read_back": "verification/verus/listed_turns/laws.rs"
+  },
+  "controls": {
+    "a_digest_reads_as_zeros": {
+      "defect": "Every holder of an image reads back as zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "find": "digest[at] = bytes[at];",
+          "replace": "digest[at] = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "function": "digest",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_footprint_has_no_budget": {
+      "defect": "An image may list a footprint of any size.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "find": "    if footprint.len() as u64 > most_bytes { return Err(\"a reservation's footprint within its byte budget\"); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_loses_its_holder": {
+      "defect": "A receipt reads back without its principal, so a repeated redemption is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "find": "        Some(principal)\n",
+          "replace": "        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "function": "receipt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_stands_above_the_floor": {
+      "defect": "A fence above the sequence floor is taken, so the next turns are fenced before they are issued.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "find": "    if through > through_sequence { return Err(\"a reservation fence at or below the sequence floor\"); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "function": "fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_listed_turn_may_have_a_charge": {
+      "defect": "The promise lets a listed turn have a charge before its receipt is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "find": "turn.footprint@ == footprint->0@ && turn.lease_micros is None,",
+          "replace": "turn.footprint@ == footprint->0@,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/listed_turns/laws.rs",
+          "function": "a_turn_is_read_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_receipt_may_name_nobody": {
+      "defect": "The promise leaves out whether a receipt has a principal.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/listed.rs",
+          "find": "        &&& receipt.principal is Some <==> principal is Some\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/listed_turns/laws.rs",
+          "function": "a_receipt_is_read_back",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
