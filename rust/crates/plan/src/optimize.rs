@@ -5,7 +5,7 @@ use crate::{BinaryOp, ColumnId, Expr, JoinBuildReason, JoinKind, JoinPlanEvidenc
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
 use crate::{Ids, PhysicalNode, Scan, ScanPath, with_children};
-use crate::can_fail::infallible;
+use crate::can_fail::decides;
 use crate::row_estimate::{joined_rows, smaller_estimate};
 use crate::rules::{self, EqualityClasses, Rewrite, has_volatile_input, reorderable_join};
 
@@ -116,7 +116,7 @@ fn select_at(query: &Arc<Relation>) -> Result<Rewrite> {
         RelationNode::Filter { predicate: existing, .. } => {
             if matches!(existing, Expr::Literal(Value::Bool(false))) { return Ok(Rewrite::same(query)); }
             // A selection that can fail does not keep one that cannot from the operators beneath it.
-            let passes = infallible(predicate) && !infallible(existing);
+            let passes = decides(predicate) && !decides(existing);
             if !passes && selection_order(existing) <= selection_order(predicate) { return over_scan(query); }
             match rules::swap_selections(query)? {
                 Some(swapped) => Some(swapped.then(|query| Rewrite::beneath(query, select))?.then(over_scan)?),
@@ -644,11 +644,29 @@ mod tests {
         let equal = |a: usize, b: usize| Expr::binary(BinaryOp::Eq, keys[a].expression(), keys[b].expression());
         let filled = Expr::Coalesce(vec![values[0].expression(), Expr::Literal(Value::F64(f64::NAN))]);
         let below = Expr::binary(BinaryOp::Lt, filled, values[1].expression());
-        assert!(infallible(&below));
+        assert!(decides(&below));
         let pair = Arc::new(Relation::join(first, second, JoinKind::Inner, Some(equal(0, 1))).unwrap());
         let run = Arc::new(Relation::join(pair, third, JoinKind::Inner, Some(equal(1, 2))).unwrap());
         let plan = prepare(Arc::new(run.filter(below).unwrap())).unwrap();
         assert!(format!("{plan:?}").contains("NaN"));
+    }
+
+    #[test]
+    fn a_join_on_a_bare_parameter_keeps_its_place() {
+        let keys = [field(1), field(2), field(3), field(4)];
+        let scans = keys.each_ref().map(|key| base_scan(vec![key.clone()]));
+        let parameter = |index| Expr::Parameter { index, data_type: LogicalType::Scalar(ScalarType::Bool) };
+        let equal = |a: usize, b: usize| Expr::binary(BinaryOp::Eq, keys[a].expression(), keys[b].expression());
+        let [a, b, c, d] = scans;
+        let on = |left, right, condition| Arc::new(Relation::join(left, right, JoinKind::Inner, Some(condition)).unwrap());
+        // A parameter can hold a value that is no truth value, which only a pair of rows may refuse.
+        let two = on(on(a, b, parameter(0)), c, parameter(1));
+        let three = on(Arc::clone(&two), d, crate::rules::all_of([equal(0, 3), equal(1, 3), equal(2, 3)]).unwrap());
+        for query in [two, three] {
+            let plan = prepare(Arc::clone(&query)).unwrap();
+            assert_eq!(plan.schema(), query.schema());
+            assert!([0, 1].iter().all(|index| format!("{plan:?}").contains(&format!("Parameter {{ index: {index}"))));
+        }
     }
 
     #[test]

@@ -30,7 +30,7 @@ use crate::backfill::{beneath_backfill, passes_rows};
 use crate::join_order::{Alike, Joins, Part, further_tests, run_of};
 use crate::one_page::{Page, one_page};
 use crate::test_places::{Place, Placed, Selects, placed, stacked};
-use crate::can_fail::{Tests, infallible, staged_conjuncts, tested_in_order};
+use crate::can_fail::{Tests, decides, staged_conjuncts, tested_in_order};
 use crate::selection_step::moves_below;
 use equalities::{constant_equality, equality_constants, input_equalities};
 pub(crate) use equalities::EqualityClasses;
@@ -115,12 +115,13 @@ impl Selects<Expr> for Arc<Relation> {
 }
 
 impl Joins<Expr> for Arc<Relation> {
-    /// A selection that can fail or that is volatile stays where it is, so it is an input.
+    /// A selection that can fail or that is volatile stays where it is, so it is an input. `decides` holds for a
+    /// conjunction exactly where it holds for each conjunct, so a selection that the search made of tests is taken apart.
     fn part(self) -> Part<Expr, Self> {
         match self.node() {
             RelationNode::Join { left, right, condition, .. } if reorderable_join(&self) =>
                 Part::Join(Arc::clone(left), Arc::clone(right), condition.clone().map_or_else(Vec::new, conjuncts)),
-            RelationNode::Filter { input, predicate } if !predicate.volatility().is_volatile() && infallible(predicate) =>
+            RelationNode::Filter { input, predicate } if !predicate.volatility().is_volatile() && decides(predicate) =>
                 Part::Select(Arc::clone(input), conjuncts(predicate.clone())),
             _ => Part::Input(self),
         }
@@ -136,7 +137,7 @@ impl Alike for Expr {
     fn alike(&self, other: &Self) -> bool { written_alike(self, other) }
 }
 
-fn all_of(conjuncts: impl IntoIterator<Item = Expr>) -> Option<Expr> {
+pub(crate) fn all_of(conjuncts: impl IntoIterator<Item = Expr>) -> Option<Expr> {
     conjuncts.into_iter().reduce(|first, second| Expr::binary(BinaryOp::And, first, second))
 }
 
@@ -176,7 +177,7 @@ pub(crate) fn merge_selections(query: &Arc<Relation>) -> Result<Option<Rewrite>>
 pub(crate) fn swap_selections(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     let Some((lower, predicate)) = selection(query) else { return Ok(None) };
     let Some((input, existing)) = selection(lower) else { return Ok(None) };
-    if !moves_below(!infallible(predicate), true) { return Ok(None); }
+    if !moves_below(!decides(predicate), true) { return Ok(None); }
     Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), vec![predicate.clone(), existing.clone()])?)))
 }
 
@@ -223,13 +224,14 @@ pub(crate) fn select_constants_below_join(query: &Arc<Relation>) -> Result<Optio
     let Some((input, predicate)) = selection(query) else { return Ok(None) };
     let RelationNode::Join { left, right, kind: JoinKind::Inner, condition: Some(condition) } = input.node() else { return Ok(None) };
     if condition.volatility().is_volatile() || constant_equality(predicate).is_none()
+        || !moves_below(!decides(predicate), true)
         || !(reads_only(predicate, left) || reads_only(predicate, right)) || has_volatile_input(input) {
         return Ok(None);
     }
     let mut known = conjuncts(condition.clone());
     known.push(predicate.clone());
     let implied = equality_constants(&known, input.schema());
-    let tests = std::iter::once(predicate.clone()).chain(implied)
+    let tests = std::iter::once(predicate.clone()).chain(implied.into_iter().filter(decides))
         .map(|atom| (if reads_only(&atom, left) { Place::Left } else { Place::Right }, atom)).collect();
     let Placed { left, right, .. } = placed(Arc::clone(left), Arc::clone(right), tests)?;
     let node = RelationNode::Join { left, right, kind: JoinKind::Inner, condition: Some(condition.clone()) };
@@ -243,7 +245,7 @@ pub(crate) fn select_below_join(query: &Arc<Relation>) -> Result<Option<Rewrite>
     let RelationNode::Join { left, right, kind, condition } = input.node() else { return Ok(None) };
     if condition.as_ref().is_some_and(|condition| condition.volatility().is_volatile()) { return Ok(None); }
     let leaves_out = !matches!(kind, JoinKind::Left | JoinKind::Right | JoinKind::Full | JoinKind::Single);
-    if !moves_below(!infallible(predicate), leaves_out) { return Ok(None); }
+    if !moves_below(!decides(predicate), leaves_out) { return Ok(None); }
     let place = if reads_only(predicate, left) && join_push::selection_moves(*kind, true) {
         Place::Left
     } else if reads_only(predicate, right) && join_push::selection_moves(*kind, false) {
@@ -262,7 +264,7 @@ pub(crate) fn select_into_condition(query: &Arc<Relation>) -> Result<Option<Rewr
     let Some((input, predicate)) = selection(query) else { return Ok(None) };
     let RelationNode::Join { left, right, kind: JoinKind::Inner | JoinKind::Cross, condition } = input.node() else { return Ok(None) };
     if condition.as_ref().is_some_and(|condition| condition.volatility().is_volatile()) || !reads_only(predicate, input)
-        || !moves_below(!infallible(predicate), condition.is_some()) { return Ok(None); }
+        || !moves_below(!decides(predicate), condition.is_some()) { return Ok(None); }
     let condition = all_of(condition.iter().cloned().chain([predicate.clone()]));
     Ok(Some(Rewrite::to(query, Arc::new(Relation::join(Arc::clone(left), Arc::clone(right), JoinKind::Inner, condition)?))))
 }
@@ -272,7 +274,7 @@ pub(crate) fn select_below_unnest(query: &Arc<Relation>, lower: impl FnOnce(&Arc
     let Some((unnest, predicate)) = selection(query) else { return Ok(None) };
     let RelationNode::Unnest { input, outer, .. } = unnest.node() else { return Ok(None) };
     // Without `outer`, a row whose list has no element is left out.
-    if !reads_only(predicate, input) || !moves_below(!infallible(predicate), !*outer) { return Ok(None); }
+    if !reads_only(predicate, input) || !moves_below(!decides(predicate), !*outer) { return Ok(None); }
     let selected = Arc::new(Arc::clone(input).filter(predicate.clone())?);
     let selected = lower(&selected)?.of(&selected)?;
     Ok(Some(Rewrite::to(query, with_children(unnest, |_| Ok(Arc::clone(&selected)))?)))
@@ -289,12 +291,12 @@ pub(crate) fn select_in_scan(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     if scan.predicates.iter().any(|existing| existing.referenced_columns() == columns && conjuncts(existing.clone()).contains(predicate)) {
         return Ok(Some(Rewrite::to(query, Arc::clone(input))));
     }
-    let total = infallible(predicate);
-    match scan.predicates.iter_mut().find(|existing| total && existing.referenced_columns() == columns && infallible(existing)) {
+    let total = decides(predicate);
+    match scan.predicates.iter_mut().find(|existing| total && existing.referenced_columns() == columns && decides(existing)) {
         Some(existing) => *existing = Expr::binary(BinaryOp::And, predicate.clone(), existing.clone()),
         None => scan.predicates.push(predicate.clone()),
     }
-    scan.predicates.sort_by_cached_key(|predicate| if infallible(predicate) {
+    scan.predicates.sort_by_cached_key(|predicate| if decides(predicate) {
         (false, scan.columns.iter().position(|field| predicate.referenced_columns().contains(&field.id)))
     } else {
         (true, None)
@@ -328,7 +330,7 @@ pub(crate) fn condition_below_join(query: &Arc<Relation>) -> Result<Option<Rewri
         atoms.extend(equality_constants(&known, &left.schema().concat(right.schema())?));
     }
     let tests = atoms.into_iter().map(|atom| {
-        let place = if !moves_below(!infallible(&atom), true) { Place::Above }
+        let place = if !moves_below(!decides(&atom), true) { Place::Above }
             else if join_push::condition_moves(*kind, true) && reads_only(&atom, left) { Place::Left }
             else if join_push::condition_moves(*kind, false) && reads_only(&atom, right) { Place::Right }
             else { Place::Above };
@@ -503,5 +505,5 @@ pub(crate) fn has_volatile_input(relation: &Relation) -> bool {
 /// A join whose condition can fail keeps its place: in another order it would be asked for pairs that a join leaves out.
 pub(crate) fn reorderable_join(relation: &Relation) -> bool {
     matches!(relation.node(), RelationNode::Join { kind: JoinKind::Inner | JoinKind::Cross, condition, .. }
-        if !condition.as_ref().is_some_and(|expr| expr.volatility().is_volatile() || !infallible(expr)))
+        if !condition.as_ref().is_some_and(|expr| expr.volatility().is_volatile() || !decides(expr)))
 }

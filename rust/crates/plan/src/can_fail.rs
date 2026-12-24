@@ -20,8 +20,8 @@ pub fn infallible(expression: &Expr) -> bool {
         Expr::Cast { expr, plan } => !open(expr) && infallible(expr) && plan.is_total_for(&expr.data_type()),
         Expr::Struct(fields) => fields.iter().all(|(_, value)| infallible(value)),
         Expr::Unary { op: UnaryOp::IsNull | UnaryOp::IsNotNull | UnaryOp::IsTrue | UnaryOp::IsFalse | UnaryOp::IsUnknown, expr } => infallible(expr),
-        Expr::Unary { op: UnaryOp::Not, expr } => truth(expr),
-        Expr::Binary { op: BinaryOp::And | BinaryOp::Or, left, right } => truth(left) && truth(right),
+        Expr::Unary { op: UnaryOp::Not, expr } => decides(expr),
+        Expr::Binary { op: BinaryOp::And | BinaryOp::Or, left, right } => decides(left) && decides(right),
         Expr::Binary { op: BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom, left, right } => compared(left, [right.as_ref()]),
         Expr::Binary { op, left, right } if op.relation().is_some() => compared(left, [right.as_ref()]),
         Expr::In { expr, values, .. } => compared(expr, values),
@@ -77,9 +77,11 @@ fn open(expression: &Expr) -> bool {
     })
 }
 
-/// An operand of AND, OR or NOT, which refuse a value that is no truth value. A parameter can hold one.
-fn truth(operand: &Expr) -> bool {
-    typed(operand, &ScalarType::Bool)
+/// Whether `predicate` has a truth value for every row. AND, OR, NOT, a selection and the condition of a join refuse any
+/// other value, and a parameter can hold one. Two such predicates have a truth value together exactly where each has one, so
+/// a rule may join conditions and take them apart again.
+pub fn decides(predicate: &Expr) -> bool {
+    typed(predicate, &ScalarType::Bool)
 }
 
 fn text(operand: &Expr) -> bool { typed(operand, &ScalarType::Utf8) }
@@ -105,7 +107,7 @@ fn escapes_its_end(pattern: &str, escape: Option<char>) -> bool {
 /// `first`, and then `next` for the rows that `first` passes. AND alone also asks `next` where `first` is unknown, so
 /// `first` is tested for true wherever `next` can fail.
 fn then(first: Expr, next: Expr) -> Expr {
-    let first = if infallible(&next) || matches!(first, Expr::Unary { op: UnaryOp::IsTrue, .. }) { first }
+    let first = if decides(&next) || matches!(first, Expr::Unary { op: UnaryOp::IsTrue, .. }) { first }
         else { Expr::unary(UnaryOp::IsTrue, first) };
     Expr::binary(BinaryOp::And, first, next)
 }
@@ -155,7 +157,7 @@ impl Tests {
         self.0.sort_by_key(|(stage, _)| *stage);
         let mut lowest = None;
         let (above, below) = self.0.into_iter().partition(|(stage, conjunct)| {
-            let above = rises(conjunct) || lowest.is_some_and(|lowest| lowest < *stage) && !infallible(conjunct);
+            let above = rises(conjunct) || lowest.is_some_and(|lowest| lowest < *stage) && !decides(conjunct);
             if above { lowest = lowest.or(Some(*stage)); }
             above
         });
@@ -178,7 +180,7 @@ impl Tests {
     /// only the last step of decorrelation writes them, and nothing reads them back into stages.
     pub(crate) fn into_conjuncts(mut self) -> Vec<Expr> {
         self.0.sort_by_key(|(stage, _)| *stage);
-        let kinds: Vec<_> = self.0.iter().map(|(stage, conjunct)| (*stage, !infallible(conjunct))).collect();
+        let kinds: Vec<_> = self.0.iter().map(|(stage, conjunct)| (*stage, !decides(conjunct))).collect();
         self.0.iter().zip(held_before(&kinds)).filter_map(|((_, conjunct), held)| {
             if held == 0 { return Some(conjunct.clone()); }
             let before = self.0.iter().take(held).map(|(_, test)| test.clone());
@@ -203,7 +205,7 @@ pub(crate) fn staged_conjuncts(predicate: Expr) -> Vec<(usize, Expr)> {
                 if matches!(expr.as_ref(), Expr::Binary { op: BinaryOp::And, .. }) || of_type(&expr, &ScalarType::Bool) =>
                 pending.extend([Step::NextStage, Step::Test(*expr)]),
             Step::Test(conjunct) => {
-                let after = if infallible(&conjunct) { 0 } else { stage };
+                let after = if decides(&conjunct) { 0 } else { stage };
                 // What stands before a test for true that stays must be asked before what can fail behind it.
                 let fence = matches!(conjunct, Expr::Unary { op: UnaryOp::IsTrue, .. });
                 conjuncts.push((after, conjunct));

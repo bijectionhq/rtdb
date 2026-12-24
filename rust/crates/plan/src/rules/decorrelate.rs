@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, Ids, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
-use crate::{apply_push, can_fail::{Tests, aggregates_infallibly, infallible, tested_in_order}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
+use crate::{apply_push, can_fail::{Tests, aggregates_infallibly, decides, infallible, tested_in_order}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
     selection_step::moves_below, test_places::{Place, Placed, Selects, placed}};
 use super::{Rewrite, all_of, conjuncts, selection, stacked};
 
@@ -59,7 +59,7 @@ pub(crate) fn select_beneath_apply(query: &Arc<Relation>) -> Result<Option<Rewri
     };
     let mut tested = false;
     let tests: Vec<_> = conjuncts(predicate.clone()).into_iter().map(|conjunct| {
-        let can_fail = !infallible(&conjunct);
+        let can_fail = !decides(&conjunct);
         // One that can fail behind a test for true is kept from rows by it, and the test need not move with it.
         let moves = !(tested && can_fail) && moves_below(can_fail, leaves_out);
         tested |= matches!(conjunct, Expr::Unary { op: UnaryOp::IsTrue, .. });
@@ -1405,7 +1405,7 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
                 let Some(condition) = inline(condition.clone(), &computed) else { return Ok(None) };
                 let (correlated, uncorrelated) = Tests::of(condition).split(|conjunct| correlation.in_expression(conjunct));
                 // Kept in the join, it would meet the rows that the filters leave out.
-                if !filters.is_empty() && uncorrelated.any(|conjunct| !infallible(conjunct)) { return Ok(None); }
+                if !filters.is_empty() && uncorrelated.any(|conjunct| !decides(conjunct)) { return Ok(None); }
                 filters = filters.then(correlated);
                 kept = uncorrelated;
             }
@@ -1419,7 +1419,7 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
                 return Ok(None);
             }
             let Some(lifted) = lift(left, correlation, Needed::Rows)? else { return Ok(None) };
-            if lifted.meets_more_rows(correlation) && !condition.iter().all(infallible) { return Ok(None); }
+            if lifted.meets_more_rows(correlation) && !condition.iter().all(decides) { return Ok(None); }
             let Some((base, filters)) = settle(lifted, correlation)? else { return Ok(None) };
             if !base.schema().ids().is_disjoint(&right.schema().ids()) { return Ok(None); }
             let joined = Relation::join(base, Arc::clone(right), *kind, condition.clone())?;
@@ -1430,7 +1430,7 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
                 return Ok(None);
             }
             let Some(lifted) = lift(right, correlation, Needed::Rows)? else { return Ok(None) };
-            if lifted.meets_more_rows(correlation) && !condition.iter().all(infallible) { return Ok(None); }
+            if lifted.meets_more_rows(correlation) && !condition.iter().all(decides) { return Ok(None); }
             let Some((base, filters)) = settle(lifted, correlation)? else { return Ok(None) };
             if !left.schema().ids().is_disjoint(&base.schema().ids()) { return Ok(None); }
             let joined = Relation::join(Arc::clone(left), base, JoinKind::Right, condition.clone())?;
@@ -1446,7 +1446,7 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
             }
             let Some(lifted) = lift(input, correlation, Needed::Rows)? else { return Ok(None) };
             // A dependent plan that reads the input's row runs once for each, and can fail anywhere in it.
-            if lifted.meets_more_rows(correlation) && !(arguments.is_empty() && condition.iter().chain([comparison]).all(infallible)) {
+            if lifted.meets_more_rows(correlation) && !(arguments.is_empty() && condition.iter().chain([comparison]).all(decides)) {
                 return Ok(None);
             }
             let Some((base, filters)) = settle(lifted, correlation)? else { return Ok(None) };

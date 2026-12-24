@@ -24,7 +24,7 @@ mod explain;
 
 pub use allocation::{expression_allocation_bound, local_relation_allocation_bound, relation_allocation_bound, schema_allocation_bound};
 pub use backfill::{BackfilledColumn, DroppedTable};
-pub use can_fail::{infallible, tested_in_order};
+pub use can_fail::{decides, infallible, tested_in_order};
 pub use catalog::*;
 pub use expr::*;
 pub use rtdb_lang::{
