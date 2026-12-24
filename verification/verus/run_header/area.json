@@ -1,0 +1,71 @@
+{
+  "summary": "The prefix of a run index cut into its parts. It is read exactly where its form is known, its stated length is one that a writer pads to and is its own, and the page directory lies inside it. The topology is what is left, so no byte is passed over. The same length is read from the first twelve bytes before the prefix is. What the directory and the topology hold are the areas directory_parts and run_topology.",
+  "caller_sources": [
+    "rust/crates/format/src/run_index.rs",
+    "rust/crates/format/src/metadata.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::header::form": "rust/crates/format/src/run_index/header.rs",
+    "proof::header::begins": "rust/crates/format/src/run_index/header.rs",
+    "proof::header::length": "rust/crates/format/src/run_index/header.rs",
+    "proof::header::read": "rust/crates/format/src/run_index/header.rs",
+    "proof::laws::a_written_prefix_reads_back": "verification/verus/run_header/laws.rs",
+    "proof::laws::the_parts_fill_the_prefix": "verification/verus/run_header/laws.rs"
+  },
+  "controls": {
+    "a_longer_prefix_is_taken": {
+      "defect": "A prefix with bytes behind its stated length is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "if length as usize != prefix.len()",
+          "replace": "if length as usize > prefix.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_index_is_unknown": {
+      "defect": "The magic of the first form is not known.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "if magic == SECOND { Some(true) } else if magic == FIRST { Some(false) } else { None }\n}\n\n/// Whether a file",
+          "replace": "if magic == SECOND { Some(true) } else { None }\n}\n\n/// Whether a file"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "function": "form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_length_is_not_checked": {
+      "defect": "A stated length that no writer pads to is answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "find": "if is_formed(length) { Ok(length) } else { Err(Misread::Length) }",
+          "replace": "Ok(length)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/run_index/header.rs",
+          "function": "length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

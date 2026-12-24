@@ -8516,3 +8516,12 @@ rust/crates/value/src/lex.rs	own_cut	verus	keep	r-w1-core	Shared input of own_cu
 rust/crates/value/src/text_order.rs	own_cut	verus	keep	r-w1-core	Shared input of own_cut: the order of texts	inferred	active
 rust/crates/value/src/lex.rs	adapter_submit_judge	verus	keep	r-w1-core	Shared input of adapter_submit_judge: byte order	inferred	active
 rust/crates/value/src/text_order.rs	adapter_submit_judge	verus	keep	r-w1-core	Shared input of adapter_submit_judge: the order of texts	inferred	active
+rust/crates/format/src/run_index/header.rs	run_header	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
+rust/crates/format/src/run_index/prefix.rs	run_header	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
+rust/crates/format/src/field.rs	run_header	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
+verification/verus/run_header/area.json	-	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
+verification/verus/run_header/area.json	run_header	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
+verification/verus/run_header/laws.rs	-	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
+verification/verus/run_header/laws.rs	run_header	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
+verification/verus/run_header/proof.rs	-	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
+verification/verus/run_header/proof.rs	run_header	verus	keep	r-w1-core	The prefix of a run index is cut into its parts (run_header)	design	active
