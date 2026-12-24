@@ -73,17 +73,6 @@ control	rust/crates/pool-feed/src/head_read.rs	owed	HeadSweeps::new OwnerWord::n
 control	rust/crates/query-operators/src/row_chains.rs	owed	Chains::new Runs::finish Runs::new Runs::reserve Runs::rows		No negative control breaks the promise yet.
 control	rust/crates/query-operators/src/slot_table.rs	owed	SlotTable::new		No negative control breaks the promise yet.
 control	rust/crates/query-operators/src/sort/stable.rs	owed	merge sort		No negative control breaks the promise yet.
-control	rust/crates/reclaim-ledger/src/collection/basis.rs	owed	Selected::basis		No negative control breaks the promise yet.
-control	rust/crates/reclaim-ledger/src/collection/codec.rs	owed	RootRegister::to_bytes array put_root take_entries take_root take_roots		No negative control breaks the promise yet.
-control	rust/crates/reclaim-ledger/src/collection/edit.rs	owed	Edited::answer Edited::register ParkAdmission::belongs_to StagedRoot::database StagedRoot::epoch StagedRoot::root		No negative control breaks the promise yet.
-control	rust/crates/reclaim-ledger/src/collection/readback.rs	owed	same_bytes		No negative control breaks the promise yet.
-control	rust/crates/reclaim-ledger/src/collection/register.rs	owed	CoveredRoot::clone PublishedRoot::root RegisteredEntry::is_birth		No negative control breaks the promise yet.
-control	rust/crates/reclaim-ledger/src/collection/validation.rs	owed	before		No negative control breaks the promise yet.
-control	rust/crates/reclaim-ledger/src/collection/winners.rs	owed	request		No negative control breaks the promise yet.
-control	rust/crates/reclaim-ledger/src/root_history/coverage.rs	owed	RootHistory::winners past position trim		No negative control breaks the promise yet.
-control	rust/crates/reclaim-ledger/src/root_history/projection.rs	owed	dense		No negative control breaks the promise yet.
-control	rust/crates/reclaim-ledger/src/root_history/publication.rs	owed	past position		No negative control breaks the promise yet.
-control	rust/crates/reclaim/src/unneeded.rs	owed	Abandoned::object Unneeded::database Unneeded::object		No negative control breaks the promise yet.
 control	rust/crates/seal/src/chunk_nonce.rs	owed	ChunkNonces::new chunk_nonce		No negative control breaks the promise yet.
 control	rust/crates/session/src/admission/authority.rs	owed	DatabaseAdmission::reader_scope		No negative control breaks the promise yet.
 control	rust/crates/session/src/txn/budget.rs	owed	Budget::end		No negative control breaks the promise yet.
@@ -158,9 +147,6 @@ control	verification/rtdb/dependencies/receipt_lifetime/opening.rs	owed	reopen r
 control	verification/rtdb/dependencies/receipt_lifetime/proof.rs	owed	Restores::checked additional_restore exact_mask_observation		No negative control breaks the promise yet.
 control	verification/rtdb/dependencies/restore_pages/served.rs	owed	lookup		No negative control breaks the promise yet.
 control	verification/rtdb/dependencies/restore_pages/walk.rs	owed	complete entries same_verdict single		No negative control breaks the promise yet.
-control	verification/rtdb/dependencies/segment_collection/deliveries.rs	owed	direct_shape		No negative control breaks the promise yet.
-control	verification/rtdb/dependencies/segment_collection/proof.rs	owed	admitted_park annex_len annex_view carried_takeover control_octet control_roundtrip masking_witness open_shape partial_restore private_park publication_restart reopen replayed_object restore_readback signed_batch successor_coverage trim_then_edit witnessed_terminal writer_retry		No negative control breaks the promise yet.
-control	verification/rtdb/dependencies/segment_collection/rollback.rs	owed	claim_and_cancel crashed_attempt cycle_round install prepare		No negative control breaks the promise yet.
 control	verification/verus/actor_passes/laws.rs	owed	no_run_has_two_passes		No negative control breaks the promise yet.
 control	verification/verus/adapter_submit_judge/laws.rs	owed	a_condition_is_the_fold_of_its_guards a_version_the_judge_passed_answers_the_same an_admitted_batch_left_no_guard_in_conflict plan_operations record_operation		No negative control breaks the promise yet.
 control	verification/verus/anomaly_kind/laws.rs	owed	the_fate_of_a_kind		No negative control breaks the promise yet.
@@ -274,8 +260,6 @@ control	verification/verus/receipt_visibility/delivery.rs	owed	read retry_at		No
 control	verification/verus/receipt_visibility/proof.rs	owed	issuer_state selected		No negative control breaks the promise yet.
 control	verification/verus/receipt_visibility/round.rs	owed	accumulated fetch install		No negative control breaks the promise yet.
 control	verification/verus/receipt_visibility/storage.rs	owed	finish kept logged record stored		No negative control breaks the promise yet.
-control	verification/verus/reclaim_kernel/laws.rs	owed	checked_predecessor checked_terminal_deadline collection_receipt_matches_journal		No negative control breaks the promise yet.
-control	verification/verus/reclaim_kernel_step/laws.rs	owed	walk_to_an_empty_frontier		No negative control breaks the promise yet.
 control	verification/verus/reply_inputs/hashing.rs	owed	Hashing::finish Hashing::new Hashing::part		No negative control breaks the promise yet.
 control	verification/verus/restore_spans/pages.rs	owed	split visit		No negative control breaks the promise yet.
 control	verification/verus/restore_spans/proof.rs	owed	compact_field first_surviving install		No negative control breaks the promise yet.

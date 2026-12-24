@@ -137,6 +137,57 @@
     "proof::release::settle_row": "rust/crates/reclaim-ledger/src/collection/release.rs"
   },
   "controls": {
+    "a_receipt_names_the_previous_version": {
+      "defect": "The receipt of a collection names the version before it.",
+      "mutate": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "find": "        }\n    }\n    receipt\n}",
+          "replace": "        }\n    }\n    match receipt { Some(_) => Some(previous), None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "collection_receipt_matches_journal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_deadline_is_kept_back": {
+      "defect": "The last deadline of a terminal log is not told.",
+      "mutate": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "find": "    proof { terminal_trace(links@, deadlines@, terminal, end, result); }\n    result\n",
+          "replace": "    proof { terminal_trace(links@, deadlines@, terminal, end, result); }\n    { let _ = result; None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "checked_terminal_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_predecessor_is_admitted": {
+      "defect": "A predecessor is admitted whatever the links say.",
+      "mutate": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "find": "            prefix_settlements_implied(links@, settled@, order, hit);\n        }\n    }\n    admitted\n",
+          "replace": "            prefix_settlements_implied(links@, settled@, order, hit);\n        }\n    }\n    admitted || true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel/laws.rs",
+          "function": "checked_predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_named_segment_ignores_its_settled_row": {
       "defect": "A segment whose drop is settled is dropped again because the head still names it.",
       "mutate": [

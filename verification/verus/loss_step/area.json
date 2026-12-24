@@ -23,6 +23,23 @@
     "proof::laws::claims_close_only_before_the_last_reading": "verification/verus/loss_step/laws.rs"
   },
   "controls": {
+    "an_open_loss_is_told_as_decided": {
+      "defect": "The record of an open loss counts as a decided one.",
+      "mutate": [
+        {
+          "file": "verification/verus/loss_step/laws.rs",
+          "find": "Some((end, end_version)) => remains(true, Some(Recorded { stage: Stage::Waiting, end, end_version })),",
+          "replace": "Some((end, end_version)) => remains(true, Some(Recorded { stage: Stage::Decided, end, end_version })),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/loss_step/laws.rs",
+          "function": "unsettled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unopened_loss_is_free": {
       "defect": "A lost database whose wait no pass opened yet is destroyed.",
       "mutate": [

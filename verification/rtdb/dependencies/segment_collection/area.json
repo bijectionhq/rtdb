@@ -35,6 +35,8 @@
     "contract/src/batch_seal.rs"
   ],
   "required_functions": {
+    "proof::register::RegisteredEntry::is_birth": "rust/crates/reclaim-ledger/src/collection/register.rs",
+    "proof::edit::Edited::answer": "rust/crates/reclaim-ledger/src/collection/edit.rs",
     "proof::witnessed_candidate": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::witnessed_terminal": "verification/rtdb/dependencies/segment_collection/proof.rs",
     "proof::deadline::WitnessedDeadline::at": "rust/crates/log/src/time/deadline.rs",
@@ -536,6 +538,873 @@
     "proof::annex_step::installs": "rust/crates/log/src/scoped_head/annex_step.rs"
   },
   "controls": {
+    "a_stamp_that_was_made_counts_as_refused": {
+      "defect": "A write that was stamped counts as refused.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "        extend(h, Some(Write { read, before: snapshot(before), bytes: bytes@, compare }));\n    }\n    Ok(())\n",
+          "replace": "        extend(h, Some(Write { read, before: snapshot(before), bytes: bytes@, compare }));\n    }\n    Err(revision::Failure::Short)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "prepare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_install_forgets_its_event": {
+      "defect": "An install does not enter its write in the history.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "    (next, Ghost(after))\n",
+          "replace": "    (next, Ghost(h))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "install",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_round_changes_claim_and_release": {
+      "defect": "A round tells its claim and its release in the wrong order.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "    Some((claimed, released))\n",
+          "replace": "    Some((released, claimed))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "cycle_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_crashed_attempt_is_judged_the_other_way": {
+      "defect": "A crashed attempt cancels where it was recorded.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "    Some((answer, cancels))\n",
+          "replace": "    Some((answer, !cancels))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "crashed_attempt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_released_claim_is_told_as_the_claim": {
+      "defect": "A round tells what it claimed in place of what it let go.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "find": "        delayed_release(initial@, staged@, released@, again@, rebound@);\n    }\n    released\n",
+          "replace": "        delayed_release(initial@, staged@, released@, again@, rebound@);\n    }\n    staged\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/rollback.rs",
+          "function": "claim_and_cancel",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retry_hides_its_answer": {
+      "defect": "The answer of a retried writer is not told.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    Some((retry, answer))\n",
+          "replace": "    { let _ = answer; Some((retry, None)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "writer_retry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_deadline_that_passed_counts_as_open": {
+      "defect": "The last deadline of a log is told as one that has not passed.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    Some((until, past))\n",
+          "replace": "    Some((until, !past))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "witnessed_terminal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_trim_promises_another_cut": {
+      "defect": "A trim is promised to end past the opening.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "&&& given.end() == opened.0",
+          "replace": "&&& given.end() > opened.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "trim_then_edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successor_forgets_its_answer": {
+      "defect": "A successor tells the opposite of whether its publication was accepted.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    Some((accepted, history.covered))\n",
+          "replace": "    Some((!accepted, history.covered))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "successor_coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_batch_is_read_back_without_its_last": {
+      "defect": "A signed batch is read back with another position before it.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    proof { batch.same_encoding(&held); }\n    held\n",
+          "replace": "    proof { batch.same_encoding(&held); }\n    BatchSeal { previous_last: Lsn(0), ..held }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "signed_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_belongs_to_nobody": {
+      "defect": "A restore that is read back counts as somebody else's.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "Some(restore::owns(Some(&held), Some(requested), same_database))",
+          "replace": "{ let _ = (held, requested); Some(!same_database) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "restore_readback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replay_starts_from_its_read": {
+      "defect": "A replay leaves out what it read and tells an empty history.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "let _ = publication::record(&mut history.publications, entry);",
+          "replace": "let _ = publication::record(&mut history.publications, (entry.0, (entry.1.0, [0; 32])));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "replayed_object",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_reopened_claim_is_lost": {
+      "defect": "A head that is opened again holds no claim.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    (position, claim)\n",
+          "replace": "    { let _ = position; (0, claim) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "reopen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restart_finds_another_publication": {
+      "defect": "A restart tells the opposite of what it finds.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    publication::refers_to(&restored, wanted)\n",
+          "replace": "    !publication::refers_to(&restored, wanted)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "publication_restart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_private_park_gives_no_receipt": {
+      "defect": "The receipt of a private park is not told.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    Some(parked_receipt(base, image, restore::predecessor(pending)?, writer, sealed, through, first, batch))\n",
+          "replace": "    { let _ = parked_receipt(base, image, restore::predecessor(pending)?, writer, sealed, through, first, batch); None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "private_park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_of_a_restore_releases_nothing": {
+      "defect": "A restore that is read whole counts as one that does not let go.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    Some(release.is_some())\n",
+          "replace": "    Some(!release.is_some())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "partial_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parked_head_counts_as_hot": {
+      "defect": "A parked head is opened as one that is awake.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "Some(at) => HeadShape::Cold { through: *at }, None => HeadShape::Hot }\n}",
+          "replace": "Some(_) => HeadShape::Hot, None => HeadShape::Hot }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "open_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "both_receipts_come_from_the_masked_park": {
+      "defect": "The witness takes both receipts from the park that masks.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "parked_receipt(base, next, 1, 2, 3,",
+          "replace": "parked_receipt(base, restore::Parked { masking: marker, ..next }, 1, 2, 3,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "masking_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_control_is_written_as_none": {
+      "defect": "The octet of a control is told as 0.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    assert(direct == (kind is Standing));\n    value\n",
+          "replace": "    assert(direct == (kind is Standing));\n    { let _ = value; 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "control_roundtrip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_control_is_judged_without_its_move": {
+      "defect": "A control octet is judged as if nothing moved.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "control::admitted(Some(kind), moving, ending, resuming)",
+          "replace": "{ let _ = moving; control::admitted(Some(kind), false, ending, resuming) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "control_octet",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_carried_takeover_is_kept_back": {
+      "defect": "The edit of a takeover is not told.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    match register.edited(epoch, edit::RootEdit::Writer { history, newest, staging, required, withheld }) {\n        Ok(edited) => Some(edited),",
+          "replace": "    match register.edited(epoch, edit::RootEdit::Writer { history, newest, staging, required, withheld }) {\n        Ok(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "carried_takeover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_annex_is_shown_empty": {
+      "defect": "An annex is shown without its bytes.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    data.as_slice()\n",
+          "replace": "    { let _ = data; &[] }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "annex_view",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_annex_has_no_length": {
+      "defect": "The length of an annex is told as 0.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    data.len()\n",
+          "replace": "    { let _ = data; 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "annex_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admitted_park_is_kept_back": {
+      "defect": "The edit of an admitted park is not told.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "find": "    match register.edited(epoch, edit::RootEdit::Park(record)) {\n        Ok(edited) => Some(edited),",
+          "replace": "    match register.edited(epoch, edit::RootEdit::Park(record)) {\n        Ok(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/proof.rs",
+          "function": "admitted_park",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_move_of_a_head_is_direct": {
+      "defect": "Every step between two heads counts as a direct one.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "find": "    annex_step::direct(old, new)\n",
+          "replace": "    annex_step::direct(old, new) || true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/segment_collection/deliveries.rs",
+          "function": "direct_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_publication_stands_at_the_first_position": {
+      "defect": "Every publication is looked for at position 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "{ entry.0 }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_publication_past_a_cut_is_skipped": {
+      "defect": "The place past a cut is told one too low.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "find": "    end\n}",
+          "replace": "    end / 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/publication.rs",
+          "function": "past",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dense_image_holds_no_basis": {
+      "defect": "The image of a history leaves its bases out.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "find": "        i += 1;\n    }\n    out\n",
+          "replace": "        i += 1;\n    }\n    { let _ = out; Vec::new() }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/projection.rs",
+          "function": "dense",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_trim_removes_nothing": {
+      "defect": "A trim leaves the bases that nobody needs.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "    if floor <= 1 || entries.is_empty() { return; }",
+          "replace": "    if floor <= 1 || entries.is_empty() || floor > 1 { return; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_stands_at_the_first_position": {
+      "defect": "Every covered root is looked for at position 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "{ entry.root.0 }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_entry_past_a_cut_is_skipped": {
+      "defect": "The place past a cut is told one too low.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "        #[cfg(verus_keep_ghost)] &mut inspected,\n    )\n",
+          "replace": "        #[cfg(verus_keep_ghost)] &mut inspected,\n    ) / 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "past",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_history_shows_no_winner": {
+      "defect": "A history of roots shows none.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "find": "{ &self.covered }",
+          "replace": "{ &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/root_history/coverage.rs",
+          "function": "winners",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_position_is_never_asked_for": {
+      "defect": "A request for position 0 is let go.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "find": "    let _added = wanted.insert(at);\n",
+          "replace": "    if at == 0 { return; }\n    let _added = wanted.insert(at);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/winners.rs",
+          "function": "request",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_comes_before_itself": {
+      "defect": "A root counts as earlier than itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "find": "    let y = words(b);\n    x.0 < y.0 || (x.0 == y.0 && (x.1 < y.1 || (x.1 == y.1 && (x.2 < y.2 || (x.2 == y.2\n        && (x.3 < y.3 || (x.3 == y.3 && x.4 < y.4",
+          "replace": "    let y = words(b);\n    x.0 < y.0 || (x.0 == y.0 && (x.1 < y.1 || (x.1 == y.1 && (x.2 < y.2 || (x.2 == y.2\n        && (x.3 < y.3 || (x.3 == y.3 && x.4 <= y.4"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/validation.rs",
+          "function": "before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_catalog_image_is_a_birth": {
+      "defect": "A catalog image of any position counts as the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ImageConstraint::Catalog => self.root.0 == 0,",
+          "replace": "ImageConstraint::Catalog => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "function": "is_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_published_root_names_the_first_position": {
+      "defect": "A published root names position 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "    pub fn root(self) -> RegisteredRoot { self.0.root }",
+          "replace": "    pub fn root(self) -> RegisteredRoot { (0, self.0.root.1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "function": "root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copied_root_is_another": {
+      "defect": "The copy of a covered root is promised to be another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "find": "ensures out == *self",
+          "replace": "ensures out != *self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/register.rs",
+          "function": "clone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_images_that_differ_count_as_the_same": {
+      "defect": "A read back image counts as the one that was written although a byte differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+          "find": "if a[i] != b[i] { return false; }",
+          "replace": "if a[i] != b[i] { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/readback.rs",
+          "function": "same_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_staged_root_names_another_root": {
+      "defect": "A staged root names the root of position 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "{ self.root }",
+          "replace": "{ (0, self.root.1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_staged_root_names_no_epoch": {
+      "defect": "A staged root names epoch 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "{ self.epoch }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_staged_root_names_no_database": {
+      "defect": "A staged root names database 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "{ self.database }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admission_belongs_to_a_later_epoch": {
+      "defect": "An admission counts for every epoch after its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "self.epoch == epoch",
+          "replace": "self.epoch <= epoch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "belongs_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edit_shows_another_register": {
+      "defect": "The register of an edit is promised to be another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "ensures *out == self.held()",
+          "replace": "ensures *out != self.held()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "register",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edit_hides_its_answer": {
+      "defect": "An edit answers nothing, whatever it replied.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "find": "    pub(super) fn answer(&self) -> Option<RegisteredRoot> { self.answer }",
+          "replace": "    pub(super) fn answer(&self) -> Option<RegisteredRoot> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/edit.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_roots_that_were_read_are_left_out": {
+      "defect": "The pending roots of a register are read and told as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    proof! { finished(items@, count, roots(), rest@); }\n    Some((items, rest))\n}",
+          "replace": "    proof! { finished(items@, count, roots(), rest@); }\n    { let _ = items; Some((Vec::new(), rest)) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "function": "take_roots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_that_was_read_is_refused": {
+      "defect": "A root that stands in the bytes is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    Some(((at, digest), rest))\n",
+          "replace": "    { let _ = (at, digest, rest); None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "function": "take_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_entries_that_were_read_are_left_out": {
+      "defect": "The entries of a register are read and told as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    proof! { finished(items@, count, entries(), rest@); }\n    Some((items, rest))\n}",
+          "replace": "    proof! { finished(items@, count, entries(), rest@); }\n    { let _ = items; Some((Vec::new(), rest)) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "function": "take_entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_is_written_without_its_digest": {
+      "defect": "A root is written as its position alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "    bytes.extend_from_slice(&held.1);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "function": "put_root",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_array_that_fits_is_refused": {
+      "defect": "An array is refused where the bytes hold it and nothing more.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "if data.len() < N { return None; }",
+          "replace": "if data.len() <= N { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "function": "array",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_register_is_written_without_its_format": {
+      "defect": "The bytes of a register start with its writer, and not with the format.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "find": "        bytes.push(FORMAT);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/codec.rs",
+          "function": "to_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_basis_is_never_given": {
+      "defect": "A checkpoint that reaches the opening gives no basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "find": "{ trim_cut::held(self.checkpoint, opened) }",
+          "replace": "{ let _ = (self, opened); None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/basis.rs",
+          "function": "basis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_history_is_accounted_past_a_gap": {
       "defect": "The last pack answers for a history that a gap cuts.",
       "mutate": [

@@ -144,6 +144,74 @@
     "proof::link_projection::unread_projects_to_the_link": "verification/verus/reclaim_kernel_step/link_projection.rs"
   },
   "controls": {
+    "a_walk_tells_nothing_it_visited": {
+      "defect": "A walk over the references tells that it visited nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "find": "            lemma_closed_contains(graph@, start, visited@, x, steps);\n        }\n    }\n    visited\n",
+          "replace": "            lemma_closed_contains(graph@, start, visited@, x, steps);\n        }\n    }\n    { let _ = visited; Vec::new() }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reclaim_kernel_step/laws.rs",
+          "function": "walk_to_an_empty_frontier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unneeded_object_is_another": {
+      "defect": "The object that nobody needs is promised to be another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "ensures *out == self.of_object()",
+          "replace": "ensures *out != self.of_object()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "function": "Unneeded::object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unneeded_object_names_no_database": {
+      "defect": "The evidence for a removal names database 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "    pub fn database(&self) -> DatabaseId { self.database }",
+          "replace": "    pub fn database(&self) -> DatabaseId { DatabaseId([0; 16]) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_abandoned_object_is_another": {
+      "defect": "The object that a failed upload left is promised to be another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "find": "ensures *out == self.evidence().of_object()",
+          "replace": "ensures *out != self.evidence().of_object()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim/src/unneeded.rs",
+          "function": "Abandoned::object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_rootless_database_read_at_any_time": {
       "defect": "A database without a root counts from a reading before that of its parent.",
       "mutate": [
