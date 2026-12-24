@@ -7,6 +7,7 @@
 //! superfluous handles.
 
 pub mod claims;
+pub mod ending;
 pub mod lease;
 mod lease_step;
 

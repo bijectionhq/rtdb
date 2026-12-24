@@ -9,7 +9,7 @@ use rtdb_value::{
 use uuid::Uuid;
 
 use super::{CollectionKey, CollectionRecords, LeaseScope, bad_key};
-use rtdb_unit_store::{collection_kind::CollectionKind, passthrough::delete_missing_ok, publication::claims::require_open_claims};
+use rtdb_unit_store::{collection_kind::CollectionKind, passthrough::delete_missing_ok, publication::ending::{WriterKind, require_open}};
 
 mod stored;
 
@@ -59,7 +59,7 @@ impl CollectionRecords<'_> {
     pub async fn claim_staged_payload(&self, database: Uuid, payload: StagedPayloadKey) -> Result<()> {
         let key = CollectionKey::StagedPayload { database, address: payload.address }.encode()?;
         self.store.put(&key, payload.encode()).await?;
-        Ok(require_open_claims(self.store, database).await?)
+        Ok(require_open(self.store, database, WriterKind::StagedPayload).await?)
     }
 
     /// Returns one provider page of custody records. Settled records may disappear between list and get.

@@ -53,7 +53,7 @@ use rtdb_reclaim_ledger::collection::{
     Claim, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, LeaseScope, LossRemains, LostLog, PublishedRoot, RegisteredRoot,
     Retirement, RetirementSettlement, RootRegister, Tombstone,
 };
-use rtdb_unit_store::publication::claims::Claimant;
+use rtdb_unit_store::publication::{claims::Claimant, ending::{self, EndMark}};
 use rtdb_lineage::{lineage, lineage::MAX_CLOSURE_MEMBERS, lineage::REACH_ENTRIES, lineage::reach_limit, lineage_secrets};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
@@ -3629,6 +3629,12 @@ impl Reclamation<'_> {
     async fn sweep_disposed(&self, family: &mut Reachability<'_>, db_id: Uuid) -> Result<Swept> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
+        // A descendant can read the erase ledger, the progress and the patches through the lineage's live fork edges. A birth
+        // attempt that outlived its edge can still link one, so the database is closed to children before the first of these
+        // objects goes. From then on no relative needs an erase of this database. Its jobs, its ledger and its progress end by
+        // the mark before anything is listed, so whatever one of them stores later is in the lists below.
+        let mut ledger_kept = self.has_lineage_holds(db_id).await? || !lineage::close_to_children(store, db_id).await?;
+        if !ledger_kept { ending::close(store, db_id, EndMark::Erases).await?; }
         let inventory = disposal_evidence::inventory(store, self.storage.domain_name(), db_id).await?;
         // Read after inventory. Only collect_orphans may release a leased swap claim.
         // Keep progress until it can no longer be needed to close an orphan's targets.
@@ -3655,9 +3661,6 @@ impl Reclamation<'_> {
         }
         let mut listed = inventory.objects_and_claims;
         let mut patches = BTreeSet::new();
-        // A descendant can read the erase ledger and progress through the lineage's live fork edges. A birth attempt that
-        // outlived its edge can still link one, so the database is closed to children before the first of these objects goes.
-        let mut ledger_kept = self.has_lineage_holds(db_id).await? || !lineage::close_to_children(store, db_id).await?;
         if !ledger_kept {
             // A declared loss's successor patches the files of forks taken before the loss, which are no children of its
             // own. Such a fork follows its patches only while it stays linked to the lost database, and a kept patch

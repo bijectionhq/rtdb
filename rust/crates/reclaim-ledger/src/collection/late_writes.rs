@@ -5,7 +5,7 @@ use rtdb_keys::{keyrings::{KeyringRegions, key_error}, names::{KeyringId, UnitSe
 use rtdb_log::{Witnessed, deadline::UnreadHead};
 use rtdb_reclaim::{NameEvidence, RingClaims};
 use rtdb_store::ObjectRead;
-use rtdb_unit_store::publication::claims::Claimant;
+use rtdb_unit_store::publication::{claims::Claimant, ending::{self, EndMark}};
 use rtdb_value::error::{Anomaly, FaultKind, Kind, Result, UnavailableKind};
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -31,7 +31,8 @@ impl CollectionRecords<'_> {
     /// and nothing opens them.
     ///
     /// A writer that slept longer still gets no claim, because the disposal closed them, so it stores nothing. What stands
-    /// here is a claim that was refused, or an upload whose claim is older than that mark.
+    /// here is a claim that was refused, or an upload whose claim is older than that mark. An erase job has a mark of its own,
+    /// and its refused claims are released here too.
     pub async fn destroy_late_writes(&self, database: Uuid, settled: &DisposalSettled, now: Witnessed) -> Result<LateWrites> {
         let Some(unread) = settled.unread(database, now) else { return Ok(LateWrites::Awaited) };
         let (mut damaged, mut failed) = (BTreeSet::new(), None);
@@ -53,8 +54,12 @@ impl CollectionRecords<'_> {
         let claims = self.claims_listing(database).await?;
         let answered = claims.answered();
         let mut others = BTreeSet::new();
+        // Asked after the list. The sweep that wrote the mark was over only with no claim left, so under it every claim of an
+        // erase job that stands here was refused. Its job stored nothing under it.
+        let erases_ended = ending::is_closed(self.store, database, EndMark::Erases).await?;
         for claim in claims.into_value().into_values().flatten() {
             match (claim.claimant, claim.ring) {
+                (Claimant::EraseJob { .. }, _) if erases_ended => self.release_claims(database, &[claim]).await?,
                 // An erase job is no writer of this database, and a relative may read its patch.
                 (Claimant::EraseJob { .. }, ring) => others.extend(ring),
                 (Claimant::WriterEpoch { .. } | Claimant::Rewrite(_), Some(ring)) => {

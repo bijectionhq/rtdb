@@ -52,8 +52,10 @@ collection_kinds! {
     FinalRetirement = "final-retirement" => Swept;
     /// The claim of an upload.
     Claim = "claims" => Swept;
-    /// The mark after which no writer of the database claims an upload.
+    /// The mark after which nothing is stored for the database by its own writers.
     ClaimsClosed = "claims-closed" => Kept { because: "a writer that wakes after the disposal has to find it" };
+    /// The mark after which nothing is stored for an erase that the database issued.
+    ErasesClosed = "erases-closed" => Kept { because: "an erase job that wakes after the disposal has to find it" };
     /// The journal row of a dropped segment.
     SegmentRetirement = "segment-drops" => Settled { by: "finish_disposal, once the receipt holds the end and the lease deadline" };
     /// The proof that no key of an ended log is left.

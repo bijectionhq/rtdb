@@ -1401,6 +1401,7 @@ async fn after_search_a_fork_and_an_erase_a_refused_loss_reclaims_its_successors
     let simple = successor.0.simple();
     let receipts = [
         CollectionKey::ClaimsClosed { database: successor.0 }.encode().unwrap(),
+        CollectionKey::ErasesClosed { database: successor.0 }.encode().unwrap(),
         CollectionKey::DisposalReady { database: successor.0 }.encode().unwrap(),
         CollectionKey::DisposalSettled { database: successor.0 }.encode().unwrap(),
     ];

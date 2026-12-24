@@ -743,6 +743,59 @@ theorem listing_before_the_mark_misses_one :
     ∃ closed listed claimed asked : Nat, claimed ≤ asked ∧ asked < closed ∧ listed ≤ closed ∧ ¬ claimed < listed :=
   ⟨3, 0, 1, 2, by decide, by decide, by decide, by decide⟩
 
+/-! The same order for everything that stores for a database. The kinds are those of `WriterKind` in Rust, and each is ended by one
+of two marks. A kind announces a write by a claim, by a custody record, or by the admission of the name itself, which the
+disposal lists too. Each mark has its own list after it. -/
+inductive EndMark
+  | writers | erases
+
+inductive StorerKind
+  | epoch | logTail | rewrite | stagedPayload | root | eraseJob | eraseLedger | eraseProgress
+
+def StorerKind.endedBy : StorerKind → EndMark
+  | .epoch | .logTail | .rewrite | .stagedPayload | .root => .writers
+  | .eraseJob | .eraseLedger | .eraseProgress => .erases
+
+structure StoredWrite where
+  kind : StorerKind
+  announced : Nat
+  asked : Nat
+  stored : Nat
+
+/-- A write is sent only after its writer announced it and found no mark. -/
+def sends (marks : EndMark → Closing) (w : StoredWrite) : Prop :=
+  (marks w.kind.endedBy).admits w.announced w.asked ∧ w.asked < w.stored
+
+/-- However long the writer stands still between any two steps, the disposal knows of what it stores. -/
+theorem whatever_is_stored_was_listed {marks : EndMark → Closing} {w : StoredWrite}
+    (sent : sends marks w) : w.announced < (marks w.kind.endedBy).listed :=
+  an_admitted_claim_is_in_every_later_list sent.1
+
+theorem a_write_that_the_list_misses_is_never_sent {marks : EndMark → Closing} {w : StoredWrite}
+    (missed : (marks w.kind.endedBy).listed ≤ w.announced) : ¬ sends marks w := fun sent =>
+  Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (whatever_is_stored_was_listed sent) missed)
+
+/-- The jobs of an ended database go on while a relative can need them: `free` is when none can any more, and their mark is not
+written before it. -/
+theorem an_erase_that_a_relative_needs_is_not_refused {marks : EndMark → Closing} {w : StoredWrite} {free : Nat}
+    (late : free ≤ (marks .erases).closed) (job : w.kind.endedBy = .erases)
+    (order : w.announced ≤ w.asked) (needed : w.asked < free) (later : w.asked < w.stored) : sends marks w := by
+  refine ⟨?_, later⟩
+  rw [job]
+  exact a_writer_before_the_decision_is_admitted late order needed
+
+/-- A kind that asks for no mark is missed: it announces after the list and stores all the same. -/
+theorem a_kind_left_out_is_missed :
+    ∃ (c : Closing) (announced stored : Nat), announced < stored ∧ c.closed ≤ announced ∧ ¬ announced < c.listed :=
+  ⟨⟨1, 1, Nat.le_refl 1⟩, 2, 3, by decide, by decide, by decide⟩
+
+/-- One mark for both groups, written when the database goes, refuses an erase job that a relative still needs. -/
+theorem one_mark_for_all_refuses_a_needed_erase :
+    ∃ (c : Closing) (free : Nat) (w : StoredWrite), w.kind.endedBy = .erases ∧ w.announced ≤ w.asked ∧ w.asked < free ∧
+      ¬ sends (fun _ => c) w :=
+  ⟨⟨1, 1, Nat.le_refl 1⟩, 4, ⟨.eraseJob, 2, 3, 4⟩, rfl, by decide, by decide,
+    fun sent => a_claim_after_the_mark_is_refused (c := ⟨1, 1, Nat.le_refl 1⟩) (claimed := 2) (asked := 3) (by decide) sent.1⟩
+
 -- A handle is counted once, at its final authority (allocation only or attached).
 -- Its trials are the conditional updates at its operation id on successive bases.
 -- Writer completion and due recovery can both appear in this history.
