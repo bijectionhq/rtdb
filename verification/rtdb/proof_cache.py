@@ -2,7 +2,7 @@
 """Content-addressed AWS S3 cache for Lean 4, Verus, TLA+ and Link proof runs.
 
 Reuses the shared sccache S3 bucket (`BIJECTION_PROOF_CACHE_BUCKET` or
-`SCCACHE_BUCKET`) under dedicated prefixes (`lean-v1/`, `verus-v1/`, `tla-v1/`,
+`SCCACHE_BUCKET`, else `DEFAULT_BUCKET`) under dedicated prefixes (`lean-v1/`, `verus-v1/`, `tla-v1/`,
 `link-v1/`). All operations are fail-open: missing credentials, offline runs,
 or S3 errors fall back to running the prover directly.
 
@@ -39,6 +39,8 @@ from typing import Any
 
 
 DEFAULT_REGION = "eu-north-1"
+DEFAULT_BUCKET = "bijection-sccache-227022023689-eu-north-1"
+CACHE_PROFILE = "bijection-sccache"
 DEFAULT_TIMEOUT_SECONDS = 120
 
 _ORIG_SUBPROCESS_RUN = subprocess.run
@@ -46,6 +48,7 @@ _S3_STATE_LOCK = Lock()
 _BOTO3_CLIENTS: dict[str, Any] = {}
 _BOTO3_AVAILABLE: bool | None = None
 _PREFIX_KEYS: dict[tuple[str, str, str], set[str] | None] = {}
+_WARNED: set[str] = set()
 
 
 def clear_runtime_caches() -> None:
@@ -62,23 +65,59 @@ class CacheConfig:
     region: str
     read_write: bool
     aws_bin: str
+    profile: str | None = None
+
+
+LOCAL_TIER_ALONE = CacheConfig(bucket="", region="", read_write=False, aws_bin="")
+
+
+def _warn(kind: str, message: str) -> None:
+    """Say once in a process why results are not shared. The run goes on."""
+    with _S3_STATE_LOCK:
+        if kind in _WARNED:
+            return
+        _WARNED.add(kind)
+    print(f"[proof-cache] WARNING: {message}", file=sys.stderr, flush=True)
+
+
+def _cache_profile() -> str | None:
+    """The AWS profile that owns the cache, where this machine has it.
+
+    The default identity of a machine can be one that deploys, or a login that
+    ended, and then every request fails. CI has no such profile and brings keys.
+    """
+    home = Path.home() / ".aws"
+    for variable, default, header in (
+        ("AWS_SHARED_CREDENTIALS_FILE", home / "credentials", f"[{CACHE_PROFILE}]"),
+        ("AWS_CONFIG_FILE", home / "config", f"[profile {CACHE_PROFILE}]"),
+    ):
+        try:
+            text = Path(os.environ.get(variable) or default).read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if header in (line.strip() for line in text.splitlines()):
+            return CACHE_PROFILE
+    return None
 
 
 def cache_config() -> CacheConfig | None:
     if os.environ.get("BIJECTION_PROOF_CACHE_DISABLE") == "1":
         return None
     if os.environ.get("BIJECTION_PROOF_CACHE_LOCAL_ONLY") == "1":
-        return CacheConfig(bucket="", region="", read_write=False, aws_bin="")
+        return LOCAL_TIER_ALONE
+    profile = _cache_profile()
     bucket = (
         os.environ.get("BIJECTION_PROOF_CACHE_BUCKET")
         or os.environ.get("SCCACHE_BUCKET")
-        or ""
+        or (DEFAULT_BUCKET if profile else "")
     ).strip()
     if not bucket:
-        return None
+        _warn("bucket", f"no AWS profile {CACHE_PROFILE} and no bucket, so results stay on this machine")
+        return LOCAL_TIER_ALONE
     aws_bin = shutil.which("aws")
     if not aws_bin:
-        return None
+        _warn("aws", "the aws command is missing, so results stay on this machine")
+        return LOCAL_TIER_ALONE
     region = (
         os.environ.get("BIJECTION_PROOF_CACHE_REGION")
         or os.environ.get("SCCACHE_REGION")
@@ -94,6 +133,7 @@ def cache_config() -> CacheConfig | None:
         region=region,
         read_write=rw_mode != "READ_ONLY",
         aws_bin=aws_bin,
+        profile=profile,
     )
 
 
@@ -111,7 +151,9 @@ def compute_key(namespace: str, payload: dict[str, Any]) -> str:
 
 
 def _aws_cmd(cfg: CacheConfig, *args: str) -> list[str]:
-    return [cfg.aws_bin, "--region", cfg.region, *args]
+    # A profile named here also wins over keys in the environment.
+    identity = ["--profile", cfg.profile] if cfg.profile else []
+    return [cfg.aws_bin, *identity, "--region", cfg.region, *args]
 
 
 def _boto3_client(cfg: CacheConfig) -> Any | None:
@@ -136,7 +178,7 @@ def _boto3_client(cfg: CacheConfig) -> Any | None:
             _BOTO3_AVAILABLE = False
         return None
     try:
-        client = boto3.client(
+        client = boto3.Session(profile_name=cfg.profile).client(
             "s3",
             region_name=cfg.region,
             config=BotoConfig(
@@ -303,21 +345,24 @@ def _s3_upload(cfg: CacheConfig, src: Path, key: str, timeout: int = DEFAULT_TIM
             client.upload_file(str(src), cfg.bucket, key)
             _record_uploaded_key(cfg, key)
             return True
-        except Exception:
+        except Exception as error:
+            _warn("upload", f"an upload failed, so other machines repeat this work: {error}")
             return False
     try:
         res = subprocess.run(
             _aws_cmd(cfg, "s3", "cp", str(src), f"s3://{cfg.bucket}/{key}", "--only-show-errors"),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
             timeout=timeout,
             check=False,
         )
         if res.returncode == 0:
             _record_uploaded_key(cfg, key)
             return True
+        _warn("upload", f"an upload failed, so other machines repeat this work: {(res.stderr or '').strip()[-300:]}")
         return False
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as error:
+        _warn("upload", f"an upload failed, so other machines repeat this work: {error}")
         return False
 
 
