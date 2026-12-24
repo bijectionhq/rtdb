@@ -152,7 +152,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a puncture whose record the ended issuer refuses is not logged": "let unlogged = rtdb_erase_ledger::erase_ledger::unlogged_punctures\\(store\\.as_ref\\(\\), &domain, issuer, logging\\)\\.await\\?;\\s+if unlogged\\.is_empty\\(\\) \\|\\| ending::is_closed\\(store\\.as_ref\\(\\), issuer, EndMark::Erases\\)\\.await\\? \\{ continue; \\}\\s+for erase in unlogged \\{[\\s\\S]*?append_sections\\([\\s\\S]*?record_logged_puncture\\(",
+        "a puncture whose record the ended issuer refuses is not logged, and no marker of it is read": "for issuer in chain \\{\\s+if ending::is_closed\\(store\\.as_ref\\(\\), issuer, EndMark::Erases\\)\\.await\\? \\{ continue; \\}\\s+for erase in rtdb_erase_ledger::erase_ledger::unlogged_punctures\\(store\\.as_ref\\(\\), &domain, issuer, logging\\)\\.await\\? \\{[\\s\\S]*?append_sections\\([\\s\\S]*?record_logged_puncture\\(",
         "pending registration precedes physical admission": "(?s)async fn register_pending.*?write\\.record_for_publication.*?self\\.register_roots\\(epoch, Some\\(publish\\)\\)\\.await\\?;\\s*self\\.database\\.options\\.reclaim\\.admit_pending\\(\\s*self\\.database\\.options\\.database, publish\\.through\\.0, publish\\.root,\\s*\\)\\.await\\?;"
       }
     },

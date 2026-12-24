@@ -1531,7 +1531,9 @@ impl FlushWriter<'_> {
     /// The record of a logged puncture lies in the ledger of the issuer. Once the issuer has ended and nobody reads a patch of
     /// it, its disposal writes [`EndMark::Erases`] and takes the ledger away, with every puncture that is not logged yet. So
     /// under the mark nothing is owed. It is asked before the section goes to the log: one whose record is refused would be
-    /// appended again with every root, and the head keeps each. Lean
+    /// appended again with every root, and the head keeps each. It is asked before the markers are read as well: the disposal
+    /// punctures the key of a marker before it deletes the marker, and one that does not open ends this for every later
+    /// issuer. Lean
     /// `RTDB.Reclaim.Provider.Fork.a_relative_that_writes_under_the_name_is_not_refused`.
     pub(super) async fn log_punctures(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let descent = self.database.require_prefix()?.transactions.head().meta.descent();
@@ -1539,9 +1541,8 @@ impl FlushWriter<'_> {
         let (store, domain, database) = (Arc::clone(&self.database.store), self.database.options.domain.clone(), self.database.options.database);
         let logging = rtdb_erase_ledger::erase_ledger::LoggingDatabase(database);
         for issuer in chain {
-            let unlogged = rtdb_erase_ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, logging).await?;
-            if unlogged.is_empty() || ending::is_closed(store.as_ref(), issuer, EndMark::Erases).await? { continue; }
-            for erase in unlogged {
+            if ending::is_closed(store.as_ref(), issuer, EndMark::Erases).await? { continue; }
+            for erase in rtdb_erase_ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, logging).await? {
                 let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::Punctured {
                     issuer: issuer.into(), erase: rtdb_value::coord::Version(erase),
                 })?;
