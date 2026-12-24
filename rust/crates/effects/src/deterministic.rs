@@ -1365,6 +1365,13 @@ impl Drop for ThreadEntropyGuard {
 }
 
 #[cfg(any(test, feature = "deterministic"))]
+/// Whether tasks of a deterministic runtime may open sockets of the host.
+enum Sockets {
+    Refused,
+    Host,
+}
+
+#[cfg(any(test, feature = "deterministic"))]
 /// Active Object owning the sole paused single-threaded Tokio runtime, the [`FaultPlan`],
 /// per-site occurrence counts, and the replay trace, and handing out a coherent virtual [`Effects`].
 /// Virtual time advances only through that runtime's auto-advance while futures sleep on [`Monotonic::sleep_until`].
@@ -1387,7 +1394,13 @@ impl DeterministicEffects {
     }
 
     pub fn with_epoch(seed: Seed, epoch: WallTime, faults: FaultPlan) -> Result<Self> {
-        Self::build(seed, epoch, Duration::ZERO, SchedulerState::new(seed, faults), None)
+        Self::build(seed, epoch, Duration::ZERO, SchedulerState::new(seed, faults), None, Sockets::Refused)
+    }
+
+    /// [`Self::with_epoch`] for a test on virtual time whose fixtures open real loopback sockets. When their bytes
+    /// arrive is up to the host, so a run does not replay from its seed.
+    pub fn with_host_sockets(seed: Seed, epoch: WallTime, faults: FaultPlan) -> Result<Self> {
+        Self::build(seed, epoch, Duration::ZERO, SchedulerState::new(seed, faults), None, Sockets::Host)
     }
 
     pub fn with_on_park(
@@ -1402,6 +1415,7 @@ impl DeterministicEffects {
             Duration::ZERO,
             SchedulerState::new(seed, faults),
             Some(Box::new(on_park)),
+            Sockets::Refused,
         )
     }
 
@@ -1429,7 +1443,7 @@ impl DeterministicEffects {
                 },
             }
         };
-        Self::build(branch_seed, self.epoch, parent_elapsed, next_state, None)
+        Self::build(branch_seed, self.epoch, parent_elapsed, next_state, None, Sockets::Refused)
     }
 
     /// Total virtual duration elapsed since the root epoch (including inherited parent elapsed
@@ -1447,10 +1461,15 @@ impl DeterministicEffects {
         base_elapsed: Duration,
         scheduler_state: SchedulerState,
         on_park: Option<Box<dyn Fn() + Send + Sync + 'static>>,
+        sockets: Sockets,
     ) -> Result<Self> {
         let mut builder = tokio::runtime::Builder::new_current_thread();
+        // The I/O driver asks the host for events at every yield and at every step of the paused clock.
+        if let Sockets::Host = sockets {
+            builder.enable_io();
+        }
         builder
-            .enable_all()
+            .enable_time()
             .start_paused(true)
             .rng_seed(tokio::runtime::RngSeed::from_bytes(&seed.0.to_le_bytes()));
         if let Some(on_park) = on_park {

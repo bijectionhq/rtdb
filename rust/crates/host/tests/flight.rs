@@ -1925,8 +1925,8 @@ async fn long_reads(effects: rtdb_effects::Effects) -> (Running, Arc<fixtures::l
 }
 
 fn on_virtual_time<F: std::future::Future<Output = ()>>(test: impl FnOnce(rtdb_effects::Effects) -> F) {
-    use rtdb_effects::deterministic::{DeterministicEffects, FaultPlan, Seed};
-    let det = DeterministicEffects::new(Seed(14), FaultPlan::empty()).unwrap();
+    use rtdb_effects::deterministic::{DEFAULT_EPOCH, DeterministicEffects, FaultPlan, Seed};
+    let det = DeterministicEffects::with_host_sockets(Seed(14), DEFAULT_EPOCH, FaultPlan::empty()).unwrap();
     let effects = det.effects();
     det.block_on(Box::pin(test(effects)));
 }
