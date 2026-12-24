@@ -80,7 +80,7 @@
         "rust/crates/typed/src/model/valid_time.rs",
         "rust/crates/typed/src/submit.rs",
         "rust/crates/typed/src/submit/recorded.rs",
-        "rust/crates/value/src/id.rs",
+        "rust/crates/value/src/id/table.rs",
         "rust/crates/value/src/labels.rs",
         "rust/crates/value/src/timestamp.rs",
         "rust/crates/value/src/unit_digest/stored.rs"
@@ -136,7 +136,7 @@
           "rust/crates/index/src/kept_total.rs": [
             "KeptGroup"
           ],
-          "rust/crates/value/src/id.rs": [
+          "rust/crates/value/src/id/table.rs": [
             "TableRef"
           ],
           "rust/crates/value/src/labels.rs": [
@@ -160,7 +160,7 @@
           "TableDef",
           "Uuid"
         ],
-        "digest": "c289060a0da74a97cce7c54fe3ede8dced28a0a3c851ed2bbe29f66842d58004"
+        "digest": "6198b9d27657c012fa068b6778f4038d96058e0464871ee8bfd7f292ce112d20"
       }
     }
   ]
