@@ -1076,8 +1076,8 @@
         "ranges_that_touch_overlap": {
           "function": "rtdb_domain::cell::CellRange::overlaps",
           "file": "rust/crates/domain/src/cell.rs",
-          "find": "&& u128::from(other.start) < self.end_wide();",
-          "replace": "&& u128::from(other.start) <= self.end_wide();"
+          "find": "        }\n        meet\n    }",
+          "replace": "        }\n        meet || u128::from(other.start) == self.end_wide()\n    }"
         },
         "a_window_loses_its_first_coordinate_in_a_place": {
           "function": "rtdb_domain::cell::hash_range::KeyHashRange::in_place",
