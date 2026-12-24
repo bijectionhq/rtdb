@@ -1,5 +1,7 @@
 //! Pure reachability, removal, disposal, due-item, history-floor, and physical-erasure decisions (Pass D §2).
 
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]

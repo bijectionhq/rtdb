@@ -1,4 +1,6 @@
 //! Durable collection, disposal and sealed receipt evidence.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::disallowed_methods, clippy::disallowed_types))]

@@ -3,6 +3,8 @@
 //! A signed end says what a pool states. Whoever deletes on it also reads the End on the head with credentials of its own, and
 //! this is that look: one read of one object, decoded and checked as the servers of RTDB do it.
 
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]

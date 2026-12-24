@@ -1,3 +1,5 @@
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 #![recursion_limit = "256"]
 //! Messages and error/transaction codecs for the native database and deployment administration APIs.

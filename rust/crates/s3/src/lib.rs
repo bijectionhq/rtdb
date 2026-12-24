@@ -3,6 +3,8 @@
 //!
 //! Single native `aws-sdk-s3` client stack over the host-supplied [`credential_port::S3CredentialPort`].
 //! Reads no environment, assumes no `"us-east-1"` region, and probes capabilities once at open.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]

@@ -2,6 +2,8 @@
 //! and the keeper-witnessed time folded into each entry.
 //! It is also where a database's id becomes the address Logkeeper knows it by ([`address`]), and where Logkeeper's
 //! refusals become RTDB's anomalies ([`refusal`]).
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]

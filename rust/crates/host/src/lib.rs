@@ -10,6 +10,8 @@
 //! `follower` (pool reads its pool's nodes relay to it), `ingress` (one port for spliced pgwire and routed HTTP/2) and
 //! `control` (the admin API and `route/`). One [`driver::HostDriver`] supervises each
 //! process; a host process embeds a node by attaching a database through its [`handle::HostHandle`].
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![deny(unsafe_code)]
 #![recursion_limit = "256"]
 

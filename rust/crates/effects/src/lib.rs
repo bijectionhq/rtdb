@@ -4,6 +4,8 @@
 //! `logkeeper_contract::effects::Host`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
 //! [`actor`] owns the loop of an Active Object over a pure core.
 //! This crate defines no clock, timer or randomness port of its own.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![deny(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]

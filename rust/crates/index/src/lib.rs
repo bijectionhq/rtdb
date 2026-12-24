@@ -8,6 +8,8 @@
 //! any cut ([`section::IndexRead::summary`]). Derived entries are never logged: the writer derives them at apply into
 //! the head section, and every replica derives the same ones from the same log.
 
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]

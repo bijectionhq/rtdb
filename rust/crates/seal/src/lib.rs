@@ -8,6 +8,8 @@
 //!
 //! Every key and sealed ciphertext is typed by its [`KeySource`], and every operation binds a
 //! consumer-built [`Binding`] into its AAD.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 

@@ -39,6 +39,7 @@ class InPlace(unittest.TestCase):
         (self.root / CRATE / "Cargo.toml").write_text(
             '[package]\nname = "rtdb-small"\n[package.metadata.verus]\nverify = true\n')
         (self.root / FILE).write_text(SOURCE)
+        (self.root / CRATE / "src/lib.rs").write_text(f"{in_place.HYGIENE}\nmod rule;\n")
         self.entry = {"required": {"rtdb_small::rule::small": FILE}, "controls": {
             "wider": {"function": "rtdb_small::rule::small", "file": FILE, "find": "n < 8\n", "replace": "n < 9\n"}}}
 
@@ -71,6 +72,17 @@ class InPlace(unittest.TestCase):
         found = "\n".join(in_place.problems(self.root, CRATE, self.entry))
         self.assertIn("rtdb_small::rule::gone is not in", found)
         self.assertIn("Rust 1.0.0", found)
+
+    def test_a_crate_that_cannot_compile_its_loops_is_found(self):
+        (self.root / CRATE / "src/lib.rs").write_text("mod rule;\n")
+        self.assertIn("lacks", "\n".join(in_place.problems(self.root, CRATE, self.entry)))
+
+    def test_verus_and_vstd_must_be_of_one_commit(self):
+        lock = '[[package]]\nname = "vstd"\nversion = "0.0.0"\nsource = "git+https://example.org/v?rev=a#%s"\n'
+        version = "Verus\n  Version: 0.2026.11.20.9da409b\n  Profile: release\n"
+        self.assertIsNone(in_place.other_commit(lock % ("9da409b" + "0" * 33), version))
+        self.assertIn("9da409b", in_place.other_commit(lock % ("1" * 40), version))
+        self.assertIn("unknown", in_place.other_commit(lock % ("9da409b" + "0" * 33), "Verus\n"))
 
     def test_a_file_without_a_control_is_found_unless_an_area_has_one(self):
         self.entry["controls"] = {}

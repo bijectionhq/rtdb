@@ -1,3 +1,5 @@
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![recursion_limit = "256"]
 #![forbid(unsafe_code)]
 

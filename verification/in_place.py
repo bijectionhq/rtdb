@@ -41,6 +41,8 @@ ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "verification/in_place.json"
 RUST = "1.100.0"  # the release that this Verus is built with
 TARGET = "target/in-place"
+# A loop with an invariant carries a macro attribute. The areas enable this for themselves.
+HYGIENE = "#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]"
 
 
 def manifest(root: Path, crate: str) -> dict:
@@ -66,6 +68,9 @@ def problems(root: Path, crate: str, entry: dict) -> list[str]:
     channel = tomllib.loads((root / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
     if channel != RUST:
         found.append(f"production builds with Rust {channel}, Verus with {RUST}")
+    library_file = root / crate / "src/lib.rs"
+    if not library_file.is_file() or HYGIENE not in library_file.read_text().splitlines():
+        found.append(f"{crate}/src/lib.rs lacks {HYGIENE}")
     if not entry.get("required"):
         found.append(f"{crate} requires no function")
     library = package["name"].replace("-", "_")
@@ -96,18 +101,43 @@ def problems(root: Path, crate: str, entry: dict) -> list[str]:
     return found
 
 
+def other_commit(lock: str, version: str) -> str | None:
+    """What is wrong when Verus and the `vstd` that Cargo.lock pins are not of one commit.
+
+    Cargo Verus compares release names and refuses two of one commit, so its `--check-toolchain` is not used.
+    """
+    pinned = [package.get("source", "").rpartition("#")[2] for package in tomllib.loads(lock)["package"]
+              if package["name"] == "vstd"]
+    built = re.search(r"^\s*Version: \S+\.([0-9a-f]{7,40})\s*$", version, re.M)
+    if len(pinned) == 1 and built and len(pinned[0]) == 40 and pinned[0].startswith(built[1]):
+        return None
+    return f"Verus is of commit {built[1] if built else 'unknown'}, Cargo.lock pins vstd at {pinned}"
+
+
+def require_one_commit(root: Path) -> None:
+    tool = shutil.which("cargo-verus")
+    if tool is None:
+        raise SystemExit("cargo-verus is not on PATH")
+    # Cargo Verus runs the `verus` that lies beside it.
+    version = subprocess.run([Path(tool).resolve().with_name("verus"), "--version"], text=True, check=True,
+                             capture_output=True).stdout
+    if wrong := other_commit((root / "Cargo.lock").read_text(), version):
+        raise SystemExit(wrong)
+
+
 def command(root: Path, crate: str, entry: dict, *arguments: str) -> list[str]:
     name = manifest(root, crate)["package"]["name"]
     features = ",".join(f"{name}/{feature}" for feature in ["verus", *entry.get("features", [])])
     # `focus` proves this crate alone. Of the crates below it, it takes the exported contracts.
-    return ["cargo", f"+{RUST}", "verus", "focus", "--locked", "--check-toolchain", "--package", name,
+    return ["cargo", f"+{RUST}", "verus", "focus", "--locked", "--package", name,
             "--features", features, "--target-dir", TARGET, "--", *arguments]
 
 
 def execute(root: Path, crate: str, entry: dict, *arguments: str) -> tuple[int, str]:
     """Cargo repeats no report of a crate that it holds built, so the crate itself is always built again."""
     name = manifest(root, crate)["package"]["name"]
-    subprocess.run(["cargo", f"+{RUST}", "clean", "--locked", "--package", name, "--target-dir", TARGET],
+    subprocess.run(["cargo", f"+{RUST}", "clean", "--locked", "--package", name, "--target-dir",
+                    f"{TARGET}/verus-partial"],  # where `focus` puts what it builds
                    cwd=root, check=True, capture_output=True)
     result = subprocess.run(command(root, crate, entry, *arguments), cwd=root, text=True, check=False,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -184,6 +214,8 @@ def main() -> int:
     entry = crates[args.crate]
     if found := problems(ROOT, args.crate, entry):
         raise SystemExit("\n".join(found))
+    if args.names or args.verify or args.controls is not None:
+        require_one_commit(ROOT)
     if args.names:
         status, output = execute(ROOT, args.crate, entry, "--no-verify")
         print(output, end="")

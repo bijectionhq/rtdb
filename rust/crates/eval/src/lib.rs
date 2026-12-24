@@ -8,6 +8,8 @@
 //!   short-circuiting active-row-mask selection.
 //! - [`fold_unconditional_immutable`]: bind-time constant folding strictly for unconditional
 //!   `Immutable` calls/casts on literals (failed fold is a bind error, zero catch-and-discard).
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]

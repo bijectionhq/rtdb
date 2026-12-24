@@ -16,6 +16,8 @@
 //! - [`Renewal`] renews at `T_cert/3` and tells the agent to hand off its
 //!   holdings before expiry.
 //! - Process keys implement the signing port in `rtdb-crypto`.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]

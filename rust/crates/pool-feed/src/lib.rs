@@ -23,6 +23,8 @@
 //!   predecessor's certified tail up to its terminal page, and descends into successors by their
 //!   exact `start_cursors`. A replay refusal produces an explicit
 //!   [`Continuity::Reset`] with [`ResetReason::Gap`] and never advances past the gap silently.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]

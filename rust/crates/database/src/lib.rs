@@ -1,4 +1,6 @@
 //! Serving ports for a placed database and its captured reads.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![forbid(unsafe_code)]
 
 #![recursion_limit = "256"]

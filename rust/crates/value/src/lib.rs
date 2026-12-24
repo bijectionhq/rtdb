@@ -1,4 +1,5 @@
 //! Passive values, time, numeric text, and errors.
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![allow(unexpected_cfgs)]
 #![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
