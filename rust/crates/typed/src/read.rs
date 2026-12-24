@@ -63,6 +63,8 @@ use crate::{
     workspace::{self, Workspace},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod after_window;
 mod analytics;
 mod empty_range;
 mod first_expiry;
@@ -1613,7 +1615,9 @@ async fn answer_at<S: SectionSource>(
                 {
                     let wanted = effective_limit(*limit).saturating_add(1025);
                     let ranges = query.predicate.families.iter().map(|family| index::family_entries(family)).collect();
-                    let keys = captured.keys(KeyIndex::Places, name, ranges, Some(wanted), admission).await?;
+                    // A restricted reader hears of no refusal that the places of hidden rows cause.
+                    let wanted = (access == RowAccess::All).then_some(wanted);
+                    let keys = captured.keys(KeyIndex::Places, name, ranges, wanted, admission).await?;
                     family_destinations = Some(query.predicate.places.iter().cloned()
                         .chain(keys.iter().filter_map(|key| split_ordered_place_cow(key)
                             .filter(|(place, _)| query.predicate.admits_place(place))
@@ -1622,7 +1626,7 @@ async fn answer_at<S: SectionSource>(
                 let destinations = indexed[number].as_ref().map(|(places, _)| places).or(family_destinations.as_ref());
                 let mut row_system_from = matches!(query.shape, Shape::PrimaryRows { include_system_from: true, .. }).then(Vec::new);
                 let result = primary::answer(
-                    captured, defined, query, cut.system_time, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(), max_page_bytes, row_system_from.as_mut(),
+                    captured, defined, query, cut.system_time, access, destinations, &staged_additions[number], admission, telemetry.as_deref_mut(), max_page_bytes, row_system_from.as_mut(),
                 ).await;
                 if let Some(((clock, started), telemetry)) = clock.zip(started).zip(telemetry) {
                     let allow_cost = table_allow_cost_alternatives(
@@ -4390,7 +4394,7 @@ mod ranked_access_tests {
         };
         for label in [2, 1] {
             query.staged = crate::query::Staged::new(vec![row(label)], vec![]).unwrap();
-            assert!(PrimaryColumnarPlan::try_new(&query, &Defined::fresh(def.clone()), false, None).is_none());
+            assert!(PrimaryColumnarPlan::try_new(&query, &Defined::fresh(def.clone()), false, None, RowAccess::Labels(&labels)).is_none());
             let additions = admitted_staged_rows(&query.staged, Timestamp(5), RowAccess::Labels(&labels), Some("label"));
             let answer = row_answer_with_staged(
                 &query, &def, std::iter::once((&old, &origin)), additions, &AdapterOrigin::Staged, false,

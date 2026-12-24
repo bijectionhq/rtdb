@@ -11487,3 +11487,13 @@ verification/verus/page_bytes/area.json	-	verus	keep	r-w4-query	PAGE-BYTES-1: a 
 verification/verus/page_bytes/area.json	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
 verification/verus/page_bytes/proof.rs	-	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
 verification/verus/page_bytes/proof.rs	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
+rust/crates/typed/src/read/after_window.rs	page_windows	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active
+rust/crates/typed/src/read/primary.rs	page_windows	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active
+rust/crates/database/src/feeds/adapter_read.rs	page_windows	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active
+rust/crates/typed-memory/src/memory/source.rs	page_windows	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active
+verification/verus/page_windows/area.json	-	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active
+verification/verus/page_windows/area.json	page_windows	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active
+verification/verus/page_windows/laws.rs	-	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active
+verification/verus/page_windows/laws.rs	page_windows	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active
+verification/verus/page_windows/proof.rs	-	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active
+verification/verus/page_windows/proof.rs	page_windows	verus	keep	r-w4-query	PAGE-WINDOWS-1: hidden rows change neither a page nor its cursor for a reader whom a label restricts	design	active

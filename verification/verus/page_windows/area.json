@@ -1,0 +1,119 @@
+{
+  "summary": "A page for a reader whom a label restricts reads window after window until it is full or its ranges are read. So two databases that differ only in rows which that reader may not read give it the same pages and cursors, wherever the windows of either end.",
+  "caller_sources": [
+    "rust/crates/typed/src/read/primary.rs",
+    "rust/crates/database/src/feeds/adapter_read.rs",
+    "rust/crates/typed-memory/src/memory/source.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::after_window::after_window": "rust/crates/typed/src/read/after_window.rs",
+    "proof::laws::page": "verification/verus/page_windows/laws.rs"
+  },
+  "controls": {
+    "a_window_of_hidden_rows_ends_the_page": {
+      "defect": "A window that found only hidden rows ends the page of a restricted reader, and the cursor names the last of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/after_window.rs",
+          "find": "    } else if restricted {\n        AfterWindow::GoesOn",
+          "replace": "    } else if restricted {\n        AfterWindow::EndsEarly"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/after_window.rs",
+          "function": "after_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_goes_on_past_its_ranges": {
+      "defect": "A restricted reader's page goes on after its ranges are read.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/after_window.rs",
+          "find": "if !keys_left {",
+          "replace": "if !keys_left && !restricted {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/after_window.rs",
+          "function": "after_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_of_every_row_waits": {
+      "defect": "The page of a reader who may see every row does not end with its window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/after_window.rs",
+          "find": "} else if restricted {",
+          "replace": "} else if restricted || keys_left {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/after_window.rs",
+          "function": "after_window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_page_forgets_who_reads": {
+      "defect": "The page asks as if the reader could see every row. A window of hidden rows then ends it.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_windows/laws.rs",
+          "find": "after_window(window < ends.len(), restricted)",
+          "replace": "after_window(window < ends.len(), false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_windows/laws.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hidden_row_fills_the_page": {
+      "defect": "A hidden row takes a place on the page.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_windows/laws.rs",
+          "find": "if key.readable && key.matches { held.push(key.id); }",
+          "replace": "if key.matches { held.push(key.id); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_windows/laws.rs",
+          "function": "page",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_cursor_names_the_row_past_the_page": {
+      "defect": "The cursor names the row that the page did not show, so the next page misses it.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_windows/laws.rs",
+          "find": "let cursor = held[limit - 1];",
+          "replace": "let cursor = held[limit];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_windows/laws.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1239,7 +1239,6 @@ The table says what is registered. A run record says what passed.
 | [`packet_turn`](../verus/packet_turn/area.json) | 4 | 2 | `rust/crates/tx/src/replay/packet.rs` |
 | [`page_choice`](../verus/page_choice/area.json) | 17 | 24 | `rust/crates/fold-persisted/src/persisted/page_choice.rs` |
 | [`page_bytes`](../verus/page_bytes/area.json) | 4 | 8 | `rust/crates/typed/src/read/page_bytes.rs` |
-| [`page_choice`](../verus/page_choice/area.json) | 16 | 22 | `rust/crates/fold-persisted/src/persisted/page_choice.rs` |
 | [`page_codes`](../verus/page_codes/area.json) | 59 | 23 | `rust/crates/format/src/series_pack/code_frame.rs`, `rust/crates/format/src/series_pack/float_frame.rs`, `rust/crates/format/src/series_pack/page_codes.rs`, `rust/crates/format/src/series_pack/stream.rs` |
 | [`page_cut`](../verus/page_cut/area.json) | 12 | 7 | `rust/crates/format/src/trie/page_cut.rs` |
 | [`page_end`](../verus/page_end/area.json) | 4 | 5 | `rust/crates/log/src/segment_log/page_step.rs` |
@@ -1254,6 +1253,7 @@ The table says what is registered. A run record says what passed.
 | [`page_step`](../verus/page_step/area.json) | 4 | 4 | `rust/crates/tx/src/transact/adapter_resolve/page_step.rs` |
 | [`page_summary`](../verus/page_summary/area.json) | 3 | 7 | `rust/crates/format/src/trie/summary_step.rs` |
 | [`page_times`](../verus/page_times/area.json) | 6 | 8 | `rust/crates/fold-persisted/src/persisted/page_times.rs` |
+| [`page_windows`](../verus/page_windows/area.json) | 2 | 6 | `rust/crates/typed/src/read/after_window.rs` |
 | [`paging`](../verus/paging/area.json) | 22 | 17 | `rust/crates/value/src/page.rs`, `rust/crates/value/src/page_merge.rs` |
 | [`pair_page`](../verus/pair_page/area.json) | 12 | 13 | `rust/crates/typed/src/query/join_mode.rs`, `rust/crates/typed/src/query/pair_page.rs` |
 | [`park_run`](../verus/park_run/area.json) | 11 | 13 | `rust/crates/cell/src/lifecycle/seats/park_run.rs` |

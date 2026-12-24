@@ -3320,9 +3320,10 @@ fn hidden_winners_and_staged_rows_cross_only_a_drained_primary_frontier() {
         assert_eq!(rows, &vec![(staged(250, b"public"), AdapterOrigin::Staged)]);
         apply(&mut db, 3, vec![committed(127, b"public")]);
         let page = read(&db, &query).unwrap();
-        let Answer::Rows { rows, resume: Some(looked) } = &page.result.answers[0].answer else { panic!("an early end") };
-        assert!(rows.is_empty() && page.recorded_answers[0].is_some());
-        assert_eq!(looked, &Keyset(vec![Value::Binary(rtdb_value::place::row_key(b"one", &[id(3)]))]));
+        let Answer::Rows { rows, resume: Some(shown) } = &page.result.answers[0].answer else { panic!("a full page") };
+        assert_eq!(rows[0].0.id, vec![id(127)], "a restricted page reads on past the window that found no row");
+        assert!(page.recorded_answers[0].is_some());
+        assert_eq!(shown, &Keyset(vec![Value::Binary(rtdb_value::place::row_key(b"one", &[id(127)]))]));
         query.staged = Staged::new(vec![staged(2, b"hidden"), staged(3, b"public"), staged(250, b"public")], vec![]).unwrap();
         let page = read(&db, &query).unwrap();
         let Answer::Rows { rows, resume: Some(bound) } = &page.result.answers[0].answer else { panic!("frontier replacement") };
@@ -3349,6 +3350,83 @@ fn hidden_winners_and_staged_rows_cross_only_a_drained_primary_frontier() {
         )).unwrap();
         let Answer::Rows { rows, resume: Some(_) } = &changed.result.answers[0].answer else { panic!("changed suffix") };
         assert_eq!(rows[0].0.id, vec![id(42)]);
+    }
+}
+
+/// Two databases that differ only in rows which the reader may not read give it the same pages, cursors and refusals. The
+/// hidden rows fill more than one window, so a page that ended with its window would name one of them.
+#[test]
+fn hidden_rows_change_no_page_cursor_or_refusal_of_a_restricted_reader() {
+    use rtdb_typed::filter::{Column, Keyset, OrderKey};
+    use rtdb_value::labels::LabelScope;
+
+    let scope = ReaderScope::scoped(LabelScope { read: [b"public".to_vec()].into(), ..Default::default() });
+    let id = |n: u16| n.to_be_bytes().to_vec();
+    let world = |hidden: bool| {
+        let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+        let Mutation::Define(mut def) = definition() else { unreachable!() };
+        def.indexes.clear();
+        def.columns.push(ColumnDef { name: "label".into(), ty: ColumnType::Binary, nullable: true, backfill: None });
+        let row = |n: u16, label: &[u8]| {
+            let mut op = put(0, "committed", b"fixture/primary");
+            let Mutation::Put { row, .. } = &mut op else { unreachable!() };
+            row.id = id(n);
+            row.columns.insert("label".into(), Term::Value(Value::Binary(label.to_vec())));
+            op
+        };
+        apply(&mut db, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: "label".into() } }]);
+        apply(&mut db, 2, vec![row(1500, b"public"), row(3000, b"public"), row(4500, b"public")]);
+        // The later commits stand in both databases, so that only the hidden rows tell them apart.
+        for at in 0..24u8 {
+            let first = if at < 12 { 1501 } else { 3001 - 1200 } + u16::from(at) * 100;
+            let secret = (first..first + 100).filter(|_| hidden).map(|n| row(n, b"secret"));
+            apply(&mut db, at + 3, std::iter::once(row(4500, b"public")).chain(secret).collect());
+        }
+        db
+    };
+    let (without, with) = (world(false), world(true));
+    let read = |db: &MemoryDatabase, query: &Query| complete(db.read(
+        std::slice::from_ref(query), None, &scope, 1 << 24, Timestamp(30), None,
+    )).map(|page| page.result.answers[0].answer.clone()).map_err(|refused| refused.reason.code);
+    let pages = |db: &MemoryDatabase, shape: &dyn Fn(Option<Keyset>) -> Shape| {
+        let (mut pages, mut after) = (Vec::new(), None);
+        loop {
+            let answer = read(db, &Query { shape: shape(after.take()), ..text() }).unwrap();
+            let Answer::Rows { rows, resume } = answer else { panic!("a page of rows") };
+            let shown: Vec<_> = rows.iter().map(|(row, _)| row.id.clone()).collect();
+            if let Some(resume) = &resume {
+                let last = rtdb_value::place::row_key(b"one", shown.last().expect("a page before the last holds a row"));
+                assert_eq!(resume, &Keyset(vec![Value::Binary(last)]), "the cursor is the last row shown");
+            }
+            pages.push((shown, resume.clone()));
+            match resume {
+                Some(resume) => after = Some(resume),
+                None => return pages,
+            }
+        }
+    };
+    for limit in [1, 2, 3] {
+        for descending in [false, true] {
+            let ordered = move |after| Shape::Rows {
+                project: Projection::All, order: vec![OrderKey { column: Column::Id, descending }], limit, after,
+            };
+            let told = pages(&with, &ordered);
+            assert_eq!(told, pages(&without, &ordered));
+            assert_eq!(told.iter().map(|(rows, _)| rows.len()).sum::<usize>(), 3);
+        }
+        let primary = move |after| Shape::PrimaryRows { project: Projection::All, limit, after, include_system_from: false };
+        assert_eq!(pages(&with, &primary), pages(&without, &primary));
+        // An order over places holds what one window holds of the rows that the reader may see, or refuses.
+        let mut across = Query {
+            shape: Shape::Rows {
+                project: Projection::All, order: vec![OrderKey { column: Column::Id, descending: false }], limit, after: None,
+            },
+            ..text()
+        };
+        across.predicate.places.insert(b"two".to_vec());
+        let told = read(&with, &across);
+        assert_eq!(told, read(&without, &across));
+        assert_eq!(told.is_ok(), limit > 1, "{told:?}");
     }
 }
 

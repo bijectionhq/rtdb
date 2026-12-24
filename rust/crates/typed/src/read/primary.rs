@@ -11,6 +11,7 @@ use rtdb_value::{
     budget::Budget,
     error::{Anomaly, Result},
     index_key::KeyRange,
+    labels::RowAccess,
     place::row_key,
     timestamp::Timestamp,
 };
@@ -28,6 +29,7 @@ use crate::{
 use super::page_room::most_edits;
 use super::{
     AccessPath, AdapterRow, QueryWork, SectionSource,
+    after_window::{AfterWindow, after_window},
     page_bytes::PageBytes,
     page_room::{WalkCount, history_cost},
     page_takes, primary_cmp,
@@ -246,6 +248,12 @@ pub struct PrimaryColumnarPlan<'a> {
     predicate: &'a Predicate,
     ranges: Vec<RowRange>,
     limit: usize,
+    /// The rows that the page still takes, `limit` of them before its first window.
+    room: usize,
+    /// The position of the last row that an earlier window gave the page.
+    last_shown: Option<Keyset>,
+    /// A label hides rows from the reader, so no window may end the page ([`after_window`]).
+    restricted: bool,
     reverse: bool,
     after: Option<(&'a [u8], Option<i64>)>,
     project: &'a Projection,
@@ -258,12 +266,34 @@ pub struct PrimaryPrefix {
     pub output_end: usize,
     pub examined_end: usize,
     pub mask: Option<BooleanBuffer>,
-    progress: PrimaryProgress,
+    end: PrefixEnd,
+}
+
+/// What the page does after this window.
+enum PrefixEnd {
+    Page(PrimaryProgress),
+    /// The page goes on after `frontier`. `shown` rows of it are in this window, up to the position `last`.
+    Window { frontier: Vec<u8>, shown: usize, last: Option<Keyset> },
 }
 
 impl PrimaryPrefix {
-    pub fn finish(self, erasure: Option<AnswerErasure>) -> (Option<Keyset>, Option<RowEvidence>) {
-        self.progress.parts(erasure)
+    /// The cursor and the evidence of a page that this window ends.
+    pub fn finish(self, erasure: Option<AnswerErasure>) -> Result<(Option<Keyset>, Option<RowEvidence>)> {
+        match self.end {
+            PrefixEnd::Page(progress) => Ok(progress.parts(erasure)),
+            PrefixEnd::Window { .. } => Err(unbounded("The page goes on after this window")),
+        }
+    }
+
+    /// The plan of the next window, where this one does not end the page.
+    pub fn next_window<'a>(&self, plan: &PrimaryColumnarPlan<'a>) -> Option<PrimaryColumnarPlan<'a>> {
+        let PrefixEnd::Window { frontier, shown, last } = &self.end else { return None };
+        Some(PrimaryColumnarPlan {
+            ranges: ranges_after(plan.ranges.clone(), frontier),
+            room: plan.room.saturating_sub(*shown),
+            last_shown: last.clone(),
+            ..*plan
+        })
     }
 }
 
@@ -274,6 +304,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
         defined: &'a Defined,
         placed: bool,
         destinations: Option<&BTreeSet<Vec<u8>>>,
+        access: RowAccess<'_>,
     ) -> Option<Self> {
         if !query.staged.is_empty() || query.predicate.has_membership() || query.predicate.table.is_legal_hold() {
             return None;
@@ -311,7 +342,10 @@ impl<'a> PrimaryColumnarPlan<'a> {
             return None;
         }
         let ranges = ranges(query, placed, destinations, after, reverse);
-        Some(Self { defined, predicate: &query.predicate, ranges, limit, reverse, after, project, include_system_from })
+        Some(Self {
+            defined, predicate: &query.predicate, ranges, limit, room: limit, last_shown: None,
+            restricted: access != RowAccess::All, reverse, after, project, include_system_from,
+        })
     }
 
     pub fn defined(&self) -> &Defined { self.defined }
@@ -320,6 +354,8 @@ impl<'a> PrimaryColumnarPlan<'a> {
         PrimaryWalk::new(&self.ranges, NonZeroUsize::new(self.limit).ok_or_else(|| unbounded("A row page has a positive limit"))?)
     }
     pub fn limit(&self) -> usize { self.limit }
+    /// The position of the last row that the page holds from earlier windows. None in its first one.
+    pub fn last_shown(&self) -> Option<&Keyset> { self.last_shown.as_ref() }
     pub fn project(&self) -> &Projection { self.project }
     pub fn include_system_from(&self) -> bool { self.include_system_from }
 
@@ -368,22 +404,34 @@ impl<'a> PrimaryColumnarPlan<'a> {
         let (last, successor) = match &mask {
             Some(bits) => {
                 let mut hits = bits.set_indices();
-                let last = hits.by_ref().take(self.limit).last();
+                let last = hits.by_ref().take(self.room).last();
                 (last, hits.next())
             }
-            None => (batch.num_rows().min(self.limit).checked_sub(1),
-                (batch.num_rows() > self.limit).then_some(self.limit)),
+            None => (batch.num_rows().min(self.room).checked_sub(1),
+                (batch.num_rows() > self.room).then_some(self.room)),
         };
         let output_end = successor.unwrap_or(batch.num_rows());
         let examined_end = output_end + usize::from(successor.is_some());
-        let progress = if successor.is_some() {
-            let last = last.ok_or_else(|| unbounded("A matching successor requires a page position"))?;
-            PrimaryProgress::Successor(self.resume_keyset(batch, last)?)
-        } else {
-            let looked = walk.frontier().filter(|_| more);
-            PrimaryProgress::end_of_window(more, looked.map(|key| after_key(key, self.defined.def.valid_time())))?
+        let last = match last {
+            Some(last) => Some(self.resume_keyset(batch, last)?),
+            None => self.last_shown.clone(),
         };
-        Ok(PrimaryPrefix { output_end, examined_end, mask, progress })
+        let end = if successor.is_some() {
+            PrefixEnd::Page(PrimaryProgress::Successor(last.ok_or_else(|| unbounded("A matching successor requires a page position"))?))
+        } else {
+            match after_window(more, self.restricted) {
+                AfterWindow::GoesOn => PrefixEnd::Window {
+                    frontier: walk.frontier().ok_or_else(|| unbounded("An unresolved window needs a settled key"))?.to_vec(),
+                    shown: mask.as_ref().map_or(output_end, BooleanBuffer::count_set_bits),
+                    last,
+                },
+                AfterWindow::Exhausted | AfterWindow::EndsEarly => {
+                    let looked = walk.frontier().filter(|_| more);
+                    PrefixEnd::Page(PrimaryProgress::end_of_window(more, looked.map(|key| after_key(key, self.defined.def.valid_time())))?)
+                }
+            }
+        };
+        Ok(PrimaryPrefix { output_end, examined_end, mask, end })
     }
 
     /// Records a columnar candidate's version and units into `erasure` without materializing row columns.
@@ -399,6 +447,7 @@ impl<'a> PrimaryColumnarPlan<'a> {
 }
 
 /// One disjoint storage range, in the order in which the source must seek it.
+#[derive(Clone)]
 pub struct RowRange {
     pub place: Option<Vec<u8>>,
     pub keys: KeyRange,
@@ -412,8 +461,10 @@ pub struct PrimaryWalk<'a> {
     limit: NonZeroUsize,
     count: WalkCount,
     frontier: Option<Vec<u8>>,
-    /// The source ended the page after its frontier, with keys left.
+    /// The source ended the window after its frontier, with keys left.
     ended: bool,
+    /// The key whose slices alone do not fit a window.
+    too_large: Option<Vec<u8>>,
 }
 
 impl<'a> PrimaryWalk<'a> {
@@ -424,7 +475,7 @@ impl<'a> PrimaryWalk<'a> {
                 return Err(unbounded("Primary ranges overlap or are out of order"));
             }
         }
-        Ok(Self { ranges, limit, count: WalkCount::new(ranges.len(), limit.get()), frontier: None, ended: false })
+        Ok(Self { ranges, limit, count: WalkCount::new(ranges.len(), limit.get()), frontier: None, ended: false, too_large: None })
     }
 
     pub fn limit(&self) -> NonZeroUsize { self.limit }
@@ -455,11 +506,19 @@ impl<'a> PrimaryWalk<'a> {
         Ok(())
     }
 
-    /// Ends the page after the last key that was observed, because the source reads no more for it. False where none was:
-    /// then nothing says where the next page starts.
+    /// Ends the window after the last key that was observed, because the source reads no more for it. False where none was:
+    /// then nothing says where the next one starts.
     pub fn end(&mut self) -> bool {
         self.ended = self.frontier.is_some();
         self.ended
+    }
+
+    /// Ends the window before `key`, whose slices do not fit beside those of the keys before it. False where no key is before
+    /// it: then it fits no window, and the read refuses.
+    pub fn end_before(&mut self, key: &[u8]) -> bool {
+        if self.end() { return true; }
+        self.too_large = Some(key.to_vec());
+        false
     }
 
     pub(crate) fn unresolved(&self) -> Result<bool> {
@@ -618,6 +677,15 @@ fn ranges(
     ranges
 }
 
+/// What a page still has to read of `ranges` after a window that ended at `frontier`.
+fn ranges_after(mut ranges: Vec<RowRange>, frontier: &[u8]) -> Vec<RowRange> {
+    for range in &mut ranges {
+        range.keys = key_walk::after(range.reverse, std::mem::take(&mut range.keys), frontier, false);
+    }
+    ranges.retain(|range| key_walk::open(&range.keys.0, &range.keys.1));
+    ranges
+}
+
 /// Whether an ordinary row order is the physical order within its one explicit place.
 pub fn primary_order(predicate: &Predicate, order: &[OrderKey]) -> bool {
     !predicate.spans_places() && !predicate.has_membership()
@@ -641,7 +709,8 @@ pub(crate) fn check_cursor(predicate: &Predicate, after: Option<&Keyset>, tempor
 
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn answer<S: SectionSource>(
-    source: &S, defined: &Defined, query: &Query, system_time: Timestamp, destinations: Option<&BTreeSet<Vec<u8>>>, additions: &[&Row],
+    source: &S, defined: &Defined, query: &Query, system_time: Timestamp, access: RowAccess<'_>,
+    destinations: Option<&BTreeSet<Vec<u8>>>, additions: &[&Row],
     budget: &mut S::Budget, mut work: Option<&mut QueryWork>, max_page_bytes: Option<u64>,
     mut system_from_out: Option<&mut Vec<Option<i64>>>,
 ) -> Result<(Answer<AdapterRow>, Option<Timestamp>, Option<RowEvidence>)> {
@@ -668,95 +737,148 @@ pub(super) async fn answer<S: SectionSource>(
     let physical_after = after.filter(|_| id_order.is_none()).and_then(|after| primary_cursor(after, temporal));
     let limit = effective_limit(limit);
     let rows = NonZeroUsize::new(limit).ok_or_else(|| unbounded("A row page has a positive limit"))?;
-    if destinations.is_some_and(|places| places.len() > limit.saturating_add(1024)) {
+    let restricted = access != RowAccess::All;
+    // The places can be those of rows that a label hides, so their number does not refuse a reader whom one restricts.
+    if !restricted && destinations.is_some_and(|places| places.len() > limit.saturating_add(1024)) {
         return Err(unbounded("The primary row window cannot open every selected destination"));
     }
-    let takes = ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, physical_after, reverse);
+    let mut takes = ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, physical_after, reverse);
     // An expiry projection returns no declared column, so it may show the system columns of an expired row.
     let live_at = (!project.admits_expired()).then_some(system_time);
-    let mut walk = PrimaryWalk::new(&takes, rows)?;
-    let window = source.primary_rows(defined, &mut walk, query.predicate.valid, live_at, budget).await?;
     let path = if id_order.is_none() { AccessPath::PrimaryKeySeek }
         else if query.predicate.every_place() { AccessPath::WholeTable }
         else { AccessPath::PlaceSeek };
-    if let Some(work) = &mut work { work.path(path, None); }
-    let more_keys = walk.unresolved()?;
-    if id_order.is_some() && more_keys {
-        return Err(unbounded("The cross-place id order does not fit one primary window; use PrimaryRows"));
-    }
-    let mut candidates: Vec<_> = window.rows.into_iter().filter_map(|(version, (row, origin))| {
-        let key = row.key();
-        (!query.staged.edits(&key)).then_some((key, Some(version), (Cow::Owned(row), origin)))
-    }).collect();
-    // Staged::additions traverses its storage-key map in ascending order.
-    // Liveness and clearance only filter that sequence. Keep the entire
-    // frontier key in either direction, including a replacement slice.
-    let additions = if more_keys {
-        let end = walk.frontier.as_deref().ok_or_else(|| unbounded("An unresolved window needs a settled key"))?;
-        if reverse {
-            additions.split_at(additions.partition_point(|row| !key_walk::settled(reverse, end, &row.key()))).1
-        } else {
-            additions.split_at(additions.partition_point(|row| key_walk::settled(reverse, end, &row.key()))).0
-        }
-    } else {
-        additions
-    };
-    for &row in additions {
-        candidates.push((row.key(), None, (Cow::Borrowed(row), super::AdapterOrigin::Staged)));
-    }
     let keyset = |row: &Row| id_order.map_or_else(|| primary_keyset(row, temporal), |order| Keyset::of_page(order, row, spans_places, temporal));
-    if let Some(order) = id_order {
-        candidates.sort_by_cached_key(|(_, _, (row, _))| ReorderedRow { key: keyset(row), order });
-    } else {
-        candidates.sort_unstable_by(|(left, _, (a, _)), (right, _, (b, _))| {
-            primary_cmp(reverse, left, a.valid.from, (right, Some(b.valid.from)))
-        });
-    }
+    let expiry_instant = query.predicate.expiry_instant(system_time);
+    let expires = |row: &Row| {
+        let expiry = row.expires.map(Timestamp).filter(|expiry| *expiry > expiry_instant)?;
+        (destinations.is_some() && query.predicate.valid.admits(&row.valid)).then_some(expiry)
+    };
+    let table = defined.def.table.table_ref();
+    let mut additions = additions;
+    // An order over places takes every candidate before it knows the first row of the page.
+    let mut unordered = Vec::new();
+    let (mut ordered_keys, mut ordered_slices) = (0usize, 0usize);
     let mut page = Vec::new();
     let mut page_bytes = max_page_bytes.map(PageBytes::new);
     let mut last = None;
     let mut erasure = AnswerErasure::default();
-    let expiry = destinations.and_then(|_| candidates.iter()
-        .filter(|(_, _, (row, _))| query.predicate.valid.admits(&row.valid))
-        .filter_map(|(_, _, (row, _))| row.expires.map(Timestamp))
-        .filter(|expiry| *expiry > query.predicate.expiry_instant(system_time)).min());
-    let table = defined.def.table.table_ref();
-    for (key, version, (row, origin)) in candidates {
-        if physical_after.is_some_and(|bound| !primary_cmp(reverse, &key, row.valid.from, bound).is_gt())
-            || id_order.zip(after).is_some_and(|(order, after)| !after.precedes_row(order, &row))
-            || !query.predicate.valid.admits(&row.valid)
-        {
-            continue;
+    let mut expiry: Option<Timestamp> = None;
+    let (more_keys, frontier) = loop {
+        let charged = budget.charged();
+        let mut walk = PrimaryWalk::new(&takes, rows)?;
+        let read = source.primary_rows(defined, &mut walk, query.predicate.valid, live_at, budget).await;
+        // A row whose own slices fill a window is one that the reader may see. The page of a restricted reader ends before it.
+        let mut too_large = None;
+        let window = match read {
+            Ok(window) => window,
+            Err(error) => match walk.too_large.take() {
+                Some(key) if restricted && error.code == rtdb_value::errors::ROW_PAGE_UNBOUNDED => {
+                    too_large = Some((key, error));
+                    RowWindow::new(rows)
+                }
+                _ => return Err(error),
+            },
+        };
+        let window_charge = budget.charged().saturating_sub(charged);
+        if let Some(work) = &mut work { work.path(path, None); }
+        let more_keys = if too_large.is_some() { true } else { walk.unresolved()? };
+        let frontier = walk.frontier().map(<[u8]>::to_vec);
+        let window_keys = walk.candidates();
+        let window_slices = window.rows.len();
+        let mut candidates: Vec<_> = window.rows.into_iter().filter_map(|(version, (row, origin))| {
+            let key = row.key();
+            (!query.staged.edits(&key)).then_some((key, Some(version), (Cow::Owned(row), origin)))
+        }).collect();
+        // Staged::additions traverses its storage-key map in ascending order.
+        // Liveness and clearance only filter that sequence. Keep the entire
+        // frontier key in either direction, including a replacement slice.
+        let (settled, unsettled) = if let Some((end, _)) = &too_large {
+            split_additions(additions, reverse, |key| key != end.as_slice() && key_walk::settled(reverse, end, key))
+        } else if more_keys {
+            let end = frontier.as_deref().ok_or_else(|| unbounded("An unresolved window needs a settled key"))?;
+            split_additions(additions, reverse, |key| key_walk::settled(reverse, end, key))
+        } else {
+            (additions, Default::default())
+        };
+        additions = unsettled;
+        for &row in settled {
+            candidates.push((row.key(), None, (Cow::Borrowed(row), super::AdapterOrigin::Staged)));
         }
-        if let Some(work) = &mut work { work.examined(1, false); }
-        match version {
-            Some(version) => erasure.add_version(&table, version, &row.units, budget)?,
-            None => erasure.add_units(&row, budget)?,
+        let mut kept = 0u64;
+        if let Some(order) = id_order {
+            kept = candidates.iter().filter(|(_, version, _)| version.is_some())
+                .fold(0, |bytes, (_, _, (row, _))| bytes.saturating_add(row.held_bytes() as u64));
+            (ordered_keys, ordered_slices) = (ordered_keys.saturating_add(window_keys), ordered_slices.saturating_add(window_slices));
+            unordered.append(&mut candidates);
+            // Only rows that the reader may see count here, so the refusal tells of no other row.
+            if ordered_keys > limit.saturating_add(1) || ordered_slices > limit.saturating_add(1024)
+                || matches!(after_window(more_keys, restricted), AfterWindow::EndsEarly)
+            {
+                return Err(unbounded("The cross-place id order does not fit one primary window; use PrimaryRows"));
+            }
+            if let Some((_, error)) = too_large { return Err(error); }
+            if !more_keys {
+                candidates = std::mem::take(&mut unordered);
+                candidates.sort_by_cached_key(|(_, _, (row, _))| ReorderedRow { key: keyset(row), order });
+                expiry = candidates.iter().filter_map(|(_, _, (row, _))| expires(row)).min();
+            }
+        } else {
+            candidates.sort_unstable_by(|(left, _, (a, _)), (right, _, (b, _))| {
+                primary_cmp(reverse, left, a.valid.from, (right, Some(b.valid.from)))
+            });
         }
-        if !query.predicate.matches(&row) { continue; }
-        if page.len() == limit {
-            let progress = PrimaryProgress::Successor(last.ok_or_else(|| unbounded("A full row page has a last row"))?);
-            let (answer, erasure) = progress.project(page, erasure);
-            return Ok((answer, expiry, erasure));
-        }
-        let next_key = keyset(&row);
-        if let Some(bytes) = &mut page_bytes {
-            let row_bytes = crate::query::checked_projected_hit_bytes(&row, project)
-                .and_then(|n| n.checked_add(if system_from_out.is_some() { 8 } else { 0 }));
-            if !page_takes(bytes, row_bytes, crate::query::checked_keyset_bytes(&next_key))? {
-                let progress = PrimaryProgress::Successor(last.ok_or_else(|| unbounded("A nonempty row page has a last row"))?);
-                let (answer, erasure) = progress.project(page, erasure);
+        for (key, version, (row, origin)) in candidates {
+            if id_order.is_none() { expiry = [expiry, expires(&row)].into_iter().flatten().min(); }
+            if physical_after.is_some_and(|bound| !primary_cmp(reverse, &key, row.valid.from, bound).is_gt())
+                || id_order.zip(after).is_some_and(|(order, after)| !after.precedes_row(order, &row))
+                || !query.predicate.valid.admits(&row.valid)
+            {
+                continue;
+            }
+            if let Some(work) = &mut work { work.examined(1, false); }
+            match version {
+                Some(version) => erasure.add_version(&table, version, &row.units, budget)?,
+                None => erasure.add_units(&row, budget)?,
+            }
+            if !query.predicate.matches(&row) { continue; }
+            if page.len() == limit {
+                let (answer, erasure) = PrimaryProgress::at_last_row(last)?.project(page, erasure);
                 return Ok((answer, expiry, erasure));
             }
+            let next_key = keyset(&row);
+            if let Some(bytes) = &mut page_bytes {
+                let row_bytes = crate::query::checked_projected_hit_bytes(&row, project)
+                    .and_then(|n| n.checked_add(if system_from_out.is_some() { 8 } else { 0 }));
+                if !page_takes(bytes, row_bytes, crate::query::checked_keyset_bytes(&next_key))? {
+                    let (answer, erasure) = PrimaryProgress::at_last_row(last)?.project(page, erasure);
+                    return Ok((answer, expiry, erasure));
+                }
+            }
+            last = Some(next_key);
+            if let Some(times) = &mut system_from_out {
+                times.push(version.map(|v| v.system_from));
+            }
+            if version.is_some() { kept = kept.saturating_add(row.held_bytes() as u64); }
+            page.push((project.apply(row.into_owned()), origin));
         }
-        last = Some(next_key);
-        if let Some(times) = &mut system_from_out {
-            times.push(version.map(|v| v.system_from));
+        if let Some((_, error)) = too_large {
+            if last.is_none() { return Err(error); }
+            let (answer, erasure) = PrimaryProgress::at_last_row(last)?.project(page, erasure);
+            return Ok((answer, expiry, erasure));
         }
-        page.push((project.apply(row.into_owned()), origin));
-    }
+        match after_window(more_keys, restricted) {
+            AfterWindow::GoesOn => {
+                let frontier = frontier.ok_or_else(|| unbounded("An unresolved window needs a settled key"))?;
+                // The rows that the page did not take are gone, so a page holds one window at a time.
+                budget.release(window_charge.saturating_sub(kept));
+                takes = ranges_after(takes, &frontier);
+            }
+            AfterWindow::Exhausted | AfterWindow::EndsEarly => break (more_keys, frontier),
+        }
+    };
     let last = if more_keys {
-        let looked = after_key(walk.frontier().ok_or_else(|| unbounded("An unresolved window needs a settled key"))?, temporal);
+        let looked = after_key(&frontier.ok_or_else(|| unbounded("An unresolved window needs a settled key"))?, temporal);
         match &page_bytes {
             Some(bytes) if !bytes.ends_with(crate::query::checked_keyset_bytes(&looked)) => {
                 // The last row was admitted with its own cursor.
@@ -772,6 +894,18 @@ pub(super) async fn answer<S: SectionSource>(
     Ok((answer, expiry, erasure))
 }
 
+/// The staged rows that a window settles, and those after it. Both keep the ascending order of `additions`.
+fn split_additions<'a, 'r>(
+    additions: &'a [&'r Row], reverse: bool, settled: impl Fn(&[u8]) -> bool,
+) -> (&'a [&'r Row], &'a [&'r Row]) {
+    if reverse {
+        let (after, before) = additions.split_at(additions.partition_point(|row| !settled(&row.key())));
+        (before, after)
+    } else {
+        additions.split_at(additions.partition_point(|row| settled(&row.key())))
+    }
+}
+
 enum PrimaryProgress {
     Exhausted,
     /// A row matches after the page. The cursor names the page's last row.
@@ -781,6 +915,11 @@ enum PrimaryProgress {
 }
 
 impl PrimaryProgress {
+    /// The end of a page that the row past it, or a row that fits no page, comes after.
+    fn at_last_row(last: Option<Keyset>) -> Result<Self> {
+        last.map(Self::Successor).ok_or_else(|| unbounded("A page that ends before a row has a last row"))
+    }
+
     fn end_of_window(more_keys: bool, last: Option<Keyset>) -> Result<Self> {
         match (key_walk::window_end(more_keys, last.is_some()), last) {
             (WindowEnd::Exhausted, _) => Ok(Self::Exhausted),
@@ -960,7 +1099,7 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
         staged: Default::default(), section_after: None,
     };
     let defined = Defined::fresh(def.clone());
-    let plan = PrimaryColumnarPlan::try_new(&query, &defined, false, None).unwrap();
+    let plan = PrimaryColumnarPlan::try_new(&query, &defined, false, None, RowAccess::All).unwrap();
     fn walk_for<'a>(target: &'a PrimaryColumnarPlan<'_>) -> PrimaryWalk<'a> {
         let mut walk = target.walk().unwrap();
         walk.observe(&row_key(b"p", b"a"), true).unwrap();
@@ -973,9 +1112,9 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     let partial = plan.prefix(&batch.slice(0, 2), walk_for(&plan)).unwrap();
     let looked = position_keyset(row_key(b"p", b"b"), Some(i64::MAX));
     let early = Some(RowEvidence { ended_early: true, ..RowEvidence::default() });
-    assert_eq!(partial.finish(Some(AnswerErasure::default())), (Some(looked.clone()), early.clone()));
+    assert_eq!(partial.finish(Some(AnswerErasure::default())).unwrap(), (Some(looked.clone()), early.clone()));
     let empty = plan.prefix(&batch.slice(0, 0), walk_for(&plan)).unwrap();
-    assert_eq!(empty.finish(Some(AnswerErasure::default())), (Some(looked.clone()), early.clone()));
+    assert_eq!(empty.finish(Some(AnswerErasure::default())).unwrap(), (Some(looked.clone()), early.clone()));
 
     let mut resume_query = query.clone();
     resume_query.shape = Shape::PrimaryRows {
@@ -984,17 +1123,17 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
         after: None,
         include_system_from: true,
     };
-    let resume_plan = PrimaryColumnarPlan::try_new(&resume_query, &defined, false, None).unwrap();
+    let resume_plan = PrimaryColumnarPlan::try_new(&resume_query, &defined, false, None, RowAccess::All).unwrap();
     assert!(resume_plan.include_system_from());
     let all_filtered = resume_plan.prefix(&batch.slice(0, 1), walk_for(&resume_plan)).unwrap();
-    assert_eq!(all_filtered.finish(Some(AnswerErasure::default())), (Some(looked), early));
+    assert_eq!(all_filtered.finish(Some(AnswerErasure::default())).unwrap(), (Some(looked), early));
     let sf_schema = arrow_read_schema_with_system_from(&def);
     assert_eq!(sf_schema.fields().last().unwrap().name(), ARROW_SYSTEM_FROM);
     assert!(sf_schema.fields().last().unwrap().is_nullable());
     let mut drained = walk_for(&plan);
     drained.drained(&plan.ranges[0]).unwrap();
     let terminal = plan.prefix(&batch.slice(0, 2), drained).unwrap();
-    assert_eq!(terminal.finish(Some(AnswerErasure::default())), (None, Some(RowEvidence::default())));
+    assert_eq!(terminal.finish(Some(AnswerErasure::default())).unwrap(), (None, Some(RowEvidence::default())));
 
     let mut columns = batch.columns().to_vec();
     columns[0] = Arc::new(BinaryArray::from_vec(vec![b"a", b"b", b"b", b"b"]));
@@ -1002,7 +1141,7 @@ fn vectorized_filter_matches_scalar_semantics_across_types_nulls_and_fallbacks()
     let ties = RecordBatch::try_new(batch.schema(), columns).unwrap();
     let prefix = plan.prefix(&ties, walk_for(&plan)).unwrap();
     assert_eq!((prefix.output_end, prefix.examined_end), (3, 4));
-    assert_eq!(prefix.finish(None), (Some(cursor), None));
+    assert_eq!(prefix.finish(None).unwrap(), (Some(cursor), None));
 
     let filtered = filter_columnar_batch(&batch, &def, &f1).unwrap().unwrap();
     assert_eq!(filtered.num_rows(), 2);

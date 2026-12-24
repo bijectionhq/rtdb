@@ -312,7 +312,11 @@ It reads explicit places in storage-key order or considers the table's entire ke
 Its resume is a binary storage key with an extra valid start for a valid-time table.
 The resume is exclusive and independent of the retained cut, so an exact read can repeat the sweep basis and a head read can advance it.
 The evaluator considers at most the requested number of identities and one lookahead.
-A page that ends early resumes after the last key that it looked at, with `i64::MAX` as the valid start on valid-time tables (`typed.rows-end-early`).
+A page ends early only for a reader who may see every row of the table.
+It resumes after the last key that it looked at, with `i64::MAX` as the valid start on valid-time tables (`typed.rows-end-early`).
+A page for a reader whom a label restricts reads on, one window in memory at a time, until it is full or its ranges are read.
+Its cursor names the last row that it shows, so neither the cursor nor a short page tells of a hidden row.
+Such a read can take as long as its deadline allows.
 Its recorded answer (`through_cursor`) is the whole answer over the ids up to that key, so a client that walks several pages can guard each of them.
 It is offered for one named place: a page over several places, or one that ends inside a row's timeline, has none.
 It can be empty, so an empty page with a cursor means go on, and only an answer without a cursor is the last one.

@@ -590,7 +590,10 @@ entity TypedRead {
     -- An assertion that ended at or below the cut in the same file costs reading and no memory, however often its row was written.
     -- Where a step ends depends on the files, so it never ends a page: the page holds the rows, and has the cursor, of its whole ranges.
     -- A sweep at changing head cuts can reflect inserts and deletes between pages.
-    -- A page that ends early continues after the last key that it looked at (paired with i64::MAX on valid-time tables), a returned row or not.
+    -- Only a reader who may see every row of the table gets a page that ends early. It continues after the last key that it looked at (paired with i64::MAX on valid-time tables), a returned row or not.
+    -- A page for a reader whom a label restricts reads window after window until it is full or its ranges are read. Its cursor is the last row that it shows.
+    -- Two databases that differ only in rows which such a reader may not read give it the same pages, cursors and refusals, except for time.
+    -- Its order over several places refuses only for the number of rows and slices that it may see.
     -- The recorded answer of such a page covers the ids from its beginning up to that key, as a whole answer over them. A later row beyond the key does not end it.
     -- It is offered for one named place. A page over several places, or one that ends inside a row's timeline, carries none.
     -- So an empty page with a continuation means that keys are left. Only a page without a continuation is the last one.

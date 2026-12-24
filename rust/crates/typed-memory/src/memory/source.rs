@@ -329,7 +329,10 @@ impl SectionSource for MemorySections<'_> {
         if rtdb_effects::buggify!("typed_memory.source.yield_before_primary_rows", 80_000) {
             rtdb_effects::yield_now().await;
         }
+        // A page can read many windows, and the deadline of its read ends it between them.
+        rtdb_effects::consume_budget().await;
         let table = &self.state.tables[&def.def.table];
+        let restricted = self.scope.for_table(table.visibility.is_some()) != RowAccess::All;
         let mut window = RowWindow::new(walk.limit());
         while let Some((range, _)) = walk.current() {
             let lower = Included(&range.keys.0);
@@ -357,12 +360,18 @@ impl SectionSource for MemorySections<'_> {
                 // A read charges only the versions the window's closure keeps, however long the row's history.
                 let kept = table.window_versions(history, valid);
                 if let Err(error) = window.admit_history(kept.len(), def.def.valid_time()) {
-                    return if walk.end() { Ok(window) } else { Err(error) };
+                    if walk.end() { return Ok(window); }
+                    // Versions that the reader may not see count here, so one that a label restricts reads them all.
+                    if !restricted { return Err(error); }
                 }
+                let held = window.len();
                 let mut live = false;
                 for (slice, event) in visible_slices(kept.into_iter()) {
                     if let Some(row) = self.admit_row(table, event, slice, live_at, budget)? {
-                        window.push(event.version, row)?;
+                        if let Err(error) = window.push(event.version, row) {
+                            window.truncate(held);
+                            return if walk.end_before(key) { Ok(window) } else { Err(error) };
+                        }
                         live = true;
                     }
                 }

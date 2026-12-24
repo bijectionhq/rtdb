@@ -523,6 +523,7 @@ async fn read_typed_at_mode_inner(
                         defined,
                         source.reads_point_cells(&table),
                         None,
+                        access,
                     )
                 {
                     let started = clock.map(|now| now());
@@ -1348,6 +1349,8 @@ impl SectionSource for DurableSections<'_> {
         &self, def: &Defined, walk: &mut PrimaryWalk<'_>, valid: rtdb_typed::filter::ValidSelect,
         live_at: Option<Timestamp>, budget: &mut ReadBudget,
     ) -> Result<RowWindow> {
+        // A page can read many windows, and the deadline of its read ends it between them.
+        rtdb_effects::consume_budget().await;
         let table = def.def.table.table_ref();
         let limit = walk.limit();
         let mut window = RowWindow::new(limit);
@@ -1404,8 +1407,8 @@ impl SectionSource for DurableSections<'_> {
                         window.push(version, row)
                     }).await;
                 match visited {
-                    // The slices of this key do not fit beside those of the keys before it, so the next page starts here.
-                    Err(error) if is_unbounded(&error) && walk.end() => {
+                    // The slices of this key do not fit beside those of the keys before it, so the next window starts here.
+                    Err(error) if is_unbounded(&error) && walk.end_before(key) => {
                         window.truncate(held);
                         break 'page;
                     }
@@ -2712,24 +2715,24 @@ async fn visit_columnar_versions(
     Ok(())
 }
 
-async fn eval_primary_columnar(
+/// One window of a columnar page: the slices of its keys that the page may show, in the page's order.
+#[allow(clippy::too_many_arguments)]
+async fn columnar_window(
     source: &DurableSections<'_>,
     plan: &read::PrimaryColumnarPlan<'_>,
+    walk: &mut PrimaryWalk<'_>,
     visibility: Option<&Visibility>,
     access: RowAccess<'_>,
-    track_erasure: bool,
+    needed_cols: &[bool],
     budget: &mut ReadBudget,
-) -> Result<(read::ColumnarRows, Option<rtdb_typed::recorded_answer::RowEvidence>, u64)> {
+) -> Result<Vec<ColumnarSlice>> {
+    // A page can read many windows, and the deadline of its read ends it between them.
+    rtdb_effects::consume_budget().await;
     let defined = plan.defined();
     let predicate = plan.predicate();
     let table = defined.def.table.table_ref();
-    let limit = NonZeroUsize::new(plan.limit()).ok_or_else(|| broken_read("A row page has no room for a row"))?;
-    let mut walk = plan.walk()?;
-    let allowance_slices = plan.limit().saturating_add(1024);
-
-    let needed_cols = plan.project().input_columns(&defined.def, predicate.row_filter());
-    let mut allowance = RowWindowAllowance::new(limit);
-    let mut remaining_slices = allowance_slices;
+    let mut allowance = RowWindowAllowance::new(walk.limit());
+    let mut remaining_slices = plan.limit().saturating_add(1024);
     let mut slices = Vec::new();
     let counts = |events: &[ProjectedEvent<ColumnarPut>]| {
         events.iter().any(|event| {
@@ -2757,7 +2760,7 @@ async fn eval_primary_columnar(
             &mut budget.0,
             zone_map_ref,
             Some(&mut local_stats),
-            columnar_put(defined, visibility, access, &needed_cols),
+            columnar_put(defined, visibility, access, needed_cols),
             columnar_put_bytes,
         )
         .await?;
@@ -2791,8 +2794,8 @@ async fn eval_primary_columnar(
             )
             .await;
             match visited {
-                // The slices of this key do not fit beside those of the keys before it, so the next page starts here.
-                Err(error) if is_unbounded(&error) && walk.end() => {
+                // The slices of this key do not fit beside those of the keys before it, so the next window starts here.
+                Err(error) if is_unbounded(&error) && walk.end_before(key) => {
                     slices.truncate(held);
                     break 'page;
                 }
@@ -2811,31 +2814,83 @@ async fn eval_primary_columnar(
 
     slices.retain(|slice| plan.admits_slice(&slice.key, &slice.put.place, &slice.valid));
     slices.sort_by(|a, b| plan.compare_slices((&a.key, a.valid.from), (&b.key, b.valid.from)));
+    Ok(slices)
+}
 
-    let batch = build_wire_batch_from_slices(defined, &slices, &needed_cols, plan.include_system_from())?;
-
-    let window = plan.prefix(&batch, walk)?;
-    let output_end = window.output_end;
-    let examined_end = window.examined_end;
-    let examined = examined_end as u64;
+/// The page of `first`, window after window until one ends it. Only a reader whom a label restricts reads more than one.
+async fn eval_primary_columnar(
+    source: &DurableSections<'_>,
+    first: &read::PrimaryColumnarPlan<'_>,
+    visibility: Option<&Visibility>,
+    access: RowAccess<'_>,
+    track_erasure: bool,
+    budget: &mut ReadBudget,
+) -> Result<(read::ColumnarRows, Option<rtdb_typed::recorded_answer::RowEvidence>, u64)> {
+    let defined = first.defined();
+    let table = defined.def.table.table_ref();
+    let needed_cols = first.project().input_columns(&defined.def, first.predicate().row_filter());
+    let mut examined = 0u64;
     let mut erasure = rtdb_typed::recorded_answer::AnswerErasure::default();
-    if track_erasure {
-        for slice in slices.iter().take(examined_end) {
-            read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, slice.version, &slice.put.units, budget)?;
+    let mut parts: Vec<arrow_array::RecordBatch> = Vec::new();
+    let mut following = None;
+    let (resume, row_erasure) = loop {
+        let plan = following.as_ref().unwrap_or(first);
+        let charged = read::Admission::charged(budget);
+        let mut walk = plan.walk()?;
+        let slices = match columnar_window(source, plan, &mut walk, visibility, access, &needed_cols, budget).await {
+            Ok(slices) => slices,
+            // A row whose own slices fill a window is one that the reader may see. The page ends before it.
+            Err(error) if is_unbounded(&error) && plan.last_shown().is_some() => {
+                break (plan.last_shown().cloned(), track_erasure.then(|| erasure.into()));
+            }
+            Err(error) => return Err(error),
+        };
+        let window_charge = read::Admission::charged(budget).saturating_sub(charged);
+        let batch = build_wire_batch_from_slices(defined, &slices, &needed_cols, plan.include_system_from())?;
+        let window = plan.prefix(&batch, walk)?;
+        let (output_end, examined_end) = (window.output_end, window.examined_end);
+        examined = examined.saturating_add(examined_end as u64);
+        if track_erasure {
+            for slice in slices.iter().take(examined_end) {
+                read::PrimaryColumnarPlan::record_erasure(&mut erasure, &table, slice.version, &slice.put.units, budget)?;
+            }
         }
-    }
 
-    let prefix = batch.slice(0, output_end);
-    let limited = match window.mask.as_ref().map(|bits| bits.slice(0, output_end)) {
-        Some(bits) if bits.count_set_bits() != output_end => {
-            let filter = arrow_array::BooleanArray::new(bits, None);
-            arrow_select::filter::filter_record_batch(&prefix, &filter)
-                .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Columnar filter error: {e}")))?
+        let prefix = batch.slice(0, output_end);
+        let limited = match window.mask.as_ref().map(|bits| bits.slice(0, output_end)) {
+            Some(bits) if bits.count_set_bits() != output_end => {
+                let filter = arrow_array::BooleanArray::new(bits, None);
+                arrow_select::filter::filter_record_batch(&prefix, &filter)
+                    .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Columnar filter error: {e}")))?
+            }
+            _ => prefix,
+        };
+        if parts.is_empty() || limited.num_rows() > 0 {
+            parts.retain(|part| part.num_rows() > 0);
+            parts.push(limited);
         }
-        _ => prefix,
+        let Some(next) = window.next_window(plan) else {
+            break window.finish(track_erasure.then_some(erasure))?;
+        };
+        // The rows that the page did not take are gone, so a page holds one window at a time.
+        let kept = slices.iter().take(output_end).enumerate()
+            .filter(|(row, _)| window.mask.as_ref().is_none_or(|bits| bits.value(*row)))
+            .fold(0u64, |bytes, (_, slice)| {
+                let slot = std::mem::size_of::<ColumnarSlice>().saturating_add(slice.key.len());
+                bytes.saturating_add(slot.saturating_add(columnar_put_bytes(&slice.put)) as u64)
+            });
+        read::Admission::release(budget, window_charge.saturating_sub(kept));
+        following = Some(next);
     };
-    let projected = mask_unprojected_columns(limited, &defined.def, plan.project())?;
-    let (resume, row_erasure) = window.finish(track_erasure.then_some(erasure));
+    let limited = match <[_; 1]>::try_from(parts) {
+        Ok([whole]) => whole,
+        Err(parts) => {
+            let schema = parts.first().ok_or_else(|| broken_read("A columnar page read no window"))?.schema();
+            arrow_select::concat::concat_batches(&schema, &parts)
+                .map_err(|e| Anomaly::from_code(rtdb_tx::errors::STORED_ROW, format!("Columnar page error: {e}")))?
+        }
+    };
+    let projected = mask_unprojected_columns(limited, &defined.def, first.project())?;
     Ok((read::ColumnarRows { batch: projected, resume }, row_erasure, examined))
 }
 
