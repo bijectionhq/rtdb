@@ -1,0 +1,128 @@
+{
+  "summary": "When the reviews of one member's share of an erase act: the instant at which its work starts, the day on which it is driven whatever holds it, the margin of the legal deadline, and the next review. The clock, the identity of the member and what still holds the erase stay with the caller.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure.rs",
+    "rust/crates/erasure/src/passes/erasure/frames.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "member_due",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::member_due::before": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+    "proof::member_due::due": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+    "proof::member_due::wake": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+    "proof::member_due::review": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+    "proof::laws::no_review_skips_a_time": "verification/verus/member_due/laws.rs",
+    "proof::laws::a_late_erase_is_pressed": "verification/verus/member_due/laws.rs"
+  },
+  "controls": {
+    "the_margin_starts_at_the_deadline": {
+      "defect": "Nothing is raised until the deadline itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "    let paging = before(erase_by, MARGIN);",
+          "replace": "    let paging = before(erase_by, 0);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "function": "due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_wake_moves_the_start": {
+      "defect": "The work starts at the wake although the member is driven before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "let start = if wake < pressing { wake } else { pressing };",
+          "replace": "let start = wake;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "function": "due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_lead_is_added": {
+      "defect": "The time before an instant lies after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "let instant = at as i128 - lead as i128;",
+          "replace": "let instant = at as i128 + lead as i128;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "function": "before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_starts_with_the_issuer": {
+      "defect": "A member starts before the pass of the issuer had its lead.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "erased as u64 } else { 0 }) + REWRITE_LEAD;",
+          "replace": "erased as u64 } else { 0 }) + 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "function": "wake",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pressing_member_only_waits": {
+      "defect": "A member a day before the margin is only woken.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "if presses { Drive::Pressing } else if started",
+          "replace": "if presses { Drive::Unresolved } else if started"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "function": "review",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_review_waits_for_the_margin": {
+      "defect": "The next review of waiting work lies at the margin.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "find": "let stop = deadline::next_stop(started, due.start, deadline::next_stop(presses, due.pressing, due.paging));",
+          "replace": "let stop = due.paging;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/member_due.rs",
+          "function": "review",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

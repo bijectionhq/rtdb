@@ -364,6 +364,7 @@ What an audit proved counts only while each audit that failed has an answer from
 `erasure/src/progress/reader_lease.rs` decides when the punctured keys of an erase open nothing any more. Verus area `reader_lease` proves that no reader lease counts as over before both regions agree.
 `erasure/src/pending_retirements/late.rs` decides when a waiting ledger entry is told as late. Verus area `late_retirement` proves that a node tells each entry once.
 `erasure/src/passes/erasure/swap/floor.rs` holds the lowest generation at which an erase job may swap. Verus area `swap_floor` proves that no later swap of the job falls at a generation that a ring closed.
+`erasure/src/passes/erasure/member_due.rs` decides when a member's share of an erase starts, is driven and raises an incident. Verus area `member_due` proves that no review of owed work is armed past the next of these times.
 
 #### Where the destruction of a key can stop
 

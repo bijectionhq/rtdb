@@ -33,31 +33,18 @@ pub enum Standing<H> {
     Owed { held: H, erase_by: Timestamp, review: Timestamp, drive: Drive, late: bool },
 }
 
-/// How far a review drives a member that still owes an erase.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Drive {
-    /// The member's work has not started.
-    Waits,
-    /// It started: what the member's newest root does not show yet is worth a wake ([`Collector::awaits_writer`]).
-    Unresolved,
-    /// The incident is a day away: whatever holds the erase is tried again.
-    Pressing,
-}
+pub use super::member_due::Drive;
 
 pub type FrameStanding = Standing<FramesHeld>;
 
 impl<H> Standing<H> {
     pub(super) fn owed(held: H, due: MemberDue, now: Witnessed) -> Self {
-        let MemberDue { erase_by, start, pressing, paging } = due;
-        let past = |from: Timestamp| deadline::pages(Some(from.0), Some(now.upper().0));
-        let drive = if past(pressing) { Drive::Pressing } else if past(start) { Drive::Unresolved } else { Drive::Waits };
-        let stop = deadline::next_stop(past(start), start.0, deadline::next_stop(past(pressing), pressing.0, paging.0));
+        let MemberDue { erase_by, due } = due;
         // The next review is armed by the one rule; refused past the timestamp range, the review
         // is where the work or the paging starts.
         let regular = rtdb_value::lapse::arm(now.upper(), REVIEW).map(|next| next.0);
-        Self::Owed {
-            held, erase_by, review: Timestamp(deadline::next_review(regular, stop)), drive, late: past(paging),
-        }
+        let review = member_due::review(due, now.upper().0, regular);
+        Self::Owed { held, erase_by, review: Timestamp(review.next), drive: review.drive, late: review.late }
     }
 }
 
