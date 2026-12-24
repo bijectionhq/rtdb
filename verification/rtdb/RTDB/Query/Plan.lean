@@ -19,8 +19,10 @@ any of them. So a plan denotes the set of its allowed answers, `Allows q out`, a
 * `the_executed_plan_answers_the_query` joins the two.
 
 The rows are of one type and each operator reads whole rows, so `Join.make` builds an output row from the two sides, where
-an absent side is NULL. Scalar evaluation is total, as in `Semantics`: that a rewrite evaluates no expression on a row
-where it can fail is checked in Rust (`rules.rs`) and stated nowhere here.
+an absent side is NULL. `Allows` takes scalar evaluation as total, as in `Semantics`. The section on predicates that can
+fail says when a predicate may move beneath an operator that leaves out rows: a query with an answer does not fail for it.
+Verus area `selection_step` proves the same of the Rust decision, `selection_step::moves_below`. That each rule of
+`rules.rs` asks it is by reading and by test.
 -/
 
 namespace RTDB.Query.Plan
@@ -807,7 +809,40 @@ theorem the_executed_plan_answers_the_query (query : Logical Row) (plan : Physic
     (rewritten : Rewrites plan.logical query) : Allows query plan.run :=
   rewrites_refine rewritten _ (run_is_allowed plan sound)
 
+/-! ## Predicates that can fail -/
+
+/-- A predicate that can fail for a row, where it has no truth value at all. -/
+abbrev Test (Row : Type) : Type := Row → Option Truth
+
+/-- What a selection reads of the predicate. -/
+def Test.truth (p : Test Row) : Row → Truth := fun r => (p r).getD none
+
+/-- The answer of a selection, or none where the predicate fails for a row that reaches it. -/
+def tested (p : Test Row) (rows : List Row) : Option (List Row) :=
+  match rows.all fun r => (p r).isSome with
+  | true => some (Relational.select p.truth rows)
+  | false => none
+
+omit [DecidableEq Row] in
+/-- A predicate that fails for no row moves beneath an operator that leaves out rows, and the query answers the same. -/
+theorem a_total_predicate_moves_below (p : Test Row) (total : ∀ r, (p r).isSome = true) (keep : Row → Bool)
+    (rows : List Row) : (tested p rows).map (fun out => out.filter keep) = tested p (rows.filter keep) := by
+  have all : ∀ l : List Row, (l.all fun r => (p r).isSome) = true := fun l => List.all_eq_true.mpr fun r _ => total r
+  unfold tested
+  rw [all rows, all (rows.filter keep)]
+  show some ((Relational.select p.truth rows).filter keep) = some (Relational.select p.truth (rows.filter keep))
+  unfold Relational.select
+  rw [List.filter_filter, List.filter_filter]
+  exact congrArg some (List.filter_congr fun r _ => Bool.and_comm _ _)
+
 /-! ## Controls -/
+
+/-- A predicate that can fail does not move beneath an operator that leaves out its row: the query has an answer, and the
+moved one fails. -/
+theorem a_predicate_that_can_fail_stays_above :
+    ∃ (p : Test Nat) (keep : Nat → Bool) (rows : List Nat),
+      (tested p (rows.filter keep)).isSome = true ∧ (tested p rows).isSome = false :=
+  ⟨fun n => if n = 0 then none else some (some true), fun n => n != 0, [0], rfl, rfl⟩
 
 /-- A bound does not move below a selection: the page of the first row that is kept is another page. -/
 theorem a_slice_stays_above_a_selection :
@@ -829,5 +864,7 @@ theorem a_slice_stays_above_a_selection :
 #print axioms run_is_allowed
 #print axioms the_executed_plan_answers_the_query
 #print axioms a_slice_stays_above_a_selection
+#print axioms a_total_predicate_moves_below
+#print axioms a_predicate_that_can_fail_stays_above
 
 end RTDB.Query.Plan
