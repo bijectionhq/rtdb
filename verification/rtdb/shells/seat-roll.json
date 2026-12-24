@@ -17,7 +17,7 @@
         "rust/crates/log/src/append_capacity.rs"
       ],
       "require": {
-        "client totals count overlapping claims and elapsed acknowledgement time before excluding zero time from feedback": "overlapping: claimed != 0,(?s:.*?)let elapsed = now - round\\.sent;(?s:.*?)totals\\.groups = totals\\.groups\\.saturating_add\\(1\\);\\s*totals\\.overlapping_groups = totals\\.overlapping_groups\\.saturating_add\\(u64::from\\(round\\.overlapping\\)\\);\\s*totals\\.elapsed = totals\\.elapsed\\.saturating_add\\(elapsed\\);\\s*if let Some\\(submits\\) = submits \\{\\s*totals\\.submit_groups = totals\\.submit_groups\\.saturating_add\\(1\\);\\s*totals\\.submits = totals\\.submits\\.saturating_add\\(submits\\.get\\(\\) as u64\\);\\s*\\}\\s*if elapsed\\.is_zero\\(\\)"
+        "client totals count overlapping claims and elapsed acknowledgement time before excluding zero time from feedback": "let elapsed = round\\.claim\\.elapsed\\(now\\);\\s*state\\.demand\\.record\\(second_of\\(now\\), database, 1\\);\\s*state\\.totals\\.add\\(round\\.claim\\.overlapping, elapsed, submits\\);"
       }
     },
     {

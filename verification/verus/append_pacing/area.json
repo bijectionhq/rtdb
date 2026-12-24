@@ -1,0 +1,646 @@
+{
+  "summary": "What a seat may have in flight. A claim takes one slot and its bytes, and gives back exactly these when it ends, in any order. The budget stays between its floor and its ceiling, a failed round shrinks it once, and a reply to a claim of older limits moves none. The rate that is shown counts the samples of the last minute alone.",
+  "caller_sources": [
+    "rust/crates/log/src/append_capacity.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "foreign_contracts": [
+    "logkeeper-count-admits-one"
+  ],
+  "required_functions": {
+    "proof::pacing::whole": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::larger": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::rate": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::held_by_pipe": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::quarter_more": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::peak_after": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::second_of": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Claim::elapsed": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Occupied::claim": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Occupied::release": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Pace::new": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Pace::admits": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Pace::set_limits": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Pace::supersede": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Pace::halved": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Pace::bounded": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Pace::unknown": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Pace::adopt": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::Pace::acknowledge": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::pacing::a_whole_part": "rust/crates/log/src/append_capacity/pacing.rs",
+    "proof::samples::beside": "rust/crates/log/src/append_capacity/samples.rs",
+    "proof::samples::left_of": "rust/crates/log/src/append_capacity/samples.rs",
+    "proof::samples::later": "rust/crates/log/src/append_capacity/samples.rs",
+    "proof::samples::the_newest_of_one_more": "rust/crates/log/src/append_capacity/samples.rs",
+    "proof::samples::Totals::add": "rust/crates/log/src/append_capacity/samples.rs",
+    "proof::samples::Window::empty": "rust/crates/log/src/append_capacity/samples.rs",
+    "proof::samples::Window::record": "rust/crates/log/src/append_capacity/samples.rs",
+    "proof::samples::Window::sum": "rust/crates/log/src/append_capacity/samples.rs",
+    "proof::samples::Window::estimate": "rust/crates/log/src/append_capacity/samples.rs",
+    "proof::laws::a_slot_is_handed_out_once": "verification/verus/append_pacing/laws.rs",
+    "proof::laws::an_ended_claim_gives_back_what_it_took": "verification/verus/append_pacing/laws.rs",
+    "proof::laws::one_failed_round_shrinks_once": "verification/verus/append_pacing/laws.rs",
+    "proof::laws::a_bucket_is_taken_over_when_it_is_dead": "verification/verus/append_pacing/laws.rs",
+    "proof::laws::without_one": "verification/verus/append_pacing/laws.rs",
+    "proof::laws::none_is_negative": "verification/verus/append_pacing/laws.rs"
+  },
+  "controls": {
+    "a_full_seat_takes_one_more": {
+      "defect": "A seat with every slot in use takes one more group.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "count_admits_one(groups, self.cap)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_seat_waits": {
+      "defect": "A probing seat with nothing in flight takes no group, so it never sends again.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "groups == 0 || (!self.probing",
+          "replace": "(groups == 0 && !self.probing) || (!self.probing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_budget_does_not_bound": {
+      "defect": "A group is taken beside bytes that fill the budget.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "&& bytes < self.budget)\n",
+          "replace": "&& bytes <= self.budget)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_claim_records_more_than_it_took": {
+      "defect": "A claim that met the largest count records bytes that it did not add, so its end frees those of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "            charge: self.bytes - held,",
+          "replace": "            charge: bytes,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_release_keeps_the_slot": {
+      "defect": "An ended claim keeps its slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "        self.groups = self.groups.saturating_sub(1);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_release_keeps_the_bytes": {
+      "defect": "An ended claim keeps its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "        self.bytes = self.bytes.saturating_sub(claim.charge);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_unknown_of_a_round_shrinks": {
+      "defect": "Each unknown outcome of one round shrinks the budget again.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "        if claim.generation != self.generation { return; }\n        self.budget = self.halved();",
+          "replace": "        self.budget = self.halved();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_floor_is_forgotten": {
+      "defect": "The budget falls below its floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "larger(self.budget / 2, MIN_INFLIGHT_BYTES)",
+          "replace": "self.budget / 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "halved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ceiling_is_forgotten": {
+      "defect": "The budget passes its ceiling.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "if least > self.ceiling { self.ceiling } else { least }",
+          "replace": "least"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "bounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stale_round_moves_the_limits": {
+      "defect": "A reply to a claim of older limits changes the present ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "        self.peak = Some(peak);\n        if claim.generation != self.generation { return; }\n",
+          "replace": "        self.peak = Some(peak);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "acknowledge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_round_that_left_room_raises_the_budget": {
+      "defect": "A round that did not fill the budget raises it.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "} else if claim.saturated && 2 *",
+          "replace": "} else if 2 *"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "acknowledge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_probe_never_ends": {
+      "defect": "A round under one group at a time leaves the seat there.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "        if self.probing { self.adopt(elapsed, now, peak.rate); return; }\n",
+          "replace": "        if self.probing { return; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "acknowledge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_leaves_claims_current": {
+      "defect": "The limits move and the claims before the change stay current.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "            self.budget = budget;\n            self.supersede();\n",
+          "replace": "            self.budget = budget;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "set_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_rate_is_kept_for_ever": {
+      "defect": "The highest rate is believed for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "seen < held.rate && now.saturating_sub(held.at) < BASELINE_NANOS",
+          "replace": "seen < held.rate"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "peak_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rate_is_never_measured": {
+      "defect": "Every round shows a rate of one byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "requires exact <= out, nanos > 0; }\n    out\n",
+          "replace": "requires exact <= out, nanos > 0; }\n    1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "rate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pipe_holds_one_byte": {
+      "defect": "The bytes that a pipe holds are not worked out.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "    larger(whole(rate as u128 * nanos as u128, 1_000_000_000), 1)",
+          "replace": "    1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "held_by_pipe",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_sample_counts": {
+      "defect": "A sample older than a minute counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "find": " && second.saturating_sub(bucket.second) < 60 {",
+          "replace": " {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "function": "sum",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_second_keeps_last_minutes_groups": {
+      "defect": "A bucket that a new second takes over keeps the groups of the old one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "find": "        let mut next = if held.second == second {\n            held\n        } else {",
+          "replace": "        let mut next = if held.count > 0 {\n            held\n        } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "function": "record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_group_at_a_time_is_shown": {
+      "defect": "The estimate leaves out that several groups are in flight.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "find": "        }\n    }\n    out\n}\n\n/// How long",
+          "replace": "        }\n    }\n    1\n}\n\n/// How long"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "function": "beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_estimate_passes_the_cap": {
+      "defect": "The estimate counts more groups in flight than there are slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "find": "{ return if cap == 0 { 1 } else { cap as u64 }; }",
+          "replace": "{ return u64::MAX; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "function": "beside",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_of_submits_is_not_counted": {
+      "defect": "The totals leave out a group of submits.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "find": "            self.submit_groups = self.submit_groups.saturating_add(1);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sample_is_valid_too_long": {
+      "defect": "An estimate is called valid after its newest sample stopped counting.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "find": "second.saturating_add(60)",
+          "replace": "second.saturating_add(61)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "function": "left_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_takes_no_time": {
+      "defect": "The time of a round is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "{ now.saturating_sub(self.sent) }",
+          "replace": "{ 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "elapsed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_probe_keeps_probing_after_its_round": {
+      "defect": "The limits that a fresh round time gives leave the seat probing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "        self.set_limits(false, budget);\n    }\n\n    /// A quorum",
+          "replace": "        self.set_limits(true, budget);\n    }\n\n    /// A quorum"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "adopt",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seat_starts_past_its_ceiling": {
+      "defect": "The first ceiling lies below the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "let ceiling = larger((cap as u64).saturating_mul(append as u64), MIN_INFLIGHT_BYTES);",
+          "replace": "let ceiling = (cap as u64).saturating_mul(append as u64);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_generation_stays": {
+      "defect": "The last generation is followed by itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "if self.generation == u64::MAX { 0 }",
+          "replace": "if self.generation == u64::MAX { u64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "supersede",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_smaller_is_taken": {
+      "defect": "The smaller of two numbers is taken for the larger.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "{ if a < b { b } else { a } }",
+          "replace": "{ if a < b { a } else { b } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "larger",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quarter_is_not_added": {
+      "defect": "A budget that may grow stays as it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "{ bytes.saturating_mul(5) / 4 }",
+          "replace": "{ bytes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "quarter_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_is_a_millisecond": {
+      "defect": "A time is filed under a finer unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "{ nanos / 1_000_000_000 }",
+          "replace": "{ nanos / 1_000_000 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "second_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_window_has_a_group": {
+      "defect": "A new window shows a group that nobody sent.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "find": "let none = Bucket { second: 0, count: 0,",
+          "replace": "let none = Bucket { second: 0, count: 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_second_is_the_newest": {
+      "defect": "An earlier second replaces the newest one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "find": "fn later(newest: Option<u64>, second: u64) -> Option<u64> {\n    match newest {\n        Some(latest) => if second <= latest { newest } else { Some(second) },",
+          "replace": "fn later(newest: Option<u64>, second: u64) -> Option<u64> {\n    match newest {\n        Some(latest) => if second <= latest { Some(second) } else { newest },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_free_seat_hands_out_nothing": {
+      "defect": "A free seat hands out no slot.",
+      "mutate": [
+        {
+          "file": "verification/verus/append_pacing/laws.rs",
+          "find": "let out = held.claim(pace, bytes, now);",
+          "replace": "let out: Option<Claim> = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/append_pacing/laws.rs",
+          "function": "a_slot_is_handed_out_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_gives_nothing_back": {
+      "defect": "The end of a claim gives nothing back.",
+      "mutate": [
+        {
+          "file": "verification/verus/append_pacing/laws.rs",
+          "find": "    held.release(claim);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/append_pacing/laws.rs",
+          "function": "an_ended_claim_gives_back_what_it_took",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mean_is_not_in_thousandths": {
+      "defect": "The mean number of submits is told in ones and not in thousandths.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "find": "whole(sum.submits * 1_000, sum.submit_batches)",
+          "replace": "whole(sum.submits, sum.submit_batches)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/samples.rs",
+          "function": "estimate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_is_lost": {
+      "defect": "A quotient is told as nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "find": "a_whole_part(x as int, n as int, out); }\n    out\n",
+          "replace": "a_whole_part(x as int, n as int, out); }\n    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/append_capacity/pacing.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

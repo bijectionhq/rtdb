@@ -1644,7 +1644,6 @@ rust/crates/lineage/src/lineage_secrets.rs	found	shell	passes the database to wr
 rust/crates/lineage/src/lineage_secrets.rs	holds	shell	passes the founder to the key home and translates its error; open callees: held (lineage/src/lineage/hold_fence/gate.rs), key_home_error (this file)
 rust/crates/lineage/src/lineage_secrets.rs	lineage_secret	shell	passes the database to secret
 rust/crates/lineage/src/lineage_secrets.rs	require_recovery_bucket	shell	finds the founder of the database; require_family_medium decides; open callees: require_family_medium (this file), lineage_of (this file)
-rust/crates/log/src/append_capacity.rs	has_room	shell	allows decides over the counts that both locks give; open callees: allows (this file)
 rust/crates/log/src/append_capacity.rs	try_totals	shell	copies the totals if the lock is free
 rust/crates/log/src/database_scope/dead_keys.rs	dead_key	shell	protects decides whether the segment may lose its key; the key itself comes from the keys of the scope; open callees: protects (log/src/database_scope.rs)
 rust/crates/log/src/database_scope/dead_keys.rs	delete_segment_key	shell	one delete of the key; its error is translated

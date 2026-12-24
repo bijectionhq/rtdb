@@ -966,7 +966,7 @@ impl Seat {
         if stand.fence_seen() || self.is_withdrawn() { return Err(Refusal::Fenced.into()); }
         if stand.unknown_seen() { return Err(WriteError::unknown(UnknownCause::Append)); }
         let submits = match kind {
-            AppendKind::Submits => NonZeroUsize::new(records.len()),
+            AppendKind::Submits => NonZeroUsize::new(records.len()).map(NonZeroUsize::get),
             AppendKind::Other => None,
         };
         let bytes = records.iter().map(|record| record.bytes.len() as u64).fold(0u64, u64::saturating_add).max(1);
