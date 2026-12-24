@@ -1,5 +1,5 @@
 // What a gate may conclude from the masking mark of an issuer whose publication is gone from the fence slot.
-use crate::{drain_step::{Gates, HoldRecord, HoldRuling, ReadMark, drained, gates, hold_over, leaves_slot, releases}, join, join::mark_covers, register::Ruling, register_step::{MarkRegister, advancing, closing}};
+use crate::{drain_step::{Gates, HoldRecord, HoldRuling, ReadMark, SlotPart, drained, enters, gates, hold_over, leaves_slot, releases, settled}, join, join::mark_covers, register::Ruling, register_step::{MarkRegister, advancing, closing}};
 use vstd::prelude::*;
 
 verus! {
@@ -84,6 +84,24 @@ fn a_told_hold_is_released_only_by_a_current_decision(drained: bool, hold: HoldR
     let after = HoldRecord { decided: releases(ruling), ..hold };
     let gated = gates(drained, Some(after), named);
     assert(gated is Nothing ==> ruling is NeverOpened || ruling == (HoldRuling::Decided { current: true }));
+}
+
+/// GATE-10: no hold is placed after the closing, so none is told as placed. That holds however late the writer wakes, whatever
+/// stayed in the slot, and after any later settlement.
+fn no_hold_is_placed_after_the_closing(part: SlotPart, stays: bool, again: bool) {
+    let closed = settled(part, stays);
+    let late = enters(closed);
+    assert(late is None);
+    let later = enters(settled(closed, again));
+    assert(later is None);
+}
+
+/// GATE-11: a hold that was placed before the closing is there for the settlement. It leaves only where that one lets it go.
+fn a_hold_placed_before_the_closing_is_seen(part: SlotPart, stays: bool) {
+    if let Some(placed) = enters(part) {
+        let after = settled(placed, stays);
+        assert(placed.stands && after.stands == stays);
+    }
 }
 
 }

@@ -633,17 +633,16 @@ mod tests {
         state.gating()
     }
 
-    /// Unrun. The pass over the lost database has ended, and only then its stalled writer adds the instance. No pass comes any
-    /// more, and the member writes.
+    /// Unrun. The mark is closed and no pass has settled the slot yet, when a stalled writer of the lost database adds the instance.
+    /// The member writes.
     #[tokio::test]
-    async fn a_publication_that_a_lost_issuer_adds_after_every_pass_gates_nobody() {
+    async fn a_publication_that_a_lost_issuer_adds_after_its_mark_closed_gates_nobody() {
         let store = Arc::new(rtdb_unit_store::memory::units());
         LostHolds::open(&store, FAMILY, true).await.unwrap();
         OwedErase {
             database: FAMILY, end: 9, erased_through: Some(4), last_masking: 7, unreadable: Vec::new(), named: Vec::new(),
             refusal: "declared-loss".into(), relatives: BTreeSet::from([Uuid::from_u128(2)]),
         }.record(&store).await.unwrap();
-        HoldFence::release_ended(&store, FAMILY, FAMILY).await.unwrap();
         let gate = gate_after_a_loss(&store);
         assert!(renewed(&gate).await.is_open());
         HoldFence::publication(FAMILY, FAMILY, 7).open_publication(&store, Vec::new()).await.unwrap();
@@ -658,7 +657,6 @@ mod tests {
         for told in [false, true] {
             let store = Arc::new(rtdb_unit_store::memory::units());
             LostHolds::open(&store, FAMILY, told).await.unwrap();
-            HoldFence::release_ended(&store, FAMILY, FAMILY).await.unwrap();
             let gate = gate_after_a_loss(&store);
             assert!(renewed(&gate).await.is_open());
 

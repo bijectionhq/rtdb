@@ -6,6 +6,7 @@ pub const FORMAT_UNSUPPORTED: Code = Code::new("rtdb/format-unsupported", Kind::
 pub const FORK_EDGE_MISSING: Code = Code::new("rtdb/fork-edge-missing", Kind::Fault(FaultKind::Internal));
 pub const FORK_PARENT_CONFLICT: Code = Code::new("rtdb/fork-parent-conflict", Kind::Fault(FaultKind::Internal));
 pub const FORK_ROOT_REFERENCE_FORMAT: Code = Code::new("rtdb/fork-root-reference-format", Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const HOLD_ISSUER_ENDED: Code = Code::new("rtdb/hold-issuer-ended", Kind::NotFound(NotFoundKind::Database));
 pub const LINEAGE_CYCLE: Code = Code::new("rtdb/lineage-cycle", Kind::Fault(FaultKind::Internal));
 pub const LINEAGE_DESTROYED: Code = Code::new("rtdb/lineage-destroyed", Kind::NotFound(NotFoundKind::Database));
 pub const LINEAGE_MANIFEST: Code = Code::new("rtdb/lineage-manifest", Kind::Fault(FaultKind::Internal));

@@ -5,7 +5,7 @@
 //!
 //! And when the instance of a legal hold ends whose issuer ended: never before it is on record, and where somebody may have been
 //! told that the hold was placed, not before the custodian decided. That holds for a hold whose erase was already committed too
-//! ([`gates`]). Verus area `closed_mark_gate`.
+//! ([`gates`]). Its settlement closes the slot for the ended database, so no hold is placed after it ([`enters`]). Verus area `closed_mark_gate`.
 
 #![allow(unexpected_cfgs)]
 
@@ -59,6 +59,33 @@ pub fn leaves_slot(closed: bool, hold: HoldRecord) -> bool { closed && hold.hand
     closed && hold.handed && (hold.decided || !hold.told) ==> over,
 ))]
 pub fn hold_over(closed: bool, hold: HoldRecord) -> bool { leaves_slot(closed, hold) && (!hold.told || hold.decided) }
+
+/// What the slot of a family says of one database.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) struct SlotPart {
+    /// Whether an instance of the database stands.
+    pub stands: bool,
+    /// Whether the slot is closed for the database, which has ended.
+    pub closed: bool,
+}
+
+/// What a hold, a publication or a restore of the database leaves in the slot. `None` where it is refused.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> !part.closed,
+    out matches Some(after) ==> after.stands && !after.closed,
+))]
+pub(crate) fn enters(part: SlotPart) -> Option<SlotPart> {
+    if part.closed { None } else { Some(SlotPart { stands: true, closed: false }) }
+}
+
+/// What a settlement of the ended database leaves. `stays` where an instance can not leave yet. The slot is closed either way, by
+/// the write that looked for what stands.
+#[cfg_attr(verus_keep_ghost, verus_spec(after => ensures
+    after.closed,
+    after.stands <==> part.stands && stays,
+))]
+pub(crate) fn settled(part: SlotPart, stays: bool) -> SlotPart { SlotPart { stands: part.stands && stays, closed: true } }
 
 /// What is known of the custodian's decision about the legal holds that one ended database left.
 #[derive(Clone, Copy)]

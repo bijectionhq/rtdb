@@ -1,6 +1,7 @@
 {
-  "summary": "When a gate stops to wait for an ancestor's erase whose fence instance is gone: its mark covers the erase, or the mark is closed below it and the member is flagged with what the issuer never published. The caller reads the flag from the issuer's stored record, which follows every flag. And when the instance of an ended issuer's legal hold ends: it is on the issuer's record before it leaves the slot or a gate ignores it, and where a caller may have been told of the hold, a gate waits for the custodian's decision. It gates its units until then, also where its erase was committed and lost, and every unit where nobody knows its units. A told hold is released only by a clear decision that no later hold makes out of date.",
+  "summary": "When a gate stops to wait for an ancestor's erase whose fence instance is gone: its mark covers the erase, or the mark is closed below it and the member is flagged with what the issuer never published. The caller reads the flag from the issuer's stored record, which follows every flag. And when the instance of an ended issuer's legal hold ends: it is on the issuer's record before it leaves the slot or a gate ignores it, and where a caller may have been told of the hold, a gate waits for the custodian's decision. It gates its units until then, also where its erase was committed and lost, and every unit where nobody knows its units. A told hold is released only by a clear decision that no later hold makes out of date. The settlement of an ended issuer closes the slot for it, so a hold is either there to be settled or refused.",
   "caller_sources": [
+    "rust/crates/lineage/src/lineage/hold_fence.rs",
     "rust/crates/lineage/src/lineage/hold_fence/gate.rs",
     "rust/crates/erasure/src/passes/owed_erase.rs",
     "rust/crates/lineage/src/lineage/lost_holds.rs",
@@ -33,7 +34,11 @@
     "proof::laws::a_told_hold_gates_from_the_loss_to_the_decision": "verification/verus/closed_mark_gate/laws.rs",
     "proof::laws::a_drained_instance_gates_no_more_than_its_hold": "verification/verus/closed_mark_gate/laws.rs",
     "proof::drain_step::releases": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
-    "proof::laws::a_told_hold_is_released_only_by_a_current_decision": "verification/verus/closed_mark_gate/laws.rs"
+    "proof::laws::a_told_hold_is_released_only_by_a_current_decision": "verification/verus/closed_mark_gate/laws.rs",
+    "proof::drain_step::enters": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+    "proof::drain_step::settled": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+    "proof::laws::no_hold_is_placed_after_the_closing": "verification/verus/closed_mark_gate/laws.rs",
+    "proof::laws::a_hold_placed_before_the_closing_is_seen": "verification/verus/closed_mark_gate/laws.rs"
   },
   "controls": {
     "a_closed_mark_opens_without_the_flag": {
@@ -287,6 +292,57 @@
         {
           "file": "verification/verus/closed_mark_gate/laws.rs",
           "function": "a_told_hold_is_released_only_by_a_current_decision",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_settlement_leaves_the_slot_merely_empty": {
+      "defect": "The settlement empties the slot and does not close it, so a writer that wakes later places a hold that no pass settles.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "SlotPart { stands: part.stands && stays, closed: true }",
+          "replace": "SlotPart { stands: part.stands && stays, closed: part.closed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_slot_lets_a_hold_in": {
+      "defect": "A hold of the ended database enters a closed slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "if part.closed { None } else",
+          "replace": "if part.closed && part.stands { None } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "enters",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_settlement_contract_forgets_the_closing": {
+      "defect": "The contract of the settlement does not say that the slot is closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "    after.closed,\n    after.stands <==>",
+          "replace": "    after.stands <==>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "function": "no_hold_is_placed_after_the_closing",
           "category": "assertion failed"
         }
       ]

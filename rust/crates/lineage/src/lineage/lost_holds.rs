@@ -276,8 +276,10 @@ mod tests {
         let record = HoldFence::release_ended(&store, LOST, LOST).await.unwrap();
         assert!(record.kept().any(|hold| hold.identity == first));
 
-        stored_as_garbage(&store).await;
+        let store = rtdb_unit_store::memory::units();
+        LostHolds::open(&store, LOST, true).await.unwrap();
         let second = placed(&store).await;
+        stored_as_garbage(&store).await;
         HoldFence::publication(LOST, LOST, 9).open_publication(&store, Vec::new()).await.unwrap();
         HoldFence::release_ended(&store, LOST, LOST).await.unwrap_err();
         let standing = SlotRecord::current(&store, LOST).await.unwrap().instances;

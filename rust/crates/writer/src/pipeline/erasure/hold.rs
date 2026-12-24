@@ -178,8 +178,8 @@ impl WriterCore {
     }
 
     /// Frees the hold slot of the family from `issuer`, which stands in the way, if its masking mark is closed. Whether it was.
-    /// An ended database runs no writer and gets no more passes once it is disposed of, so whoever meets what a delayed writer
-    /// of it added removes it. A legal hold among it is put on the record of the ended database first.
+    /// An ended database runs no writer, and a delayed one can still add until the first settlement closes the slot for it, so
+    /// whoever meets what it left settles it. A legal hold among it is put on the record of the ended database first.
     async fn settle_ended_issuer(&self, issuer: Uuid) -> Result<bool> {
         let Some(marks) = &self.options.masking_marks else { return Ok(false) };
         let Some(closed) = marks.closed(issuer).await? else { return Ok(false) };
@@ -227,6 +227,7 @@ impl WriterCore {
             return Ok(None);
         };
 
+        // A database that ended after this check is refused by the slot itself, before anybody is told ([`HoldFence::release_ended`]).
         // A fork issues as the founder does (H.17, H.19 G2): its instance takes the family's one slot, and its own streams
         // are never gated by it nor in its worklist.
         self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;

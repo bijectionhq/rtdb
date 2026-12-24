@@ -167,7 +167,7 @@ impl Collector {
         }
         let destroys = matches!(verdict, DisposalVerdict::Gone(_) | DisposalVerdict::Retire(_) | DisposalVerdict::Sweep);
         // A certified log comes here without any decision about legal holds, so the holds that the database left are asked for.
-        // Each pass asks, because a delayed writer can add one after the retirement, and the decision can come later still.
+        // Each pass asks, because the record of one can be written after the retirement, and the decision can come later still.
         if destroys && inquiry.mark.is_some() && !self.release_holds(&inquiry).await? {
             return reclamation.disposal_progress(database).await;
         }
@@ -200,9 +200,8 @@ impl Collector {
                     format!("The database's generation range is not certified for disposal{reason}")))
             }
             DisposalVerdict::Await(AwaitReason::HoldInstanceStands) => {
-                // Without a closed mark nothing ever settles the instance. With one, a delayed writer added it after the settlement,
-                // and the next pass takes it. Or the record of the database's legal holds failed, and then only the custodian's
-                // decision writes that anew. This verdict says nothing about that decision, so it is asked here, also for a
+                // Without a closed mark nothing ever settles the instance. With one, the record of the
+                // database's legal holds failed, and then only the custodian's decision writes that anew. This verdict says nothing about that decision, so it is asked here, also for a
                 // hold that was handed over just now.
                 let store = self.storage.store().as_ref();
                 match &inquiry.mark {

@@ -5207,7 +5207,7 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
 /// successor writes. The hold on the lost log stays where it was.
 #[tokio::test]
 async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_publication() {
-    use rtdb_lineage::lineage::{hold_fence::HoldFence, owed_erase::OwedErase};
+    use rtdb_lineage::{errors::HOLD_ISSUER_ENDED, lineage::{hold_fence::HoldFence, owed_erase::OwedErase}};
 
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let store = cell.store.as_ref();
@@ -5225,8 +5225,9 @@ async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_pu
         );
         assert!(!HoldFence::stands(store, DATABASE, DATABASE).await.unwrap(), "the slot waits for no root of the successor");
         assert!(OwedErase::of(store, DATABASE).await.unwrap().is_some_and(|owed| owed.relatives.contains(&CHILD)));
-        // A delayed writer of the lost database adds one more, and the next pass removes it.
-        HoldFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
+        // A delayed writer of the lost database adds nothing any more.
+        let late = HoldFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap_err();
+        assert_eq!(late.code, HOLD_ISSUER_ENDED);
     }
     reclamation.release_lost(witness).await.unwrap_err();
 
@@ -5235,35 +5236,33 @@ async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_pu
     assert!(!rtdb_reclaim_ledger::collection::CollectionRecords::new(store).has_final_retirement(DATABASE).await.unwrap());
 }
 
-/// Unrun. The database is lost while a legal hold of it stands in the slot, and once more a stalled writer adds one after the
-/// pass. Each is on record before it leaves the slot, and the successor can place a hold of its own at once. Whether the units
+/// Unrun. The database is lost while a legal hold of it stands in the slot. The hold is on record before it leaves the slot. A
+/// stalled writer that wakes after the pass places none, and the successor can place a hold of its own at once. Whether the units
 /// stay gated follows from what the End says, and the decision ends it.
 #[tokio::test]
 async fn a_hold_of_a_lost_database_leaves_the_slot_on_record_and_waits_for_the_custodian() {
     use rtdb_format::log_record::scope::FreezeAttempt;
-    use rtdb_lineage::lineage::{hold_fence::{HoldFence, HoldOpen, HoldRuling}, lost_holds::{HoldRelease, LostHolds}};
+    use rtdb_lineage::{errors::HOLD_ISSUER_ENDED, lineage::{hold_fence::{HoldFence, HoldOpen, HoldRuling}, lost_holds::{HoldRelease, LostHolds}}};
 
     let (cell, _lost, at) = a_lost_database_and_its_successor().await;
     let store = cell.store.as_ref();
     let open = async |issuer: Uuid, request: u8, unit: u8| {
         let attempt = FreezeAttempt { coordinator: rtdb_value::coord::HOME_OWNER, epoch: 1, h: 0 };
         let captures = BTreeSet::from([(vec![request], BTreeSet::from([[unit; 32]]))]);
-        HoldFence::hold(DATABASE, issuer, [request; 32], attempt, captures).open_hold(store, Vec::new(), None, None, || 0).await.unwrap()
+        HoldFence::hold(DATABASE, issuer, [request; 32], attempt, captures).open_hold(store, Vec::new(), None, None, || 0).await
     };
-    assert!(matches!(open(DATABASE, 1, 7).await, HoldOpen::Opened(_)));
+    assert!(matches!(open(DATABASE, 1, 7).await.unwrap(), HoldOpen::Opened(_)));
     let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
     let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
     reclamation.settle_lost_issuer(witness).await.unwrap();
     assert!(!HoldFence::stands(store, DATABASE, DATABASE).await.unwrap());
 
-    assert!(matches!(open(DATABASE, 2, 8).await, HoldOpen::Opened(_)));
-    assert!(matches!(open(CHILD, 3, 9).await, HoldOpen::Busy { issuer, foreign: true } if issuer == DATABASE));
-    reclamation.settle_lost_issuer(witness).await.unwrap();
-    assert!(matches!(open(CHILD, 3, 9).await, HoldOpen::Opened(_)));
+    assert_eq!(open(DATABASE, 2, 8).await.unwrap_err().code, HOLD_ISSUER_ENDED);
+    assert!(matches!(open(CHILD, 3, 9).await.unwrap(), HoldOpen::Opened(_)));
 
     let record = LostHolds::of(store, DATABASE).await.unwrap().unwrap();
-    assert_eq!((record.told, record.holds.len()), (!witness.sealed_at_end(), 2));
-    assert_eq!(record.kept().count(), if record.told { 2 } else { 0 });
+    assert_eq!((record.told, record.holds.len()), (!witness.sealed_at_end(), 1));
+    assert_eq!(record.kept().count(), if record.told { 1 } else { 0 });
     let seen = LostHolds::seen(store, DATABASE).await.unwrap();
     let release = HoldRelease::decide(seen, HoldRuling::Decided { current: true }).unwrap();
     assert!(LostHolds::decide(store, release).await.unwrap());

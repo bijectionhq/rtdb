@@ -13,10 +13,11 @@ use rtdb_value::error::{BusyKind, Kind};
 
 mod drain_step;
 mod gate;
+use drain_step::{SlotPart, enters, settled};
 pub use drain_step::{HoldRecord, HoldRuling, ReadMark, hold_over, leaves_slot, releases};
 pub use gate::{Closes, GateCheck, GateTicket, HoldGate, HoldMarks, HOLD_LEASE, hold_poll};
 
-const SLOT_FORMAT: u8 = 6;
+const SLOT_FORMAT: u8 = 7;
 const LEASE_FORMAT: u8 = 2;
 /// H.19 U6's TURN_CAP plus X8.
 const HOLD_HEAD_GRACE_MICROS: i64 = {
@@ -158,6 +159,9 @@ pub struct SlotRecord {
     pub gating_gen: u64,
     pub instances: Vec<FenceInstance>,
     hold_queue: Vec<HoldWaiter>,
+    /// The ended databases of the family whose instances were settled. None of them adds anything any more, however late its writer
+    /// wakes. An id stays for as long as the slot does, because nothing bounds how long a process can stall.
+    closed: BTreeSet<Uuid>,
 }
 
 /// What one edit of the slot did.
@@ -188,6 +192,17 @@ impl SlotRecord {
     pub async fn current(store: &UnitStore, family: Uuid) -> Result<Self> {
         Ok(Self::read(store, family).await?.map(|(slot, _)| slot).unwrap_or_default())
     }
+
+    fn part(&self, issuer: Uuid) -> SlotPart {
+        SlotPart {
+            stands: self.instances.iter().any(|instance| instance.identity.issuer == issuer),
+            closed: self.closed.contains(&issuer),
+        }
+    }
+
+    /// Refuses whatever `issuer` wants to add once the slot is closed for it. The caller adds by the CAS that this read is part of,
+    /// so a settlement either finds it or came first.
+    fn admit(&self, issuer: Uuid) -> Result<()> { enters(self.part(issuer)).map(|_| ()).ok_or_else(issuer_ended) }
 
     pub fn instance(&self, identity: &FenceIdentity) -> Option<&FenceInstance> {
         self.instances.iter().find(|instance| instance.identity == *identity)
@@ -429,7 +444,7 @@ impl HoldFence {
     ///   another issuer enqueues this request once in `hold_queue`, with no `gating_gen` change;
     /// - with no hold standing, the create is admitted only while the queue is empty or headed by this request.
     ///
-    /// Publications never stand in the way.
+    /// Publications never stand in the way. A database that ended is refused once its slot is closed ([`Self::release_ended`]).
     pub async fn open_hold(
         &self, store: &UnitStore, subtree: Vec<Uuid>, coordinator: Option<(u32, u64)>, ticket: Option<(u64, u64)>,
         now_micros: impl Fn() -> i64,
@@ -438,6 +453,7 @@ impl HoldFence {
         let issuer = identity.issuer;
         let request = identity.request_id;
         let (open, slot) = SlotRecord::update(store, self.family, SlotDuty::Admission, |slot| {
+            slot.admit(issuer)?;
             if slot.instance(&identity).is_some() {
                 return Ok(SlotEdit::Keep(None));
             }
@@ -578,6 +594,7 @@ impl HoldFence {
         store: &UnitStore, family: Uuid, issuer: Uuid, now_micros: impl Fn() -> i64,
     ) -> Result<RestoreParty> {
         let (party, _) = SlotRecord::update(store, family, SlotDuty::Admission, |slot| {
+            slot.admit(issuer)?;
             let queued = slot.hold_queue.iter().any(|waiter| waiter.is_restore(issuer));
             let waiter = HoldWaiter { issuer, party: HoldParty::Restore };
             let mut progressed = false;
@@ -625,6 +642,7 @@ impl HoldFence {
         let FencePhase::Publishing { .. } = self.phase() else { return Err(malformed()) };
         let wanted = self.phase();
         let (identity, slot) = SlotRecord::update(store, self.family, SlotDuty::Settlement, |slot| {
+            slot.admit(identity.issuer)?;
             if let Some(standing) = slot.instances.iter()
                 .find(|instance| instance.identity.issuer == identity.issuer && instance.phase == wanted)
             {
@@ -725,8 +743,8 @@ impl HoldFence {
     /// alone proves nothing, because a delayed publisher can still raise an open mark. Another issuer's entries are never touched.
     ///
     /// An instance of a legal hold is on that record before it goes ([`LostHolds::hand_over`]). While the record can not be
-    /// written, that instance stays and only the rest goes. The slot is always written, also where nothing is found, so a hold
-    /// that was timed over an earlier version of it opens no more ([`Self::timed_over`]).
+    /// written, that instance stays and only the rest goes. The same write closes the slot for `issuer`, also where nothing is
+    /// found, so a writer of it that wakes later places nothing: what it added before is seen here, and the rest is refused.
     pub async fn release_ended(store: &UnitStore, family: Uuid, issuer: Uuid) -> Result<LostHolds> {
         loop {
             let slot = SlotRecord::current(store, family).await?;
@@ -735,9 +753,13 @@ impl HoldFence {
             let leaves = |instance: &FenceInstance| !instance.is_of_hold()
                 || recorded.as_ref().is_ok_and(|record| record.leaves_slot(&instance.identity));
             let (left, _) = SlotRecord::update(store, family, SlotDuty::Settlement, |slot| {
+                let before = (slot.part(issuer), slot.instances.len(), slot.hold_queue.len());
                 slot.instances.retain(|instance| instance.identity.issuer != issuer || !leaves(instance));
                 slot.hold_queue.retain(|waiter| waiter.issuer != issuer);
-                Ok(SlotEdit::Write(slot.instances.iter().any(|instance| instance.identity.issuer == issuer)))
+                let after = settled(before.0, slot.part(issuer).stands);
+                if after.closed { slot.closed.insert(issuer); }
+                let unchanged = before == (after, slot.instances.len(), slot.hold_queue.len());
+                Ok(if unchanged { SlotEdit::Keep(after.stands) } else { SlotEdit::Write(after.stands) })
             }).await?;
             let record = recorded?;
             // One that came between the two steps is not on record yet.
@@ -751,6 +773,11 @@ pub fn fenced() -> Anomaly {
         Kind::Busy(BusyKind::ErasureFenced).code(),
         "A family legal-hold fence blocks the operation",
     )
+}
+
+/// A hold, a publication or a restore of a database that ended. Nothing of it was placed, and no retry changes that.
+fn issuer_ended() -> Anomaly {
+    Anomaly::from_code(crate::errors::HOLD_ISSUER_ENDED, "Not placed: the database has ended")
 }
 
 /// An End of a database refused while the family slot holds an instance it issued (§2.10-H.19 U7, `hold-draining`): retryable,
@@ -951,7 +978,7 @@ mod tests {
         let family = Uuid::from_u128(1);
         let stream = Uuid::from_u128(2);
         let key = slot_key(family).unwrap();
-        let mut slot = SlotRecord { version: 3, gating_gen: 1, instances: vec![instance(1)], hold_queue: Vec::new() };
+        let mut slot = SlotRecord { version: 3, gating_gen: 1, instances: vec![instance(1)], hold_queue: Vec::new(), closed: BTreeSet::from([stream]) };
         let tag = write_hold_record(&store, &key, None, SLOT_FORMAT, &slot).await.unwrap().unwrap();
         let refuse = async || {
             let destroy = async { panic!("a family with outstanding hold work cannot be destroyed") };
@@ -1054,6 +1081,31 @@ mod tests {
         let again = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new()).timed_over(slot.version);
         assert!(matches!(again.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Opened(_)));
         assert!(matches!(again.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Opened(_)), "its own fence stands");
+    }
+
+    /// Unrun. The writer stalls before it reads the slot, and wakes after the last settlement. A slot that was merely empty would let
+    /// it in at whatever version it reads. Another database of the family is not concerned.
+    #[tokio::test]
+    async fn an_ended_database_places_nothing_after_its_settlement() {
+        let store = rtdb_unit_store::memory::units();
+        let (ended, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        let attempt = FreezeAttempt { coordinator: HOME_OWNER, epoch: 1, h: 0 };
+        let hold = |issuer, version| HoldFence::hold(ended, issuer, [2; 32], attempt, BTreeSet::new()).timed_over(version);
+        LostHolds::open(&store, ended, false).await.unwrap();
+        HoldFence::release_ended(&store, ended, ended).await.unwrap();
+        let settled = SlotRecord::current(&store, ended).await.unwrap();
+        assert!(settled.instances.is_empty());
+        let refused = hold(ended, settled.version).open_hold(&store, Vec::new(), None, None, || 0).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::HOLD_ISSUER_ENDED);
+        let refused = HoldFence::take_restore_party(&store, ended, ended, || 0).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::HOLD_ISSUER_ENDED);
+        let refused = HoldFence::publication(ended, ended, 7).open_publication(&store, Vec::new()).await.unwrap_err();
+        assert_eq!(refused.code, crate::errors::HOLD_ISSUER_ENDED);
+        HoldFence::release_ended(&store, ended, ended).await.unwrap();
+        assert_eq!(SlotRecord::current(&store, ended).await.unwrap(), settled, "a second settlement has nothing to write");
+        assert!(matches!(
+            hold(other, settled.version).open_hold(&store, Vec::new(), None, None, || 0).await.unwrap(), HoldOpen::Opened(_),
+        ));
     }
 
     #[tokio::test]

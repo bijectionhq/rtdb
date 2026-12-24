@@ -197,7 +197,7 @@ pub(super) async fn holds_wait(store: &UnitStore, database: Uuid) -> Result<bool
 /// The End in `lost` comes first. Then every living relative is flagged with what the lost database never published. Then it is
 /// stored whether a commit above the end can have been answered, so whether somebody may have been told of a hold. Then the
 /// masking mark is closed, and only then the instances go. Each step is stored, so a pass that stops is taken up by the next.
-/// An instance that a delayed writer adds later is judged by whoever meets it, also after the last pass. While a fork is under
+/// The settlement closes the slot for the lost database, so a delayed writer of it adds nothing later. While a fork is under
 /// way nobody can be flagged for certain, and the slot stays. So it does without a mark: then its descendants cannot read the
 /// ledger either.
 pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: LostEnd) -> Result<()> {
