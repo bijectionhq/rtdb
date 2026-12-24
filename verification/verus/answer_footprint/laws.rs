@@ -85,6 +85,30 @@ fn no_part_was_judged_earlier(instants: &[Option<Timestamp>], i: usize) {
     assert(first matches Some(first) ==> (instants@[i as int] matches Some(at) && first.0 <= at.0));
 }
 
+// LAW: an answer that is held as a digest has no summary left to fold, so each of its parts judges its candidate keys, for a
+// live reader too. So does every part of a guard.
+fn a_held_answer_folds_nothing<A>(live: DerivedFootprint<A>, part: &Sections<A>, i: Ghost<int>)
+    requires 0 <= i@ < live.parts().len(),
+{
+    let held = live.into_answer_ranges();
+    let guarded = part.folded(false);
+    assert(guarded is None);
+    let folded = part.folded(true);
+    assert(*part == *held.parts()[i@].sections ==> folded is None) by {
+        assert(none_summed(held.parts()));
+        assert(!(*held.parts()[i@].sections is Summary));
+    }
+}
+
+// LAW: the rows that a boundary keeps are counted by the parts over its own section, and by no part over another one.
+fn kept_rows_reach_their_section_alone<A>(part: &Sections<A>, section: &SectionKey, rows: i128) {
+    let counted = part.kept_rows(Some((section, rows)));
+    assert(part.ranges_of() matches Some(key) && key.names() == section.names() ==> counted == rows);
+    assert(!(part.ranges_of() matches Some(key) && key.names() == section.names()) ==> counted == 0);
+    let nothing = part.kept_rows(None);
+    assert(nothing == 0);
+}
+
 // LAW: a footprint that passed the check has no census that its judge overlooks: either the premise is found, or there is none.
 fn no_census_is_overlooked<A>(footprint: &DerivedFootprint<A>)
     requires alone(footprint.parts()),

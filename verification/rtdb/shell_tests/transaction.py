@@ -791,7 +791,7 @@ class TransactionShellTests(ShellCase):
         groups = "groups compare the value after the complete commit and totals use their own matcher"
         totals = "totals compare the value after the complete commit"
         for law, original, mutants in (
-            (live, "(Sections::Summary(_, summary), Use::Live)", ("(Sections::Summary(_, summary), Use::Unchanged)",)),
+            (live, "part.sections.folded(use_as == Use::Live)", ("part.sections.folded(use_as == Use::Unchanged)",)),
             (live, "keys.contains_candidate(&entry.key) && residual(entry)", ("residual(entry)",)),
             (count, "delta.checked_add(entry.signed_summary().rows)", ("delta.checked_add(i128::from(entry.summary.rows))",)),
             (count, "delta = next;\n                    after = after.combine(ContributorDigest::signed(entry));",

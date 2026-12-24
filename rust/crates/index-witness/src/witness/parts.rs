@@ -70,6 +70,14 @@ impl<A> Sections<A> {
     pub open spec fn censused(self) -> bool {
         self is PlaceCensus || self is PlaceCensusRange
     }
+
+    /// The one section whose key ranges the part holds.
+    pub open spec fn ranges_of(self) -> Option<SectionKey> {
+        match self {
+            Sections::OrderedRanges(key) | Sections::ExactVector(key) | Sections::Summary(key, _) => Some(key),
+            _ => None,
+        }
+    }
 }
 
 impl<A> ProjectionFootprint<A> {
@@ -220,6 +228,43 @@ impl<A> Sections<A> {
         match self {
             Self::OrderedRanges(key) => key.same(section),
             _ => false,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Some) == (self.ranges_of() is Some), out matches Some(key) ==> self.ranges_of() == Some(*key),
+    ))]
+    pub(super) fn ranged(&self) -> Option<&SectionKey> {
+        match self {
+            Self::OrderedRanges(key) | Self::ExactVector(key) | Self::Summary(key, _) => Some(key),
+            _ => None,
+        }
+    }
+
+    /// The rows that a commit keeps in this part without their entries. They were counted for one section, and a part over
+    /// another one, or over another generation of the same index, has none of them.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (match (kept, self.ranges_of()) {
+            (Some((section, rows)), Some(key)) => if key.names() == section.names() { rows } else { 0 },
+            _ => 0,
+        }),
+    ))]
+    pub(super) fn kept_rows(&self, kept: Option<(&SectionKey, i128)>) -> i128 {
+        match (kept, self.ranged()) {
+            (Some((section, rows)), Some(key)) => if key.same(section) { rows } else { 0 },
+            _ => 0,
+        }
+    }
+
+    /// The summary that a live reader folds each commit into. A guard, and a part without a summary, judge the candidate keys.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some(summary) ==> live && (*self matches Sections::Summary(_, held) && *summary == held),
+        out is None ==> !live || !(*self is Summary),
+    ))]
+    pub(super) fn folded(&self, live: bool) -> Option<&A> {
+        match self {
+            Self::Summary(_, summary) if live => Some(summary),
+            _ => None,
         }
     }
 }

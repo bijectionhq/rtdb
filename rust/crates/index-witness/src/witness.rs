@@ -536,10 +536,8 @@ impl<A: Clone> DerivedFootprint<A> {
 
     /// Ordered data ranges of this section, excluding independently observed membership ranges.
     pub fn ordered_ranges<'a>(&'a self, section: &'a SectionKey) -> impl Iterator<Item = &'a KeyRange> + 'a {
-        self.projections.iter().filter_map(move |projection| match projection.sections.as_ref() {
-            Sections::OrderedRanges(key) | Sections::ExactVector(key) | Sections::Summary(key, _) if key == section => Some(projection.keys.ranges()),
-            _ => None,
-        }).flatten()
+        self.projections.iter().filter(move |projection| projection.sections.ranged() == Some(section))
+            .flat_map(|projection| projection.keys.ranges())
     }
 
     /// Coarse live postings before the signed matcher. A partition can contribute
@@ -637,9 +635,9 @@ impl<A: Clone> DerivedFootprint<A> {
     pub fn matcher(&self, use_as: Use) -> DerivedMatcher<A> where A: SummaryMatch {
         DerivedMatcher { projections: self.projections.iter()
             .map(|part| {
-                let rule = match (part.sections.as_ref(), use_as) {
-                    (Sections::Summary(_, summary), Use::Live) => MatchRule::Summary(Arc::clone(&part.keys), summary.clone()),
-                    _ => MatchRule::Candidates(part.keys.matcher(use_as)),
+                let rule = match part.sections.folded(use_as == Use::Live) {
+                    Some(summary) => MatchRule::Summary(Arc::clone(&part.keys), summary.clone()),
+                    None => MatchRule::Candidates(part.keys.matcher(use_as)),
                 };
                 MatchedProjection { sections: Arc::clone(&part.sections), rule, epochs: Arc::clone(&part.epochs) }
             }).collect() }
@@ -816,8 +814,7 @@ impl<A: SummaryMatch> DerivedMatcher<A> {
             let result = match sections.as_ref() {
                 Sections::OrderedRanges(section) | Sections::ExactVector(section) | Sections::Summary(section, _) => {
                     let entries = writes.get(section).into_iter().flatten().filter(|entry| admitted(section, entry));
-                    let kept_rows = kept.filter(|(target, _)| *target == section).map_or(0, |(_, rows)| rows);
-                    matcher.commit(entries, kept_rows, &mut residual)
+                    matcher.commit(entries, sections.kept_rows(kept), &mut residual)
                 }
                 Sections::Membership(membership) => {
                     let entries = writes.get(&membership.section).into_iter().flatten().filter(|entry| admitted(&membership.section, entry));

@@ -36,7 +36,12 @@
     "proof::laws::a_judged_instant_is_read_back": "verification/verus/answer_footprint/laws.rs",
     "proof::laws::no_census_is_overlooked": "verification/verus/answer_footprint/laws.rs",
     "proof::parts::earliest": "rust/crates/index-witness/src/witness/parts.rs",
-    "proof::laws::no_part_was_judged_earlier": "verification/verus/answer_footprint/laws.rs"
+    "proof::laws::no_part_was_judged_earlier": "verification/verus/answer_footprint/laws.rs",
+    "proof::parts::Sections::ranged": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::Sections::kept_rows": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::parts::Sections::folded": "rust/crates/index-witness/src/witness/parts.rs",
+    "proof::laws::a_held_answer_folds_nothing": "verification/verus/answer_footprint/laws.rs",
+    "proof::laws::kept_rows_reach_their_section_alone": "verification/verus/answer_footprint/laws.rs"
   },
   "controls": {
     "a_copied_key_loses_its_generation": {
@@ -444,6 +449,57 @@
           "file": "rust/crates/index-witness/src/witness/parts.rs",
           "function": "earliest",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_exact_vector_has_no_ranges": {
+      "defect": "The ranges of an exact vector read are left out of the ordered ranges, and a change inside them is not told.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "Self::OrderedRanges(key) | Self::ExactVector(key) | Self::Summary(key, _) => Some(key),",
+          "replace": "Self::OrderedRanges(key) | Self::Summary(key, _) => Some(key),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "ranged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_rows_count_in_every_section": {
+      "defect": "Rows that an erase keeps in one section are added to the total of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "(Some((section, rows)), Some(key)) => if key.same(section) { rows } else { 0 },",
+          "replace": "(Some((_, rows)), Some(_)) => rows,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "kept_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_guard_folds_the_summary": {
+      "defect": "A guard folds the values and lets a commit pass that changed the rows it read.",
+      "mutate": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "find": "Self::Summary(_, summary) if live => Some(summary),",
+          "replace": "Self::Summary(_, summary) => Some(summary),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index-witness/src/witness/parts.rs",
+          "function": "folded",
+          "category": "postcondition not satisfied"
         }
       ]
     }

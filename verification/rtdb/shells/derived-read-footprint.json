@@ -53,7 +53,7 @@
         "rust/crates/index-witness/src/witness.rs"
       ],
       "require": {
-        "live summaries use the signed answer matcher on their exact candidate ranges": "(?s)\\(Sections::Summary\\(_, summary\\), Use::Live\\) => MatchRule::Summary.*?Self::Summary\\(keys, summary\\) => summary\\.commit\\(entries\\.filter\\(\\|entry\\| keys\\.contains_candidate\\(&entry\\.key\\) && residual\\(entry\\)\\), kept_rows\\)",
+        "live summaries use the signed answer matcher on their exact candidate ranges": "(?s)part\\.sections\\.folded\\(use_as == Use::Live\\) \\{\\s*Some\\(summary\\) => MatchRule::Summary.*?Self::Summary\\(keys, summary\\) => summary\\.commit\\(entries\\.filter\\(\\|entry\\| keys\\.contains_candidate\\(&entry\\.key\\) && residual\\(entry\\)\\), kept_rows\\)",
         "totals compare the value after the complete commit": "(?s)for entry in entries \\{\\s*delta = delta\\.add\\(&entry\\.signed_summary\\(\\)\\);.*?observed_sum\\(before, \\*overflow\\) != rtdb_index::total::observed_sum\\(after, \\*overflow\\)"
       }
     },
