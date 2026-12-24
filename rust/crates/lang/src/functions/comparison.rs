@@ -130,24 +130,14 @@ fn comparison_key<'a>(operand: Operand<'a>, row: usize, ctx: &EvalContext<'_>) -
 
 /// Compares matching floating-point or temporal Arrow operands with SQL's equality and ordering.
 pub fn try_compare_arrow(
-    id: ScalarId,
+    relation: Relation,
     lhs: Operand<'_>,
     rhs: Operand<'_>,
     len: usize,
     ctx: &EvalContext<'_>,
 ) -> Result<Option<ChargedColumn>> {
-    use ScalarId as S;
     let (Some(left_type), Some(right_type)) = (comparison_arrow_type(lhs)?, comparison_arrow_type(rhs)?) else {
         return Ok(None);
-    };
-    let relation = match id {
-        S::Eq => Relation::Eq,
-        S::NotEq => Relation::NotEq,
-        S::Lt => Relation::Lt,
-        S::LtEq => Relation::LtEq,
-        S::Gt => Relation::Gt,
-        S::GtEq => Relation::GtEq,
-        _ => return Ok(None),
     };
     if left_type != right_type {
         return Ok(None);
@@ -181,14 +171,14 @@ pub fn try_compare_arrow(
 }
 
 fn comparison_kernel(
-    id: ScalarId,
+    relation: Relation,
     args: &[Operand<'_>],
     len: usize,
     ty: &LogicalType,
     ctx: &EvalContext<'_>,
     fallback: RowFn,
 ) -> Result<ChargedColumn> {
-    if let [lhs, rhs] = args && let Some(result) = try_compare_arrow(id, *lhs, *rhs, len, ctx)? {
+    if let [lhs, rhs] = args && let Some(result) = try_compare_arrow(relation, *lhs, *rhs, len, ctx)? {
         return Ok(result);
     }
     crate::lift::lift_elementwise_column(fallback, args, len, ty, ctx)
@@ -419,22 +409,22 @@ fn ordered_pred_def(id: ScalarId, batch: ColumnFn, row: RowFn) -> FunctionDef {
 pub fn defs() -> Vec<FunctionDef> {
     vec![
         ordered_pred_def(ScalarId::Eq, |args, len, ty, ctx| {
-            comparison_kernel(ScalarId::Eq, args, len, ty, ctx, eval_eq)
+            comparison_kernel(Relation::Eq, args, len, ty, ctx, eval_eq)
         }, eval_eq),
         ordered_pred_def(ScalarId::NotEq, |args, len, ty, ctx| {
-            comparison_kernel(ScalarId::NotEq, args, len, ty, ctx, eval_not_eq)
+            comparison_kernel(Relation::NotEq, args, len, ty, ctx, eval_not_eq)
         }, eval_not_eq),
         ordered_pred_def(ScalarId::Lt, |args, len, ty, ctx| {
-            comparison_kernel(ScalarId::Lt, args, len, ty, ctx, eval_lt)
+            comparison_kernel(Relation::Lt, args, len, ty, ctx, eval_lt)
         }, eval_lt),
         ordered_pred_def(ScalarId::LtEq, |args, len, ty, ctx| {
-            comparison_kernel(ScalarId::LtEq, args, len, ty, ctx, eval_lt_eq)
+            comparison_kernel(Relation::LtEq, args, len, ty, ctx, eval_lt_eq)
         }, eval_lt_eq),
         ordered_pred_def(ScalarId::Gt, |args, len, ty, ctx| {
-            comparison_kernel(ScalarId::Gt, args, len, ty, ctx, eval_gt)
+            comparison_kernel(Relation::Gt, args, len, ty, ctx, eval_gt)
         }, eval_gt),
         ordered_pred_def(ScalarId::GtEq, |args, len, ty, ctx| {
-            comparison_kernel(ScalarId::GtEq, args, len, ty, ctx, eval_gt_eq)
+            comparison_kernel(Relation::GtEq, args, len, ty, ctx, eval_gt_eq)
         }, eval_gt_eq),
         binary_pred_def(ScalarId::StrictEq, Nameable::named("strict_eq"), bool_nonnull(), Kernel::Elementwise(eval_strict_eq)),
         binary_pred_def(ScalarId::NullEq, Nameable::named("null_eq"), ResultRule::Derived(|args| {

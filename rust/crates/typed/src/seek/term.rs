@@ -7,6 +7,10 @@
 
 use std::cmp::Ordering;
 
+use rtdb_value::truth::Relation;
+#[cfg(verus_keep_ghost)]
+use rtdb_value::truth::{self, Order};
+
 use crate::filter::Compare;
 
 #[cfg(verus_keep_ghost)]
@@ -29,6 +33,15 @@ pub open spec fn admits(op: Compare, ordering: Ordering) -> bool {
 
 pub open spec fn ordered(left: i64, right: i64) -> Ordering {
     if left < right { Ordering::Less } else if left == right { Ordering::Equal } else { Ordering::Greater }
+}
+
+/// The order that the value crate reads.
+pub open spec fn order_of(ordering: Ordering) -> Order {
+    match ordering {
+        Ordering::Less => Order::Less,
+        Ordering::Equal => Order::Equal,
+        Ordering::Greater => Order::Greater,
+    }
 }
 
 /// A row that expires at `expires` satisfies the term.
@@ -55,6 +68,21 @@ pub(crate) fn holds(op: Compare, ordering: Ordering) -> bool {
         Compare::Le => !matches!(ordering, Ordering::Greater),
         Compare::Gt => matches!(ordering, Ordering::Greater),
         Compare::Ge => !matches!(ordering, Ordering::Less),
+    }
+}
+
+/// The comparison of the value crate that holds of the same operands.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|ordering: Ordering| #[trigger] admits(op, ordering) == truth::holds(out, order_of(ordering)),
+))]
+pub(crate) fn relation(op: Compare) -> Relation {
+    match op {
+        Compare::Eq => Relation::Eq,
+        Compare::Ne => Relation::NotEq,
+        Compare::Lt => Relation::Lt,
+        Compare::Le => Relation::LtEq,
+        Compare::Gt => Relation::Gt,
+        Compare::Ge => Relation::GtEq,
     }
 }
 

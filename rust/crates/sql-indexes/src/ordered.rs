@@ -9,7 +9,7 @@ use rtdb_format::{
     derived::{IndexDeclaration, IndexSpec, KindId},
     ordered_index_key::{Atom, Family, KeyCodec, ORDERED_KIND, family},
 };
-use rtdb_plan::{AccessClaim, BinaryOp, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed};
+use rtdb_plan::{AccessClaim, BoundParameters, ClaimContext, ClaimProvider, ClaimShape, Expr, Fixed};
 use rtdb_query_scan::side_index::{
     IndexAnswer, IndexReader, PartitionReadContext, SideIndexPlugin,
 };
@@ -19,6 +19,7 @@ use rtdb_value::{
     id::{Iid, TableRef},
     index_key::{Comparison, KeyRange, compared_range, intersection, ordered_place, prefix_range},
     order::{Direction, OrderKey},
+    truth::Relation,
     value::Value,
 };
 
@@ -175,13 +176,14 @@ fn extract_ordered_predicate(
 ) -> Option<OrderedBound> {
     match expr {
         Expr::Binary { op, left, right } => {
-            let compared = match op {
-                BinaryOp::Eq => Comparison::Eq,
-                BinaryOp::Lt => Comparison::Lt,
-                BinaryOp::LtEq => Comparison::LtEq,
-                BinaryOp::Gt => Comparison::Gt,
-                BinaryOp::GtEq => Comparison::GtEq,
-                _ => return None,
+            // No one range holds the values that differ from another.
+            let compared = match op.relation()? {
+                Relation::Eq => Comparison::Eq,
+                Relation::Lt => Comparison::Lt,
+                Relation::LtEq => Comparison::LtEq,
+                Relation::Gt => Comparison::Gt,
+                Relation::GtEq => Comparison::GtEq,
+                Relation::NotEq => return None,
             };
             let (claim_op, data_type, rhs) = match (left.as_ref(), right.as_ref()) {
                 (Expr::Column { id, data_type }, other) if context.column_name(*id) == Some(column) => {

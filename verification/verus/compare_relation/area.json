@@ -1,0 +1,33 @@
+{
+  "summary": "A comparison of a typed filter holds of the same operands as the comparison of the value crate that it is read as, so a filter over rows and one over values keep the same rows.",
+  "caller_sources": [
+    "rust/crates/typed/src/filter.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs",
+    "rust/crates/typed/src/seek.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::term::relation": "rust/crates/typed/src/seek/term.rs"
+  },
+  "controls": {
+    "an_equal_value_fails_at_most": {
+      "defect": "`<=` of a typed filter is read as `<`, so the bound itself is lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/seek/term.rs",
+          "find": "        Compare::Le => Relation::LtEq,\n",
+          "replace": "        Compare::Le => Relation::Lt,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/seek/term.rs",
+          "function": "relation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -93,16 +93,7 @@ pub enum Compare {
 
 impl Compare {
     /// The value crate's comparison operator.
-    pub(crate) fn relation(self) -> Relation {
-        match self {
-            Self::Eq => Relation::Eq,
-            Self::Ne => Relation::NotEq,
-            Self::Lt => Relation::Lt,
-            Self::Le => Relation::LtEq,
-            Self::Gt => Relation::Gt,
-            Self::Ge => Relation::GtEq,
-        }
-    }
+    pub(crate) fn relation(self) -> Relation { super::seek::term::relation(self) }
 
     pub(crate) fn holds(self, ordering: Ordering) -> bool { super::seek::term::holds(self, ordering) }
 }

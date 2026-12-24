@@ -9145,3 +9145,13 @@ verification/verus/absorbed_sketches/laws.rs	-	verus	keep	r-w1-core	The column s
 verification/verus/absorbed_sketches/laws.rs	absorbed_sketches	verus	keep	r-w1-core	The column sketches of an erase rewrite are those of every output, each joined once, for the writer and every replay (absorbed_sketches)	design	active
 verification/verus/absorbed_sketches/proof.rs	-	verus	keep	r-w1-core	The column sketches of an erase rewrite are those of every output, each joined once, for the writer and every replay (absorbed_sketches)	design	active
 verification/verus/absorbed_sketches/proof.rs	absorbed_sketches	verus	keep	r-w1-core	The column sketches of an erase rewrite are those of every output, each joined once, for the writer and every replay (absorbed_sketches)	design	active
+rust/crates/typed/src/seek/term.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+rust/crates/value/src/truth.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+rust/crates/typed/src/filter.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+rust/crates/typed/src/query/tuple_expr.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+rust/crates/typed/src/seek.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+rust/crates/value/src/truth.rs	change_reach	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+verification/verus/compare_relation/area.json	-	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+verification/verus/compare_relation/area.json	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+verification/verus/compare_relation/proof.rs	-	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active
+verification/verus/compare_relation/proof.rs	compare_relation	verus	keep	r-w4-query	A typed comparison is the comparison of the value crate (compare_relation)	design	active

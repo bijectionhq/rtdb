@@ -920,12 +920,10 @@ fn compare_arrow(
     {
         return Ok(None);
     }
+    let Some(relation) = op.relation() else { return Ok(None) };
     if matches!(left.physical_type()?, DataType::Float64 | DataType::Date32 | DataType::Date64 | DataType::Timestamp(..)) {
-        let Some(scalar) = crate::program::binary_op_to_scalar(op) else {
-            return Ok(None);
-        };
         let result = rtdb_lang::functions::comparison::try_compare_arrow(
-            scalar,
+            relation,
             left.operand(),
             right.operand(),
             len,
@@ -937,7 +935,6 @@ fn compare_arrow(
     let left = left.datum(ctx)?;
     let right = right.datum(ctx)?;
     use arrow_ord::cmp;
-    let Some(relation) = op.relation() else { return Ok(None) };
     let compare = match relation {
         Relation::Eq => cmp::eq,
         Relation::NotEq => cmp::neq,
