@@ -55,11 +55,12 @@ impl EqualityClasses {
 
     pub(super) fn class(&self, id: ColumnId) -> Option<usize> { self.0.get(&id).copied() }
 
-    /// Whether `condition` equates two columns of one class.
+    /// Whether `condition` equates two different columns of one class. `c = c` drops the rows whose `c` is null, which no
+    /// equation of other columns does, and every column has a class once there is an equation.
     pub(super) fn imply(&self, condition: &Expr) -> bool {
         let Expr::Binary { op: BinaryOp::Eq, left, right } = condition else { return false };
         let (Expr::Column { id: a, .. }, Expr::Column { id: b, .. }) = (left.as_ref(), right.as_ref()) else { return false };
-        self.class(*a).is_some_and(|class| self.class(*b) == Some(class))
+        a != b && self.class(*a).is_some_and(|class| self.class(*b) == Some(class))
     }
 
     pub(crate) fn connection(&self, left: &Schema, right: &Schema) -> Option<Expr> {
@@ -122,5 +123,26 @@ pub(super) fn input_equalities(relation: &Relation, known: &mut Vec<Expr>) {
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Field;
+
+    #[test]
+    fn a_column_that_equals_itself_is_not_implied() {
+        let field = |id: u32| Field {
+            id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false, unnamed: false,
+            data_type: LogicalType::Scalar(ScalarType::I64).maybe(),
+        };
+        let fields = [field(0), field(1), field(2), field(3)];
+        let equal = |a: usize, b: usize| Expr::binary(BinaryOp::Eq, fields[a].expression(), fields[b].expression());
+        let atoms = [equal(0, 1), equal(1, 2)];
+        let classes = EqualityClasses::new(&atoms, &Schema::new(fields.to_vec()).unwrap());
+        assert!(classes.imply(&equal(0, 2)));
+        assert!(!classes.imply(&equal(0, 3)));
+        assert!(!classes.imply(&equal(3, 3)));
     }
 }
