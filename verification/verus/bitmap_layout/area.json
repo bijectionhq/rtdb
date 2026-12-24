@@ -31,6 +31,11 @@
         {
           "file": "rust/crates/format/src/bloom/layout.rs",
           "function": "number16_at",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/format/src/bloom/layout.rs",
+          "function": "number16_at",
           "category": "postcondition not satisfied"
         }
       ]

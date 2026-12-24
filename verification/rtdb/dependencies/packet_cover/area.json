@@ -11,6 +11,7 @@
     "law/src/acceptance.rs",
     "law/src/big_endian.rs",
     "law/src/clock_bounds.rs",
+    "law/src/equality.rs",
     "law/src/head.rs",
     "law/src/lease.rs",
     "law/src/segment.rs",

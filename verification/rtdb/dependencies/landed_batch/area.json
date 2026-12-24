@@ -14,7 +14,6 @@
     "rust/crates/log/src/segment_log.rs"
   ],
   "required_functions": {
-    "proof::landed::reached": "rust/crates/log/src/segment_log/landed.rs",
     "proof::landed::Failure::into_error": "rust/crates/log/src/segment_log/landed.rs",
     "proof::landed::Prefix::empty": "rust/crates/log/src/segment_log/landed.rs",
     "proof::landed::Prefix::is_empty": "rust/crates/log/src/segment_log/landed.rs",

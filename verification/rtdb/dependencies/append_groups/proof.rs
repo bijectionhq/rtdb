@@ -8,6 +8,7 @@ mod append_claim;
 mod batch_seal;
 mod batch_wire;
 mod big_endian;
+mod equality;
 mod head;
 mod plain_path;
 mod plain_records;

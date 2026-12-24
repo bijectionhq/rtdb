@@ -274,7 +274,8 @@ def macro_flags(args, config, scratch):
                        "--message-format=json-render-diagnostics"]
             if slot := getattr(args, "verus_slot", None):
                 command = slot(command)
-            output = run_case_with_timeout(command, ROOT, args.evidence, f"macro-{crate}", getattr(args, "verus_env", None), 600)
+            # The build may wait for its turn behind every other Rust build of the machine, so it has no limit.
+            output = run_case_with_timeout(command, ROOT, args.evidence, f"macro-{crate}", getattr(args, "verus_env", None), None)
             if output.returncode:
                 raise ValueError(f"{package} does not build:\n{output.stderr[-2000:]}")
             messages = [json.loads(line) for line in output.stdout.splitlines() if line.startswith("{")]
@@ -305,7 +306,6 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
             continue
         manifest_bytes = manifest.read_bytes()
         config = json.loads(manifest_bytes)
-        config["flags"] = [*config["flags"], *macro_flags(args, config, scratch)]
         harness = area / "proof.rs"
         paths = verus_paths(manifest)
         sources = {path: (ROOT / path).read_bytes() for path in sorted(paths)}
@@ -427,6 +427,7 @@ def verify_verus(args, scratch, areas=None, required_functions=None, dependencie
                     case_record.pass_case(ckey, passed)
 
         try:
+            config["flags"] = [*config["flags"], *macro_flags(args, config, scratch)]
             run_one_case("baseline", None)
             if profile is not None:
                 continue

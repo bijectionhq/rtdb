@@ -6,6 +6,8 @@ extern crate self as rtdb_value;
 
 // The law is read from the immutable, common Logkeeper revision in
 // Cargo and Lake. The RTDB deadline and journal modules are production.
+mod equality;
+pub use equality::told_by_eq;
 mod segment;
 mod equality;
 mod settlement;
