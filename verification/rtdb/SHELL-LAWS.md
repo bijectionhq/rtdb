@@ -224,7 +224,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`log-progress-coordinates`](shells/log-progress-coordinates.json) | 4 | 0 | - | `log`, `writer` |
 | [`logkeeper-domain-issuance`](shells/logkeeper-domain-issuance.json) | 6 | 0 | - | `aws/terraform`, `identity-aws`, `identity-issuer`, `identity` |
 | [`logkeeper-head-domains`](shells/logkeeper-head-domains.json) | 21 | 3 | - | `aws/terraform`, `cell-membership`, `cell-records`, `deploy`, `host` |
-| [`lost-regions`](shells/lost-regions.json) | 15 | 0 | - | `adapter-server`, `cell`, `erasure`, `keys`, `lineage` |
+| [`lost-regions`](shells/lost-regions.json) | 19 | 0 | - | `adapter-server`, `cell`, `erase-ledger`, `erasure`, `keys`, `lineage`, `writer` |
 | [`lost-roots`](shells/lost-roots.json) | 40 | 3 | - | `adapter-server`, `cell`, `erasure`, `log`, `reclaim-ledger`, `reclaim` |
 | [`mark-compose-incremental-same-root`](shells/mark-compose-incremental-same-root.json) | 1 | 0 | - | `history` |
 | [`mark-fold-inputs`](shells/mark-fold-inputs.json) | 3 | 0 | - | `tx`, `writer` |
@@ -333,7 +333,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`resumable-tokens`](shells/resumable-tokens.json) | 8 | 0 | - | `adapter-server`, `cell-records` |
 | [`retained-root-after-purge`](shells/retained-root-after-purge.json) | 3 | 0 | - | `fold-persisted`, `lineage` |
 | [`retained-trust-predecessor`](shells/retained-trust-predecessor.json) | 18 | 0 | - | `erasure`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer` |
-| [`retirement-gate`](shells/retirement-gate.json) | 5 | 4 | - | `cell`, `erase-ledger`, `erasure`, every crate |
+| [`retirement-gate`](shells/retirement-gate.json) | 7 | 4 | - | `cell`, `erase-ledger`, `erasure`, every crate |
 | [`reverse-birth`](shells/reverse-birth.json) | 73 | 4 | - | `erasure`, `fold-persisted`, `history`, `lineage`, `log`, `reclaim-ledger`, `reclaim`, `writer` |
 | [`root-chain`](shells/root-chain.json) | 13 | 0 | - | `tx`, `writer` |
 | [`root-publication-exclusive`](shells/root-publication-exclusive.json) | 8 | 0 | - | `lineage`, `writer` |

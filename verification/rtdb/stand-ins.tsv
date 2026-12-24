@@ -64,6 +64,9 @@ verification/verus/filter_meaning/leaf.rs	leaf::starts_with	model	law	The prefix
 verification/verus/filter_meaning/proof.rs	filter::Column	model	crate	A field is named by a text and here by a number. Two names are equal exactly when the numbers are
 verification/verus/filter_meaning/proof.rs	model::Value	model	crate	Texts, bytes and floats are numbers here. The mounted code only compares them through `leaf`
 verification/verus/guarded_write/proof.rs	Payload	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/join_key/proof.rs	model::F64	model	crate	The real `F64` holds the `f64` and this one its bits. `get` answers that float, and `order_key` the word of its bits, as `rtdb_value::float_order` computes it
+verification/verus/join_key/proof.rs	model::Value	carrier	crate	The real `Value` has the same kinds. A struct and a geometry hold more there, which no contract here reads
+verification/verus/join_key/proof.rs	model::plain_components	model	crate	Nothing: it has no contract, so no proof takes anything from the numbers of a vector
 verification/verus/plan_properties/proof.rs	read::ExactFallback	carrier	crate	The mounted code only passes the reason on
 verification/verus/ranked_answer/leaf.rs	leaf::Text	model	law	`String` is its bytes
 verification/verus/ranked_answer/leaf.rs	leaf::float	model	law	Every NaN gives the bits of `f64::NAN`, and any other number its own
