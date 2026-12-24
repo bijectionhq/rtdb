@@ -1084,6 +1084,10 @@
         "rtdb_domain::principal_revocation::PrincipalRevocations::get": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::is_empty": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::PrincipalRevocations::observe": "rust/crates/domain/src/principal_revocation.rs",
+        "rtdb_domain::principal_revocation::RevocationRows::get": "rust/crates/domain/src/principal_revocation.rs",
+        "rtdb_domain::principal_revocation::RevocationRows::is_empty": "rust/crates/domain/src/principal_revocation.rs",
+        "rtdb_domain::principal_revocation::RevocationRows::new": "rust/crates/domain/src/principal_revocation.rs",
+        "rtdb_domain::principal_revocation::RevocationRows::take": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::TerminalPrincipalRevocation::cell": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::TerminalPrincipalRevocation::identified_by": "rust/crates/domain/src/principal_revocation.rs",
         "rtdb_domain::principal_revocation::TerminalPrincipalRevocation::principal": "rust/crates/domain/src/principal_revocation.rs",
@@ -1217,25 +1221,25 @@
           "replace": ""
         },
         "a_later_revocation_replaces_the_earlier_one": {
-          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::observe",
+          "function": "rtdb_domain::principal_revocation::RevocationRows::take",
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "return if known.same(&row) { Ok(()) } else { Err(unavailable(\"Conflicting identities for a terminal revocation\")) };",
-          "replace": "if known.same(&row) { return Ok(()); }"
+          "find": "return if held.0.same(&row) { Taken::Held } else { Taken::Conflicting };",
+          "replace": "if held.0.same(&row) { return Taken::Held; }"
         },
         "another_id_of_a_revocation_is_taken_as_the_known_one": {
-          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::observe",
+          "function": "rtdb_domain::principal_revocation::RevocationRows::take",
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "return if known.same(&row) {",
+          "find": "return if held.0.same(&row) {",
           "replace": "return if true {"
         },
         "a_revocation_of_another_cell_is_taken": {
-          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::observe",
+          "function": "rtdb_domain::principal_revocation::RevocationRows::take",
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "if !one_cell || row.unidentified() {",
           "replace": "if row.unidentified() {"
         },
         "a_stored_row_without_an_id_is_taken": {
-          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::observe",
+          "function": "rtdb_domain::principal_revocation::RevocationRows::take",
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "if !one_cell || row.unidentified() {",
           "replace": "if !one_cell {"
@@ -1271,16 +1275,16 @@
           "replace": "if false {\n            return Err(unavailable(\"A terminal revocation observation"
         },
         "every_principal_has_the_row_of_one": {
-          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::get",
+          "function": "rtdb_domain::principal_revocation::RevocationRows::get",
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "self.rows.get(principal)",
-          "replace": "self.rows.get(&[0; 32])"
+          "find": "arrays_are_ordered::<32>(); }\n        self.rows.get(principal)",
+          "replace": "arrays_are_ordered::<32>(); }\n        self.rows.get(&[0; 32])"
         },
         "a_snapshot_with_rows_is_empty": {
-          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::is_empty",
+          "function": "rtdb_domain::principal_revocation::RevocationRows::is_empty",
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "self.rows.is_empty()",
-          "replace": "!self.rows.is_empty()"
+          "find": "        }\n        self.rows.is_empty()",
+          "replace": "        }\n        !self.rows.is_empty()"
         },
         "two_ids_are_one_revocation": {
           "function": "rtdb_domain::principal_revocation::TerminalPrincipalRevocation::same",
@@ -1293,6 +1297,18 @@
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "if row.unidentified() {",
           "replace": "if false {"
+        },
+        "a_conflict_is_answered_as_taken": {
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::observe",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "Taken::Conflicting => Err(unavailable(\"Conflicting identities for a terminal revocation\")),",
+          "replace": "Taken::Conflicting => Ok(()),"
+        },
+        "a_known_principal_is_not_found": {
+          "function": "rtdb_domain::principal_revocation::PrincipalRevocations::get",
+          "file": "rust/crates/domain/src/principal_revocation.rs",
+          "find": "Some(held) => Some(&held.0),",
+          "replace": "Some(_) => None,"
         }
       }
     }

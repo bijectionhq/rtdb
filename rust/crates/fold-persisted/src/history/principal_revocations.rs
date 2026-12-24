@@ -1,6 +1,6 @@
 //! Terminal Control facts at their first position in this database's log.
 
-use std::{collections::{BTreeMap, btree_map::Entry}, sync::Arc};
+use std::sync::Arc;
 
 use prost::Message;
 use rtdb_value::{
@@ -9,9 +9,7 @@ use rtdb_value::{
     hash::Digest,
     schema::{Schema, SchemaId},
 };
-use rtdb_domain::{
-    principal_revocation::{PrincipalRevocations, TerminalPrincipalRevocation},
-};
+use rtdb_domain::principal_revocation::{PrincipalRevocations, RevocationRows, Taken, TerminalPrincipalRevocation};
 use uuid::Uuid;
 
 use crate::{proto, schemas::*};
@@ -31,8 +29,9 @@ impl TrustRevocations {
     pub fn rows(&self) -> &[TerminalPrincipalRevocation] { &self.0 }
 }
 
+/// The rows of one cell, each with its first position in this log.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
-pub struct PrincipalRevocationCheckpoint(Arc<BTreeMap<Digest, (TerminalPrincipalRevocation, Version)>>);
+pub struct PrincipalRevocationCheckpoint(Arc<RevocationRows<Version>>);
 
 impl PrincipalRevocationCheckpoint {
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
@@ -46,7 +45,7 @@ impl PrincipalRevocationCheckpoint {
     }
 
     pub fn delta(&self, view: &PrincipalRevocations) -> Result<Option<TrustRevocations>> {
-        if self.0.values().any(|(held, _)| view.get(&held.principal()) != Some(held)) {
+        if self.0.rows().any(|(held, _)| view.get(&held.principal()) != Some(held)) {
             let kind = rtdb_value::error::Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable);
             return Err(Anomaly::from_code(kind.code(), "The terminal revocation observation does not cover the ordered predecessor"));
         }
@@ -60,22 +59,18 @@ impl PrincipalRevocationCheckpoint {
     fn extend(&mut self, rows: impl IntoIterator<Item = TerminalPrincipalRevocation>, at: Version) -> Result<()> {
         let mut next = self.clone();
         let held = Arc::make_mut(&mut next.0);
+        // The first row of all says of which cell the others have to be.
+        let mut cell = held.rows().next().map(|(known, _)| known.cell().to_owned());
         for row in rows {
-            if held.values().next().is_some_and(|(known, _)| known.cell() != row.cell()) {
-                return Err(invalid());
-            }
-            match held.entry(row.principal()) {
-                Entry::Vacant(slot) => { slot.insert((row, at)); }
-                Entry::Occupied(slot) if slot.get().0 == row => {}
-                Entry::Occupied(_) => return Err(invalid()),
-            }
+            let cell = cell.get_or_insert_with(|| row.cell().to_owned());
+            if held.take(cell, row, at) != Taken::Held { return Err(invalid()); }
         }
         *self = next;
         Ok(())
     }
 
     pub(super) fn inherited(&self, opening: Version) -> Self {
-        Self(Arc::new(self.0.iter().map(|(principal, (row, _))| (*principal, (row.clone(), opening))).collect()))
+        Self(Arc::new(self.0.all_at(opening)))
     }
 }
 
@@ -85,7 +80,7 @@ impl Schema for PrincipalRevocationCheckpoint {
 
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::PrincipalRevocationCheckpoint {
-            rows: self.0.values().map(|(row, at)| proto::PrincipalRevocationAt {
+            rows: self.0.rows().map(|(row, at)| proto::PrincipalRevocationAt {
                 row: Some(to_wire(row)), position: Some(at.0),
             }).collect(),
         }.encode_to_vec())
@@ -93,19 +88,19 @@ impl Schema for PrincipalRevocationCheckpoint {
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let wire = proto::PrincipalRevocationCheckpoint::decode(bytes).map_err(|_| invalid())?;
-        let mut entries: BTreeMap<Digest, (TerminalPrincipalRevocation, Version)> = BTreeMap::new();
+        let mut held = RevocationRows::new();
+        let mut last: Option<(String, Digest)> = None;
         for entry in wire.rows {
             let row = from_wire(entry.row.ok_or_else(invalid)?)?;
             let at = Version(entry.position.ok_or_else(invalid)?);
-            if entries.last_key_value().is_some_and(|(principal, (previous, _))|
-                *principal >= row.principal() || previous.cell() != row.cell())
-            {
-                return Err(invalid());
-            }
-            entries.insert(row.principal(), (row, at));
+            let principal = row.principal();
+            if last.as_ref().is_some_and(|(_, last)| *last >= principal) { return Err(invalid()); }
+            let cell = last.map_or_else(|| row.cell().to_owned(), |(cell, _)| cell);
+            if held.take(&cell, row, at) != Taken::Held { return Err(invalid()); }
+            last = Some((cell, principal));
         }
-        if entries.is_empty() { return Err(invalid()); }
-        Ok(Self(Arc::new(entries)))
+        if held.is_empty() { return Err(invalid()); }
+        Ok(Self(Arc::new(held)))
     }
 }
 

@@ -1,7 +1,10 @@
 //! Cell-scoped terminal facts shared by Control observations and ordered admission.
 //!
-//! A row that is held stays as it is: `observe` adds the row of a principal without one, and refuses another row of a
-//! principal that has one.
+//! A row that is held stays as it is: [`RevocationRows::take`] adds the row of a principal without one, and refuses another
+//! row of a principal that has one. The snapshot of Control and the ordered fold of a database both take their rows by it.
+//!
+//! A row that cannot be read makes the snapshot unavailable, and nobody is admitted from it. It does not count as a
+//! revocation, because nobody knows what it says.
 
 #![allow(unexpected_cfgs)]
 
@@ -43,13 +46,32 @@ mod stored_id {
     }
 }
 
+/// The terminal revocations by principal, each with what its owner keeps beside it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct RevocationRows<At> {
+    rows: BTreeMap<Digest, (TerminalPrincipalRevocation, At)>,
+}
+
+/// What became of a row.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Taken {
+    /// It is held, now or from before.
+    Held,
+    /// It is of another cell or has no id.
+    Foreign,
+    /// Its principal has another row.
+    Conflicting,
+}
+
 /// A passive fold. A Control snapshot builds one from verified rows; a database
 /// builds one from authenticated log sections at its own predecessor.
 #[derive(Clone, Debug, Eq, PartialEq)]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PrincipalRevocations {
     cell: String,
-    rows: BTreeMap<Digest, TerminalPrincipalRevocation>,
+    rows: RevocationRows<()>,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -84,55 +106,65 @@ pub open spec fn in_order(rows: Seq<&TerminalPrincipalRevocation>) -> bool {
         byte_order((#[trigger] rows[i]).digest()@, (#[trigger] rows[j]).digest()@) == Ordering::Less
 }
 
-impl PrincipalRevocations {
-    pub closed spec fn cell_text(self) -> Seq<char> { self.cell@ }
+impl<At> RevocationRows<At> {
+    /// `p` has a row.
+    pub closed spec fn holds(self, p: Digest) -> bool { self.rows@.contains_key(p) }
 
-    /// The row of each principal that has one.
-    pub closed spec fn held(self) -> Map<Digest, TerminalPrincipalRevocation> { self.rows@ }
+    pub closed spec fn row(self, p: Digest) -> TerminalPrincipalRevocation { self.rows@[p].0 }
 
-    /// Each row stands under its own principal, is of this cell and has an id.
+    /// What is kept beside the row of `p`.
+    pub closed spec fn at(self, p: Digest) -> At { self.rows@[p].1 }
+
+    /// Each row stands under its own principal and has an id.
     pub closed spec fn stands(self) -> bool {
         &&& btree_map_inv(&self.rows)
-        &&& keyed(self.rows@)
-        &&& forall|p: Digest| #[trigger] self.rows@.contains_key(p) ==>
-            self.rows@[p].of_cell() == self.cell@ && self.rows@[p].identified()
+        &&& forall|p: Digest| #[trigger] self.rows@.contains_key(p) ==> self.rows@[p].0.digest() == p && self.rows@[p].0.identified()
+    }
+
+    /// Every row is of `cell`.
+    pub open spec fn of_one(self, cell: Seq<char>) -> bool {
+        forall|p: Digest| #[trigger] self.holds(p) ==> self.row(p).of_cell() == cell
     }
 
     /// `row` is held, and as it is.
     pub open spec fn has(self, row: TerminalPrincipalRevocation) -> bool {
-        self.held().contains_key(row.digest()) && one_row(self.held()[row.digest()], row)
+        self.holds(row.digest()) && one_row(self.row(row.digest()), row)
     }
+}
+
+impl PrincipalRevocations {
+    pub closed spec fn cell_text(self) -> Seq<char> { self.cell@ }
+
+    /// The row of each principal that has one.
+    pub closed spec fn held(self) -> RevocationRows<()> { self.rows }
+
+    /// Each row stands under its own principal, is of this cell and has an id.
+    pub open spec fn stands(self) -> bool { self.held().stands() && self.held().of_one(self.cell_text()) }
 
     /// `other` holds another row of a principal that has one here.
     pub open spec fn contradicts(self, other: Self) -> bool {
-        exists|p: Digest| #[trigger] other.held().contains_key(p) && self.held().contains_key(p)
-            && !one_row(self.held()[p], other.held()[p])
+        exists|p: Digest| #[trigger] other.held().holds(p) && self.held().holds(p) && !one_row(self.held().row(p), other.held().row(p))
     }
 }
 
-spec fn keyed(held: Map<Digest, TerminalPrincipalRevocation>) -> bool {
-    forall|p: Digest| #[trigger] held.contains_key(p) ==> held[p].digest() == p
-}
-
-/// `walk` gives the rows of `held` in the order of `keys`.
-spec fn walked(
-    held: Map<Digest, TerminalPrincipalRevocation>, walk: Seq<&TerminalPrincipalRevocation>, keys: Seq<Digest>,
-) -> bool {
-    &&& keys.to_set() == held.dom()
+/// `walk` gives the entries of `held` in the order of `keys`.
+spec fn walked<At>(held: RevocationRows<At>, walk: Seq<&(TerminalPrincipalRevocation, At)>, keys: Seq<Digest>) -> bool {
+    &&& keys.to_set() == held.rows@.dom()
     &&& keys.len() == walk.len()
-    &&& forall|i: int| 0 <= i < walk.len() ==> *(#[trigger] walk[i]) == held[keys[i]]
+    &&& forall|i: int| 0 <= i < walk.len() ==> *(#[trigger] walk[i]) == held.rows@[keys[i]]
 }
 
-/// `walk` is every row of `held`, once and in order.
-spec fn listed(held: Map<Digest, TerminalPrincipalRevocation>, walk: Seq<&TerminalPrincipalRevocation>) -> bool {
-    &&& in_order(walk)
+/// `walk` is every entry of `held`, once and in the order of the principals.
+spec fn listed<At>(held: RevocationRows<At>, walk: Seq<&(TerminalPrincipalRevocation, At)>) -> bool {
+    &&& forall|i: int, j: int| 0 <= i < j < walk.len() ==>
+        byte_order((#[trigger] walk[i]).0.digest()@, (#[trigger] walk[j]).0.digest()@) == Ordering::Less
     &&& forall|i: int| 0 <= i < walk.len() ==>
-        held.contains_key((#[trigger] walk[i]).digest()) && held[walk[i].digest()] == *walk[i]
-    &&& forall|p: Digest| #[trigger] held.contains_key(p) ==> exists|i: int| 0 <= i < walk.len() && (#[trigger] walk[i]).digest() == p
+        held.holds((#[trigger] walk[i]).0.digest()) && held.row(walk[i].0.digest()) == walk[i].0
+    &&& forall|p: Digest| #[trigger] held.holds(p) ==> exists|i: int| 0 <= i < walk.len() && (#[trigger] walk[i]).0.digest() == p
 }
 
-proof fn a_walk_lists_every_row(held: Map<Digest, TerminalPrincipalRevocation>, walk: Seq<&TerminalPrincipalRevocation>)
-    requires keyed(held), exists|keys: Seq<Digest>| #[trigger] increasing_seq(keys) && walked(held, walk, keys),
+proof fn a_walk_lists_every_row<At>(held: RevocationRows<At>, walk: Seq<&(TerminalPrincipalRevocation, At)>)
+    requires held.stands(), exists|keys: Seq<Digest>| #[trigger] increasing_seq(keys) && walked(held, walk, keys),
     ensures listed(held, walk),
 {
     let keys = choose|keys: Seq<Digest>| #[trigger] increasing_seq(keys) && walked(held, walk, keys);
@@ -140,35 +172,38 @@ proof fn a_walk_lists_every_row(held: Map<Digest, TerminalPrincipalRevocation>, 
     byte_strings_compare_lexicographically::<32>();
     axiom_increasing_seq_meaning(keys);
     assert forall|i: int| 0 <= i < walk.len() implies
-        held.contains_key((#[trigger] walk[i]).digest()) && held[walk[i].digest()] == *walk[i] && walk[i].digest() == keys[i] by {
+        held.holds((#[trigger] walk[i]).0.digest()) && held.row(walk[i].0.digest()) == walk[i].0 && walk[i].0.digest() == keys[i] by {
         assert(keys.contains(keys[i]));
         assert(keys.to_set().contains(keys[i]));
-        assert(held.contains_key(keys[i]));
+        assert(held.rows@.contains_key(keys[i]));
     }
-    assert forall|p: Digest| #[trigger] held.contains_key(p) implies
-        exists|i: int| 0 <= i < walk.len() && (#[trigger] walk[i]).digest() == p by {
+    assert forall|p: Digest| #[trigger] held.holds(p) implies
+        exists|i: int| 0 <= i < walk.len() && (#[trigger] walk[i]).0.digest() == p by {
+        assert(held.rows@.contains_key(p));
         assert(keys.to_set().contains(p));
         let i = choose|i: int| 0 <= i < keys.len() && keys[i] == p;
-        assert(walk[i].digest() == p);
+        assert(walk[i].0.digest() == p);
     }
     assert forall|i: int, j: int| 0 <= i < j < walk.len() implies
-        byte_order((#[trigger] walk[i]).digest()@, (#[trigger] walk[j]).digest()@) == Ordering::Less by {
-        assert(walk[i].digest() == keys[i] && walk[j].digest() == keys[j]);
+        byte_order((#[trigger] walk[i]).0.digest()@, (#[trigger] walk[j]).0.digest()@) == Ordering::Less by {
+        assert(walk[i].0.digest() == keys[i] && walk[j].0.digest() == keys[j]);
         assert(vstd::std_specs::cmp::OrdSpec::cmp_spec(&keys[i], &keys[j]) is Less);
     }
 }
 
 /// The row at `j` of `walk` is held already, or is one of those `taken`.
 spec fn accounted(
-    known: PrincipalRevocations, walk: Seq<&TerminalPrincipalRevocation>, taken: Seq<int>, j: int,
+    known: RevocationRows<()>, walk: Seq<&(TerminalPrincipalRevocation, ())>, taken: Seq<int>, j: int,
 ) -> bool {
-    known.has(*walk[j]) || exists|m: int| 0 <= m < taken.len() && #[trigger] taken[m] == j
+    known.has(walk[j].0) || exists|m: int| 0 <= m < taken.len() && #[trigger] taken[m] == j
 }
 
 /// `rows` are the rows of `walk` at the places `taken`, which rise and stay below `end`.
-spec fn picked(rows: Seq<&TerminalPrincipalRevocation>, walk: Seq<&TerminalPrincipalRevocation>, taken: Seq<int>, end: int) -> bool {
+spec fn picked(
+    rows: Seq<&TerminalPrincipalRevocation>, walk: Seq<&(TerminalPrincipalRevocation, ())>, taken: Seq<int>, end: int,
+) -> bool {
     &&& rows.len() == taken.len()
-    &&& forall|m: int| 0 <= m < taken.len() ==> 0 <= #[trigger] taken[m] && taken[m] < end && rows[m] == walk[taken[m]]
+    &&& forall|m: int| 0 <= m < taken.len() ==> 0 <= #[trigger] taken[m] && taken[m] < end && *rows[m] == walk[taken[m]].0
     &&& forall|m: int, n: int| 0 <= m < n < taken.len() ==> #[trigger] taken[m] < #[trigger] taken[n]
 }
 
@@ -222,37 +257,114 @@ impl TerminalPrincipalRevocation {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<At: Copy> RevocationRows<At> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.stands(), forall|p: Digest| !(#[trigger] out.holds(p))))]
+    pub fn new() -> Self { Self { rows: BTreeMap::new() } }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> forall|p: Digest| !(#[trigger] self.holds(p))))]
+    pub fn is_empty(&self) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if forall|p: Digest| !(#[trigger] self.holds(p)) {
+                assert forall|p: Digest| !(#[trigger] self.rows@.contains_key(p)) by { assert(!self.holds(p)); }
+                assert(self.rows@ =~= Map::empty());
+            } else {
+                let p = choose|p: Digest| #[trigger] self.holds(p);
+                assert(self.rows@.contains_key(p));
+            }
+        }
+        self.rows.is_empty()
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        self.stands() ==> match out {
+            Some(held) => self.holds(*principal) && held.0 == self.row(*principal) && held.1 == self.at(*principal),
+            None => !self.holds(*principal),
+        },
+    ))]
+    pub fn get(&self, principal: &Digest) -> Option<&(TerminalPrincipalRevocation, At)> {
+        #[cfg(verus_keep_ghost)]
+        proof! { arrays_are_ordered::<32>(); }
+        self.rows.get(principal)
+    }
+
+    /// Takes `row` of `cell`. A row that is held stays as it is, with what is kept beside it, whatever comes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).stands(),
+        ensures
+            final(self).stands(),
+            forall|p: Digest| #[trigger] old(self).holds(p) ==>
+                final(self).holds(p) && final(self).row(p) == old(self).row(p) && final(self).at(p) == old(self).at(p),
+            forall|p: Digest| #[trigger] final(self).holds(p) ==> old(self).holds(p) || (out is Held && p == row.digest()),
+            out is Foreign <==> row.of_cell() != cell@ || !row.identified(),
+            out is Conflicting ==> old(self).holds(row.digest()) && !old(self).has(row),
+            out is Held ==> final(self).has(row)
+                && (old(self).holds(row.digest()) ==> old(self).has(row))
+                && (!old(self).holds(row.digest()) ==> final(self).at(row.digest()) == at),
+            old(self).of_one(cell@) ==> final(self).of_one(cell@),
+    ))]
+    pub fn take(&mut self, cell: &str, row: TerminalPrincipalRevocation, at: At) -> Taken {
+        let one_cell = row.cell.as_str() == cell;
+        if !one_cell || row.unidentified() { return Taken::Foreign; }
+        if let Some(held) = self.get(&row.principal) {
+            return if held.0.same(&row) { Taken::Held } else { Taken::Conflicting };
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { arrays_are_ordered::<32>(); }
+        self.rows.insert(row.principal, (row, at));
+        Taken::Held
+    }
+}
+
+impl<At> RevocationRows<At> {
+    /// The rows in canonical principal order, each with what is kept beside it.
+    pub fn rows(&self) -> impl ExactSizeIterator<Item = &(TerminalPrincipalRevocation, At)> {
+        self.rows.values()
+    }
+
+    /// The same rows, each with `at` beside it.
+    pub fn all_at<Next: Copy>(&self, at: Next) -> RevocationRows<Next> {
+        RevocationRows { rows: self.rows.iter().map(|(principal, (row, _))| (*principal, (row.clone(), at))).collect() }
+    }
+}
+
+impl<At: Copy> Default for RevocationRows<At> {
+    fn default() -> Self { Self::new() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl PrincipalRevocations {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.stands(), out.cell_text() == cell@, out.held() == Map::<Digest, TerminalPrincipalRevocation>::empty(),
+        out.stands(), out.cell_text() == cell@, forall|p: Digest| !(#[trigger] out.held().holds(p)),
     ))]
     pub fn empty(cell: String) -> Self {
-        Self { cell, rows: BTreeMap::new() }
+        Self { cell, rows: RevocationRows::new() }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.cell_text()))]
     pub fn cell(&self) -> &str { self.cell.as_str() }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.held().is_empty()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> forall|p: Digest| !(#[trigger] self.held().holds(p))))]
     pub fn is_empty(&self) -> bool { self.rows.is_empty() }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         self.stands() ==> match out {
-            Some(row) => self.held().contains_key(*principal) && *row == self.held()[*principal],
-            None => !self.held().contains_key(*principal),
+            Some(row) => self.held().holds(*principal) && *row == self.held().row(*principal),
+            None => !self.held().holds(*principal),
         },
     ))]
     pub fn get(&self, principal: &Digest) -> Option<&TerminalPrincipalRevocation> {
-        #[cfg(verus_keep_ghost)]
-        proof! { arrays_are_ordered::<32>(); }
-        self.rows.get(principal)
+        match self.rows.get(principal) {
+            Some(held) => Some(&held.0),
+            None => None,
+        }
     }
 
     /// A complete observation covers an accepted snapshot when every accepted row is unchanged.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.stands(), accepted.stands(),
         ensures out <==> self.cell_text() == accepted.cell_text()
-            && forall|p: Digest| #[trigger] accepted.held().contains_key(p) ==> self.has(accepted.held()[p]),
+            && forall|p: Digest| #[trigger] accepted.held().holds(p) ==> self.held().has(accepted.held().row(p)),
     ))]
     pub fn covers(&self, accepted: &Self) -> bool {
         let one_cell = self.cell == accepted.cell;
@@ -262,36 +374,37 @@ impl PrincipalRevocations {
             arrays_are_ordered::<32>();
             axiom_key_obeys_cmp_spec_meaning::<Digest>();
         }
-        let mut left = accepted.rows.values();
+        let mut left = accepted.rows.rows.values();
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost walk = IteratorSpec::remaining(&left);
             let ghost mut i: int = 0;
         }
         #[cfg(verus_keep_ghost)]
-        proof! { a_walk_lists_every_row(accepted.rows@, walk); }
+        proof! { a_walk_lists_every_row(accepted.rows, walk); }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 self.stands(), accepted.stands(), self.cell@ == accepted.cell@,
-                listed(accepted.rows@, walk), 0 <= i <= walk.len(),
+                listed(accepted.rows, walk), 0 <= i <= walk.len(),
                 IteratorSpec::remaining(&left) == walk.skip(i), IteratorSpec::decrease(&left) is Some,
-                forall|j: int| 0 <= j < i ==> self.has(*(#[trigger] walk[j])),
+                forall|j: int| 0 <= j < i ==> self.held().has((#[trigger] walk[j]).0),
             decreases IteratorSpec::decrease(&left)->Some_0,
         ))]
         loop {
-            let Some(row) = left.next() else {
+            let Some(entry) = left.next() else {
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(i == walk.len());
-                    assert forall|p: Digest| #[trigger] accepted.held().contains_key(p) implies self.has(accepted.held()[p]) by {
-                        let j = choose|j: int| 0 <= j < walk.len() && (#[trigger] walk[j]).digest() == p;
-                        assert(self.has(*walk[j]));
+                    assert forall|p: Digest| #[trigger] accepted.held().holds(p) implies self.held().has(accepted.held().row(p)) by {
+                        let j = choose|j: int| 0 <= j < walk.len() && (#[trigger] walk[j]).0.digest() == p;
+                        assert(self.held().has(walk[j].0));
                     }
                 }
                 return true;
             };
             #[cfg(verus_keep_ghost)]
-            proof! { assert(row == walk[i] && walk.skip(i).drop_first() =~= walk.skip(i + 1)); }
+            proof! { assert(entry == walk[i] && walk.skip(i).drop_first() =~= walk.skip(i + 1)); }
+            let row = &entry.0;
             let known = match self.get(&row.principal) {
                 Some(known) => known.same(row),
                 None => false,
@@ -299,8 +412,8 @@ impl PrincipalRevocations {
             if !known {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert(accepted.held().contains_key(row.digest()));
-                    assert(!self.has(accepted.held()[row.digest()]));
+                    assert(accepted.held().holds(row.digest()));
+                    assert(!self.held().has(accepted.held().row(row.digest())));
                 }
                 return false;
             }
@@ -309,31 +422,25 @@ impl PrincipalRevocations {
         }
     }
 
-    /// Takes `row`. A row that is held stays as it is, whatever comes.
+    /// Takes `row` as [`RevocationRows::take`] does.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(self).stands(),
         ensures
             final(self).stands(), final(self).cell_text() == old(self).cell_text(),
-            forall|p: Digest| #[trigger] old(self).held().contains_key(p) ==>
-                final(self).held().contains_key(p) && final(self).held()[p] == old(self).held()[p],
-            forall|p: Digest| #[trigger] final(self).held().contains_key(p) ==>
-                old(self).held().contains_key(p) || (out is Ok && p == row.digest()),
+            forall|p: Digest| #[trigger] old(self).held().holds(p) ==>
+                final(self).held().holds(p) && final(self).held().row(p) == old(self).held().row(p),
+            forall|p: Digest| #[trigger] final(self).held().holds(p) ==>
+                old(self).held().holds(p) || (out is Ok && p == row.digest()),
             out is Ok <==> row.of_cell() == old(self).cell_text() && row.identified()
-                && (old(self).held().contains_key(row.digest()) ==> old(self).has(row)),
-            out is Ok ==> final(self).has(row),
+                && (old(self).held().holds(row.digest()) ==> old(self).held().has(row)),
+            out is Ok ==> final(self).held().has(row),
     ))]
     pub fn observe(&mut self, row: TerminalPrincipalRevocation) -> Result<()> {
-        let one_cell = row.cell == self.cell;
-        if !one_cell || row.unidentified() {
-            return Err(unavailable("The terminal revocation does not belong to this cell"));
+        match self.rows.take(self.cell.as_str(), row, ()) {
+            Taken::Held => Ok(()),
+            Taken::Foreign => Err(unavailable("The terminal revocation does not belong to this cell")),
+            Taken::Conflicting => Err(unavailable("Conflicting identities for a terminal revocation")),
         }
-        if let Some(known) = self.get(&row.principal) {
-            return if known.same(&row) { Ok(()) } else { Err(unavailable("Conflicting identities for a terminal revocation")) };
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! { arrays_are_ordered::<32>(); }
-        self.rows.insert(row.principal, row);
-        Ok(())
     }
 
     /// Return all new facts in canonical principal order. The observation can
@@ -344,9 +451,9 @@ impl PrincipalRevocations {
             out is Ok <==> self.cell_text() == observed.cell_text() && !self.contradicts(*observed),
             out matches Ok(new) ==> {
                 &&& in_order(new@)
-                &&& forall|m: int| 0 <= m < new@.len() ==> observed.held().contains_key((#[trigger] new@[m]).digest())
-                    && observed.held()[new@[m].digest()] == *new@[m] && !self.held().contains_key(new@[m].digest())
-                &&& forall|p: Digest| #[trigger] observed.held().contains_key(p) && !self.held().contains_key(p) ==>
+                &&& forall|m: int| 0 <= m < new@.len() ==> observed.held().holds((#[trigger] new@[m]).digest())
+                    && observed.held().row(new@[m].digest()) == *new@[m] && !self.held().holds(new@[m].digest())
+                &&& forall|p: Digest| #[trigger] observed.held().holds(p) && !self.held().holds(p) ==>
                     exists|m: int| 0 <= m < new@.len() && (#[trigger] new@[m]).digest() == p
             },
     ))]
@@ -361,7 +468,7 @@ impl PrincipalRevocations {
             axiom_key_obeys_cmp_spec_meaning::<Digest>();
         }
         let mut new_rows: Vec<&'a TerminalPrincipalRevocation> = Vec::new();
-        let mut left = observed.rows.values();
+        let mut left = observed.rows.rows.values();
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost walk = IteratorSpec::remaining(&left);
@@ -369,48 +476,49 @@ impl PrincipalRevocations {
             let ghost mut taken: Seq<int> = Seq::empty();
         }
         #[cfg(verus_keep_ghost)]
-        proof! { a_walk_lists_every_row(observed.rows@, walk); }
+        proof! { a_walk_lists_every_row(observed.rows, walk); }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 self.stands(), observed.stands(), self.cell@ == observed.cell@,
-                listed(observed.rows@, walk), 0 <= i <= walk.len(),
+                listed(observed.rows, walk), 0 <= i <= walk.len(),
                 IteratorSpec::remaining(&left) == walk.skip(i), IteratorSpec::decrease(&left) is Some,
                 picked(new_rows@, walk, taken, i),
-                forall|m: int| 0 <= m < new_rows@.len() ==> !self.held().contains_key((#[trigger] new_rows@[m]).digest()),
-                forall|j: int| 0 <= j < i ==> #[trigger] accounted(*self, walk, taken, j),
+                forall|m: int| 0 <= m < new_rows@.len() ==> !self.held().holds((#[trigger] new_rows@[m]).digest()),
+                forall|j: int| 0 <= j < i ==> #[trigger] accounted(self.held(), walk, taken, j),
             decreases IteratorSpec::decrease(&left)->Some_0,
         ))]
         loop {
-            let Some(row) = left.next() else {
+            let Some(entry) = left.next() else {
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(i == walk.len());
-                    assert forall|p: Digest| #[trigger] observed.held().contains_key(p) implies self.has(observed.held()[p])
-                        || (!self.held().contains_key(p) && exists|m: int| 0 <= m < new_rows@.len() && (#[trigger] new_rows@[m]).digest() == p) by {
-                        let j = choose|j: int| 0 <= j < walk.len() && (#[trigger] walk[j]).digest() == p;
-                        assert(accounted(*self, walk, taken, j));
-                        if !self.has(*walk[j]) {
+                    assert forall|p: Digest| #[trigger] observed.held().holds(p) implies self.held().has(observed.held().row(p))
+                        || (!self.held().holds(p) && exists|m: int| 0 <= m < new_rows@.len() && (#[trigger] new_rows@[m]).digest() == p) by {
+                        let j = choose|j: int| 0 <= j < walk.len() && (#[trigger] walk[j]).0.digest() == p;
+                        assert(accounted(self.held(), walk, taken, j));
+                        if !self.held().has(walk[j].0) {
                             let m = choose|m: int| 0 <= m < taken.len() && #[trigger] taken[m] == j;
-                            assert(new_rows@[m] == walk[taken[m]]);
+                            assert(*new_rows@[m] == walk[taken[m]].0);
                         }
                     }
                     assert forall|m: int, n: int| 0 <= m < n < new_rows@.len() implies
                         byte_order((#[trigger] new_rows@[m]).digest()@, (#[trigger] new_rows@[n]).digest()@) == Ordering::Less by {
                         assert(taken[m] < taken[n]);
-                        assert(new_rows@[m] == walk[taken[m]] && new_rows@[n] == walk[taken[n]]);
+                        assert(*new_rows@[m] == walk[taken[m]].0 && *new_rows@[n] == walk[taken[n]].0);
                     }
                     assert forall|m: int| 0 <= m < new_rows@.len() implies
-                        observed.held().contains_key((#[trigger] new_rows@[m]).digest())
-                            && observed.held()[new_rows@[m].digest()] == *new_rows@[m] by {
-                        assert(new_rows@[m] == walk[taken[m]]);
+                        observed.held().holds((#[trigger] new_rows@[m]).digest())
+                            && observed.held().row(new_rows@[m].digest()) == *new_rows@[m] by {
+                        assert(*new_rows@[m] == walk[taken[m]].0);
                     }
                 }
                 return Ok(new_rows);
             };
             #[cfg(verus_keep_ghost)]
-            proof! { assert(row == walk[i] && walk.skip(i).drop_first() =~= walk.skip(i + 1)); }
+            proof! { assert(entry == walk[i] && walk.skip(i).drop_first() =~= walk.skip(i + 1)); }
             #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost was = taken; }
+            let row = &entry.0;
             match self.get(&row.principal) {
                 None => {
                     new_rows.push(row);
@@ -419,20 +527,20 @@ impl PrincipalRevocations {
                 }
                 Some(known) => if !known.same(row) {
                     #[cfg(verus_keep_ghost)]
-                    proof! { assert(observed.held().contains_key(row.digest()) && self.held().contains_key(row.digest())); }
+                    proof! { assert(observed.held().holds(row.digest()) && self.held().holds(row.digest())); }
                     return Err(unavailable("Conflicting identities for a terminal revocation"));
                 },
             }
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert forall|j: int| 0 <= j < i + 1 implies #[trigger] accounted(*self, walk, taken, j) by {
+                assert forall|j: int| 0 <= j < i + 1 implies #[trigger] accounted(self.held(), walk, taken, j) by {
                     if j < i {
-                        assert(accounted(*self, walk, was, j));
-                        if !self.has(*walk[j]) {
+                        assert(accounted(self.held(), walk, was, j));
+                        if !self.held().has(walk[j].0) {
                             let m = choose|m: int| 0 <= m < was.len() && #[trigger] was[m] == j;
                             assert(taken[m] == j);
                         }
-                    } else if !self.has(*walk[i]) {
+                    } else if !self.held().has(walk[i].0) {
                         assert(taken[was.len() as int] == i);
                     }
                 }
@@ -445,7 +553,7 @@ impl PrincipalRevocations {
 impl PrincipalRevocations {
     /// The rows in canonical principal order.
     pub fn rows(&self) -> impl ExactSizeIterator<Item = &TerminalPrincipalRevocation> {
-        self.rows.values()
+        self.rows.rows().map(|(row, _)| row)
     }
 }
 

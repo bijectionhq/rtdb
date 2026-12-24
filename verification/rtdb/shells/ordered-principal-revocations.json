@@ -37,7 +37,7 @@
         "rust/crates/fold-persisted/src/history/principal_revocations.rs"
       ],
       "require": {
-        "an identical row keeps its original local position": "Entry::Vacant\\(slot\\) => \\{ slot\\.insert\\(\\(row, at\\)\\); \\}\\s*Entry::Occupied\\(slot\\) if slot\\.get\\(\\)\\.0 == row => \\{\\}\\s*Entry::Occupied\\(_\\) => return Err\\(invalid\\(\\)\\),"
+        "an identical row keeps its original local position": "held\\.take\\(cell, row, at\\) != Taken::Held \\{ return Err\\(invalid\\(\\)\\); \\}[\\s\\S]*?held\\.take\\(&cell, row, at\\) != Taken::Held \\{ return Err\\(invalid\\(\\)\\); \\}"
       }
     },
     {

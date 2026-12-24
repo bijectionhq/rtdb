@@ -712,8 +712,8 @@ class ControlPlaneShellTests(ShellCase):
             ),
             (
                 "the snapshot draws its canonical principal order from the fold key",
-                "self.rows.insert(row.principal, row);",
-                ("self.rows.insert([0; 32], row);",),
+                "self.rows.insert(row.principal, (row, at));",
+                ("self.rows.insert([0; 32], (row, at));",),
             ),
             (
                 "a complete observation must preserve every immutable ordered row before producing a delta",

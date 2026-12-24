@@ -44,8 +44,11 @@ A root observation is fresh for `ROOT_SET_REFRESH` after its read began, counted
 A write also passes a fence of data at its decision: `FiringAuthority::require_current` refuses a Permit that was given under an earlier root set than the writer's node observes then.
 Lean `RTDB.Trust.RootStaleness` states both bounds.
 Rotation, removal and supersession are visible at the positions of their respective registers, while freshness and leaf expiry limit the use of an observation.
-`rtdb-value::principal_revocation` owns the passive cell-scoped terminal principal fold shared by Control observations and ordered admission.
+`rtdb_domain::principal_revocation` owns the passive cell-scoped terminal principal fold shared by Control observations and ordered admission.
 The fold identifies new rows at the deciding predecessor in principal order and refuses conflicting row identities.
+A row that is held never changes. The snapshot of Control and the ordered fold in a database's log take each row by one step, `RevocationRows::take`.
+If one row cannot be read, is missing between two scans or disagrees with its key, the whole snapshot is unavailable, and nobody is admitted from it.
+The answer is `unavailable` and not "revoked", because nobody knows what the row says.
 Within one register assembly, each complete Control scan must preserve every identical row in the latest accepted snapshot for its cell.
 The assembly serializes the comparison and acceptance, so completion of an older scan cannot remove a tombstone accepted while it was waiting.
 Equal snapshots share the accepted value.
