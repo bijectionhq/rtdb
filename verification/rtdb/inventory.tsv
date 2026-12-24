@@ -9336,3 +9336,13 @@ verification/verus/reaction_enrolled/laws.rs	-	verus	keep	r-w1-core	An interest 
 verification/verus/reaction_enrolled/laws.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
 verification/verus/reaction_enrolled/proof.rs	-	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
 verification/verus/reaction_enrolled/proof.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/lex.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/value/src/byte_order_keys.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/typed/src/generation_floor/floor.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/typed/src/generation_floor.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	inferred	active
+verification/verus/generation_floor/area.json	-	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+verification/verus/generation_floor/area.json	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+verification/verus/generation_floor/laws.rs	-	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+verification/verus/generation_floor/laws.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+verification/verus/generation_floor/proof.rs	-	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+verification/verus/generation_floor/proof.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active

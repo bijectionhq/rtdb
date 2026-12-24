@@ -1,0 +1,178 @@
+{
+  "summary": "The lowest generation of one wrapping protection that a write may name. A purge closes a generation and all before it, floors join to the higher one, a stored floor only rises, and a write is admitted only with a live publication of just its generation. So a purged generation is never written again.",
+  "caller_sources": [
+    "rust/crates/typed/src/generation_floor.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::floor::GenerationFloor::after": "rust/crates/typed/src/generation_floor/floor.rs",
+    "proof::floor::GenerationFloor::later": "rust/crates/typed/src/generation_floor/floor.rs",
+    "proof::floor::GenerationFloor::including_purge": "rust/crates/typed/src/generation_floor/floor.rs",
+    "proof::floor::GenerationFloor::admits": "rust/crates/typed/src/generation_floor/floor.rs",
+    "proof::floor::GenerationFloor::raised_to": "rust/crates/typed/src/generation_floor/floor.rs",
+    "proof::floor::GenerationFloor::closed": "rust/crates/typed/src/generation_floor/floor.rs",
+    "proof::floor::floor_at": "rust/crates/typed/src/generation_floor/floor.rs",
+    "proof::floor::judge": "rust/crates/typed/src/generation_floor/floor.rs",
+    "proof::laws::a_purged_generation_never_returns": "verification/verus/generation_floor/laws.rs",
+    "proof::laws::the_family_closes_what_the_arm_purged": "verification/verus/generation_floor/laws.rs",
+    "proof::laws::a_stored_floor_only_rises": "verification/verus/generation_floor/laws.rs",
+    "proof::laws::an_unproved_write_may_still_be_open": "verification/verus/generation_floor/laws.rs"
+  },
+  "controls": {
+    "a_purge_leaves_its_own_generation_open": {
+      "defect": "The floor after a purge is the purged generation itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "find": "Self::AtLeast(generation + 1) }",
+          "replace": "Self::AtLeast(generation) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_lower_floor_wins": {
+      "defect": "Two floors join to the lower one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "find": "if mine < theirs { other } else { self }",
+          "replace": "if mine < theirs { self } else { other }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "function": "later",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_family_purge_is_ignored": {
+      "defect": "A purge of the family does not count.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "find": "            Some(generation) => self.later(Self::after(generation)),",
+          "replace": "            Some(_) => self,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "function": "including_purge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_floor_itself_is_refused": {
+      "defect": "The lowest open generation is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "find": "Self::AtLeast(minimum) => minimum <= generation,",
+          "replace": "Self::AtLeast(minimum) => minimum < generation,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exhausted_protection_opens_again": {
+      "defect": "A numbered floor takes the place of an exhausted one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "find": "(Self::Exhausted, _) => false,",
+          "replace": "(Self::Exhausted, _) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "function": "raised_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_generation_stays_open": {
+      "defect": "A family does not learn that every generation is closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "find": "            Self::Exhausted => Some(u64::MAX),",
+          "replace": "            Self::Exhausted => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "function": "closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unlisted_protection_is_exhausted": {
+      "defect": "A protection that no purge named has no open generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "find": "        None => GenerationFloor::AtLeast(0),",
+          "replace": "        None => GenerationFloor::Exhausted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "function": "floor_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_publication_is_believed": {
+      "defect": "A write is admitted though the publication names an earlier generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "find": "            } else {\n                Err(Denied::Unproved)\n            }",
+          "replace": "            } else {\n                Ok(())\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_lets_a_doubt_close_a_generation": {
+      "defect": "The rule of the judgement does not say that a write without a live publication is only unproved.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/generation_floor/floor.rs",
+          "find": "out == Err::<(), Denied>(Denied::Unproved) <==> {",
+          "replace": "out == Err::<(), Denied>(Denied::Unproved) ==> {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/generation_floor/laws.rs",
+          "function": "an_unproved_write_may_still_be_open",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

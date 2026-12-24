@@ -74,7 +74,7 @@
         "rust/crates/index/src/projection.rs",
         "rust/crates/typed-memory/src/memory/decided.rs",
         "rust/crates/typed/src/fence.rs",
-        "rust/crates/typed/src/generation_floor.rs",
+        "rust/crates/typed/src/generation_floor/floor.rs",
         "rust/crates/typed/src/instant.rs",
         "rust/crates/typed/src/model.rs",
         "rust/crates/typed/src/model/valid_time.rs",
@@ -106,7 +106,7 @@
           "rust/crates/typed/src/fence.rs": {
             "FenceLineageName": "Deserialize Serialize serde ( try_from = \" String \" ) struct FenceLineageName ( String ) ;"
           },
-          "rust/crates/typed/src/generation_floor.rs": {
+          "rust/crates/typed/src/generation_floor/floor.rs": {
             "GenerationFloor": "Deserialize Serialize enum GenerationFloor { AtLeast ( u64 ) , Exhausted }"
           },
           "rust/crates/typed/src/instant.rs": {

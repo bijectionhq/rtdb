@@ -6,32 +6,16 @@ use rtdb_value::codec::{CanonicalCodec, Committed, read_image};
 use rtdb_value::framing::Framing;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::unit_digest::{GenerationUnit, PurgedGenerations};
-use serde::{Deserialize, Serialize};
 
 use crate::submit::{Mutation, Refusal};
 
+mod floor;
 mod stored;
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
-pub enum GenerationFloor {
-    AtLeast(u64),
-    Exhausted,
-}
+pub use floor::GenerationFloor;
+use floor::{Denied, floor_at, judge};
 
 impl GenerationFloor {
     pub const INITIAL: Self = Self::AtLeast(0);
-
-    pub fn after(generation: u64) -> Self {
-        generation.checked_add(1).map_or(Self::Exhausted, Self::AtLeast)
-    }
-
-    pub fn including_purge(self, closed: Option<u64>) -> Self {
-        closed.map_or(self, |generation| self.max(Self::after(generation)))
-    }
-
-    pub fn admits(self, generation: u64) -> bool {
-        self <= Self::AtLeast(generation)
-    }
 }
 
 /// The owner's current floors. Reads and snapshots share the unchanged map.
@@ -42,13 +26,11 @@ impl GenerationFloors {
     pub fn is_empty(&self) -> bool { self.0.is_empty() }
 
     pub fn get(&self, protection: &[u8; 32]) -> GenerationFloor {
-        self.0.get(protection).copied().unwrap_or(GenerationFloor::INITIAL)
+        floor_at(&self.0, protection)
     }
 
     pub fn raise(&mut self, protection: [u8; 32], minimum: GenerationFloor) {
-        let current = self.get(&protection);
-        let raised = current.max(minimum);
-        if raised != current {
+        if let Some(raised) = self.get(&protection).raised_to(minimum) {
             Arc::make_mut(&mut self.0).insert(protection, raised);
         }
     }
@@ -87,11 +69,7 @@ impl GenerationFloors {
     /// keeps the greatest closed generation per protection, including u64::MAX.
     pub fn purged(&self) -> PurgedGenerations {
         self.entries().iter().filter_map(|(&protection, &floor)| {
-            let generation = match floor {
-                GenerationFloor::AtLeast(minimum) => minimum.checked_sub(1)?,
-                GenerationFloor::Exhausted => u64::MAX,
-            };
-            Some(GenerationUnit { protection, generation })
+            Some(GenerationUnit { protection, generation: floor.closed()? })
         }).collect()
     }
 
@@ -101,20 +79,12 @@ impl GenerationFloors {
         publication: Option<LiveGenerations<'_>>, units: &std::collections::BTreeSet<Vec<u8>>, mutation: usize,
     ) -> Result<(), Refusal> {
         for unit in units.iter().filter_map(|unit| GenerationUnit::from_unit(unit)) {
-            let floor = predecessor(&unit.protection).max(self.get(&unit.protection));
-            if !floor.admits(unit.generation) {
-                return Err(Refusal::GenerationBelowFloor { mutation, protection: unit.protection, generation: unit.generation, floor });
-            }
-            let published = publication.ok_or(Refusal::EvidenceUnavailable)?;
-            let current = published.0.get(&unit.protection).copied();
-            if current != Some(unit.generation) {
-                let floor = match current {
-                    Some(value) if unit.generation < value => GenerationFloor::AtLeast(value),
-                    Some(_) => return Err(Refusal::EvidenceUnavailable),
-                    None => GenerationFloor::Exhausted,
-                };
-                return Err(Refusal::GenerationBelowFloor { mutation, protection: unit.protection, generation: unit.generation, floor });
-            }
+            let floor = predecessor(&unit.protection).later(self.get(&unit.protection));
+            let published = publication.map(|live| live.0.get(&unit.protection).copied());
+            judge(unit.generation, floor, published).map_err(|denied| match denied {
+                Denied::Unproved => Refusal::EvidenceUnavailable,
+                Denied::Below(floor) => Refusal::GenerationBelowFloor { mutation, protection: unit.protection, generation: unit.generation, floor },
+            })?;
         }
         Ok(())
     }
