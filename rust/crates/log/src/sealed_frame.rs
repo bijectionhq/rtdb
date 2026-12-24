@@ -351,13 +351,16 @@ impl SealedBirth {
 
     pub fn decode_with_replication(bytes: &[u8], replication: Replication) -> Result<Self> {
         if let Some(rest) = bytes.strip_prefix(&0_u32.to_be_bytes()) {
-            Reader::new(rest).prefixed32_be(usize::MAX).map_err(|_| malformed())?;
+            let (length, rest) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
+            rest.split_at_checked(u32::from_be_bytes(*length) as usize).ok_or_else(malformed)?;
             return Err(rtdb_history::frame_header::extension_unsupported());
         }
         let mut reader = Reader::new(bytes);
-        let witness = WriterSeal::decode(reader.prefixed32_be(usize::MAX).map_err(|_| malformed())?).ok_or_else(malformed)?;
+        let witness = reader.prefixed32_be(usize::MAX).map_err(|_| malformed())?;
+        let opening = reader.left();
+        let witness = WriterSeal::decode(witness).ok_or_else(malformed)?;
         let frame = FrameProof {
-            opening: FrameOpening::decode(reader.left())?,
+            opening: FrameOpening::decode(opening)?,
             path: PlainCommitmentPath { index: 0, siblings: Vec::new() },
             replication,
         };
