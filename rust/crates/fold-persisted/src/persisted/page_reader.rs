@@ -3,7 +3,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, io::Cursor, sync::{Arc, OnceLock}};
 
-use super::{last_below::LastBelow, page_choice::{self, PageSeen}, page_times::PageTimes, read_ahead::ReadAhead};
+use super::{last_below::LastBelow, page_choice::{self, IdSummary, PageSeen}, page_times::PageTimes, read_ahead::ReadAhead};
 use arrow_buffer::Buffer;
 use bytes::Bytes;
 use futures::stream::{FuturesOrdered, StreamExt};
@@ -2151,8 +2151,12 @@ fn extract_keyed_pages(metadata: &MetadataFile) -> Result<Arc<[KeyedPage]>> {
         let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
         let statistics = columns.statistics()?;
         let ids = statistics.root_column("_id");
-        // A count that the page does not record can be any count.
-        let names_keys = ids.is_some_and(|column| column.count() != Some(0));
+        // Every page has the column of its row ids. A summary without it is one that this reader cannot read.
+        let names_keys = match ids {
+            Some(column) => IdSummary::Column(column.count()),
+            None if statistics.root_column("_iid").is_some() => IdSummary::NoColumn,
+            None => IdSummary::Unread,
+        }.may_name();
         let keys = ids.and_then(|column| column.byte_bounds())
             .map(|(min, max)| (min.to_vec(), max.to_vec()));
         let iids = statistics.root_column("_iid").and_then(|column| column.byte_bounds())

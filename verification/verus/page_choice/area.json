@@ -28,7 +28,8 @@
     "proof::laws::a_version_that_shows_is_never_past": "verification/verus/page_choice/laws.rs",
     "proof::laws::a_file_left_out_holds_no_row_of_a_window": "verification/verus/page_choice/laws.rs",
     "proof::laws::a_passed_file_has_no_batch_at_or_below_the_target": "verification/verus/page_choice/laws.rs",
-    "proof::laws::a_plain_read_looks_for_every_version": "verification/verus/page_choice/laws.rs"
+    "proof::laws::a_plain_read_looks_for_every_version": "verification/verus/page_choice/laws.rs",
+    "proof::page_choice::IdSummary::may_name": "rust/crates/fold-persisted/src/persisted/page_choice.rs"
   },
   "controls": {
     "a_page_without_known_keys_is_passed_over": {
@@ -300,6 +301,40 @@
           "file": "verification/verus/page_choice/laws.rs",
           "function": "a_plain_read_looks_for_every_version",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_without_a_summary_names_no_key": {
+      "defect": "A page whose summary cannot be read is left out of a read of keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "IdSummary::Unread => true,\n            IdSummary::NoColumn => false,",
+          "replace": "IdSummary::Unread => false,\n            IdSummary::NoColumn => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "may_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_count_that_is_not_recorded_is_zero": {
+      "defect": "A page that does not record how many ids it holds is left out as if it held none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "find": "IdSummary::Column(None) => true,",
+          "replace": "IdSummary::Column(None) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
+          "function": "may_name",
+          "category": "postcondition not satisfied"
         }
       ]
     }

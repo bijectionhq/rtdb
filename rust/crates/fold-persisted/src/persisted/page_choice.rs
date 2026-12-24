@@ -295,6 +295,48 @@ pub(crate) open spec fn below(row: u128, upper: u128) -> bool { row <= upper }
 
 }
 
+/// What the summary of a page says of the `_id` of its versions.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy)]
+pub(crate) enum IdSummary {
+    /// The page has no summary that can be read. It can hold anything.
+    Unread,
+    /// The page has a summary, and no put on it has an `_id` column. A writer summarizes every column that it writes.
+    NoColumn,
+    /// The column is summarized, with the number of its values where that is recorded.
+    Column(Option<i64>),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl IdSummary {
+    /// The summary is true of a page with `ids` versions that have an `_id`.
+    pub(crate) open spec fn fits(self, ids: nat) -> bool {
+        match self {
+            IdSummary::Unread => true,
+            IdSummary::NoColumn => ids == 0,
+            IdSummary::Column(count) => count matches Some(count) ==> count == ids,
+        }
+    }
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl IdSummary {
+    /// Whether a version on the page may have an `_id`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out ==> forall|ids: nat| #[trigger] self.fits(ids) ==> ids == 0))]
+    pub(crate) fn may_name(self) -> bool {
+        match self {
+            IdSummary::Unread => true,
+            IdSummary::NoColumn => false,
+            IdSummary::Column(Some(count)) => count != 0,
+            IdSummary::Column(None) => true,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,6 +380,12 @@ mod tests {
         assert!(!looks.opens(&PageSeen { until: Some(50), ..held() }));
         let earlier = Looks { standing: Some(Standing { floor: 50, head: false }), ..looks };
         assert!(earlier.opens(&PageSeen { until: Some(50), ..held() }) && !earlier.opens(&PageSeen { until: Some(49), ..held() }));
+    }
+
+    #[test]
+    fn only_a_summary_that_can_be_read_says_that_a_page_names_no_key() {
+        let named = [IdSummary::Unread, IdSummary::NoColumn, IdSummary::Column(None), IdSummary::Column(Some(0)), IdSummary::Column(Some(2))];
+        assert_eq!(named.map(IdSummary::may_name), [true, false, true, false, true]);
     }
 
     #[test]
