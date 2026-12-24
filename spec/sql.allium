@@ -192,6 +192,9 @@
 -- A filter, a join or a membership test on such a column still compares instants in the session zone.
 -- A sort places a local and a zoned value by instant as well, so a mixed pair at one instant are peers, and later keys or the input order decide between them.
 -- MIN and MAX refuse a column that mixes the kinds when the statement is bound.
+-- One exception: an ORDER BY of a query and of a window give an interval with months a place after every interval of the same type without months, and among themselves they go by months, then days, then nanoseconds.
+-- A sort only has to put its rows in one fixed sequence, so that place does not say that a month is longer than 40 days.
+-- `<`, `<=`, `>`, `>=`, BETWEEN, MIN, MAX, GREATEST, LEAST and a percentile would say it, so they refuse two intervals of which one has months, as they refuse two day-time intervals and two of different types. No plan answers one of them from a sort.
 -- 0.0 and -0.0 are one number: filters, joins, membership tests, groups, set operations and sorts find them equal, and MIN and MAX may return either.
 -- An ORDER BY of a query and of a window use one order, so both zeros are peers in it, and later keys or the input order decide between them.
 -- Every table of keys is hashed so that two values its equality puts together share a hash.

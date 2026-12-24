@@ -100,11 +100,11 @@ pub enum ScalarId {
 
 impl ScalarId {
     /// The comparisons by name, whose overloads are immutable although a date or a local timestamp beside an instant is
-    /// placed in the session zone. Their immutability keeps a write's claims narrow; no value of theirs holds in
-    /// another session.
+    /// placed in the session zone, and DATE_BIN, which measures from its origin in that zone where one of both has none.
+    /// Their immutability keeps a write's claims narrow; no value of theirs holds in another session.
     pub fn compares_in_session_zone(self) -> bool {
         matches!(self, Self::NullEq | Self::DistinctFrom | Self::Compare | Self::CompareNullsFirst | Self::CompareNullsLast
-            | Self::SqlCompare | Self::IdEqAny | Self::Greatest | Self::Least | Self::Nullif)
+            | Self::SqlCompare | Self::IdEqAny | Self::Greatest | Self::Least | Self::Nullif | Self::DateBin | Self::SqlDateBin)
     }
 
     pub fn is_bitwise(self) -> bool {

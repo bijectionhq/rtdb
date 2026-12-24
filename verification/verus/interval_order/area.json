@@ -1,0 +1,169 @@
+{
+  "summary": "Which two intervals may be compared: of one unit, with a length each. An interval of days that has months has no length, so its key is a place in a sort and nothing else. refused and length_key against refusal and day_nanos. That every comparison asks refused first is read and not proved.",
+  "caller_sources": [
+    "rust/crates/value/src/order.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::interval::refused": "rust/crates/value/src/order/interval.rs",
+    "proof::interval::length_key": "rust/crates/value/src/order/interval.rs",
+    "proof::laws::a_comparison_has_two_lengths": "verification/verus/interval_order/laws.rs",
+    "proof::laws::a_refusal_has_no_side": "verification/verus/interval_order/laws.rs",
+    "proof::laws::a_month_is_never_so_many_days": "verification/verus/interval_order/laws.rs"
+  },
+  "controls": {
+    "a_month_on_the_right_is_compared": {
+      "defect": "A month in the second interval is not seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "find": "if a != 0 || b != 0 {",
+          "replace": "if a != 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_units_are_compared": {
+      "defect": "Two units are taken for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "find": "        _ => Some(Refused::Units),",
+          "replace": "        _ => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "day_time_is_compared": {
+      "defect": "Two day-time intervals are compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "find": "(Interval::DayTime, Interval::DayTime) => Some(Refused::DayTime),",
+          "replace": "(Interval::DayTime, Interval::DayTime) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "function": "refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "months_get_a_length": {
+      "defect": "An interval with months orders by its days alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "find": "if months == 0 { Some(days as i128",
+          "replace": "if months <= 0 { Some(days as i128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "function": "length_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_day_has_an_hour_less": {
+      "defect": "A day of an interval has 23 hours in its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "find": "days as i128 * 86_400_000_000_000",
+          "replace": "days as i128 * 82_800_000_000_000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "function": "length_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_forgets_months": {
+      "defect": "The rule compares an interval with months.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "find": "    } else if length(left) is None || length(right) is None {\n        Some(Refused::Months)\n",
+          "replace": "    } else if false {\n        Some(Refused::Months)\n"
+        },
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "find": "            if a != 0 || b != 0 { Some(Refused::Months) } else { None },",
+          "replace": "            None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interval_order/laws.rs",
+          "function": "a_month_is_never_so_many_days",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_reads_the_left_alone": {
+      "defect": "The rule asks the first interval alone for its length.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "find": "length(left) is None || length(right) is None",
+          "replace": "length(left) is None"
+        },
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "find": "if a != 0 || b != 0 {",
+          "replace": "if a != 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interval_order/laws.rs",
+          "function": "a_refusal_has_no_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_compares_day_times": {
+      "defect": "The rule compares two day-time intervals, which have no length.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "find": "    } else if left is DayTime {\n        Some(Refused::DayTime)\n    } else if length(left) is None",
+          "replace": "    } else if left is DayTime {\n        None\n    } else if length(left) is None"
+        },
+        {
+          "file": "rust/crates/value/src/order/interval.rs",
+          "find": "(Interval::DayTime, Interval::DayTime) => Some(Refused::DayTime),",
+          "replace": "(Interval::DayTime, Interval::DayTime) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interval_order/laws.rs",
+          "function": "a_comparison_has_two_lengths",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

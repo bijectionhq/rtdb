@@ -609,6 +609,8 @@
         "rtdb_value::order::key::OrderKey::time_place": "rust/crates/value/src/order/key.rs",
         "rtdb_value::order::key::bytes_of": "rust/crates/value/src/order/key.rs",
         "rtdb_value::order::key::text_of": "rust/crates/value/src/order/key.rs",
+        "rtdb_value::order::interval::length_key": "rust/crates/value/src/order/interval.rs",
+        "rtdb_value::order::interval::refused": "rust/crates/value/src/order/interval.rs",
         "rtdb_value::order::local_time::LocalTime::cmp_instant": "rust/crates/value/src/order/local_time.rs",
         "rtdb_value::order::local_time::LocalTime::instant": "rust/crates/value/src/order/local_time.rs",
         "rtdb_value::order::local_time::LocalTime::place": "rust/crates/value/src/order/local_time.rs",

@@ -8,6 +8,8 @@
 //! - Two dates or local timestamps compare as stored, and two zoned timestamps as instants.
 //!   Only a date or local timestamp beside a zoned one is placed in an explicit [`ZoneId`].
 //! - Nested collections (`List`, `Set`, `Map`, `Struct`) have a stated lexicographic total order.
+//! - Every interval has a place in the order, also one with months. That place serves sorts alone: `<`, MIN, MAX, GREATEST,
+//!   LEAST and percentiles go through [`compare_values`] or its siblings, which refuse an interval without a fixed length.
 //! - [`Direction`] and [`OrderBound`] provide the `(OrderKey, Iid)` total order used by sorts, cursors, and side-index
 //!   bounds.
 
@@ -16,6 +18,9 @@
 mod coefficient;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
+#[cfg(feature = "arrow")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod interval;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_time;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -440,7 +445,10 @@ impl Direction {
         Self { descending, nulls_first }
     }
 
-    /// Compares two [`OrderKey`]s under this direction's sort order and null placement.
+    /// Compares two [`OrderKey`]s under this direction's sort order and null placement. Every sort, window order and merge
+    /// uses this one sequence. It gives an interval with months a fixed place that says nothing of its length, so it
+    /// answers no comparison of values: those go through [`compare_values`], [`compare_predicate_values`] or
+    /// [`compare_sql_values`], which refuse such an interval first.
     pub fn compare_key<'a>(self, left: &OrderKey<'a>, right: &OrderKey<'a>) -> Ordering {
         match key_order::by_absence(self.nulls_first, left.is_null(), right.is_null()) {
             Some(order) => order.into(),
@@ -790,6 +798,7 @@ pub use arrow_support::{compare_predicate_values, compare_sql_values, compare_va
 #[cfg(feature = "arrow")]
 mod arrow_support {
     use super::*;
+    use super::interval::{Interval, Refused};
     use crate::calendar::MILLIS_PER_DAY;
     use crate::decimal_arrow::decimal_scale;
     use crate::error::Anomaly;
@@ -841,51 +850,40 @@ mod arrow_support {
         }
     }
 
-    fn interval_unit_name(value: &Value) -> Option<&'static str> {
-        match value {
-            Value::IntervalYearMonth(_) => Some("year-month"),
-            Value::IntervalDayTime { .. } => Some("day-time"),
-            Value::IntervalMonthDayMicro { .. } => Some("month-day-micro"),
-            Value::IntervalMonthDayNano { .. } => Some("month-day-nano"),
-            _ => None,
-        }
+    fn interval_of(value: &Value) -> Option<(Interval, &'static str)> {
+        Some(match *value {
+            Value::IntervalYearMonth(months) => (Interval::YearMonth(months), "year-month"),
+            Value::IntervalDayTime { .. } => (Interval::DayTime, "day-time"),
+            Value::IntervalMonthDayMicro { months, days, nanoseconds: nanos } =>
+                (Interval::MonthDayMicro { months, days, nanos }, "month-day-micro"),
+            Value::IntervalMonthDayNano { months, days, nanoseconds: nanos } =>
+                (Interval::MonthDayNano { months, days, nanos }, "month-day-nano"),
+            _ => return None,
+        })
     }
 
     fn check_interval_comparability(left: &Value, right: &Value) -> Result<()> {
-        let (Some(lu), Some(ru)) = (interval_unit_name(left), interval_unit_name(right)) else {
+        let (Some((left, left_unit)), Some((right, right_unit))) = (interval_of(left), interval_of(right)) else {
             return Ok(());
         };
-        if lu != ru {
-            return Err(Anomaly::from_code(crate::errors::INTERVAL_UNITS_DIFFER,
-                "Cannot compare intervals with different units",
-            )
-            .with_context("x-unit", lu.into())
-            .with_context("y-unit", ru.into()));
+        Err(match interval::refused(left, right) {
+            None => return Ok(()),
+            Some(Refused::Units) => Anomaly::from_code(crate::errors::INTERVAL_UNITS_DIFFER, "Cannot compare intervals with different units")
+                .with_context("x-unit", left_unit.into())
+                .with_context("y-unit", right_unit.into()),
+            Some(Refused::DayTime) => Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH,
+                "compare is not applicable to day-time intervals"),
+            Some(Refused::Months) => Anomaly::from_code(crate::errors::INTERVAL_MONTHS_UNCOMPARABLE,
+                "Cannot compare month-day-micro/nano intervals when month component is non-zero."),
+        })
+    }
+
+    /// The key of a month-day interval, from a value and from an Arrow cell alike.
+    fn month_day_key(months: i32, days: i32, nanos: i64) -> OrderKey<'static> {
+        match interval::length_key(months, days, nanos) {
+            Some(length) => OrderKey::IntervalDayNanos(length),
+            None => OrderKey::IntervalMonthDayNano { months, days, nanos },
         }
-        if matches!(left, Value::IntervalDayTime { .. }) {
-            return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH,
-                "compare is not applicable to day-time intervals",
-            ));
-        }
-        if let Value::IntervalMonthDayNano { months, .. }
-        | Value::IntervalMonthDayMicro { months, .. } = left
-        {
-            if *months != 0 {
-                return Err(Anomaly::from_code(crate::errors::INTERVAL_MONTHS_UNCOMPARABLE,
-                    "Cannot compare month-day-micro/nano intervals when month component is non-zero.",
-                ));
-            }
-        }
-        if let Value::IntervalMonthDayNano { months, .. }
-        | Value::IntervalMonthDayMicro { months, .. } = right
-        {
-            if *months != 0 {
-                return Err(Anomaly::from_code(crate::errors::INTERVAL_MONTHS_UNCOMPARABLE,
-                    "Cannot compare month-day-micro/nano intervals when month component is non-zero.",
-                ));
-            }
-        }
-        Ok(())
     }
     use arrow_array::{
         Array, BinaryArray, BooleanArray, Date32Array, Date64Array, Decimal32Array, Decimal64Array,
@@ -963,19 +961,7 @@ mod arrow_support {
                     millis: *milliseconds,
                 },
                 Value::IntervalMonthDayNano { months, days, nanoseconds }
-                | Value::IntervalMonthDayMicro { months, days, nanoseconds } => {
-                    if *months == 0 {
-                        let total = i128::from(*days) * 86_400_000_000_000_i128
-                            + i128::from(*nanoseconds);
-                        Self::IntervalDayNanos(total)
-                    } else {
-                        Self::IntervalMonthDayNano {
-                            months: *months,
-                            days: *days,
-                            nanos: *nanoseconds,
-                        }
-                    }
-                }
+                | Value::IntervalMonthDayMicro { months, days, nanoseconds } => month_day_key(*months, *days, *nanoseconds),
                 Value::Utf8(s) => Self::Text(Cow::Borrowed(s.as_str())),
                 Value::Binary(b) | Value::FixedSizeBinary(b) => {
                     Self::Binary(Cow::Borrowed(b.as_slice()))
@@ -1250,17 +1236,7 @@ mod arrow_support {
                 }
                 DataType::Interval(ArrowIntervalUnit::MonthDayNano) => {
                     let v = downcast::<IntervalMonthDayNanoArray>(array)?.value(row);
-                    if v.months == 0 {
-                        let total = i128::from(v.days) * 86_400_000_000_000_i128
-                            + i128::from(v.nanoseconds);
-                        Self::IntervalDayNanos(total)
-                    } else {
-                        Self::IntervalMonthDayNano {
-                            months: v.months,
-                            days: v.days,
-                            nanos: v.nanoseconds,
-                        }
-                    }
+                    month_day_key(v.months, v.days, v.nanoseconds)
                 }
                 DataType::Utf8 => Self::Text(Cow::Borrowed(downcast::<StringArray>(array)?.value(row))),
                 DataType::LargeUtf8 => {

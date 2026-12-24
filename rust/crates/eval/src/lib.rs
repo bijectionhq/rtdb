@@ -184,6 +184,31 @@ mod tests {
         assert_eq!(err.code.name, "rtdb.lang/division-by-zero");
     }
 
+    /// (Unrun.)
+    #[test]
+    fn greatest_and_least_refuse_a_month_beside_days_and_keep_a_single_one() {
+        let catalog = FunctionCatalog::shared_builtins();
+        let effects = DeterministicEffects::new(Seed(15), FaultPlan::empty()).unwrap().effects();
+        let budget = MemoryBudget::new(1 << 20);
+        let scope = AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&effects, &budget, &scope, &[]);
+        let (schema, params) = (Schema::default(), BoundParameters::empty());
+        let interval = |months, days| Value::IntervalMonthDayNano { months, days, nanoseconds: 0 };
+        for id in [rtdb_lang::ScalarId::Greatest, rtdb_lang::ScalarId::Least] {
+            let answer = |values: Vec<Value>| {
+                let call = Expr::call(id, values.into_iter().map(Expr::Literal).collect()).unwrap();
+                let program = Program::bind(&call, &schema, catalog).unwrap();
+                ProgramRun::new(&program, catalog, &params).eval_scalar(&ctx)
+            };
+            for pair in [vec![interval(1, 0), interval(0, 40)], vec![interval(0, 40), interval(1, 0)]] {
+                assert_eq!(answer(pair).unwrap_err().code.name, "rtdb.lang/cannot-compare-mdn-interval-with-months");
+            }
+            assert_eq!(answer(vec![interval(1, 0), Value::Null]).unwrap(), interval(1, 0));
+            let most = if matches!(id, rtdb_lang::ScalarId::Greatest) { 40 } else { 2 };
+            assert_eq!(answer(vec![interval(0, 40), interval(0, 2)]).unwrap(), interval(0, most));
+        }
+    }
+
     #[test]
     fn a_comparison_waits_for_the_session_that_runs_it() {
         let catalog = FunctionCatalog::builtins();
