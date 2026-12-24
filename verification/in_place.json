@@ -552,6 +552,7 @@
         "rtdb_value::page::PageSize::ask": "rust/crates/value/src/page.rs",
         "rtdb_value::page::PageSize::most": "rust/crates/value/src/page.rs",
         "rtdb_value::page_merge::Part::merge": "rust/crates/value/src/page_merge.rs",
+        "rtdb_value::page_merge::Part::moved_on": "rust/crates/value/src/page_merge.rs",
         "rtdb_value::page_merge::comes_first": "rust/crates/value/src/page_merge.rs",
         "rtdb_value::page_merge::first_stop": "rust/crates/value/src/page_merge.rs",
         "rtdb_value::page_merge::full_before": "rust/crates/value/src/page_merge.rs",
