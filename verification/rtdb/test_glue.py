@@ -1071,5 +1071,25 @@ impl<S> Timed<S> {
         self.assertEqual(self.found(self.TEXT.replace("LeaseClock", "Monotonic")), [])
 
 
+
+class PassedOver(unittest.TestCase):
+    """An impl that Verus does not read, of a trait that states a contract."""
+
+    TRAIT = "#[cfg_attr(verus_keep_ghost, verus_verify)]\ntrait Below {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out))]\n    fn below(&self) -> bool;\n    fn plain(&self) -> bool;\n}\n"
+
+    def test_the_scan_names_the_contract_and_each_impl_that_no_attribute_covers(self):
+        body = "impl Below for u8 {\n    fn below(&self) -> bool { *self < 8 }\n}\n"
+        for before, trait in (("", "Below"), ("#[cfg_attr(verus_keep_ghost, verus_verify)]\n", None),
+                              ("#[cfg_attr(verus_keep_ghost, verifier::external)]\n", None)):
+            found = census.scan(self.TRAIT + before + body)
+            self.assertEqual(found["declares"], {"Below": ["below"]})
+            self.assertEqual([item["unread"] for item in found["items"]], [trait], before)
+
+    def test_an_impl_without_a_trait_and_a_type_in_a_signature_are_none(self):
+        found = census.scan(self.TRAIT + "impl Wide { fn below(&self) -> bool { true } }\n"
+                            "fn made() -> impl Iterator<Item = u8> { g() }\n")
+        self.assertEqual([item["unread"] for item in found["items"]], [None, None])
+
+
 if __name__ == "__main__":
     unittest.main()

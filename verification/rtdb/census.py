@@ -18,7 +18,9 @@ type) gets exactly one status:
                 Logkeeper's own census answers for what stands behind it
   trusted       an explicit TCB entry: external_body, admit() or assume( in the body,
                 a contract for a function of another crate (external_fn_specification),
-                or a trusted scope entry
+                or a trusted scope entry. Also a method whose trait states a contract, in an impl
+                that Verus does not read: verified code that is generic in the trait relies on the
+                contract, and nothing checks this body
   open          decides something and is not yet covered. A function under verifier::external
                 is open whatever contract it states: Verus does not read it, so nothing about
                 it is proved and nothing is assumed. A type that is only named to Verus
@@ -114,6 +116,8 @@ TWIN_BASIS = "contract checks a Verus-only body; the shipped body differs"
 EXTERNAL_BASIS = "verifier::external: Verus does not read it"
 ASSUMED_BASIS = "contract assumed: mounted, but no area verifies it"
 UNUSED_LINK = "linked to an unused definition"
+# An impl without a Verus attribute: Verus passes over it in silence.
+UNREAD_IMPL = "contract of its trait, in an impl that Verus does not read"
 # Whether Verus reads such a contract at all is unknown until a run names its function.
 UNNAMED_IN_PLACE = "contract that no in-place run of this source names"
 UNCHECKED_BODY = re.compile(r"\bproof\s*\{[^{}]*(?<![.\w])(?:admit\s*\(\s*\)|assume\s*\()")
@@ -431,13 +435,42 @@ def hidden_from_verus(tree: Layout) -> list[tuple[int, int]]:
     return hidden
 
 
-def trait_contracts(code: str, inside) -> tuple[dict[str, list[str]], list[tuple[int, int, str]]]:
-    """The methods whose contract a trait of this file declares, and the impls of a trait that
-    Verus reads, as (start, end, trait). Verus checks each such impl against the trait's contract."""
-    declares: dict[str, list[str]] = {}
-    impls = []
-    if "verus" not in code:
-        return declares, impls
+def trait_contracts(code: str, inside) -> tuple[dict[str, list[str]], list[tuple[int, int, str]], list[tuple[int, int, str]]]:
+    """The traits of a file, each with the methods whose contract it declares, and the impls of a trait as
+    (start, end, trait): those that Verus reads, and those without any Verus attribute. Verus checks each of
+    the first against the trait's contract and passes over each of the second in silence."""
+    declares: dict[str, set[str]] = defaultdict(set)
+    impls, unread = [], []
+    for m in re.finditer(r"\b(trait|impl)\b", code):
+        trait = impl_trait(code, m.end()) if m[1] == "impl" else ""
+        if m[1] == "impl" and not trait:
+            continue
+        start, attrs = attributes_before(code, m.start())
+        if trait and code[max(start - 400, 0):start].rstrip()[-1:] not in ("", "}", "{", ";", "]"):
+            continue  # a type in a signature
+        within = any(r.verus for r in inside(m.start()))
+        brace, end = item_end(code, m.end())
+        if brace < 0:
+            continue
+        if trait:
+            if within or re.search(r"\bverus_verify\b", attrs):
+                impls.append((brace, end, trait))
+            elif not re.search(r"\bverifier\b", attrs):
+                unread.append((brace, end, trait))
+            continue
+        if not (name := re.match(r"\s*([A-Za-z_]\w*)", code[m.end():])):
+            continue
+        # The trait counts without a contract too: it can share its name with one of another crate.
+        methods = declares[name[1]]
+        for fn in FN.finditer(code, brace, end) if "verus" in code else ():
+            at, said = attributes_before(code, fn.start())
+            if modifiers_before(code, at, fn.start()) & {"spec", "proof"}:
+                continue
+            body, stop = item_end(code, fn.end())
+            signature = code[fn.end():body if body >= 0 else stop]
+            if re.search(r"verus_spec\s*\(", said) and CONTRACT.search(said) or within and CONTRACT.search(signature):
+                methods.add(fn[1])
+    return {name: sorted(methods) for name, methods in declares.items()}, impls, unread
     for m in re.finditer(r"\b(trait|impl)\b", code):
         start, attrs = attributes_before(code, m.start())
         within = any(r.verus for r in inside(m.start()))
@@ -508,7 +541,7 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
     def inside(pos):
         return [r for r in regions if r.start < pos < r.end]
 
-    declares, implementing = trait_contracts(code, inside)
+    declares, implementing, passed_over = trait_contracts(code, inside)
 
     items = []
     ghostly, unchecked = "verus_keep_ghost" in code, "admit" in code or "assume" in code
@@ -552,6 +585,8 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
                 "contract": contract,
                 "async": "async" in mods,
                 "of": next((trait for a, b, trait in implementing if a < m.start() < b), None) if kind == "fn" else None,
+                "unread": next((trait for a, b, trait in passed_over if a < m.start() < b), None)
+                if kind == "fn" and not contract and "verus" not in attrs else None,
                 "order": order_of(m.group(1), code[brace:end]) if kind == "fn" else None,
                 "at": m.start(),
             })
@@ -1045,9 +1080,20 @@ def take_census(repo: Repo):
                 gated_files[str(Path(target))] = why
     # A trait of one name in two files could be either, so it gives no contract.
     declared: dict[str, list] = defaultdict(list)
+    traits: dict[str, list[tuple[str, list[str]]]] = defaultdict(list)
     for path in files:
         for trait, methods in scanned[path]["declares"].items():
-            declared[trait].append(methods)
+            traits[trait].append((repo.crate_of(path), methods))
+            if methods:
+                declared[trait].append(methods)
+
+    def relied_on(path: str, item: dict) -> bool:
+        """Whether the trait of this unread impl states a contract for the method. A trait of the impl's own
+        crate is meant before one of the same name elsewhere. Of several, one with the contract is enough."""
+        named = traits.get(item.get("unread") or "", [])
+        own = [methods for crate, methods in named if crate == repo.crate_of(path)]
+        return any(item["name"] in methods for methods in own or [methods for _, methods in named])
+
     # A gated module gates every file below it.
     holders: dict[str, list[str]] = {}
 
@@ -1148,6 +1194,8 @@ def take_census(repo: Repo):
                         break
                 if status == "shell":
                     status, reviewed = "open", basis  # glue.py may still certify it
+                if status == "open" and relied_on(path, item):
+                    status, basis, reviewed = "trusted", UNREAD_IMPL, None
             rows.append({
                 "path": path, "line": item["line"], "kind": item["kind"], "name": name,
                 "unit": repo.crate_of(path), "tier": "test" if basis == "test code" else rule["tier"],
@@ -1225,6 +1273,7 @@ def scoreboard(name: str, rows, issues=None, outdated: int = 0) -> str:
             f"types {by['type']}); kernel tier {kc}/{ki} = {kp:.2f}%; "
             f"Verus-only twins {sum(r['basis'] == TWIN_BASIS for r in rows)}; "
             f"unused links {sum(r['basis'] == UNUSED_LINK for r in rows)}; {order_board(rows)}; "
+            f"trait contracts in impls that Verus does not read {sum(r['basis'] == UNREAD_IMPL for r in rows)}; "
             f"in-place contracts that no run names {sum(r['basis'] == UNNAMED_IN_PLACE for r in rows)}, "
             f"named by a run of older source {outdated}"
             + f"; contracts only assumed {sum(r['basis'] == ASSUMED_BASIS for r in rows)}"

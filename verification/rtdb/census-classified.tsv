@@ -252,7 +252,6 @@ rust/crates/budget/src/fair.rs	drop	shell	passes the call to deregister_handle; 
 rust/crates/budget/src/fair.rs	release	shell	passes the call to release_tenant; open callees: release_tenant (this file)
 rust/crates/budget/src/fair.rs	reserve	shell	passes the call to the budget; open callees: reserve (budget/src/allocation.rs)
 rust/crates/budget/src/fair.rs	try_reserve	shell	passes the call to the budget; open callees: try_reserve (budget/src/memory.rs)
-rust/crates/budget/src/memory.rs	drop	shell	gives the bytes back to the budget; open callees: release (this file)
 rust/crates/budget/src/memory.rs	peak_bytes	shell	one atomic load
 rust/crates/budget/src/memory.rs	refused_count	shell	one atomic load
 rust/crates/budget/src/memory.rs	reserve	shell	admit decides; the lease holds what it admitted; open callees: admit (this file)
@@ -406,7 +405,6 @@ rust/crates/cell/src/control.rs	require_operator	shell	passes the permit to adva
 rust/crates/cell/src/control.rs	revoke_principal	shell	revokes the principal and then carries the terminal revocations; open callees: carry_terminal_revocations (this file)
 rust/crates/cell/src/control.rs	rotate_grant_root	shell	data_pool and require_live_node decide; then the desk rotates and the roots are pushed; open callees: require_live_node (this file), rotate_grant_root (cell/src/peer/control_client.rs), push_grant_roots (this file)
 rust/crates/cell/src/control.rs	unanswered	shell	next_ask decides; names the error of a foreign answer
-rust/crates/cell/src/control/balancer.rs	class_tenures	shell	names the family of the class tenures
 rust/crates/cell/src/control/fence_recovery.rs	admit_fence_operator	shell	operator::authorize decides over the claims that the records read; open callees: try_from (cell/src/peer.rs), claim_with_terminal_revocations (cell-records/src/records/terminal_principal_revocations.rs), authorize (cell/src/lifecycle/desk/admission.rs)
 rust/crates/cell/src/control/fence_recovery.rs	due	shell	waits for the next tick
 rust/crates/cell/src/control/fence_recovery.rs	fence_census	shell	makes a census over its own objects and Cell
@@ -996,7 +994,6 @@ rust/crates/fold-persisted/src/durable_roots/publication/files.rs	are	shell	give
 rust/crates/fold-persisted/src/head.rs	apply_instant_series_delta	shell	makes the same change on a copy: `apply_instant_series_delta`, `with_meta` with its own arguments
 rust/crates/fold-persisted/src/head.rs	check_not_undone	shell	2 functions of this name, each: gives back what `check_not_undone` answers for its own arguments and fields
 rust/crates/fold-persisted/src/head.rs	cold_archive	shell	gives back what `cold_archive` answers for its own arguments and fields
-rust/crates/fold-persisted/src/head.rs	erase_head	shell	gives back what `cut`, `last_restore_marker` answer for its own arguments and fields
 rust/crates/fold-persisted/src/head.rs	fmt	shell	gives back what `fmt` answers for its own arguments and fields
 rust/crates/fold-persisted/src/head.rs	into_snapshot	shell	gives back what `into_snapshot` answers for its own arguments and fields
 rust/crates/fold-persisted/src/head.rs	localize_fork_pages	shell	gives back what `with_catalog`, `catalog`, `localize_fork_pages` answer for its own arguments and fields
@@ -1041,7 +1038,6 @@ rust/crates/fold-persisted/src/history.rs	has_visibility_history	shell	gives bac
 rust/crates/fold-persisted/src/history.rs	history_pin	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	keyed_lane_row_addresses	shell	gives back what `keyed_windows` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	keyed_row_addresses	shell	gives back what `keyed` answers for its own arguments and fields
-rust/crates/fold-persisted/src/history.rs	last_restore_marker	shell	gives back what `last_restore_marker` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	live_scoped_hold_floor	shell	gives back what `live_scoped_hold_floor` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	oldest_scoped_hold_basis	shell	gives back what `oldest_scoped_hold_basis` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history.rs	oldest_scoped_hold_floor	shell	gives back what `oldest_scoped_hold_floor` answers for its own arguments and fields
@@ -1055,7 +1051,6 @@ rust/crates/fold-persisted/src/history.rs	witnessed	shell	makes the same change 
 rust/crates/fold-persisted/src/history/address_history.rs	encode	shell	puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/address_history.rs	keyed	shell	gives back what `keyed_windows`, `commit` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/address_history.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
-rust/crates/fold-persisted/src/history/addresses.rs	iid	shell	gives back what `table`, `of` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/addresses.rs	registered	shell	gives back what `oid` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/addresses.rs	table	shell	gives back what `table_of` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/cold_archive.rs	manifest_keys	shell	gives back what `manifest_keys` answers for its own arguments and fields
@@ -1088,7 +1083,6 @@ rust/crates/fold-persisted/src/history/generation_floors.rs	with_generation_floo
 rust/crates/fold-persisted/src/history/global_generations.rs	encode	shell	2 functions of this name, each: puts each value in the field that names it; every field is written and none has a default
 rust/crates/fold-persisted/src/history/global_generations.rs	named_generation	shell	gives back what `get`, `since` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/global_generations.rs	through	shell	makes the same change on a copy: `rewind` with its own arguments
-rust/crates/fold-persisted/src/history/group_counts.rs	keyed	shell	gives back what `counted_group` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/held_copies.rs	open_held_copies	shell	gives back what `open` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/index_rows.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/history/index_rows.rs	with_index_rows	shell	sets `index_rows` to the argument and gives the value back
@@ -1112,10 +1106,6 @@ rust/crates/fold-persisted/src/history/reservation.rs	hold	shell	gives back what
 rust/crates/fold-persisted/src/history/reservation.rs	receipt	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/reservation.rs	turn	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/restore.rs	feed_restored	shell	words an error; open callees: with_context (value/src/error.rs)
-rust/crates/fold-persisted/src/history/restore.rs	link	shell	gives back what `mark`, `link` answer for its own arguments and fields
-rust/crates/fold-persisted/src/history/restore.rs	named	shell	gives back what `link` answers for its own arguments and fields
-rust/crates/fold-persisted/src/history/restore.rs	newest	shell	gives back what `newest` answers for its own arguments and fields
-rust/crates/fold-persisted/src/history/restore.rs	was_restored	shell	gives back what `done` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/scoped_hold.rs	scoped_hold	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/scoped_hold.rs	scoped_hold_address	shell	gives back what `oid`, `iid` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/settlement.rs	birth	shell	gives back what `fork_edge` answers for its own arguments and fields
@@ -1135,11 +1125,8 @@ rust/crates/fold-persisted/src/history/text_epochs.rs	install_text_epochs	shell	
 rust/crates/fold-persisted/src/history/text_epochs.rs	text_epochs	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/text_epochs.rs	text_partial_sum	shell	gives back what `text_partials`, `sum_partials` answer for its own arguments and fields
 rust/crates/fold-persisted/src/index.rs	declarations_at	shell	gives back what `tables_at_version` answers for its own arguments and fields
-rust/crates/fold-persisted/src/index/derive.rs	piece	shell	gives back what `header`, `version`, `lower` answer for its own arguments and fields
-rust/crates/fold-persisted/src/index/derive.rs	version_of	shell	gives back what `header`, `version` answer for its own arguments and fields
 rust/crates/fold-persisted/src/index/sql.rs	keys	shell	gives back a field, or the same view of each entry of a field
 rust/crates/fold-persisted/src/index/sql.rs	open_target	shell	gives back what `owner_sections` answers for its own arguments and fields
-rust/crates/fold-persisted/src/index/sql.rs	version	shell	gives back what `version_of` answers for its own arguments and fields
 rust/crates/fold-persisted/src/keyed.rs	get	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/keyed.rs	set	shell	gives back what `insert` answers for its own arguments and fields
 rust/crates/fold-persisted/src/live/rows.rs	event	shell	gives back what `view`, `read_event` answer for its own arguments and fields
@@ -1189,13 +1176,11 @@ rust/crates/fold-persisted/src/meta/fold_meta.rs	grant_predecessor	shell	gives b
 rust/crates/fold-persisted/src/meta/fold_meta.rs	group_count_epoch	shell	gives back what `group_count_epoch` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	has_visibility_history	shell	gives back what `has_visibility_history` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	index_mut	shell	gives back a field, or the same view of each entry of a field
-rust/crates/fold-persisted/src/meta/fold_meta.rs	last_undo	shell	passes the call to the lineage and names the answer a Version; open callees: last_undo (fold-persisted/src/history/lineage.rs)
 rust/crates/fold-persisted/src/meta/fold_meta.rs	live_scoped_hold_floor	shell	gives back what `live_scoped_hold_floor` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	materialized_through	shell	makes the same change on a copy: `index_mut`, `materialize` with its own arguments
 rust/crates/fold-persisted/src/meta/fold_meta.rs	may_hold_undone	shell	gives back what `may_hold_undone` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	oldest_scoped_hold_basis	shell	gives back what `oldest_scoped_hold_basis` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	oldest_scoped_hold_floor	shell	gives back what `oldest_scoped_hold_floor` answers for its own arguments and fields
-rust/crates/fold-persisted/src/meta/fold_meta.rs	receipt_undone	shell	gives back what `receipt_undone` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	replace_cold_manifest	shell	gives back what `replace_manifest`, `with_cold_index` answer for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	require_applied	shell	gives back what `require_applied` answers for its own arguments and fields
 rust/crates/fold-persisted/src/meta/fold_meta.rs	require_database_id	shell	gives back what `require_database_id` answers for its own arguments and fields
@@ -1270,17 +1255,14 @@ rust/crates/fold-persisted/src/persisted/timeseries_store.rs	invalid	shell	puts 
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	may_match	shell	gives back what `may_match` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	series_store	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	address	shell	gives back what `new`, `table_ref` answer for its own arguments and fields
-rust/crates/fold-persisted/src/persisted/visible.rs	header	shell	gives back what `header` answers for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/visible.rs	offer_of	shell	gives back what `offered`, `header` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read.rs	answered_by	shell	gives back what `read_order_time` answers for its own arguments and fields
 rust/crates/fold-persisted/src/read.rs	definitions	shell	gives back what `definitions`, `tables`, `lookup_basis` answer for its own arguments and fields
-rust/crates/fold-persisted/src/read.rs	erase_head	shell	gives back what `erase_head`, `head` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read.rs	into_snapshot	shell	gives back what `into_snapshot` answers for its own arguments and fields
 rust/crates/fold-persisted/src/read/capture.rs	contains_table	shell	gives back what `snapshot`, `contains_table` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read/capture.rs	cut	shell	3 functions of this name, each: gives back what `cut`, `answered_by` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read/capture.rs	declaration	shell	gives back what `meta`, `definitions`, `index_declaration`, `index_basis` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read/capture.rs	definition	shell	gives back what `definition` answers for its own arguments and fields
-rust/crates/fold-persisted/src/read/capture.rs	erase_head	shell	gives back what `erase_head`, `head` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read/capture.rs	for_window	shell	2 functions of this name, each: gives back what `basis_for_window` answers for its own arguments and fields
 rust/crates/fold-persisted/src/read/capture.rs	iids	shell	gives back what `snapshot`, `id_iids` answer for its own arguments and fields
 rust/crates/fold-persisted/src/read/capture.rs	index_declarations	shell	gives back what `meta`, `definitions`, `index_declarations`, `index_basis` answer for its own arguments and fields
@@ -1558,18 +1540,11 @@ rust/crates/keys/src/keyrings/lineage_secrets.rs	slot	shell	names the state of a
 rust/crates/keys/src/keyrings/lineage_secrets.rs	vacant	shell	reads the entry and passes its state to key_state::create, which decides
 rust/crates/keys/src/keyrings/page.rs	chunk_key	shell	passes the page key and the column to expand
 rust/crates/keys/src/keyrings/page.rs	expand	shell	one HKDF call; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
-rust/crates/keys/src/lineage.rs	change_column_coordinate	shell	passes the call to RowIidKey
-rust/crates/keys/src/lineage.rs	change_place	shell	passes the call to RowIidKey
-rust/crates/keys/src/lineage.rs	change_range	shell	passes the call to RowIidKey
 rust/crates/keys/src/lineage.rs	derive	shell	derives each subkey through lineage_subkey
 rust/crates/keys/src/lineage.rs	derive_stats_seed	shell	passes one subkey to StatsSeed::from_subkey; open callees: from_subkey (value/src/id.rs)
 rust/crates/keys/src/lineage.rs	eq	shell	one constant-time comparison
 rust/crates/keys/src/lineage.rs	lineage_subkey	shell	one HKDF call; open callees: hkdf_sha256 (crypto/src/symmetric.rs)
 rust/crates/keys/src/lineage.rs	name	shell	one HMAC call
-rust/crates/keys/src/lineage.rs	place	shell	passes the call to LineageIdKeys; open callees: place_prefix (this file)
-rust/crates/keys/src/lineage.rs	place_of	shell	passes the call to LineageIdKeys; open callees: place_of (keys/src/family_head/recovery/replaced.rs)
-rust/crates/keys/src/lineage.rs	row_coordinate	shell	passes the call to RowIidKey
-rust/crates/keys/src/lineage.rs	table_iid	shell	passes the call to RowIidKey
 rust/crates/keys/src/memory.rs	memory_keyrings	shell	passes the call to memory_keyrings_on
 rust/crates/keys/src/memory.rs	memory_keyrings_on	shell	builds the key home in memory and hands it on; open callees: memory_home (this file)
 rust/crates/keys/src/memory.rs	unwrap	shell	passes the held key to unwrap_wrapped_key; open callees: with_key (this file)
@@ -1955,7 +1930,6 @@ rust/crates/session/src/scoped_writer.rs	from_request	shell	wraps the answer of 
 rust/crates/session/src/scoped_writer.rs	reads_rows	shell	passes the call on with its own arguments
 rust/crates/session/src/scoped_writer.rs	tx_status	shell	passes the call on with its own arguments; open callees: receipt (this file)
 rust/crates/session/src/scoped_writer.rs	uses_erasure	shell	passes the call on with its own arguments
-rust/crates/session/src/scoped_writer.rs	uses_other_writes	shell	passes the call on with its own arguments
 rust/crates/session/src/serving/held_query_delivery.rs	still_reads	shell	passes the call on with its own arguments; open callees: still_reads (session/src/restart.rs), delivering (this file)
 rust/crates/session/src/serving/multi.rs	admit	shell	passes the call to admit_query; open callees: admit_query (this file)
 rust/crates/session/src/serving/multi.rs	applied_head	shell	runs the call of the hosted database under the caller's cancellation
@@ -2163,8 +2137,6 @@ rust/crates/tx/src/transact/adapter_resolve/witness.rs	erase_position	shell	asks
 rust/crates/tx/src/transact/candidate.rs	authorize_labels	shell	admits the labels, then records them; open callees: admit_labels (this file), affect_labels (this file)
 rust/crates/tx/src/transact/entry.rs	entry	shell	passes the transaction and the sections to encode_tx_entry; open callees: encode_tx_entry (this file)
 rust/crates/tx/src/transact/receipts.rs	retry_receipt	shell	passes the anchor of the request to retry_receipt_at; open callees: retry_receipt_at (this file)
-rust/crates/tx/src/transaction_api/request.rs	place	shell	asks the lineage keys for the place of its group and locality; open callees: place (tx/src/transact/candidate.rs)
-rust/crates/tx/src/typed/placer.rs	place_in	shell	asks the lineage keys for the place of the name in its class
 rust/crates/tx/src/typed/routers.rs	router_row_id	shell	names the key that router_key answers
 rust/crates/tx/src/values.rs	append	shell	passes the rows and its own count to append_rows; open callees: append_rows (this file)
 rust/crates/tx/src/values.rs	execution_types	shell	asks execution_type about each type
@@ -2176,8 +2148,6 @@ rust/crates/typed-memory/src/memory/retention.rs	refuse_pin_request	shell	passes
 rust/crates/typed-memory/src/memory/retention.rs	settle_pins	shell	passes the call to settle_request; open callees: settle_request (this file)
 rust/crates/typed-memory/src/memory/snapshot.rs	export_snapshot_bytes	shell	encodes the captured snapshot
 rust/crates/typed-memory/src/memory/submissions.rs	submit_ordered_with_epochs	shell	takes the answer of submit_ordered_recording; open callees: submit_ordered_recording (this file)
-rust/crates/typed/src/bound/ledger.rs	returned	shell	stores what the verified returned answers; open callees: returned (typed/src/read/work.rs)
-rust/crates/typed/src/bound/ledger.rs	stores	shell	passes the block to the verified stored; open callees: granted (this file)
 rust/crates/typed/src/changes.rs	select_valid	shell	calls select_valid_with without shared images; open callees: select_valid_with (this file)
 rust/crates/typed/src/changes.rs	shared_selection	shell	calls select_valid_with with one map of images; open callees: select_valid_with (this file)
 rust/crates/typed/src/client_write.rs	posts_units	shell	asks gate::posts_units about the owner of the table; open callees: owner (this file)
@@ -2342,8 +2312,6 @@ rust/crates/writer/src/pipeline.rs	history_window	shell	passes the call on with 
 rust/crates/writer/src/pipeline.rs	masked	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline.rs	pinned_floor_time	shell	passes the call on with its own arguments; open callees: floor_time (writer/src/pipeline/read_pins.rs)
 rust/crates/writer/src/pipeline.rs	read_head	shell	masks the head and hands the masks of the answer to for_readers; open callees: masked (writer/src/pipeline/erasure.rs)
-rust/crates/writer/src/pipeline.rs	retained_floor	shell	gives back what it holds; open callees: prefix (writer/src/pipeline/seat.rs)
-rust/crates/writer/src/pipeline.rs	retained_log_bytes	shell	gives back what it holds; open callees: prefix (writer/src/pipeline/seat.rs)
 rust/crates/writer/src/pipeline.rs	watch_applied	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline.rs	watch_restorable_floor	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/cut_evidence.rs	archive_account	shell	passes the call on with its own arguments
@@ -2367,7 +2335,6 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	close_family_hold	shell	passes t
 rust/crates/writer/src/pipeline/erasure/hold.rs	descendant_hold_gate	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/erasure/hold.rs	family_ancestors	shell	builds the value from its own arguments; open callees: durable_transactions (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/erasure/hold.rs	family_hold_mask_read	shell	copies the mark of the held reading, or passes its refusal on; open callees: require_reading (erase-ledger/src/erase_ledger.rs)
-rust/crates/writer/src/pipeline/erasure/hold.rs	seated_hold_gate	shell	gives back what it holds
 rust/crates/writer/src/pipeline/erasure/hold.rs	settle_fenced_family_hold	shell	passes the call on with its own arguments; open callees: settle_family_hold_below (this file)
 rust/crates/writer/src/pipeline/expiry/invitation.rs	forget	shell	writes its arguments into the fields that they name; open callees: invited (this file)
 rust/crates/writer/src/pipeline/expiry/owner.rs	claim_invitation	shell	passes the call on with its own arguments; open callees: claim (writer/src/pipeline/expiry/invitation.rs)
@@ -2392,17 +2359,13 @@ rust/crates/writer/src/pipeline/quarantine.rs	check_quarantine	shell	require_loc
 rust/crates/writer/src/pipeline/quarantine.rs	require_quarantine_clear	shell	require_locally_clear decides; open callees: require_locally_clear (this file)
 rust/crates/writer/src/pipeline/replay.rs	applied_prefix	shell	passes the call on with its own arguments; open callees: require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/replay.rs	catch_up	shell	passes the call on with its own arguments; open callees: replay (this file)
-rust/crates/writer/src/pipeline/replay.rs	wal_batch_codec	shell	passes the call on with its own arguments; open callees: prefix (writer/src/pipeline/seat.rs)
 rust/crates/writer/src/pipeline/restore.rs	admit_restored_head	shell	admit_park decides; open callees: admit_park (reclaim-ledger/src/collection.rs)
 rust/crates/writer/src/pipeline/restore.rs	recorded_restore	shell	passes the call on with its own arguments; open callees: saved_restore (this file)
 rust/crates/writer/src/pipeline/restore.rs	restore_cap_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs), require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/restore.rs	seal_restore_entry	shell	passes the call on with its own arguments; open callees: require_prefix (writer/src/pipeline.rs)
-rust/crates/writer/src/pipeline/seat.rs	epoch	shell	gives back what it holds
 rust/crates/writer/src/pipeline/seat.rs	fenced_claim	shell	puts one fixed error and its text together; its caller has already refused; open callees: segment_log_error (log/src/segment_log.rs)
 rust/crates/writer/src/pipeline/seat.rs	hand_off	shell	passes the call on with its own arguments; open callees: leave_seat (this file)
 rust/crates/writer/src/pipeline/seat.rs	roll_due	shell	gives back what it holds
-rust/crates/writer/src/pipeline/seat.rs	serves_now	shell	gives back what it holds; open callees: occupant (this file)
-rust/crates/writer/src/pipeline/seat.rs	writer	shell	gives back what it holds; open callees: occupant (this file)
 rust/crates/writer/src/pipeline/suspension.rs	page_kept_records	shell	passes the earliest owed deadline, if there is one, to the page; open callees: earliest_owed_deadline (writer/src/pipeline/erasure.rs), keeper_time_source (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/turns.rs	require_keyed_turn	shell	require_current_turn decides; open callees: require_current_turn (this file)
 rust/crates/writer/src/pipeline/turns.rs	reservation_limits	shell	passes the call on with its own arguments

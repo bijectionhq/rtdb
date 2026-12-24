@@ -74,7 +74,7 @@ TIMED = re.compile(r"\b(?:timeout|timeout_at|sleep|sleep_until)\s*\(")
 # Ghost code and code of another build, which a release does not run.
 UNSHIPPED = re.compile(r"\bproof!?\s*(?=\{)"
                        r"|#\s*\[\s*cfg\s*\(\s*(?:test|verus_keep_ghost)\s*\)\s*\]\s*(?:\w+!?\s*)?(?=\{)")
-# A bug that a test build can switch on. Only this exact condition is skipped, with its block: `planted_is_false` checks
+# A bug that a test build can switch on. Only this exact condition without an `else` is skipped: `planted_is_false` checks
 # that the macro is the literal `false` in every other build.
 PLANTED = re.compile(r'\bif\s+logkeeper_contract::planted!\(\s*"[^"]*"\s*\)\s*(?=\{)')
 PLANTED_HOME = "contract/src/buggify.rs"
@@ -115,11 +115,8 @@ def shipped(body: str) -> str:
         body = body[:m.start()] + spaces(body[m.start():end + 1]) + body[end + 1:]
     for m in PLANTED.finditer(body):
         end = census.matching(body, m.end())
-        # Before an `else` the braces stay, or that word would read as the one of a `let`.
-        block = "{" + spaces(body[m.end() + 1:end]) + "}" if re.match(r"\s*else\b", body[end + 1:]) \
-            else spaces(body[m.end():end + 1])
-        if not re.search(r"\belse\s*$", body[:m.start()]):
-            body = body[:m.start()] + spaces(m[0]) + block + body[end + 1:]
+        if not re.search(r"\belse\s*$", body[:m.start()]) and not re.match(r"\s*else\b", body[end + 1:]):
+            body = body[:m.start()] + spaces(body[m.start():end + 1]) + body[end + 1:]
     return IMPL_HEAD.sub(lambda m: spaces(m[0][:-1]) + "{", body)
 
 

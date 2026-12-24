@@ -67,9 +67,9 @@ class Branches(unittest.TestCase):
 
     def test_a_planted_bug_alone_is_skipped_and_nothing_beside_it(self):
         planted = 'logkeeper_contract::planted!("a_bug")'
-        for skipped in (f"if {planted} {{ if x {{ return Ok(()); }} }} f()", f"let a = if {planted} {{ None }} else {{ g()? }}; f(a)"):
-            self.counts(0, skipped)
-        self.counts(1, f"if {planted} {{ None }} else {{ if b {{ c() }} }}")
+        self.counts(0, f"if {planted} {{ if x {{ return Ok(()); }} }} f()")
+        self.counts(1, f"let a = if {planted} {{ None }} else {{ g()? }}; f(a)")
+        self.counts(2, f"if {planted} || b {{ f() }}")
         for counted in (f"if !{planted} {{ f() }}", f"if ({planted}) {{ f() }}", f"if {planted} == b {{ f() }}",
                         'if fault_sites::planted!("a_bug") { f() }', 'if planted!("a_bug") { f() }',
                         'if logkeeper_contract::buggify!("a_site") { f() }', "if logkeeper_contract::planted!(name) { f() }"):
