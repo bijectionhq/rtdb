@@ -1,0 +1,347 @@
+{
+  "summary": "What the signed header of a frame says to a reader who holds nothing else of it. The address that its unit and its associated data bind is that of one frame alone, although it never names the log position: streams have distinct ordinals, and on one line two positions have two versions. An extension that nobody interprets is refused and is never told to be without a time, a restore or a place. A fork never continues its own history, and an import starts right after the surviving cut.",
+  "caller_sources": [
+    "rust/crates/history/src/frame_header.rs",
+    "rust/crates/history/src/lineage.rs",
+    "rust/crates/history/src/certificate.rs",
+    "rust/crates/history/src/frame_facts.rs",
+    "rust/crates/tx/src/log_entry.rs",
+    "rust/crates/tx/src/replay.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::coordinates::FrameStream::ordinal": "rust/crates/history/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::aligned": "rust/crates/history/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::aligned_at": "rust/crates/history/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::require_aligned": "rust/crates/history/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::version": "rust/crates/history/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::lsn": "rust/crates/history/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::earlier_cut": "rust/crates/history/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::own_lsn": "rust/crates/history/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::check_aligned": "rust/crates/history/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameCoordinates::address": "rust/crates/history/src/frame_header/coordinates.rs",
+    "proof::coordinates::FrameAddress::birth": "rust/crates/history/src/frame_header/coordinates.rs",
+    "proof::header::ContinuingHeader::restore_digest": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::ContinuingHeader::decision_digest": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::ContinuingHeader::idle_only_commitment": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::ContinuingHeader::idle_tail": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::ContinuingHeader::idle_floor": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::ContinuingHeader::system_time": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::is_genesis": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::requires_extension": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::extension_bytes": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::birth": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::coordinates": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::address": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::digest": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::decision_digest": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::restore_digest": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::system_time": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::idle_witness": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::segment": "rust/crates/history/src/frame_header/header.rs",
+    "proof::header::FrameHeader::idle_floor": "rust/crates/history/src/frame_header/header.rs",
+    "proof::birth::ForkedBirth::new": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::ForkedBirth::imported": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::ForkedBirth::terms": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::ForkedBirth::import_cut": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::ForkedBirth::open_import": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::ForkedBirth::imported_root": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::ForkedBirth::child": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::ForkedBirth::origin": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::ForkedBirth::point": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::ForkedBirth::branch": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::Birth::database": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::Birth::created": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::Birth::class": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::Birth::terms": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::Birth::statement": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::Birth::audience": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::Birth::forked": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::Birth::filter_digest": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::ForkPoint::time_micros": "rust/crates/history/src/lineage/birth.rs",
+    "proof::birth::ForkOrigin::point": "rust/crates/history/src/lineage/birth.rs",
+    "proof::laws::an_address_names_one_frame": "verification/verus/signed_header/laws.rs",
+    "proof::laws::a_version_leads_back": "verification/verus/signed_header/laws.rs",
+    "proof::laws::a_cut_lies_on_the_line_it_fixes": "verification/verus/signed_header/laws.rs",
+    "proof::laws::an_unread_extension_is_refused": "verification/verus/signed_header/laws.rs",
+    "proof::laws::a_header_says_one_thing": "verification/verus/signed_header/laws.rs",
+    "proof::laws::a_child_is_not_its_own_parent": "verification/verus/signed_header/laws.rs",
+    "proof::laws::an_import_goes_on_after_the_surviving_cut": "verification/verus/signed_header/laws.rs"
+  },
+  "controls": {
+    "the_control_stream_shares_homes_number": {
+      "defect": "The control stream has the ordinal of home.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "find": "Self::Control => Self::CONTROL_ORDINAL,",
+          "replace": "Self::Control => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "function": "ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shard_takes_the_reserved_number": {
+      "defect": "A shard that bears the reserved number gets the addresses of the control stream.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "find": "FrameStream::Shard { shard, .. } if shard.get() == FrameStream::CONTROL_ORDINAL =>",
+          "replace": "FrameStream::Shard { shard, .. } if shard.get() == 0 =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "function": "address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_address_forgets_the_ordinal": {
+      "defect": "Two frames at one version share an address.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "find": "stream: stream.ordinal(), version, ordinal: self.ordinal }",
+          "replace": "stream: stream.ordinal(), version, ordinal: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "function": "address",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_line_behind_its_log_is_taken": {
+      "defect": "One-stream replay takes a line whose versions run behind the log.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "find": "if self.offset >= 0 && self.ordinal == 0",
+          "replace": "if self.ordinal == 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "function": "require_aligned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_is_aligned_the_wrong_way": {
+      "defect": "The line of a cut is fixed with its version and its position exchanged.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "find": "version_line::alignment(at.0, version.0)",
+          "replace": "version_line::alignment(version.0, at.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "function": "aligned_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_of_another_line_is_taken": {
+      "defect": "A record is taken wherever its position has some version.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "find": "Ok(held) if held.0 == version.0 => Ok(()),",
+          "replace": "Ok(held) if held.0 >= version.0 => Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/coordinates.rs",
+          "function": "check_aligned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_extension_has_no_time": {
+      "defect": "A reader without the interpreter is told that an extension has no commit time.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/header.rs",
+          "find": "Self::Continuing(header) => Ok(header.system_time()),\n            Self::Extension { .. } => Err(super::extension_unsupported()),",
+          "replace": "Self::Continuing(header) => Ok(header.system_time()),\n            Self::Extension { .. } => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/header.rs",
+          "function": "system_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_extension_restores_nothing": {
+      "defect": "A reader without the interpreter is told that an extension commits to no restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/header.rs",
+          "find": "Self::Continuing(header) => Ok(header.restore_digest()),\n            Self::Extension { .. } => Err(super::extension_unsupported()),",
+          "replace": "Self::Continuing(header) => Ok(header.restore_digest()),\n            Self::Extension { .. } => Ok(None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/header.rs",
+          "function": "restore_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_idle_bound_is_a_commit_time": {
+      "defect": "The lower bound of an idle Beacon is told as the time of a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/header.rs",
+          "find": "            ContinuingTime::Committed(time) => Some(time),\n            ContinuingTime::Untimed | ContinuingTime::Idle(_) => None,",
+          "replace": "            ContinuingTime::Committed(time) | ContinuingTime::Idle(time) => Some(time),\n            ContinuingTime::Untimed => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/header.rs",
+          "function": "system_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_is_no_other_commitment": {
+      "defect": "A header that commits to a decision passes for one with idle evidence only.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/header.rs",
+          "find": "None | Some(Commitment::IdleTail(_)) => true,\n            Some(Commitment::Restore(_) | Commitment::Decision(_)) => false,",
+          "replace": "None | Some(Commitment::IdleTail(_) | Commitment::Decision(_)) => true,\n            Some(Commitment::Restore(_)) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/header.rs",
+          "function": "idle_only_commitment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_successor_continues_itself": {
+      "defect": "A child may name itself as the database that was lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "if of_the_lost || of_the_cut {",
+          "replace": "if of_the_cut {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_of_the_child_is_taken": {
+      "defect": "A child may start from a cut of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "if of_the_lost || of_the_cut {",
+          "replace": "if of_the_lost {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filtered_import_is_taken": {
+      "defect": "An import drops the filter of its cut without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "point.cut.system_time.0, point.filter.is_some(),",
+          "replace": "point.cut.system_time.0, false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "imported",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_import_opens_on_any_stream": {
+      "defect": "A frame of another stream opens the imported root.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "position, matches!(coordinates.stream, FrameStream::Home), coordinates.offset,",
+          "replace": "position, true, coordinates.offset,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "open_import",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_is_a_ledger": {
+      "defect": "A fork passes for a ledger.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "Self::Forked(_) => DatabaseClass::Data,",
+          "replace": "Self::Forked(_) => DatabaseClass::Ledger,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_import_is_read_back_at_the_lost_database": {
+      "defect": "The origin of an import names no surviving cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "find": "lost: DatabaseId(lost), start: LossStart::At(ForkPoint { cut, filter: None }),",
+          "replace": "lost: DatabaseId(lost), start: LossStart::Empty,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth.rs",
+          "function": "origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

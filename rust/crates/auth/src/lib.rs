@@ -6,6 +6,7 @@
 
 mod oidc;
 mod password;
+mod policy_step;
 pub mod chain;
 pub mod errors;
 #[cfg(any(test, feature = "test-support"))]
@@ -405,7 +406,12 @@ impl AccessPolicy {
     }
 
     pub fn grant_on(&self, database: &str) -> &PolicyGrant {
-        self.overrides.get(database).unwrap_or(&self.default)
+        self.deciding(database).1
+    }
+
+    /// The entry that decides `database`, with the name that it stands under in the configuration.
+    fn deciding<'n>(&self, database: &'n str) -> (&'n str, &PolicyGrant) {
+        policy_step::deciding(&self.overrides, &self.default, database)
     }
 
     pub fn rights_on(&self, database: &str) -> RightSet {
@@ -422,8 +428,7 @@ impl AccessPolicy {
 
     /// The stable identity of the configured entry that decides `database` for the proved `actor`.
     pub fn grant_id_on(&self, actor: &rtdb_domain::tenant::TenantSelector, database: &str) -> [u8; 32] {
-        let (key, grant) = self.overrides.get_key_value(database)
-            .map_or(("*", &self.default), |(key, grant)| (key.as_str(), grant));
+        let (key, grant) = self.deciding(database);
         rtdb_trust::actor::configured_grant(actor, key, grant.rights, &grant.labels, grant.control == DatabaseControl::Granted)
     }
 
@@ -647,7 +652,8 @@ impl Authenticator {
     }
 
     pub fn is_superuser(&self, user: &str) -> bool {
-        user == ROOT_USERNAME && matches!(self.authentication, Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot)
+        let root_alone = matches!(self.authentication, Authentication::SingleRootUser { .. } | Authentication::InsecureLocalRoot);
+        policy_step::is_root(root_alone, user, ROOT_USERNAME)
     }
 
     #[cfg(any(test, feature = "test-support"))]

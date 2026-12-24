@@ -89,43 +89,13 @@ impl RestoredRecordOpening {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ContinuingTime {
-    Untimed,
-    Committed(Timestamp),
-    /// A keeper lower bound folded by an idle single-log Beacon.
-    Idle(Timestamp),
-}
-
-/// The stream a frame belongs to (SHARD-v1 §1, V9).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FrameStream {
-    /// Home's stream, whose authority is the writer epoch its entry carries: the only stream at N = 1.
-    #[default]
-    Home,
-    /// Another shard's stream, with the `(shard, epoch, home epoch)` its grant named.
-    Shard { shard: std::num::NonZeroU32, epoch: u64, home_epoch: u64 },
-    /// The placement-control stream of a home prepared for a split.
-    Control,
-}
-
-impl FrameStream {
-    /// The reserved stream ordinal of placement control, outside the shard ID space.
-    pub const CONTROL_ORDINAL: u32 = u32::MAX;
-
-    /// The stream's ordinal in a frame address.
-    pub fn ordinal(self) -> u32 {
-        match self {
-            Self::Home => 0,
-            Self::Control => Self::CONTROL_ORDINAL,
-            Self::Shard { shard, .. } => shard.get(),
-        }
-    }
-}
-
+mod coordinates;
+mod header;
 mod placement;
 mod plain_commitment;
 mod version_line;
+pub use coordinates::{FrameAddress, FrameCoordinates, FrameStream};
+pub use header::{ContinuingHeader, ContinuingTime, ExtensionBytes, FrameHeader, HeaderCommitment, IdleEvidence};
 pub(crate) use placement::open_receipt;
 pub(crate) use version_line::alignment;
 
@@ -133,100 +103,26 @@ fn unmapped_version() -> Anomaly {
     Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position's version is outside the version range")
 }
 
-/// Where a frame sits on its database's version line (SHARD-v1 §3 step 4, §11 F2): its stream, its version as an
-/// offset from its own log position, and its ordinal among its stream's frames at that version.
-/// The header elides each one while it holds its N = 1 value, so a database that never split writes none.
-///
-/// The offset is signed. In aligned mode it is the stream's constant `d ≥ 0`. In stage 1 home appends every shard's
-/// frames to its one log in arrival order, and versions increase only along each stream (V1), so a frame granted early
-/// and appended late lands above its version and its offset is negative.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct FrameCoordinates {
-    pub stream: FrameStream,
-    /// `version − lsn`.
-    pub offset: i64,
-    pub ordinal: u32,
+fn unaligned_cut() -> Anomaly {
+    Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "The predecessor cut is outside the aligned frame offset range")
 }
 
-impl FrameCoordinates {
-    /// Home's frame in a stream whose versions are the log positions plus `offset`: in that aligned stream every frame
-    /// has a version of its own, so its ordinal is 0.
-    pub fn aligned(offset: i64) -> Self {
-        Self { stream: FrameStream::Home, offset, ordinal: 0 }
-    }
-
-    /// Home's alignment at an authenticated predecessor cut.
-    pub fn aligned_at(at: Lsn, version: Version) -> Result<Self> {
-        version_line::alignment(at.0, version.0).map(Self::aligned)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "The predecessor cut is outside the aligned frame offset range"))
-    }
-
-    /// The coordinates that a one-stream replay can use as its own alignment.
-    pub fn require_aligned(self) -> Result<Self> {
-        if self.offset >= 0 && self == Self::aligned(self.offset) {
-            return Ok(self);
-        }
-        Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, format!(
-            "A frame of stream {} at ordinal {} and offset {} is not supported at N = 1",
-            self.stream.ordinal(), self.ordinal, self.offset,
-        )))
-    }
-
-    /// The version of the frame at its log position.
-    pub fn version(&self, at: Lsn) -> Result<Version> {
-        version_line::version(at.0, self.offset).map(Version).ok_or_else(unmapped_version)
-    }
-
-    /// The log position of a version at this frame's offset.
-    pub fn lsn(&self, version: Version) -> Option<Lsn> {
-        version_line::position(version.0, self.offset).map(Lsn)
-    }
-
-    /// Does this frame name a strictly earlier cut at the supplied version?
-    pub fn earlier_cut(&self, publication: Lsn, through: Lsn, frontier: Version) -> Result<bool> {
-        version_line::earlier_cut(publication.0, through.0, frontier.0, self.offset).ok_or_else(unmapped_version)
-    }
-
-    pub fn own_lsn(&self, version: Version) -> Result<Lsn> {
-        self.lsn(version).ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A version names no record of this stream"))
-    }
-
-    pub fn check_aligned(&self, at: Lsn, version: Version) -> Result<()> {
-        if self.version(at).is_ok_and(|at_version| at_version == version) {
-            return Ok(());
-        }
-        Err(Anomaly::from_code(crate::errors::STREAM_MISALIGNED, format!(
-            "The record at log position {} holds version {}, not the one at the stream's offset {}",
-            at.0, version.0, self.offset,
-        )))
-    }
-
-    /// What the frame at its log position binds besides its database.
-    pub fn address(&self, at: Lsn) -> Result<FrameAddress> {
-        let version = self.version(at).map_err(|_| malformed())?;
-        if matches!(self.stream, FrameStream::Shard { shard, .. } if shard.get() == FrameStream::CONTROL_ORDINAL) {
-            return Err(malformed());
-        }
-        Ok(FrameAddress { stream: self.stream.ordinal(), version, ordinal: self.ordinal })
-    }
+fn unheld_version() -> Anomaly {
+    Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A version names no record of this stream")
 }
 
-/// What a frame's associated data and its keyring unit name bind besides its database (SHARD-v1 §3 step 4, §11 F3).
-/// It never names the frame's log position.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct FrameAddress {
-    pub stream: u32,
-    pub version: Version,
-    pub ordinal: u32,
+fn unsupported_stream(at: FrameCoordinates) -> Anomaly {
+    Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, format!(
+        "A frame of stream {} at ordinal {} and offset {} is not supported at N = 1",
+        at.stream.ordinal(), at.ordinal, at.offset,
+    ))
 }
 
-impl FrameAddress {
-    /// Home's frame at `at` on a line whose versions are its log positions, as in a new database and every fork of one. A
-    /// child of a line that an import began starts above its log position, so a birth takes its address from its root.
-    #[allow(clippy::expect_used, reason = "The default coordinates name Home at offset zero, which gives every log position its own number as version.")]
-    pub fn birth(at: Lsn) -> Self {
-        FrameCoordinates::default().address(at).expect("A zero offset fits every log position")
-    }
+fn misaligned(at: Lsn, version: Version, offset: i64) -> Anomaly {
+    Anomaly::from_code(crate::errors::STREAM_MISALIGNED, format!(
+        "The record at log position {} holds version {}, not the one at the stream's offset {offset}",
+        at.0, version.0,
+    ))
 }
 
 const HEADER_VERSION: u8 = 10;
@@ -282,59 +178,10 @@ const ORDINAL: u8 = 0x40;
 /// With [`OFFSET`]: the offset is negative and its bytes are its magnitude.
 const NEGATIVE: u8 = 0x80;
 
-/// Public facts authenticated by the writer's seal.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FrameHeader {
-    Genesis {
-        segment: SegmentId,
-        birth: Birth,
-        coordinates: FrameCoordinates,
-        digest: [u8; 32],
-    },
-    Continuing(ContinuingHeader),
-    /// The original signed v10 envelope. Its owner interprets the opaque bytes.
-    Extension { tag: u8, digest: [u8; 32], bytes: ExtensionBytes },
-}
-
-/// An opaque header with the common v10 prefix checked.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ExtensionBytes {
-    segment: SegmentId,
-    encoded: Vec<u8>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ContinuingHeader {
-    pub segment: SegmentId,
-    pub idle_rounds: Vec<IdleRound>,
-    pub time: ContinuingTime,
-    pub coordinates: FrameCoordinates,
-    pub digest: [u8; 32],
-    /// Additional evidence attached to an aligned restore or idle Beacon.
-    pub commitment: Option<HeaderCommitment>,
-}
-
 mod idle;
 pub use idle::IdleRound;
 
-/// Authenticated widening floor and rolled-over predecessor segment headers
-/// attached to an idle Beacon frame (`IDLE_BEACON`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct IdleEvidence {
-    /// Minimum [`logkeeper_contract::ClockBounds`] floor under which the writer
-    /// widened the idle Beacon's signed rounds (`stamp.clock_bounds.union(floor)`).
-    /// Always validated (`floor.is_valid()`), so a writer can only widen
-    /// conservatively and can never shrink any keeper's signed bounds.
-    pub floor: logkeeper_contract::ClockBounds,
-    /// Membership headers for earlier segments whose unfolded append rounds the
-    /// idle Beacon folds.
-    pub tail: BTreeMap<SegmentId, SegmentHeader>,
-}
-
 pub mod commitment;
-
-/// Additional evidence carried by a continuing frame's public commitment.
-pub type HeaderCommitment = commitment::Commitment<IdleEvidence>;
 
 impl HeaderCommitment {
     pub fn idle_tail(tail: BTreeMap<SegmentId, SegmentHeader>) -> Option<Self> {
@@ -352,48 +199,6 @@ impl HeaderCommitment {
 
 mod control;
 pub use control::{ControlCommitment, ControlKind, mark_fold_digest, xact_control_digest};
-
-impl ContinuingHeader {
-    /// The restore commitment, where the frame is a `Restored` marker's.
-    pub fn restore_digest(&self) -> Option<[u8; 32]> {
-        match &self.commitment {
-            Some(HeaderCommitment::Restore(digest)) => Some(*digest),
-            Some(HeaderCommitment::IdleTail(_) | HeaderCommitment::Decision(_)) | None => None,
-        }
-    }
-
-    /// The decision commitment, where the frame records a typed decision.
-    pub fn decision_digest(&self) -> Option<[u8; 32]> {
-        commitment::decision(&self.commitment)
-    }
-
-    pub fn idle_only_commitment(&self) -> bool {
-        matches!(&self.commitment, None | Some(HeaderCommitment::IdleTail(_)))
-    }
-
-    fn idle_tail(&self) -> Option<&BTreeMap<SegmentId, SegmentHeader>> {
-        match &self.commitment {
-            Some(HeaderCommitment::IdleTail(evidence)) if !evidence.tail.is_empty() => Some(&evidence.tail),
-            _ => None,
-        }
-    }
-
-    /// Authenticated widening floor recorded on an idle Beacon header, defaulting
-    /// to [`logkeeper_contract::ClockBounds::EXACT`] when absent.
-    pub fn idle_floor(&self) -> logkeeper_contract::ClockBounds {
-        match &self.commitment {
-            Some(HeaderCommitment::IdleTail(evidence)) => evidence.floor,
-            _ => logkeeper_contract::ClockBounds::EXACT,
-        }
-    }
-
-    pub fn system_time(&self) -> Option<Timestamp> {
-        match self.time {
-            ContinuingTime::Committed(time) => Some(time),
-            ContinuingTime::Untimed | ContinuingTime::Idle(_) => None,
-        }
-    }
-}
 
 /// Single pure derivation of an idle Beacon's authenticated X-7 widened lower
 /// bound from its committed signed rounds (`[unfolded_appends..., fresh]`) and
@@ -466,89 +271,10 @@ pub fn derive_idle_witness(
 }
 
 impl FrameHeader {
-    pub fn is_genesis(&self) -> bool {
-        matches!(self, Self::Genesis { .. })
-    }
-
-    /// Whether this opening requires the frame extension's interpreter.
-    pub fn requires_extension(&self) -> bool {
-        matches!(self, Self::Extension { .. })
-    }
-
-    pub fn extension_bytes(&self) -> Option<&[u8]> {
-        match self {
-            Self::Extension { bytes, .. } => Some(&bytes.encoded),
-            Self::Genesis { .. } | Self::Continuing(_) => None,
-        }
-    }
-
     /// Shortest encoded `FrameHeader::Continuing` (version, variant, hiding digest, zero flags).
     pub const MIN_CONTINUING_BYTES: usize = 1 + 1 + 16 + 32 + 1;
     /// Shortest encoded `FrameHeader::Genesis` (fixed continuing prefix plus minimal canonical `Birth`).
     pub const MIN_GENESIS_BYTES: usize = Self::MIN_CONTINUING_BYTES + Birth::MIN_CANONICAL_BYTES;
-
-    pub fn birth(&self) -> Option<Birth> {
-        match self {
-            Self::Genesis { birth, .. } => Some(*birth),
-            Self::Continuing(_) | Self::Extension { .. } => None,
-        }
-    }
-
-    pub fn coordinates(&self) -> Result<FrameCoordinates> {
-        Ok(match self {
-            Self::Genesis { coordinates, .. } => *coordinates,
-            Self::Continuing(header) => header.coordinates,
-            Self::Extension { .. } => return Err(extension_unsupported()),
-        })
-    }
-
-    pub fn digest(&self) -> [u8; 32] {
-        match self {
-            Self::Genesis { digest, .. } | Self::Extension { digest, .. } => *digest,
-            Self::Continuing(header) => header.digest,
-        }
-    }
-
-    /// The commitment to the typed decision that the frame records. An extension has none a reader may rely on.
-    pub fn decision_digest(&self) -> Option<[u8; 32]> {
-        match self {
-            Self::Continuing(header) => header.decision_digest(),
-            Self::Genesis { .. } | Self::Extension { .. } => None,
-        }
-    }
-
-    pub fn restore_digest(&self) -> Result<Option<[u8; 32]>> {
-        Ok(match self {
-            Self::Genesis { .. } => None,
-            Self::Continuing(header) => header.restore_digest(),
-            Self::Extension { .. } => return Err(extension_unsupported()),
-        })
-    }
-
-    /// The committed time opened by a continuing frame's header.
-    pub fn system_time(&self) -> Result<Option<Timestamp>> {
-        Ok(match self {
-            Self::Genesis { .. } => None,
-            Self::Continuing(header) => header.system_time(),
-            Self::Extension { .. } => return Err(extension_unsupported()),
-        })
-    }
-
-    /// The lower bound authenticated by a committed single-log idle Beacon.
-    pub fn idle_witness(&self) -> Option<Timestamp> {
-        match self {
-            Self::Continuing(ContinuingHeader { time: ContinuingTime::Idle(time), .. }) => Some(*time),
-            _ => None,
-        }
-    }
-
-    pub fn segment(&self) -> SegmentId {
-        match self {
-            Self::Genesis { segment, .. } => *segment,
-            Self::Continuing(next) => next.segment,
-            Self::Extension { bytes, .. } => bytes.segment,
-        }
-    }
 
     pub fn idle_rounds(&self) -> &[IdleRound] {
         match self {
@@ -577,15 +303,6 @@ impl FrameHeader {
         }
         bounds.push(floor);
         logkeeper_contract::ClockBounds::union_all(&bounds)
-    }
-
-    /// Authenticated widening floor recorded on an idle Beacon header, or `None`
-    /// for non-idle headers.
-    pub fn idle_floor(&self) -> Option<logkeeper_contract::ClockBounds> {
-        match self {
-            Self::Continuing(next) if matches!(next.time, ContinuingTime::Idle(_)) => Some(next.idle_floor()),
-            _ => None,
-        }
     }
 
     /// Verifies an idle Beacon header's signed rounds under its durable widening
@@ -779,11 +496,6 @@ impl FrameHeader {
     pub fn decode_continuing(bytes: &[u8]) -> Result<Self> {
         let header = Self::decode(bytes)?;
         (!header.is_genesis()).then_some(header).ok_or_else(malformed)
-    }
-
-    /// What the frame at `at` binds besides its database.
-    pub fn address(&self, at: Lsn) -> Result<FrameAddress> {
-        self.coordinates()?.address(at)
     }
 
     /// What the writer's seal signs of this frame. A header whose bytes do not read back as itself has none, because two

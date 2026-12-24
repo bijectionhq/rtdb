@@ -245,6 +245,9 @@ A leaf binds the SHA-256 of the client key's DER SubjectPublicKeyInfo, and a cha
 A leaf admits only while it expires within `MAX_LEAF_MICROS` (5 minutes) of the admitting node's clock, so authority is the cell root, then delegations bound to the live tenure, then a per-use leaf.
 `capability/narrowing.rs` decides whether a link narrows its parent and whether a leaf admits a target, with one function for both, because a target is the coverage that it needs.
 The Verus area `capability_narrowing` states that a leaf admits nothing that a link above it does not admit, for a chain of any length.
+`capability/chain_step.rs` decides the whole of a link: its cell, root, version and parent digest, its pools and labels, and what `narrowing.rs` decides.
+The Verus area `capability_chain` states that a chain gives no more than its narrowest link.
+`policy_step.rs` in `rtdb-auth` decides which configured entry holds for a database and who is the root account, and the area `configured_grant` states that nothing is granted without an entry that holds the right.
 A link names its cell and signs a logical pool ceiling in signing domains `capability-delegation/v3` and `capability-leaf/v3`.
 The ceiling encodes cell-wide coverage as `[0]` and a nonempty sorted unique pool name set as `[1, [name, ...]]`.
 A child can preserve or narrow its signed ceiling, and a leaf is verified under the roots of the logical pool where it will be used.

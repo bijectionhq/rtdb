@@ -87,14 +87,15 @@ fn told((last, why): (u64, Unnamed)) -> LostHistory {
     }
 }
 
-/// What a caller states, as the step of the line reads it.
-fn read(stated: LostHistory) -> (u64, Unnamed) {
+/// What a caller states, as the step of the line reads it. No line loses a version to an erase.
+fn read(stated: LostHistory) -> Option<(u64, Unnamed)> {
     let why = match stated.reason {
         LossReason::BelowFloor => Unnamed::BelowFloor,
         LossReason::Inherited => Unnamed::Inherited,
         LossReason::Unsigned => Unnamed::Unsigned,
+        LossReason::Erased => return None,
     };
-    (stated.through.0, why)
+    Some((stated.through.0, why))
 }
 
 impl NamedLine {
@@ -118,7 +119,9 @@ impl NamedLine {
     pub fn judged(
         self, after: WriterChangeCursor, through: Version, stated: Option<LostHistory>,
     ) -> Result<WriterChangeCursor, Misstated> {
-        match self.line().judged(after.first_version().0, through.0, stated.map(read)) {
+        let read = stated.map(read);
+        if read == Some(None) { return Err(self.lost(after, through).map_or(Misstated::NothingLost, Misstated::Owed)); }
+        match self.line().judged(after.first_version().0, through.0, read.flatten()) {
             Judged::Whole => Ok(after),
             Judged::After(last) => Ok(WriterChangeCursor::commit(Version(last))),
             Judged::NothingLost => Err(Misstated::NothingLost),

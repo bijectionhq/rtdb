@@ -90,6 +90,8 @@ pub fn staged_binding_location(error: &Anomaly) -> Option<crate::anchors::StageB
 /// A submission that yields to an earlier live reservation whose footprint its decision would change (SHARD-v2 R40, K1): it holds
 /// no effect and is ordered after that turn ends or lapses, at the instant its context names. Retryable.
 pub const RESERVATION_DEFERRED: Code = Code::new("rtdb.tx/reservation-deferred", Kind::Busy(BusyKind::Busy));
+/// A redemption that found more ended turns than one redemption records. It recorded some of them and granted nothing. Retryable.
+pub const RESERVATION_LAPSES: Code = Code::new("rtdb.tx/reservation-lapses", Kind::Busy(BusyKind::Busy));
 /// A reserved attempt whose turn lapsed before its decision (SHARD-v2 R40, K1 point 5): it ends with no effect.
 pub const RESERVATION_EXPIRED: Code = Code::new("rtdb.tx/reservation-expired", Kind::Conflict(ConflictKind::Expired));
 /// A ticket the ordering owner holds no live turn for, or another principal's (SHARD-v2 R40).

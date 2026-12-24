@@ -20,6 +20,8 @@
 //! A range can start with changes that this writer cannot name: below the raised history floor, in what a fork inherits, or
 //! before the line signed its addresses. No caller can claim to have consumed them. The caller states instead that it gives
 //! them up, exactly those and for the reason that holds, and the rest is judged.
+//!
+//! The wake of a whole enrollment holds a loss alone. Its firing names exactly that loss, and has no source to judge.
 
 use std::{collections::BTreeMap, ops::Bound};
 
@@ -171,6 +173,10 @@ impl WriterCore {
                         if !all_lost { require_signed(&head.meta, judged)?; }
                     }
                     keyed.insert(edit, KeyedEdit { address: gated.address, lane: guard, firing });
+                }
+                // The loss of a whole enrollment has no source: nothing names what the erase took.
+                SourceConsume::Member { interest, place, event, through, .. } if place.is_empty() => {
+                    index.gated_loss(roots, *interest, *principal, *event).await?.require_settled_by(*through)?;
                 }
                 SourceConsume::Member { interest, place, event, through, lost } => {
                     let (address, entry, progress) = index.gated_member(roots, *interest, place, *principal, *event).await?;
@@ -599,7 +605,7 @@ mod tests {
         let head = signed(4, [(7, PLACE)], 9);
         let judged = |after, stated| judged_after(&head, head.named_line(), at(after), Version(9), stated);
         let owed = lost(4, LossReason::Unsigned);
-        for stated in [None, lost(3, LossReason::Unsigned), lost(5, LossReason::Unsigned), lost(4, LossReason::BelowFloor), lost(4, LossReason::Inherited)] {
+        for stated in [None, lost(3, LossReason::Unsigned), lost(5, LossReason::Unsigned), lost(4, LossReason::BelowFloor), lost(4, LossReason::Inherited), lost(4, LossReason::Erased)] {
             let refused = judged(1, stated).unwrap_err();
             assert_eq!((refused.code.clone(), LostHistory::of_anomaly(&refused)), (crate::errors::CHANGES_UNSIGNED, owed), "{stated:?}");
         }

@@ -17,7 +17,7 @@ use rtdb_typed::{
     changes::lanes::MemberProgress,
     submit::reaction::{AdmittedInterest, MemberStart, MemberWake, ReactionAddress},
 };
-use rtdb_value::{coord::Version, error::Result, hash::Digest};
+use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest};
 use uuid::Uuid;
 
 use super::{WriterCore, firing_sources::{place_commits, series_commits, unbound}, row_deadlines::ReactionHead};
@@ -69,12 +69,18 @@ impl Woken {
 }
 
 impl WriterCore {
-    /// Where the host of the pending `wake` can start to read, from one committed deadline root.
+    /// Where the host of the pending `wake` can start to read, from one committed deadline root. The wake of a whole enrollment
+    /// has nothing to read, and the refusal names the loss that its host settles.
     pub(in crate::pipeline) async fn member_start(&self, wake: &MemberWake, principal: Digest) -> Result<MemberStart> {
         let ReactionHead { index, roots, .. } = self.keyed_read_head().await?;
         let head = self.applied_head()?;
         let row = wake.address.row();
         let (place, id) = ReactionAddress::parts(&row.row_key).ok_or_else(unbound)?;
+        if ReactionAddress::is_of_enrollment(&row.row_key) {
+            let lost = index.gated_loss(roots, id, principal, wake.event).await?;
+            return Err(lost.named_in(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
+                "The wake tells its enrollment of a loss, and no change is to be read for it")));
+        }
         let (address, entry, progress) = index.gated_member(roots, id, place, principal, wake.event).await?;
         if address != wake.address { return Err(unbound()); }
         let keys = head.snapshot().lineage_keys();

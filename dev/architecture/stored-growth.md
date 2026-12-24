@@ -36,7 +36,7 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `KeyFamily::Object` | deleted | Data files, runs, packs and images | Publication | Collection, once no root, claim or fork names the file, with each publication and each collection due |
 | `KeyFamily::CatalogPage` | deleted | Pages of the catalog | Publication | `sweep_retired_catalog_pages`, once the keyring is retired in both regions |
 | `KeyFamily::RootOfPositions` | deleted | Published roots by log position | Publication | `retire_root_objects`, by the ranking of roots, the register and the claims |
-| `KeyFamily::EraseLedger` | deleted | Entries and pages of an erase | Erase | `retire_erases`, once the receipt is settled and the windows elapsed |
+| `KeyFamily::EraseLedger` | deleted | Entries and pages of an erase, and an empty marker once it is settled | Erase | `retire_erases`, once the receipt is settled and the windows elapsed. The marker goes at disposal. |
 | `KeyFamily::EraseProgress` | deleted | Progress facts of an erase | Step of an erase | At disposal only. The retirement of an erase removes its ledger entry and pages, and leaves these. |
 | `KeyFamily::ErasurePatch` | deleted | Files that an erase puts in place of others | Rewritten file of an erase | Claimed before the upload and collected as an ended upload, or at disposal |
 | `KeyFamily::AdapterEvidence` | deleted | Seals of adapter receipts and of restores | Restore, with its opening, and 256 records of the log for each pack | The archive drops a pack below its own bound. The records of a restore stay until disposal. |
@@ -53,7 +53,6 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `collection/retired` | deleted | What a root no longer names | Publication that retires something | Its collection, once every file is gone |
 | `collection/final-retirement` | deleted | What the ended database no longer names | One per disposal | At disposal |
 | `collection/claims` | deleted | Protection of an upload | Upload | Publication, or `collect_orphans` after an abandoned one |
-| `collection/erases-settled` | deleted | Through which erase the ledger is settled | One per database that erased, raised as its erases settle | At disposal |
 | `collection/segment-drops` | deleted | Journal of dropped segments | Dropped log segment | The journal's own reconciliation, at the latest at disposal |
 | `collection/log-keys-retired` | deleted | Proof that no key of an ended log is left | One per ended log | At disposal |
 | `collection/key-sweep` | deleted | Place of the sweep over segment keys | One per database | At disposal |

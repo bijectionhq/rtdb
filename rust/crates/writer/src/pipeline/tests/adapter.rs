@@ -3780,14 +3780,85 @@ fn short_turns() -> crate::ReservationPolicy { turns_of(10_000_000) }
 
 fn long_turns() -> crate::ReservationPolicy { turns_of(3_600_000_000) }
 
-fn turns_of(lease_micros: u64) -> crate::ReservationPolicy {
+fn turns_of(lease_micros: u64) -> crate::ReservationPolicy { stock_of(4, lease_micros) }
+
+/// At most `turns` turns at once, each for `lease_micros` at most.
+fn stock_of(turns: u32, lease_micros: u64) -> crate::ReservationPolicy {
     use std::num::{NonZeroU32, NonZeroU64};
     use rtdb_typed::reservation::{ChargingLimits, StockLimit};
 
     crate::ReservationPolicy::Fixed(Some(ChargingLimits {
         attempt_lease_micros: NonZeroU64::new(lease_micros).unwrap(),
-        stock: StockLimit { count: NonZeroU32::new(4).unwrap(), lease_micros: NonZeroU64::new(4 * lease_micros).unwrap() },
+        stock: StockLimit {
+            count: NonZeroU32::new(turns).unwrap(), lease_micros: NonZeroU64::new(u64::from(turns) * lease_micros).unwrap(),
+        },
     }))
+}
+
+/// A writer of node 2 with groups of `burst` records, whose clock has just passed the lapse of `turns` turns that no record
+/// ends. Those turns take the whole stock. Answers also the clock before them.
+async fn after_unrecorded_lapses(cell: &Cell, turns: u32, burst: usize) -> (WriterCore, i64) {
+    use std::sync::atomic::Ordering;
+
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(cell).await;
+    writer.options.reservation_policy = stock_of(turns, 10_000_000);
+    let mut last = 0;
+    for turn in 0..turns {
+        let conflict = conflict_over(&writer, &turn.to_be_bytes());
+        let deadline = Timestamp(writer.head().cut().system_time.0 + 5_000_000);
+        last = last.max(writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap().lapse.0);
+        writer.apply_transaction(&put(97 + turn as u8, 97 + i64::from(turn), "moves the head")).await.unwrap();
+    }
+    drop(writer);
+    let mut writer = cell.logs.writer_in_groups_of(DATABASE, 2, std::num::NonZeroUsize::new(burst).unwrap()).await.unwrap();
+    writer.options.reservation_policy = stock_of(turns, 10_000_000);
+    assert_eq!(writer.head().meta.reservation_register().reservations().count(), turns as usize);
+    // Only the clock of this writer: the keepers have witnessed none of that time.
+    let before = cell.time.swap(last, Ordering::SeqCst);
+    assert!(before < last);
+    (writer, before)
+}
+
+/// A grant follows the recorded end of every turn it does not count, however few records one group has: a successor whose
+/// clock stands before those lapses finds the new turn alone.
+#[tokio::test]
+async fn a_successor_with_an_earlier_clock_counts_no_turn_that_a_grant_replaced() {
+    for (burst, turns) in [(1, 1), (2, 2), (3, 2)] {
+        let cell = Cell::new();
+        let (mut writer, before) = after_unrecorded_lapses(&cell, turns, burst).await;
+        let epoch = writer.authority().unwrap().epoch.0;
+        let conflict = conflict_over(&writer, b"next");
+        let deadline = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 5_000_000);
+        let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
+        drop(writer);
+
+        cell.time.store(before, std::sync::atomic::Ordering::SeqCst);
+        let successor = cell.writer(DATABASE, 3).await;
+        let head = successor.head();
+        let register = head.meta.reservation_register();
+        let held: Vec<_> = register.reservations().map(|(sequence, _)| sequence).collect();
+        assert_eq!(held, [grant.ticket.sequence()], "{turns} ended turns before a grant, {burst} records in a group");
+        assert_eq!(register.reservation_charges(Timestamp(before)).count(), 1);
+    }
+}
+
+/// More ended turns than one redemption records: it records a part of them, answers busy and grants nothing. The next one
+/// goes on.
+#[tokio::test]
+async fn a_grant_waits_until_the_end_of_every_turn_is_recorded() {
+    let cell = Cell::new();
+    let (mut writer, _) = after_unrecorded_lapses(&cell, 5, 1).await;
+    let epoch = writer.authority().unwrap().epoch.0;
+    let conflict = conflict_over(&writer, b"next");
+    let deadline = Timestamp(cell.time.load(std::sync::atomic::Ordering::SeqCst) + 5_000_000);
+    let busy = writer.redeem_local_conflict(epoch, conflict.clone(), deadline).await.unwrap_err();
+    assert_eq!(busy.code, rtdb_tx::errors::RESERVATION_LAPSES);
+    assert_eq!(writer.head().meta.reservation_register().reservations().count(), 1);
+    let grant = writer.redeem_local_conflict(epoch, conflict, deadline).await.unwrap();
+    let head = writer.head();
+    let held: Vec<_> = head.meta.reservation_register().reservations().map(|(sequence, _)| sequence).collect();
+    assert_eq!(held, [grant.ticket.sequence()]);
 }
 
 /// A turn that lapsed leaves the head before a root is cut, and its holder learns the same from a writer that opened from
@@ -11200,8 +11271,15 @@ impl FollowedPlace {
         last
     }
 
-    /// The reaction's roots with the armed wake of the followed place, fired, and the consumed position of the place.
+    /// Fires the armed wake of the followed place, and answers its event and the consumed position of the place.
     async fn fire(&self) -> (Uuid, Option<Version>) {
+        use rtdb_typed::submit::reaction::ReactionAddress;
+
+        self.fire_at(&ReactionAddress::new(self.table.table_ref(), ADAPTER_PLACE, Self::REACTION).unwrap()).await
+    }
+
+    /// As [`Self::fire`], for the wake at `address`. That of a whole enrollment has consumed no position.
+    async fn fire_at(&self, address: &rtdb_typed::submit::reaction::ReactionAddress) -> (Uuid, Option<Version>) {
         use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
         use rtdb_log::deadline::RowDeadlineHead;
         use rtdb_row_deadlines::RowDeadlineIndex;
@@ -11213,10 +11291,11 @@ impl FollowedPlace {
         let objects = self.writer.options.row_deadline_store.clone().unwrap();
         let index = RowDeadlineIndex::new(&objects, &self.writer.options.memory, log.db.cell.as_str(), Db(database))
             .with_lineage(self.writer.head().snapshot().lineage_keys());
-        let address = ReactionAddress::new(self.table.table_ref(), ADAPTER_PLACE, Self::REACTION).unwrap();
         let observed = log.head().await.unwrap();
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
-        let after = index.member_progress(roots, &address).await.unwrap().map(|progress| progress.after());
+        let after = if ReactionAddress::is_of_enrollment(&address.row().row_key) { None } else {
+            index.member_progress(roots, address).await.unwrap().map(|progress| progress.after())
+        };
         let Some(Slot::Armed(armed)) = index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
         let (roots, _) = index.stage_fire(roots, address.row().clone(), REACTION_PURPOSE, armed.event_id, 1 << 40).await.unwrap().unwrap();
         log.publish_row_deadline_fire(observed, roots).await.unwrap();
@@ -11496,6 +11575,54 @@ async fn a_parked_restore_below_an_erase_wakes_the_reaction_of_the_row() {
     let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, FollowedPlace::REACTION).unwrap();
     let slots = index.slots(roots, address.row()).await.unwrap();
     assert!(matches!(slots.get(REACTION_PURPOSE), Some(Slot::Armed(_))), "the erase took the row that the reaction could see at the cut");
+}
+
+/// The place has no series left after the erase, so the restore cannot name it. It tells the enrollment, whose host learns the
+/// version from the lookup and settles exactly that, beside what it rebuilt.
+#[tokio::test]
+async fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_nothing_names() {
+    use rtdb_typed::{
+        changes::{LossReason, LostHistory, WriterChangeCursor}, instant::{Edit, Op, Sample},
+        model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
+        submit::reaction::{MemberWake, ReactionAddress, ReactionMutation},
+    };
+
+    let samples = TableName::new("app", "samples").unwrap();
+    let define = adapter::Mutation::Define(TableDef {
+        table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
+        columns: ["value", "label"].map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+        }).into(), indexes: vec![], place_by: None, domain: None,
+    });
+    let mut followed = FollowedPlace::open_on(samples.clone(), vec![define]).await;
+    let sample = followed.write(vec![adapter::Mutation::InstantSeries(Edit {
+        table: samples.clone(), place: ADAPTER_PLACE.to_vec(), series_id: b"s".to_vec(), label: ADAPTER_PLACE.to_vec(), key_payload: vec![],
+        op: Op::Put(Sample {
+            at_micros: 4, accepted_micros: None, expires_after_micros: None, expires_micros: None, value: b"v".to_vec(),
+            label: ADAPTER_PLACE.to_vec(), units: [UNIT.to_vec()].into(),
+        }),
+    })]).await.unwrap();
+    let (event, _) = followed.fire().await;
+    followed.consume(event, sample).await.unwrap();
+    let time = followed.writer.head().cut().system_time;
+    followed.write(vec![erase_unit(UNIT)]).await.unwrap();
+    followed.cell.reach(time.0 + 10_000);
+    followed.writer.forks().restore_to(time).await.unwrap();
+
+    let address = ReactionAddress::of_enrollment(samples.table_ref(), FollowedPlace::REACTION).unwrap();
+    let (event, _) = followed.fire_at(&address).await;
+    let wake = MemberWake { address, event, host: WriterChangeCursor::commit(sample) };
+    let refused = followed.writer.member_start(&wake, PRINCIPAL).await.unwrap_err();
+    let owed = LostHistory::of_anomaly(&refused).expect("the lookup names the loss");
+    assert_eq!(owed.reason, LossReason::Erased);
+    let settle = |through| vec![put_value(b"derived", b"rebuilt"), adapter::Mutation::Reaction(ReactionMutation::Advance {
+        interest: FollowedPlace::REACTION, place: Vec::new(), event, through,
+        lost: Some(LostHistory { through, reason: LossReason::Erased }),
+    })];
+    let refused = followed.write(settle(Version(owed.through.0 - 1))).await.unwrap_err();
+    assert_eq!(LostHistory::of_anomaly(&refused), Some(owed), "another version settles nothing");
+    followed.write(settle(owed.through)).await.unwrap();
+    assert!(followed.write(settle(owed.through)).await.is_err(), "a loss is settled once");
 }
 
 /// The gate counted the versions of the whole database, so the next change of a quiet place was refused on every retry.

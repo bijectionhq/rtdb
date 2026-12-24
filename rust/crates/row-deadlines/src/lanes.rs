@@ -64,13 +64,15 @@ impl RowDeadlineIndex<'_> {
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
-    /// Where the lanes of each place with a wake among `slots` start in a child that is born at `birth`.
+    /// Where the lanes of each place with a wake among `slots` start in a child that is born at `birth`. The wake of the whole
+    /// enrollment has no lane and stays as it is.
     pub(super) async fn inherited_places(
         &self, source: RowDeadlineRoots, enrollment: &AdmittedInterest, slots: &BTreeMap<RowAddress, Slots>, birth: Version,
     ) -> Result<Vec<(ReactionAddress, LaneProgress<WriterChangeCursor>)>> {
         let Some(layout) = enrollment.layout() else { return Ok(Vec::new()); };
         let mut waiting = BTreeMap::<_, BTreeSet<_>>::new();
-        for (row, _) in slots.iter().filter(|(_, slots)| slots.get(REACTION_PURPOSE).is_some()) {
+        let of_place = |row: &RowAddress| !ReactionAddress::is_of_enrollment(&row.row_key);
+        for (row, _) in slots.iter().filter(|(row, slots)| of_place(row) && slots.get(REACTION_PURPOSE).is_some()) {
             let (place, lane) = ReactionAddress::waiting_lane(row, layout).ok_or_else(|| invalid("A keyed reaction has a wake without a lane"))?;
             waiting.entry(place).or_default().insert(lane);
         }

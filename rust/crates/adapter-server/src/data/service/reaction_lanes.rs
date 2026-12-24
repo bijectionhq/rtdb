@@ -3,12 +3,15 @@
 use crate::protocol::ingress_step::WriterRead;
 use super::*;
 use rtdb_database::delivery::cleared::{Cleared, NoErasable};
-use rtdb_adapter_api::typed::changes::keyed::{member_start_to_wire, member_wake, reaction_firing, reaction_lane_lookup_to_wire};
+use rtdb_adapter_api::typed::changes::keyed::{lost_history_to_wire, member_start_to_wire, member_wake, reaction_firing, reaction_lane_lookup_to_wire};
+
+use rtdb_typed::changes::LostHistory;
 
 /// The pending wake that a lookup asks about.
 enum Lookup {
     Lane(rtdb_typed::submit::reaction::ReactionFiring),
-    /// A wake of a reaction without a key, whose host asks where it can start to read.
+    /// A wake of a reaction without a key, whose host asks where it can start to read, or of a whole enrollment, whose host
+    /// asks what is lost.
     Member(rtdb_typed::submit::reaction::MemberWake),
 }
 
@@ -64,8 +67,13 @@ impl DataService {
                         let lane = run(&admitted, call.reaction_lane_for_firing(firing), RefusalEffect::NotApplied).await?.map_err(pre)?;
                         reaction_lane_lookup_to_wire(&lane)
                     }
-                    Lookup::Member(wake) =>
-                        member_start_to_wire(run(&admitted, call.member_start(wake), RefusalEffect::NotApplied).await?.map_err(pre)?),
+                    Lookup::Member(wake) => {
+                        let start = run(&admitted, call.member_start(wake), RefusalEffect::NotApplied).await?;
+                        member_start_to_wire(start.map_err(|error| match LostHistory::of_anomaly(&error) {
+                            Some(lost) => refused(Reason::HistoryLost(lost_history_to_wire(lost))),
+                            None => pre(error),
+                        })?)
+                    }
                 };
                 run(&admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
                 let release = read_release(&admitted, &call).await?;

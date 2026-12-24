@@ -93,6 +93,8 @@ message LookupReactionLaneRequest {
   bytes event_id = 5;
   // Only for a reaction without a key, under typed.reaction-member-start: the cursor that its host keeps.
   // The address and the event then name a pending wake of that reaction, and the reply says only where the host can start.
+  // The wake of a whole enrollment, keyed or not, has a row key without a place. It is asked about in the same way, with any
+  // cursor, and is always refused with history_lost, which names the loss to settle.
   ChangeCursor host = 6;
 }
 
@@ -345,6 +347,8 @@ message ReactionEdit {
     // effects states it, and only exactly: any other value is refused with history_lost, which names the value to state, or
     // with nothing_lost, where the writer can name every change of the range.
     // Absent, the caller claims to have consumed the whole range, which is refused where part of it is lost.
+    // With LOSS_REASON_ERASED the edit settles the loss of the whole enrollment, also of a keyed one. Then place is empty and
+    // both through values are the one that history_lost names. An empty place is refused otherwise.
     LostHistory lost = 5;
   }
   message EnrollKeyed {

@@ -80,7 +80,7 @@ pub const DEFAULT_ADAPTER_RECEIPT_RETENTION: Duration = rtdb_tx::transact::ADAPT
 pub const DEFAULT_LEGAL_ERASURE_BOUND: Duration = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 
 /// The memory a deployment that names none lets the erases of one database fill (`WriterOptions::erase_ledger_bytes`): about
-/// 280,000 rows of one version, each with one unit posting, or 700,000 more versions of rows already counted.
+/// 150,000 erases of a unit of its own that carried one row of one version, or 700,000 more versions of rows already counted.
 pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 256 << 20;
 
 /// The data and search-run pages one erase job pass reads for its audit in a deployment that names none

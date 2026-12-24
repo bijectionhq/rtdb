@@ -2,16 +2,23 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/frame_header.rs"
+        "rust/crates/history/src/frame_header/coordinates.rs"
       ],
       "require": {
-        "a frame's version is its log position plus its signed offset": "pub\\s+fn\\s+version\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<Version>\\s+\\{\\s*version_line::version\\(at\\.0,\\s*self\\.offset\\)\\.map\\(Version\\)\\.ok_or_else\\(unmapped_version\\)\\s*\\}",
-        "a version maps back to its physical position at the same signed offset": "pub fn lsn\\(&self, version: Version\\) -> Option<Lsn> \\{\\s*version_line::position\\(version\\.0, self\\.offset\\)\\.map\\(Lsn\\)\\s*\\}",
-        "the earlier cut is checked on this frame's signed line": "pub fn earlier_cut\\(&self, publication: Lsn, through: Lsn, frontier: Version\\) -> Result<bool> \\{\\s*version_line::earlier_cut\\(publication\\.0, through\\.0, frontier\\.0, self\\.offset\\)\\.ok_or_else\\(unmapped_version\\)\\s*\\}",
-        "a frame's address is its stream, its version and its ordinal, never its log position": "pub\\s+fn\\s+address\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<FrameAddress>\\s+\\{\\s*let\\s+version\\s+=\\s+self\\.version\\(at\\)\\.map_err\\(\\|_\\|\\s+malformed\\(\\)\\)\\?;\\s*if\\s*matches!\\(self\\.stream,\\s*FrameStream::Shard\\s*\\{\\s*shard,\\s*\\.\\.\\s*\\}\\s*if\\s*shard\\.get\\(\\)\\s*==\\s*FrameStream::CONTROL_ORDINAL\\)\\s*\\{\\s*return\\s*Err\\(malformed\\(\\)\\);\\s*\\}\\s*Ok\\(FrameAddress\\s+\\{\\s+stream:\\s+self\\.stream\\.ordinal\\(\\),\\s+version,\\s+ordinal:\\s+self\\.ordinal\\s+\\}\\)",
+        "a frame's version is its log position plus its signed offset": "pub\\s+fn\\s+version\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<Version>\\s+\\{\\s+match\\s+version_line::version\\(at\\.0,\\s+self\\.offset\\)\\s+\\{\\s+Some\\(version\\)\\s+=>\\s+Ok\\(Version\\(version\\)\\),\\s+None\\s+=>\\s+Err\\(super::unmapped_version\\(\\)\\),",
+        "a version maps back to its physical position at the same signed offset": "pub\\s+fn\\s+lsn\\(\\&self,\\s+version:\\s+Version\\)\\s+\\->\\s+Option<Lsn>\\s+\\{\\s+match\\s+version_line::position\\(version\\.0,\\s+self\\.offset\\)\\s+\\{\\s+Some\\(at\\)\\s+=>\\s+Some\\(Lsn\\(at\\)\\),",
+        "the earlier cut is checked on this frame's signed line": "pub\\s+fn\\s+earlier_cut\\(\\&self,\\s+publication:\\s+Lsn,\\s+through:\\s+Lsn,\\s+frontier:\\s+Version\\)\\s+\\->\\s+Result<bool>\\s+\\{\\s+match\\s+version_line::earlier_cut\\(publication\\.0,\\s+through\\.0,\\s+frontier\\.0,\\s+self\\.offset\\)\\s+\\{\\s+Some\\(earlier\\)\\s+=>\\s+Ok\\(earlier\\),",
+        "a frame's address is its stream, its version and its ordinal, never its log position": "pub\\s+fn\\s+address\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<FrameAddress>\\s+\\{\\s+let\\s+Ok\\(version\\)\\s+=\\s+self\\.version\\(at\\)\\s+else\\s+\\{\\s+return\\s+Err\\(super::malformed\\(\\)\\);\\s+\\};\\s+match\\s+self\\.stream\\s+\\{\\s+FrameStream::Shard\\s+\\{\\s+shard,\\s+\\.\\.\\s+\\}\\s+if\\s+shard\\.get\\(\\)\\s+==\\s+FrameStream::CONTROL_ORDINAL\\s+=>\\s+Err\\(super::malformed\\(\\)\\),\\s+stream\\s+=>\\s+Ok\\(FrameAddress\\s+\\{\\s+stream:\\s+stream\\.ordinal\\(\\),\\s+version,\\s+ordinal:\\s+self\\.ordinal\\s+\\}\\),\\s+\\}",
         "an address holds a stream, a version and an ordinal": "pub\\s+struct\\s+FrameAddress\\s+\\{\\s*pub\\s+stream:\\s+u32,\\s*pub\\s+version:\\s+Version,\\s*pub\\s+ordinal:\\s+u32,\\s*\\}",
-        "a birth address is the default coordinates' address": "pub\\s+fn\\s+birth\\(at:\\s+Lsn\\)\\s+\\->\\s+Self\\s+\\{\\s*FrameCoordinates::default\\(\\)\\.address\\(at\\)\\.expect\\(\"A\\s+zero\\s+offset\\s+fits\\s+every\\s+log\\s+position\"\\)",
-        "a header's address is its coordinates' address, the ones either kind was built with": "Self::Genesis\\s+\\{\\s+coordinates,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\*coordinates,\\s*Self::Continuing\\(header\\)\\s+=>\\s+header\\.coordinates,\\s*Self::Extension \\{ \\.\\. \\} => return Err\\(extension_unsupported\\(\\)\\),[\\s\\S]*?pub\\s+fn\\s+address\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<FrameAddress>\\s+\\{\\s*self\\.coordinates\\(\\)\\?\\.address\\(at\\)"
+        "a birth address is the default coordinates' address": "pub\\s+fn\\s+birth\\(at:\\s+Lsn\\)\\s+\\->\\s+Self\\s+\\{\\s+Self\\s+\\{\\s+stream:\\s+FrameStream::Home\\.ordinal\\(\\),\\s+version:\\s+Version\\(at\\.0\\),\\s+ordinal:\\s+0\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/frame_header/header.rs"
+      ],
+      "require": {
+        "a header's address is its coordinates' address, the ones either kind was built with": "Self::Genesis\\s+\\{\\s+coordinates,\\s+\\.\\.\\s+\\}\\s+=>\\s+Ok\\(\\*coordinates\\),\\s+Self::Continuing\\(header\\)\\s+=>\\s+Ok\\(header\\.coordinates\\),\\s+Self::Extension\\s+\\{\\s+\\.\\.\\s+\\}\\s+=>\\s+Err\\(super::extension_unsupported\\(\\)\\),[\\s\\S]*?pub\\s+fn\\s+address\\(\\&self,\\s+at:\\s+Lsn\\)\\s+\\->\\s+Result<FrameAddress>\\s+\\{\\s+match\\s+self\\.coordinates\\(\\)\\s+\\{\\s+Ok\\(coordinates\\)\\s+=>\\s+coordinates\\.address\\(at\\),"
       }
     },
     {

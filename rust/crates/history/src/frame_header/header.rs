@@ -1,0 +1,352 @@
+//! What a frame's public header says to a reader who holds nothing else of the frame.
+//!
+//! The three kinds of header say different things. A genesis has a birth and no time. A continuing frame has at most one
+//! time, and the lower bound of an idle Beacon is no commit time. An extension has a segment and a digest: whoever does not
+//! interpret it is refused what it holds, and is never told that it holds nothing. The Verus area is `signed_header`.
+
+#![allow(unexpected_cfgs)]
+
+use std::collections::BTreeMap;
+
+use logkeeper_contract::{ClockBounds, Lsn, SegmentHeader, SegmentId};
+use rtdb_value::{error::Result, timestamp::Timestamp};
+
+use super::{commitment::{self, Commitment}, coordinates::{FrameAddress, FrameCoordinates}, idle::IdleRound};
+use crate::lineage::Birth;
+
+#[cfg(verus_keep_ghost)]
+use super::{commitment::{named, recorded}, coordinates::has_own_number};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum ContinuingTime {
+    Untimed,
+    Committed(Timestamp),
+    /// A keeper lower bound folded by an idle single-log Beacon.
+    Idle(Timestamp),
+}
+
+/// Public facts authenticated by the writer's seal.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+pub enum FrameHeader {
+    Genesis {
+        segment: SegmentId,
+        birth: Birth,
+        coordinates: FrameCoordinates,
+        digest: [u8; 32],
+    },
+    Continuing(ContinuingHeader),
+    /// The original signed v10 envelope. Its owner interprets the opaque bytes.
+    Extension { tag: u8, digest: [u8; 32], bytes: ExtensionBytes },
+}
+
+/// An opaque header with the common v10 prefix checked.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+pub struct ExtensionBytes {
+    pub(super) segment: SegmentId,
+    pub(super) encoded: Vec<u8>,
+}
+
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+pub struct ContinuingHeader {
+    pub segment: SegmentId,
+    pub idle_rounds: Vec<IdleRound>,
+    pub time: ContinuingTime,
+    pub coordinates: FrameCoordinates,
+    pub digest: [u8; 32],
+    /// Additional evidence attached to an aligned restore or idle Beacon.
+    pub commitment: Option<HeaderCommitment>,
+}
+
+/// Authenticated widening floor and rolled-over predecessor segment headers
+/// attached to an idle Beacon frame (`IDLE_BEACON`).
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+pub struct IdleEvidence {
+    /// Minimum [`logkeeper_contract::ClockBounds`] floor under which the writer
+    /// widened the idle Beacon's signed rounds (`stamp.clock_bounds.union(floor)`).
+    /// Always validated (`floor.is_valid()`), so a writer can only widen
+    /// conservatively and can never shrink any keeper's signed bounds.
+    pub floor: ClockBounds,
+    /// Membership headers for earlier segments whose unfolded append rounds the
+    /// idle Beacon folds.
+    pub tail: BTreeMap<SegmentId, SegmentHeader>,
+}
+
+/// Additional evidence carried by a continuing frame's public commitment.
+pub type HeaderCommitment = Commitment<IdleEvidence>;
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The restore that a commitment names.
+pub open spec fn restored(commitment: Option<HeaderCommitment>) -> Option<Seq<u8>> {
+    match commitment {
+        Some(Commitment::Restore(digest)) => Some(digest@),
+        _ => None,
+    }
+}
+
+impl FrameHeader {
+    /// Whether a reader who doesn't interpret extensions may ask what the header holds.
+    pub open spec fn readable(self) -> bool {
+        !(self is Extension)
+    }
+
+    pub open spec fn stands(self) -> Option<FrameCoordinates> {
+        match self {
+            Self::Genesis { coordinates, .. } => Some(coordinates),
+            Self::Continuing(next) => Some(next.coordinates),
+            Self::Extension { .. } => None,
+        }
+    }
+
+    pub open spec fn time(self) -> ContinuingTime {
+        match self {
+            Self::Continuing(next) => next.time,
+            _ => ContinuingTime::Untimed,
+        }
+    }
+
+    pub open spec fn evidence(self) -> Option<HeaderCommitment> {
+        match self {
+            Self::Continuing(next) => next.commitment,
+            _ => None,
+        }
+    }
+
+    pub closed spec fn on_segment(self) -> SegmentId {
+        match self {
+            Self::Genesis { segment, .. } => segment,
+            Self::Continuing(next) => next.segment,
+            Self::Extension { bytes, .. } => bytes.segment,
+        }
+    }
+
+    /// The bytes that the owner of an extension interprets.
+    pub closed spec fn envelope(self) -> Option<Seq<u8>> {
+        match self {
+            Self::Extension { bytes, .. } => Some(bytes.encoded@),
+            _ => None,
+        }
+    }
+}
+
+} // verus!
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl ContinuingHeader {
+    /// The restore commitment, where the frame is a `Restored` marker's.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures recorded(out) == restored(self.commitment)))]
+    pub fn restore_digest(&self) -> Option<[u8; 32]> {
+        match &self.commitment {
+            Some(Commitment::Restore(digest)) => Some(*digest),
+            Some(Commitment::IdleTail(_) | Commitment::Decision(_)) | None => None,
+        }
+    }
+
+    /// The decision commitment, where the frame records a typed decision.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures recorded(out) == named(self.commitment)))]
+    pub fn decision_digest(&self) -> Option<[u8; 32]> {
+        commitment::decision(&self.commitment)
+    }
+
+    /// Whether the frame commits to neither a restore nor a decision.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (restored(self.commitment) is None && named(self.commitment) is None),
+    ))]
+    pub fn idle_only_commitment(&self) -> bool {
+        match &self.commitment {
+            None | Some(Commitment::IdleTail(_)) => true,
+            Some(Commitment::Restore(_) | Commitment::Decision(_)) => false,
+        }
+    }
+
+    /// The segments before this one whose rounds the Beacon folds, `None` where there is none.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Some) == (self.commitment matches Some(Commitment::IdleTail(evidence)) && !evidence.tail@.is_empty()),
+        out matches Some(tail) ==> (self.commitment matches Some(Commitment::IdleTail(evidence)) && *tail == evidence.tail),
+    ))]
+    pub(super) fn idle_tail(&self) -> Option<&BTreeMap<SegmentId, SegmentHeader>> {
+        match &self.commitment {
+            Some(Commitment::IdleTail(evidence)) => if evidence.tail.is_empty() { None } else { Some(&evidence.tail) },
+            _ => None,
+        }
+    }
+
+    /// Authenticated widening floor recorded on an idle Beacon header, defaulting
+    /// to [`logkeeper_contract::ClockBounds::EXACT`] when absent.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match self.commitment {
+            Some(Commitment::IdleTail(evidence)) => evidence.floor,
+            _ => ClockBounds::EXACT,
+        },
+    ))]
+    pub fn idle_floor(&self) -> ClockBounds {
+        match &self.commitment {
+            Some(Commitment::IdleTail(evidence)) => evidence.floor,
+            _ => ClockBounds::EXACT,
+        }
+    }
+
+    /// The commit time. The lower bound of an idle Beacon is none.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some(time) ==> self.time == ContinuingTime::Committed(time),
+        out is None ==> !(self.time is Committed),
+    ))]
+    pub fn system_time(&self) -> Option<Timestamp> {
+        match self.time {
+            ContinuingTime::Committed(time) => Some(time),
+            ContinuingTime::Untimed | ContinuingTime::Idle(_) => None,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl FrameHeader {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Genesis)))]
+    pub fn is_genesis(&self) -> bool {
+        matches!(self, Self::Genesis { .. })
+    }
+
+    /// Whether this opening requires the frame extension's interpreter.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.readable()))]
+    pub fn requires_extension(&self) -> bool {
+        matches!(self, Self::Extension { .. })
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Some) == !self.readable(),
+        out matches Some(bytes) ==> self.envelope() == Some(bytes@),
+    ))]
+    pub fn extension_bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Extension { bytes, .. } => Some(bytes.encoded.as_slice()),
+            Self::Genesis { .. } | Self::Continuing(_) => None,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (match *self { Self::Genesis { birth, .. } => Some(birth), _ => None }),
+    ))]
+    pub fn birth(&self) -> Option<Birth> {
+        match self {
+            Self::Genesis { birth, .. } => Some(*birth),
+            Self::Continuing(_) | Self::Extension { .. } => None,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Ok) == self.readable(),
+        out matches Ok(coordinates) ==> self.stands() == Some(coordinates),
+    ))]
+    pub fn coordinates(&self) -> Result<FrameCoordinates> {
+        match self {
+            Self::Genesis { coordinates, .. } => Ok(*coordinates),
+            Self::Continuing(header) => Ok(header.coordinates),
+            Self::Extension { .. } => Err(super::extension_unsupported()),
+        }
+    }
+
+    /// What the frame at `at` binds besides its database.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Ok) == (self.stands() matches Some(line) && line.versioned(at) && has_own_number(line.stream)),
+        out matches Ok(address) ==> (self.stands() matches Some(line) && line.names(at, address)),
+    ))]
+    pub fn address(&self, at: Lsn) -> Result<FrameAddress> {
+        match self.coordinates() {
+            Ok(coordinates) => coordinates.address(at),
+            Err(refusal) => Err(refusal),
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (match *self {
+            Self::Genesis { digest, .. } => digest,
+            Self::Extension { digest, .. } => digest,
+            Self::Continuing(next) => next.digest,
+        }),
+    ))]
+    pub fn digest(&self) -> [u8; 32] {
+        match self {
+            Self::Genesis { digest, .. } => *digest,
+            Self::Extension { digest, .. } => *digest,
+            Self::Continuing(header) => header.digest,
+        }
+    }
+
+    /// The commitment to the typed decision that the frame records. An extension has none a reader may rely on.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures recorded(out) == named(self.evidence())))]
+    pub fn decision_digest(&self) -> Option<[u8; 32]> {
+        match self {
+            Self::Continuing(header) => header.decision_digest(),
+            Self::Genesis { .. } | Self::Extension { .. } => None,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Ok) == self.readable(),
+        out matches Ok(digest) ==> recorded(digest) == restored(self.evidence()),
+    ))]
+    pub fn restore_digest(&self) -> Result<Option<[u8; 32]>> {
+        match self {
+            Self::Genesis { .. } => Ok(None),
+            Self::Continuing(header) => Ok(header.restore_digest()),
+            Self::Extension { .. } => Err(super::extension_unsupported()),
+        }
+    }
+
+    /// The committed time opened by a continuing frame's header.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Ok) == self.readable(),
+        out matches Ok(Some(time)) ==> self.time() == ContinuingTime::Committed(time),
+        out matches Ok(None) ==> !(self.time() is Committed),
+    ))]
+    pub fn system_time(&self) -> Result<Option<Timestamp>> {
+        match self {
+            Self::Genesis { .. } => Ok(None),
+            Self::Continuing(header) => Ok(header.system_time()),
+            Self::Extension { .. } => Err(super::extension_unsupported()),
+        }
+    }
+
+    /// The lower bound authenticated by a committed single-log idle Beacon.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some(time) ==> self.time() == ContinuingTime::Idle(time),
+        out is None ==> !(self.time() is Idle),
+    ))]
+    pub fn idle_witness(&self) -> Option<Timestamp> {
+        let Self::Continuing(header) = self else { return None; };
+        match header.time {
+            ContinuingTime::Idle(time) => Some(time),
+            ContinuingTime::Untimed | ContinuingTime::Committed(_) => None,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.on_segment()))]
+    pub fn segment(&self) -> SegmentId {
+        match self {
+            Self::Genesis { segment, .. } => *segment,
+            Self::Continuing(next) => next.segment,
+            Self::Extension { bytes, .. } => bytes.segment,
+        }
+    }
+
+    /// Authenticated widening floor recorded on an idle Beacon header, or `None`
+    /// for non-idle headers.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        (out is Some) == (self.time() is Idle),
+        out matches Some(floor) ==> floor == match self.evidence() {
+            Some(Commitment::IdleTail(evidence)) => evidence.floor,
+            _ => ClockBounds::EXACT,
+        },
+    ))]
+    pub fn idle_floor(&self) -> Option<ClockBounds> {
+        let Self::Continuing(header) = self else { return None; };
+        match header.time {
+            ContinuingTime::Idle(_) => Some(header.idle_floor()),
+            ContinuingTime::Untimed | ContinuingTime::Committed(_) => None,
+        }
+    }
+}

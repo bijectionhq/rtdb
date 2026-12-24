@@ -610,8 +610,9 @@ impl ResolvedTransact {
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }
 
     /// The most by which the ledger entry of this transaction's erase raises what its readers hold
-    /// (`LineageErasures::subjects`): each row and each exact version as a mask and as a boundary, and each closed unit. An
-    /// erase that leaves its rows to later records counts them here, so none of those is refused for room.
+    /// (`LineageErasures::subjects`): each row and each exact version as a mask and as a boundary, each closed unit, and the
+    /// entry with what it keeps beside them. An erase that leaves its rows to later records counts them here, so none of
+    /// those is refused for room.
     pub fn ledger_subjects(&self) -> usize {
         let rows: usize = self.effects.iter().map(|effect| match effect {
             Effect::Erase { .. } | Effect::EraseIid { .. } => 2,
@@ -619,7 +620,22 @@ impl ResolvedTransact {
             Effect::RowsOwed { subjects } => usize::try_from(*subjects).unwrap_or(usize::MAX),
             _ => 0,
         }).fold(0, usize::saturating_add);
-        rows.saturating_add(crate::record_effect::closed_by(&self.effects).len()) + usize::from(self.custody_edep().is_some())
+        let units = crate::record_effect::closed_by(&self.effects).len();
+        let resolutions = self.effects.iter().filter(|effect| matches!(effect, Effect::FamilyErase { .. })).count();
+        // The entry that names the last rows resolves the erase and closes its units again. Every part before it costs less
+        // than the versions that it names are counted above.
+        let owes_rows = usize::from(self.effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. })));
+        rtdb_fold_core::erasure::Held {
+            rows,
+            entries: 1 + owes_rows,
+            custody: usize::from(self.custody_edep().is_some()) * (1 + owes_rows),
+            closed: units,
+            erases: usize::from(units != 0),
+            erase_units: units,
+            resolutions: resolutions + owes_rows,
+            parts: resolutions + 2 * owes_rows,
+            generations: self.metadata.generation_floors().map_or(0, |arm| arm.purged().len()),
+        }.subjects()
     }
 
     pub fn receipt(&self) -> &Receipt { &self.receipt }

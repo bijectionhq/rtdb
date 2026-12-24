@@ -1,0 +1,170 @@
+//! The whole job over real registers, keepers and keys, all in memory.
+
+use std::sync::atomic::Ordering;
+
+use bytes::Bytes;
+use logkeeper_contract::{Ending, LossEvidence, Lsn, Next, RootBasis, ServedClaim};
+use rtdb_cell::PoolLogs as _;
+use rtdb_cell_membership::membership::PoolView;
+use rtdb_cell_records::records::{MemberRecord, MemberRole};
+use rtdb_log::database_scope::SegmentKeyReconciliation as _;
+use rtdb_log::lost_end::{LostSegment, Survivor};
+use rtdb_store::register::RegisterStore;
+
+use super::*;
+use crate::logkeeper_logs::SegmentKeyHome;
+use crate::logkeeper_logs::tests::{LIMITS, Moved, node_of, test_key_home, two_nodes, wake_as};
+
+const DB: Uuid = Uuid::from_u128(7);
+/// More than one pass, because the keys of a log can need another one until both regions show them gone.
+const PASSES: usize = 5;
+
+fn units() -> Arc<UnitStore> {
+    use rtdb_unit_store::unit_store::PlaintextTier;
+
+    let (opened, _) = rtdb_blob::memory::MemoryBlobStore::new("ended-nodes")
+        .open_with_retirement(&rtdb_blob::StorageRoot::root()).unwrap();
+    let (store, _) = UnitStore::open_provider(opened, rtdb_keys::memory::boot_clock_keyrings(), PlaintextTier::Off).unwrap();
+    Arc::new(store)
+}
+
+/// A pool whose only live member is `node`.
+fn pool_of(node: &NodeId, pool: &Pool, now: i64) -> Arc<Membership> {
+    let until = now + 3_600_000;
+    let member = MemberRecord {
+        node: node.clone(), instance: Uuid::from_u128(1), revision: None, zone: "z0".into(),
+        role: MemberRole::Node {
+            writer_key: [1; 32], addr: "[::1]:9001".into(), client: None, serves_cache: false, cache: None,
+            schemas: Default::default(), draining: false,
+        },
+        expires_at_millis: until, utilization: 0.0, writer_append_capacity: None, placement_load: None, evidence: None,
+    };
+    let membership = Arc::new(Membership::default());
+    membership.install_fixture(pool, None, PoolView::published(1, now, until, vec![member]));
+    membership
+}
+
+/// A node served a position of a segment that was still written, and ended. Its log waits while the segment is open. The
+/// segment is then declared lost below that position, and the node that settles the log tells it. That process ends before
+/// it ended the log, so the next one tells it again, ends both logs, lets their keepers and keys go, and deletes the row.
+#[tokio::test]
+async fn a_loss_after_a_node_ended_is_told_before_its_logs_and_its_row_go() {
+    let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms())
+        .in_cell(logkeeper_contract::CellId::new("cell").unwrap()).unwrap();
+    let (home, records) = (test_key_home().await, ControlRecords::on(RegisterStore::in_memory()));
+    let [gone, stays] = two_nodes(&keepers, &home, &records).await;
+    let (pool, node) = (Pool::new("pool"), node_of(&gone));
+
+    let written = gone.of(&pool).await.unwrap().database(DB);
+    let born = written.heads.birth(
+        &written.db, logkeeper_contract::Birth::empty(written.db.db, Bytes::from_static(b"empty")),
+    ).await.unwrap();
+    let (hot, writer) = wake_as(&written, born.version).await;
+    drop(writer);
+    let lost = hot.value.segment().unwrap().genesis;
+    let served = Arc::clone(gone.own_claims().unwrap());
+    served.serve(DB, lost.id(), lost.base, ServedClaim { position: Lsn(1) }).await.unwrap();
+    gone.keeper_probe().unwrap().ask().await.unwrap();
+    drop((served, written, gone));
+
+    let wall = rtdb_effects::system::wall();
+    let clock = Arc::new(Moved(std::time::Instant::now(), Default::default()));
+    let job = EndedNodes {
+        logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), store: units(), records: records.clone(),
+        membership: pool_of(&node_of(&stays), &pool, rtdb_cell_records::timing::wall_millis(wall.as_ref())),
+        cell: Cell::new("cell"), pool: pool.clone(), node: node_of(&stays), wall, clock: clock.clone(),
+    };
+    let logs = stays.ended_node_logs(&node).unwrap();
+    let databases = [NodeLog::Served, NodeLog::Probe].map(|log| logs.database(log).db);
+
+    let mut seen = BTreeMap::new();
+    job.pass(&mut seen).await.unwrap();
+    assert!(seen[node.as_str()].logs.is_none(), "a node that was just missed can come back");
+    clock.1.fetch_add(GONE_AFTER.as_secs(), Ordering::Relaxed);
+    job.pass(&mut seen).await.unwrap();
+    let ended = &seen[node.as_str()];
+    assert!(ended.logs.is_some() && ended.stuck.is_none(), "the segment is still written, so the job waits");
+    assert_eq!(logs.standing(NodeLog::Served).await.unwrap(), Standing::Open);
+
+    // Two of the segment's three keepers are gone, and nothing was checkpointed.
+    let silent: Vec<_> = lost.members[..2].iter().map(|member| member.keeper).collect();
+    for keeper in &silent { keepers.stop(*keeper); }
+    tokio::time::sleep(LIMITS.quiet() * 2).await;
+    let order = serde_json::json!({
+        "predecessor": hot.version.0, "segment": LostSegment::of(&lost), "survivor": Survivor::of(&RootBasis::Empty).unwrap(),
+        "start_version": 0,
+    });
+    job.own_log.database(DB).seal_terminal_at(hot.version, Next::End(Ending::Lost {
+        evidence: LossEvidence { keepers: silent.clone(), statement: Bytes::from_static(b"terminated") },
+        durable: None,
+        successor: Some(rtdb_log::log_address::successor_ref(job.own_log.scope.pool.clone(), Uuid::from_u128(8))),
+    }), Bytes::from(serde_json::to_vec(&order).unwrap())).await.unwrap();
+    for keeper in silent { keepers.restart(keeper); }
+
+    let (first, claims) = seen[node.as_str()].logs.as_ref().unwrap();
+    assert!(claims.raised().is_empty());
+    assert_eq!(first.settle(claims, &job.own_log).await.unwrap(), Claims::Settled);
+    let told = claims.raised();
+    assert_eq!(told.iter().map(|incident| (incident.segment, incident.claim.position)).collect::<Vec<_>>(), [(lost.id(), Lsn(1))]);
+
+    // The process ends here. The next one has to wait again, and finds the incident in the log.
+    let mut seen = BTreeMap::new();
+    job.pass(&mut seen).await.unwrap();
+    assert_eq!(records.served_log_nodes(&pool).await.unwrap(), std::slice::from_ref(&node));
+    let again = logs.claims();
+    again.open().await.unwrap();
+    assert_eq!(again.raised(), told);
+    drop(again);
+    clock.1.fetch_add(GONE_AFTER.as_secs(), Ordering::Relaxed);
+    for _ in 0..PASSES {
+        job.pass(&mut seen).await.unwrap();
+        if seen.is_empty() { break; }
+    }
+
+    assert!(records.served_log_nodes(&pool).await.unwrap().is_empty(), "the row went last");
+    let rows = CollectionRecords::new(job.store.as_ref()).keeper_release_keys(pool.as_str()).await.unwrap();
+    let keys = SegmentKeyHome(home);
+    for (log, db) in [NodeLog::Served, NodeLog::Probe].into_iter().zip(databases) {
+        assert_eq!(logs.standing(log).await.unwrap(), Standing::Ended);
+        assert!(rows.iter().any(|(database, _)| *database == Uuid::from_u128(db.0)), "its keepers are asked to drop {log:?}");
+        assert!(keys.unretired(db).await.unwrap().is_empty(), "no key of {log:?} is left");
+    }
+}
+
+/// Nobody can say what became of the claim, so the log stays until an operator gives it up.
+#[tokio::test]
+async fn a_claim_that_nobody_can_judge_keeps_the_row_until_an_operator_gives_it_up() {
+    let keepers = logkeeper_testkit::MemoryKeepers::new(6, 3, LIMITS.quiet_ms());
+    let (home, records) = (test_key_home().await, ControlRecords::on(RegisterStore::in_memory()));
+    let [gone, stays] = two_nodes(&keepers, &home, &records).await;
+    let (cell, pool, node) = (Cell::new("cell"), Pool::new("pool"), node_of(&gone));
+    let served = Arc::clone(gone.own_claims().unwrap());
+    served.serve(DB, logkeeper_contract::SegmentId(5), Lsn(1), ServedClaim { position: Lsn(1) }).await.unwrap();
+    drop((served, gone));
+
+    let wall = rtdb_effects::system::wall();
+    let now = rtdb_cell_records::timing::wall_millis(wall.as_ref());
+    let clock = Arc::new(Moved(std::time::Instant::now(), Default::default()));
+    let job = EndedNodes {
+        logs: Arc::clone(&stays), own_log: stays.of(&pool).await.unwrap(), store: units(), records: records.clone(),
+        membership: pool_of(&node_of(&stays), &pool, now), cell: cell.clone(), pool: pool.clone(), node: node_of(&stays),
+        wall, clock: clock.clone(),
+    };
+    let mut seen = BTreeMap::new();
+    for (after, told) in [(0, false), (GONE_AFTER.as_secs(), false), (TOLD_AFTER.as_secs(), true)] {
+        clock.1.fetch_add(after, Ordering::Relaxed);
+        job.pass(&mut seen).await.unwrap();
+        assert_eq!(seen[node.as_str()].told, told);
+    }
+    assert_eq!(records.served_log_nodes(&pool).await.unwrap(), std::slice::from_ref(&node));
+
+    records.give_up_node_logs(&cell, &pool, &node, "one claim of a database that never was", now).await.unwrap();
+    for _ in 0..PASSES {
+        job.pass(&mut seen).await.unwrap();
+        if seen.is_empty() { break; }
+    }
+    assert!(records.served_log_nodes(&pool).await.unwrap().is_empty());
+    let logs = stays.ended_node_logs(&node).unwrap();
+    assert_eq!(logs.standing(NodeLog::Served).await.unwrap(), Standing::Ended);
+    assert_eq!(logs.standing(NodeLog::Probe).await.unwrap(), Standing::Spent, "the probe log was never born");
+}

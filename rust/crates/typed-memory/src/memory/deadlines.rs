@@ -9,6 +9,7 @@ use rtdb_value::{
     coord::{DatabaseId, Version},
     error::{Anomaly, IncorrectKind, Kind},
     hash::Digest,
+    id::TableRef,
     place::split_key,
     time::EventOp,
     timestamp::Timestamp,
@@ -481,7 +482,9 @@ impl MemoryDatabase {
         );
         restored.extend(reactions);
         state.deadlines = DeadlineSlots::from_rows(restored);
-        state.wake_consumed(self, revision, erased)
+        let unnamed = self.history.range(cap.saturating_add(1)..)
+            .flat_map(|(_, entry)| entry.erased.series.iter().map(TableName::table_ref)).collect();
+        state.wake_consumed(self, revision, erased, &unnamed)
     }
 }
 
@@ -545,8 +548,13 @@ impl State {
     /// says when an erase came or which place its samples had, so an erase at or below the cut wakes them once more, and each
     /// place that still has a series is woken as soon as a unit of `erased`, the closed units, is closed.
     ///
+    /// Each enrollment on a table of `unnamed`, which lost samples above the cut, is told of a loss as well, since a place
+    /// without a series left is named by nothing. A row keeps its key as long as a cut before its erase is retained.
+    ///
     /// A lane stays at its frontier: what lies between it and the restore was undone.
-    fn wake_consumed(&mut self, db: &MemoryDatabase, at: Version, erased: &BTreeSet<UnitDigest>) -> Result<()> {
+    fn wake_consumed(
+        &mut self, db: &MemoryDatabase, at: Version, erased: &BTreeSet<UnitDigest>, unnamed: &BTreeSet<TableRef>,
+    ) -> Result<()> {
         let registry = Arc::clone(&self.reactions);
         if registry.is_empty() || erased.is_empty() { return Ok(()); }
         let followed: BTreeSet<_> = registry.enrollments().map(|entry| entry.interest.table.clone()).collect();
@@ -560,10 +568,11 @@ impl State {
         }
         let places: BTreeSet<_> = self.instant_series.keys().filter(|(table, _, _)| followed.contains(table))
             .map(|(table, place, _)| (table.table_ref(), place.as_slice())).collect();
-        let decision = registry.decide(at, None, |interests, decision| {
+        let mut decision = registry.decide(at, None, |interests, decision| {
             interests.observe(decision, rows.iter().map(|(table, key)| (table, key.as_slice())), |table, key| db.row_iids.row_coordinate(table, key))?;
             interests.observe_places(decision, places.iter().map(|(table, place)| (table, *place)))
         })?;
+        for lost in registry.unnamed_losses(unnamed, at) { registry.tell(&lost, &mut decision)?; }
         let mut keyed = ReactionDecision::new(at);
         for entry in registry.enrollments().filter(|entry| entry.interest.keyed().is_some()) {
             let table = entry.interest.table.table_ref();

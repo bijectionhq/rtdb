@@ -1,59 +1,57 @@
-//! Through which erase the ledger of a database is settled, as one small record that only rises.
+//! Through which erase the ledger of a database is settled, as one empty marker for each settled entry.
 //!
-//! The record adds something and takes nothing away: every entry of the ledger stays, and so does every closed unit. A missing
-//! record says that nothing is settled. Ordered retirement ([`crate::retirement`]) forgets, and this does not.
+//! The marker adds something and takes nothing away: every entry of the ledger stays, and so does every closed unit. No marker
+//! says that nothing is settled. Ordered retirement ([`crate::retirement`]) forgets, and this does not.
 //!
-//! The record lies in a register of its own region, and no recovery point holds it. So a database that is opened from a
-//! recovery point finds none, and takes nothing for settled that its older roots may still hold.
+//! The name of a marker says all, and the newest name counts. It lies in the erase ledger, so its admission announces it, the
+//! mark that ends the erases of a database refuses it, and the disposal lists it
+//! ([`rtdb_unit_store::publication::ending::WriterKind::EraseLedger`]). A review that slept past the disposal stores nothing.
+//!
+//! Nothing ships a marker to the recovery region. So a database that is opened from a recovery point finds none, and takes
+//! nothing for settled that its older roots may still hold.
 
-use bytes::Bytes;
-use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, key::ObjectKey};
-use rtdb_unit_store::{collection_kind::CollectionKind, unit_store::UnitStore};
-use rtdb_value::{error::{Anomaly, Result}, format_tag};
+use rtdb_blob::key::ObjectKey;
+use rtdb_unit_store::{scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_value::{error::Result, ordered_hex::parse_u64_hex16};
 use uuid::Uuid;
 
 mod order;
 
 pub use order::{Review, Settled, Step};
 
-const RECORD: &[u8] = format_tag::named(b"rtdb/erases-settled/v1\0");
-
-fn invalid() -> Anomaly {
-    Anomaly::from_code(crate::errors::ERASE_LEDGER, "The record of the settled erases does not open")
+/// The directory of `issuer`'s markers in `domain`.
+pub(crate) fn directory(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
+    Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger/settled"), issuer)?)
 }
 
-fn key(domain: &str, issuer: Uuid) -> Result<ObjectKey> {
-    rtdb_log::terminal_register::component("domain", domain)?;
-    Ok(CollectionKind::ErasesSettled.of(issuer)?.object(domain)?)
+fn name(settled: Settled) -> String { format!("{:016x}.{:016x}", settled.through, settled.entries) }
+
+fn parse(directory: &ScopedObjectPath, key: &ObjectKey) -> Result<Settled> {
+    directory.name(key.as_str()).and_then(|name| name.split_once('.'))
+        .and_then(|(through, entries)| Some(Settled { through: parse_u64_hex16(through)?, entries: parse_u64_hex16(entries)? }))
+        .ok_or_else(|| crate::erase_ledger::corrupt(format!("Unexpected name of a settled erase {}", key.as_str())))
 }
 
-async fn observed(store: &UnitStore, key: &ObjectKey) -> Result<Option<(Settled, Tag)>> {
-    store.get_tagged(key).await?.map(|(bytes, tag)| {
-        let settled = rtdb_value::cbor_record::decode(format_tag::body(RECORD, &bytes).ok_or_else(invalid)?).map_err(|_| invalid())?;
-        Ok((settled, tag))
-    }).transpose()
-}
-
-/// How far the ledger of `issuer` is settled. `None` says that no erase of it is known to be.
+/// How far the ledger of `issuer` is settled. `None` says that no erase of it is known to be. No marker is opened, so one whose
+/// writer stopped before it published its key counts too: the review was over before the write.
 pub async fn frontier(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Option<Settled>> {
-    Ok(observed(store, &key(domain, issuer)?).await?.map(|(settled, _)| settled))
+    let directory = directory(domain, issuer)?;
+    let mut newest: Option<Settled> = None;
+    for object in store.list(Some(directory.key())).await? {
+        let settled = parse(&directory, &object.key)?;
+        if newest.is_none_or(|newest| newest.through < settled.through) { newest = Some(settled); }
+    }
+    Ok(newest)
 }
 
-/// Raises the record of `issuer` by the entry that `review` finished, and answers what stands then. A review that lacks a
-/// reading, or whose entry is not the next one, raises nothing, and neither does one that another pass overtook.
-pub async fn raise(store: &UnitStore, domain: &str, issuer: Uuid, review: Review) -> Result<Option<Settled>> {
-    let key = key(domain, issuer)?;
-    let observed = observed(store, &key).await?;
-    let standing = observed.as_ref().map(|(settled, _)| *settled);
+/// Raises what stands by the entry that `review` finished, with a marker through `marking`, a writer under the issuer's
+/// publication keyring that the caller publishes afterwards. Answers what stands then. A review that lacks a reading, or whose
+/// entry is not the next one, raises nothing.
+pub async fn raise(store: &UnitStore, marking: &UnitStore, domain: &str, issuer: Uuid, review: Review) -> Result<Option<Settled>> {
+    let standing = frontier(store, domain, issuer).await?;
     let Some(next) = order::raised(standing, review) else { return Ok(standing) };
-    let mut bytes = RECORD.to_vec();
-    ciborium::into_writer(&next, &mut bytes).map_err(|_| invalid())?;
-    let bytes = Bytes::from(bytes);
-    let raised = match observed {
-        Some((_, tag)) => matches!(store.replace(&key, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
-        None => matches!(store.create(&key, bytes).await?, CreateOutcome::Created(_)),
-    };
-    if raised { Ok(Some(next)) } else { frontier(store, domain, issuer).await }
+    crate::erase_ledger::put_once(marking, &directory(domain, issuer)?.object(name(next))?).await?;
+    Ok(Some(next))
 }
 
 #[cfg(test)]
@@ -70,20 +68,34 @@ mod tests {
     /// Unrun.
     #[tokio::test]
     async fn the_record_rises_by_one_finished_review_at_a_time_and_never_past_an_entry() {
-        let store = rtdb_unit_store::memory::units();
+        let store = rtdb_unit_store::memory::writer();
         let issuer = Uuid::from_u128(1);
-        assert_eq!(frontier(&store, DOMAIN, issuer).await.unwrap(), None);
-        assert_eq!(raise(&store, DOMAIN, issuer, finished(9, 2)).await.unwrap(), None, "the first entry is not reviewed");
+        assert_eq!(frontier(store.as_ref(), DOMAIN, issuer).await.unwrap(), None);
+        assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, issuer, finished(9, 2)).await.unwrap(), None, "the first entry is not reviewed");
         let first = Some(Settled { through: 4, entries: 1 });
-        assert_eq!(raise(&store, DOMAIN, issuer, finished(4, 1)).await.unwrap(), first);
-        assert_eq!(raise(&store, DOMAIN, issuer, finished(4, 1)).await.unwrap(), first, "a repeat changes nothing");
-        assert_eq!(raise(&store, DOMAIN, issuer, finished(12, 3)).await.unwrap(), first, "entry 2 waits");
+        assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, issuer, finished(4, 1)).await.unwrap(), first);
+        assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, issuer, finished(4, 1)).await.unwrap(), first, "a repeat changes nothing");
+        assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, issuer, finished(12, 3)).await.unwrap(), first, "entry 2 waits");
         let unread = Review::of(9, 2).passed(Step::Receipt, true).unwrap();
-        assert_eq!(raise(&store, DOMAIN, issuer, unread).await.unwrap(), first, "four readings are missing");
+        assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, issuer, unread).await.unwrap(), first, "four readings are missing");
         assert!(Review::of(9, 2).passed(Step::Images, true).is_none(), "the images are not read first");
         let second = Some(Settled { through: 9, entries: 2 });
-        assert_eq!(raise(&store, DOMAIN, issuer, finished(9, 2)).await.unwrap(), second);
-        assert_eq!(frontier(&store, DOMAIN, issuer).await.unwrap(), second);
-        assert_eq!(frontier(&store, DOMAIN, Uuid::from_u128(2)).await.unwrap(), None);
+        assert_eq!(raise(store.as_ref(), store.as_ref(), DOMAIN, issuer, finished(9, 2)).await.unwrap(), second);
+        assert_eq!(frontier(store.as_ref(), DOMAIN, issuer).await.unwrap(), second);
+        assert_eq!(frontier(store.as_ref(), DOMAIN, Uuid::from_u128(2)).await.unwrap(), None);
+    }
+
+    /// Unrun. The review sleeps until the disposal of the database has swept its names.
+    #[tokio::test]
+    async fn a_review_that_sleeps_past_the_disposal_stores_no_marker() {
+        use rtdb_unit_store::publication::ending::{EndMark, close};
+
+        let store = rtdb_unit_store::memory::writer();
+        let (ended, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        close(store.as_ref(), ended, EndMark::Erases).await.unwrap();
+        let refused = raise(store.as_ref(), store.as_ref(), DOMAIN, ended, finished(4, 1)).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_unit_store::errors::CLAIMS_CLOSED);
+        assert_eq!(frontier(store.as_ref(), DOMAIN, ended).await.unwrap(), None);
+        assert!(raise(store.as_ref(), store.as_ref(), DOMAIN, other, finished(4, 1)).await.unwrap().is_some());
     }
 }

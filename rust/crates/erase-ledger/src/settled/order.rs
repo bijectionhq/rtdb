@@ -33,7 +33,7 @@ pub enum Step {
 
 /// How far a ledger is settled: the position of the last settled entry, and its number, which counts the entries through it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize), serde(deny_unknown_fields))]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub struct Settled {
     pub through: u64,
     pub entries: u64,

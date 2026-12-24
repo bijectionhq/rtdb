@@ -119,7 +119,7 @@ impl ErasureStorage {
     }
 
     /// The store that seals what the erase job of `issuer` writes, with the keyring to publish afterwards.
-    async fn issuer_marks(&self, issuer: Uuid) -> Result<(Arc<PublicationKeys>, Arc<UnitStore>)> {
+    pub(in crate::passes) async fn issuer_marks(&self, issuer: Uuid) -> Result<(Arc<PublicationKeys>, Arc<UnitStore>)> {
         let plan = ErasePlan::over(self);
         let lineage = match plan.member(issuer).await? {
             Some(own) => self.open_head(&own.catalog)?.map(|meta| meta.lineage_id()),

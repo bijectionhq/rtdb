@@ -19,7 +19,7 @@ proof fn spans_chain(outer: KeyRange, middle: KeyRange, inner: KeyRange)
     }
 }
 
-proof fn covering_chains(outer: Extent<'_>, middle: Extent<'_>, inner: Extent<'_>)
+pub(crate) proof fn covering_chains(outer: Extent<'_>, middle: Extent<'_>, inner: Extent<'_>)
     requires covered(outer, middle), covered(middle, inner),
     ensures covered(outer, inner),
 {
@@ -44,7 +44,7 @@ proof fn covering_chains(outer: Extent<'_>, middle: Extent<'_>, inner: Extent<'_
 }
 
 /// CAPABILITY-1: an extent that another covers reaches no database and no birth key that the other does not.
-proof fn a_covered_extent_reaches_no_more(outer: Extent<'_>, inner: Extent<'_>, id: Seq<u8>, key: Seq<u8>)
+pub(crate) proof fn a_covered_extent_reaches_no_more(outer: Extent<'_>, inner: Extent<'_>, id: Seq<u8>, key: Seq<u8>)
     requires covered(outer, inner),
     ensures
         inner.reaches_database(id, key) ==> outer.reaches_database(id, key),

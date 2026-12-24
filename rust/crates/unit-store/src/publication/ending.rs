@@ -65,8 +65,8 @@ writer_kinds! {
     Root => Writers;
     /// An erase job. It claims each patch and each file that it rewrites for a relative.
     EraseJob => Erases;
-    /// An entry, a page or a puncture marker of the erase ledger. The admission of its name announces it. The writer of a
-    /// relative records here which punctures its own log shows.
+    /// An entry, a page, a puncture marker or the marker of a settled entry of the erase ledger. The admission of its name
+    /// announces it. The writer of a relative records here which punctures its own log shows.
     EraseLedger => Erases;
     /// A progress record of an erase. The admission of its name announces it. The writer of a relative records here a root
     /// that owes an erase which is not retired.
@@ -133,13 +133,14 @@ mod tests {
     const DATABASE: Uuid = Uuid::from_u128(1);
     const OTHER: Uuid = Uuid::from_u128(2);
 
-    fn names(database: Uuid) -> [(WriterKind, ObjectKey); 5] {
+    fn names(database: Uuid) -> [(WriterKind, ObjectKey); 6] {
         let id = database.simple();
         [
             (WriterKind::Root, format!("db/{database}/roots/00000000000000000001")),
             (WriterKind::EraseLedger, format!("data/d/erase-ledger/{id}/0000000000000001")),
             (WriterKind::EraseLedger, format!("data/d/erase-ledger/pages/{id}/0000000000000001/00000001.00000001")),
             (WriterKind::EraseLedger, format!("data/d/erase-ledger/punctured/{id}/0000000000000001/{}", Uuid::from_u128(9).simple())),
+            (WriterKind::EraseLedger, format!("data/d/erase-ledger/settled/{id}/0000000000000001.0000000000000001")),
             (WriterKind::EraseProgress, format!("data/d/erase-progress/{id}/0000000000000001/{}", "ab".repeat(32))),
         ].map(|(kind, name)| (kind, ObjectKey::new(name).unwrap()))
     }

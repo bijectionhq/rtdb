@@ -57,20 +57,24 @@ pub struct MaskedPlaces {
     pub rows: Vec<ErasedRow>,
     /// The places of instant series that lose a sample.
     pub series: Vec<(TableRef, Vec<u8>)>,
+    /// The tables that lost something whose place nothing names any more.
+    pub unnamed: BTreeSet<TableRef>,
 }
 
 impl MaskedPlaces {
-    pub fn is_empty(&self) -> bool { self.rows.is_empty() && self.series.is_empty() }
+    pub fn is_empty(&self) -> bool { self.rows.is_empty() && self.series.is_empty() && self.unnamed.is_empty() }
 
-    /// The wakes of the mask at `at`, as an erase of this database's own has them.
+    /// The wakes of the mask at `at`, as an erase of this database's own has them. What it takes without a name is told to each
+    /// enrollment on the table, once however much that is.
     pub(super) fn decide(
         &self, registry: &ReactionRegistry, at: Version, keys: &LineageKeys,
     ) -> Result<(ReactionDecision, Option<KeyedObservations>)> {
-        let decision = registry.decide(at, None, |interests, decision| {
+        let mut decision = registry.decide(at, None, |interests, decision| {
             interests.observe(decision, self.rows.iter().map(|row| (&row.table, row.key.as_slice())),
                 |table, key| keys.row_coordinate(table, key))?;
             interests.observe_places(decision, self.series.iter().map(|(table, place)| (table, place.as_slice())))
         })?;
+        for lost in registry.unnamed_losses(&self.unnamed, at) { registry.tell(&lost, &mut decision)?; }
         Ok((decision, KeyedObservations::of_mask(registry.enrollments(), at, &self.rows)))
     }
 }

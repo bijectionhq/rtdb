@@ -1344,6 +1344,7 @@ message ReactionEdit {
       REASON_BELOW_FLOOR = 1;
       REASON_INHERITED = 2;
       REASON_UNSIGNED = 3;
+      REASON_ERASED = 4;
     }
     optional uint64 through = 1;
     optional Reason reason = 2;

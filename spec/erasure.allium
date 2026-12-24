@@ -457,6 +457,7 @@ rule ImageDigestHidesItsObject {
 -- Pages that no entry names belong to nobody. A writer that forms the same pages takes them, and one that forms others stores its own under the next set of names, which its entry names.
 -- While the mark is owed, a lost page is put back from the record by a writer that forms the pages as the entry's writer did.
 -- What is refused after that is counted at each attempt, and an operator ends it (rtdb_owed_erase_refused_total).
+-- Every record that an erase leaves in the memory of the readers counts, its entry and its place in the family too, and the refusal and the readers count alike (erasure/held_step.rs).
 -- An erase whose entry would take the ledgers of its database and ancestors above domainStorage.eraseLedgerBytes is refused before it is recorded (rtdb/overloaded-erase): it erases nothing and leaves the database readable and writable.
 -- The operator is told from half of it on (rtdb_erase_ledger_filling_total) and at each refusal (rtdb_erase_ledger_full_total). A read, a new writer and a family resolution are never refused for room: a fork reads on however much its ancestors erase.
     -- The pages of whole subjects, exact versions and places are not compared: they are derived from the state that the record was folded on.

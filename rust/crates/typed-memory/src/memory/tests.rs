@@ -12868,7 +12868,56 @@ fn a_restore_below_an_erase_wakes_the_reaction_of_a_place_that_lost_a_sample() {
     db.restore(kept, Timestamp(5)).unwrap();
     db.fire_due_deadlines(Timestamp(5)).unwrap();
     let (source, prefix) = (table().table_ref(), ReactionAddress::prefix(id));
-    assert_eq!(db.fired_deadlines(RowRange { table: Some(&source), start: &prefix, end: None }, None, 0).unwrap().len(), 1);
+    let fired = db.fired_deadlines(RowRange { table: Some(&source), start: &prefix, end: None }, None, 0).unwrap();
+    let places: Vec<_> = fired.iter().map(|fired| ReactionAddress::parts(&fired.row.row_key).unwrap().0).collect();
+    assert_eq!(places, [b"".as_slice(), b"one"], "the enrollment is told as well, since no state says which places lost a series");
+}
+
+/// The place has no series left, so nothing names it. The loss is told to the enrollment and settled once, by exactly what a
+/// second restore made of it.
+#[test]
+fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_lost_every_sample() {
+    use rtdb_history::row_deadline::{FiredRow, RowRange};
+    use rtdb_typed::instant::{Edit, Op, Sample};
+    use rtdb_typed::{changes::{LossReason, LostHistory}, submit::reaction::{ReactionAddress, ReactionInterest, ReactionMutation}};
+
+    let id = uuid::Uuid::from_u128(73);
+    let mut db = series_hold_database();
+    apply(&mut db, 2, vec![Mutation::InstantSeries(Edit {
+        table: table(), place: b"one".to_vec(), series_id: b"s".to_vec(), key_payload: vec![], label: b"one".to_vec(),
+        op: Op::Put(Sample {
+            at_micros: 1, value: vec![1], label: b"one".to_vec(), units: [b"unit/one".to_vec()].into(),
+            accepted_micros: None, expires_micros: None, expires_after_micros: None,
+        }),
+    })]);
+    apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Enroll(ReactionInterest::new(id, table(), None, None).unwrap()))]);
+    let kept = db.head;
+    apply(&mut db, 4, vec![erase_unit(b"unit/one")]);
+    let source = table().table_ref();
+    let fired = |db: &MemoryDatabase| -> Vec<FiredRow> {
+        db.fired_deadlines(RowRange { table: Some(&source), start: &ReactionAddress::prefix(id), end: None }, None, 0).unwrap()
+    };
+    let submit = |db: &mut MemoryDatabase, time: u8, event, through| {
+        let lost = Some(LostHistory { through, reason: LossReason::Erased });
+        let request = Submit {
+            fence_lineage: None, blinding: None, database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: perpetual_key(time),
+            guards: Vec::new(), alternative: None, within: None,
+            ops: vec![Mutation::Reaction(ReactionMutation::Advance { interest: id, place: Vec::new(), event, through, lost })],
+        };
+        db.submit(&request, [4; 32], &DecisionVisibility::unrestricted(), Timestamp(i64::from(time)))
+    };
+
+    db.restore(kept, Timestamp(5)).unwrap();
+    let owed = Version(db.cut().basis.position());
+    db.fire_due_deadlines(Timestamp(5)).unwrap();
+    let wakes = fired(&db);
+    assert_eq!(wakes.len(), 1, "one wake for the enrollment, whatever it lost");
+    assert!(ReactionAddress::is_of_enrollment(&wakes[0].row.row_key));
+    let event = wakes[0].slot.armed.event_id;
+    assert!(!matches!(submit(&mut db, 6, event, Version(owed.0 - 1)), Ok(Evidence::Applied { .. })), "another version settles nothing");
+    assert_eq!(fired(&db).len(), 1);
+    assert!(matches!(submit(&mut db, 7, event, owed), Ok(Evidence::Applied { .. })));
+    assert!(fired(&db).is_empty());
 }
 
 #[test]

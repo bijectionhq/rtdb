@@ -241,12 +241,13 @@ impl WriterCore {
         let closed = masks.closed_units().map(rtdb_value::unit_digest::UnitDigest).collect();
         let (_, lost) = head.meta.instant_series().close_at(version, &closed)?;
         let series = lost.places.into_iter().filter(|(table, _)| followed.contains(table)).collect();
-        Ok(MaskedPlaces { rows, series })
+        Ok(MaskedPlaces { rows, series, unnamed: BTreeSet::new() })
     }
 
     /// What the erase masks take from the places that the reactions of `roots` followed at `cut`, for the restore to it. Each
     /// erase above the cut woke them, and the restore undoes that wake with the rest. An erase of samples leaves only a mark on
-    /// its table, so it wakes each place of the table that still has a series.
+    /// its table, so it wakes each place of the table that still has a series. A place that lost every series is named by
+    /// nothing, so every enrollment on the table is told of a loss as well.
     pub(super) async fn places_consumed_at(
         &self, index: &RowDeadlineIndex<'_>, roots: rtdb_log::deadline::RowDeadlineRoots, cut: rtdb_value::coord::TimedCut,
     ) -> Result<MaskedPlaces> {
@@ -256,12 +257,14 @@ impl WriterCore {
             .map(|enrollment| enrollment.interest.table.table_ref()).collect();
         if followed.is_empty() { return Ok(MaskedPlaces::default()); }
         let head = self.erasure().masked(self.require_prefix()?.transactions.head())?;
-        let rows = head.rows_consumed_at(&self.buffers, &self.options.memory, &followed, cut).await?;
+        let consumed = head.rows_consumed_at(&self.buffers, &self.options.memory, &followed, cut).await?;
         let samples = head.meta.instant_series();
         let series: BTreeSet<_> = samples.series.keys()
             .filter(|key| followed.contains(&key.table) && samples.erased_at(&key.table).is_some_and(|erased| erased > position))
             .map(|key| (key.table.clone(), key.place.clone())).collect();
-        Ok(MaskedPlaces { rows, series: series.into_iter().collect() })
+        let mut unnamed = consumed.unnamed;
+        unnamed.extend(followed.into_iter().filter(|table| samples.erased_at(table).is_some_and(|erased| erased > position)));
+        Ok(MaskedPlaces { rows: consumed.rows, series: series.into_iter().collect(), unnamed })
     }
 
     async fn masked_deadline_rows(&self, masks: &rtdb_fold_core::erasure::LineageErasures) -> Result<RowRemovals> {

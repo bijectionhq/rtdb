@@ -381,12 +381,13 @@ An operation that requires retired erase evidence receives the retryable `EraseR
 ## How large an erase ledger may grow
 
 A database holds the masks of its own ledger and of each ancestor's in memory, because no read can go without one.
-They cost 192 bytes for each subject (`SUBJECT_BYTES`), with every copy of them included.
+They cost 192 bytes for each subject (`SUBJECT_BYTES`), with every copy of them included. `rtdb_fold_core::erasure::Held` counts the subjects, for what the readers hold and for what a new erase would add.
 A whole row and a unit posting are two subjects each, one more version is two, and the first version of a row is three.
 So a row of one version with one posting costs 960 bytes.
+The entry of an erase is one subject more. An erase that closes units has one for its place in the family, and two for each unit. So an erase of one unit that carried one such row costs 1,728 bytes, and one that reached no row costs 768.
 
 New erases may fill `domainStorage.eraseLedgerBytes`, by default 256 MiB, or a quarter of the node's execution memory where that is less.
-The default holds about 280,000 rows of one version, or 700,000 more versions of rows it already holds, over every erase the database and its ancestors ever recorded.
+The default holds about 150,000 erases of a unit of its own with one row of one version, 280,000 such rows under units that are closed once, or 700,000 more versions of rows it already holds, over every erase the database and its ancestors ever recorded.
 
 - Above half of the setting, `rtdb_erase_ledger_filling_total` rises at each growth and with each new writer.
 - An erase that would lead above it is refused as `rtdb/overloaded-erase` before it is recorded, and `rtdb_erase_ledger_full_total` rises. Nothing is erased, and a repeat changes nothing. An erase that writes copies under a hold ahead of its record needs room for their removal too, and is refused before the first of them. The refusal states the bytes to set. The operator raises the setting on every node, up to half of the execution memory, and gives the nodes more memory above that.
@@ -395,7 +396,7 @@ The default holds about 280,000 rows of one version, or 700,000 more versions of
 The ledgers are charged to the memory of the whole node and not to the database's fair share of it, as the root pages that an opened head keeps are.
 A node that has no room left serves the reads and holds the ledgers beyond its budget, and the count of growing ledgers says so.
 Nothing shortens a ledger unless `eraseRetirement` is set.
-One record for each database says through which erase its ledger is settled (`rtdb_erase_ledger::settled`). It only rises, one reviewed erase at a time, and it removes nothing.
+An empty marker beside the ledger says through which erase it is settled (`rtdb_erase_ledger::settled`). Each reviewed erase adds the next marker, and nothing is removed for it.
 How an opening can use it to need less memory is a [proposal](settled-erases-proposal.md) and not built.
 
 ## The key of an erased row in the embedded engine

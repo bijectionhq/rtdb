@@ -26,7 +26,13 @@ use crate::{
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod narrowing;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod chain_step;
+mod versions;
+pub use chain_step::MAX_CHAIN_BYTES;
 pub use narrowing::{DUE_TICKET_MICROS, MAX_LEAF_MICROS};
+pub use versions::RootVersions;
+use chain_step::{Answers, Grant, Labels, Place};
 use narrowing::{Extent, Issuer, Passed};
 
 /// The coverage of labels that a cell-wide or a range grant has.
@@ -45,7 +51,6 @@ pub trait SignerCustody: Send + Sync {
 pub const MAX_DELEGATIONS: usize = 7;
 pub const MAX_LINKS: usize = MAX_DELEGATIONS + 1;
 pub const MAX_COVERAGE_RANGES: usize = 16;
-pub const MAX_CHAIN_BYTES: usize = 16 * 1024;
 /// The most keys a threshold rule names, and so the most signatures a root-signed link carries.
 pub const MAX_KEYS: usize = 32;
 const MAX_ROOTS: usize = 32;
@@ -88,22 +93,20 @@ impl LabelCoverage {
         match self {
             Self::All => true,
             Self::Only(scope) => {
-                [&scope.read, &scope.write].into_iter().all(|labels| {
-                    labels.len() <= MAX_LABELS
-                        && labels.iter().all(|label| !label.is_empty() && label.len() <= MAX_LABEL_BYTES)
-                })
+                [&scope.read, &scope.write].into_iter()
+                    .all(|labels| chain_step::names_valid(&in_order(labels), MAX_LABELS, MAX_LABEL_BYTES))
             }
         }
     }
 
     pub fn contains(&self, narrower: &Self) -> bool {
-        match (self, narrower) {
-            (Self::All, _) => true,
-            (Self::Only(_), Self::All) => false,
-            (Self::Only(outer), Self::Only(inner)) => {
-                inner.read.is_subset(&outer.read) && inner.write.is_subset(&outer.write)
-            }
-        }
+        chain_step::labels_cover(
+            self.listed().as_ref().map(LabelLists::labels), narrower.listed().as_ref().map(LabelLists::labels),
+        )
+    }
+
+    fn listed(&self) -> Option<LabelLists<'_>> {
+        self.scope().map(|scope| LabelLists { read: in_order(&scope.read), write: in_order(&scope.write) })
     }
 
     pub fn scope(&self) -> Option<&LabelScope> {
@@ -112,6 +115,22 @@ impl LabelCoverage {
             Self::Only(scope) => Some(scope),
         }
     }
+}
+
+/// The labels of a scope, each list in the ascending order that [`chain_step`] compares in.
+struct LabelLists<'a> {
+    read: Vec<&'a [u8]>,
+    write: Vec<&'a [u8]>,
+}
+
+impl LabelLists<'_> {
+    fn labels(&self) -> Labels<'_> {
+        Labels { read: &self.read, write: &self.write }
+    }
+}
+
+fn in_order(names: &BTreeSet<Vec<u8>>) -> Vec<&[u8]> {
+    names.iter().map(Vec::as_slice).collect()
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -125,16 +144,7 @@ pub enum Coverage {
 
 impl Coverage {
     pub fn valid(&self) -> bool {
-        match self {
-            Self::Cell => true,
-            Self::KeyRanges { ranges } => (1..=MAX_COVERAGE_RANGES).contains(&ranges.len()),
-            Self::Database { id, birth_key, labels } => {
-                *id != [0; 16]
-                    && !birth_key.is_empty()
-                    && birth_key.len() <= MAX_KEY_RANGE_BYTES
-                    && labels.valid()
-            }
-        }
+        chain_step::extent_valid(self.extent(), MAX_COVERAGE_RANGES, MAX_KEY_RANGE_BYTES) && self.labels().valid()
     }
 
     pub fn contains(&self, narrower: &Self) -> bool {
@@ -435,17 +445,18 @@ impl PoolCeiling {
     }
 
     pub fn admits(&self, pool: &PoolName) -> bool {
-        match self {
-            Self::CellWide => true,
-            Self::Pools { pools } => pools.0.binary_search(pool).is_ok(),
-        }
+        chain_step::names_admit(self.names().as_deref(), pool.as_str().as_bytes())
     }
 
     pub fn contains(&self, child: &Self) -> bool {
-        match (self, child) {
-            (Self::CellWide, _) => true,
-            (Self::Pools { .. }, Self::CellWide) => false,
-            (Self::Pools { .. }, Self::Pools { pools }) => pools.0.iter().all(|pool| self.admits(pool)),
+        chain_step::names_cover(self.names().as_deref(), child.names().as_deref())
+    }
+
+    /// The names of the pools in ascending order, or none for every pool of the cell.
+    fn names(&self) -> Option<Vec<&[u8]>> {
+        match self {
+            Self::CellWide => None,
+            Self::Pools { pools } => Some(pools.0.iter().map(|pool| pool.as_str().as_bytes()).collect()),
         }
     }
 }
@@ -527,6 +538,13 @@ pub enum RootRef {
 }
 
 impl RootRef {
+    fn signer(&self) -> chain_step::Signer<'_> {
+        match self {
+            Self::PoolSigner { pool } => chain_step::Signer::Pool(pool.as_str().as_bytes()),
+            Self::Operator(id) => chain_step::Signer::Operator(id.as_str().as_bytes()),
+        }
+    }
+
     pub(crate) fn refused(&self, error: Anomaly, version: u64, current_version: Option<u64>) -> Anomaly {
         let (id, pool) = match self {
             Self::Operator(id) => (id.as_str(), None),
@@ -694,11 +712,9 @@ impl RootSet {
             && self.configured_policy.is_none_or(|policy| policy.digest != [0; 32] && policy.version > 0 && policy.version <= self.version)
             && self.roots.len() <= MAX_ROOTS
             && self.roots.iter().all(|(id, root)| {
-                root.version > 0
-                    && root.version <= self.version
-                    && root.rotated_from.as_ref().is_none_or(|prior| {
-                        prior.version > 0 && prior.version < root.version && prior.rule != root.rule
-                    })
+                let before = root.rotated_from.as_ref()
+                    .map(|prior| versions::Before { version: prior.version, same_rule: prior.rule == root.rule });
+                versions::root_stands(root.version, self.version, before)
                     && root.ceiling.valid()
                     && (id.as_str() != ASSIGNMENT_ROOT || root.ceiling.coverage == Coverage::Cell)
             })
@@ -778,24 +794,7 @@ impl RootSet {
     }
 }
 
-/// The versions of what one pool's nodes admit under: the cell's grant root set and the pool signer's activation.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Hash)]
-pub struct RootVersions {
-    pub cell: u64,
-    pub signer: u64,
-}
-
 impl RootVersions {
-    /// Whether these versions are at or past `required` in both parts.
-    pub fn reach(self, required: Self) -> bool {
-        self.cell >= required.cell && self.signer >= required.signer
-    }
-
-    /// The least versions that reach both `self` and `other`.
-    pub fn join(self, other: Self) -> Self {
-        Self { cell: self.cell.max(other.cell), signer: self.signer.max(other.signer) }
-    }
-
     /// The least versions at which `root`'s definition at `version` can be observed.
     pub fn naming(root: &RootRef, version: u64) -> Self {
         match root {
@@ -838,6 +837,12 @@ pub struct PoolRoots {
     roots: RootSet,
     signer: Option<PoolSignerSlot>,
     stream: Option<RootStream>,
+}
+
+/// What a pool's observation holds for a root that a chain names.
+enum Installed<'a> {
+    Signer(&'a PoolSignerSlot),
+    Root(&'a Root),
 }
 
 impl PoolRoots {
@@ -914,21 +919,26 @@ impl PoolRoots {
 
     /// The version, ceiling and rule of `root` here: a cell root in every pool, a pool signer only in its own pool.
     fn resolve(&self, root: &RootRef) -> Option<(u64, RootCeiling, RootRule)> {
-        match root {
-            RootRef::PoolSigner { pool } if *pool == self.pool => {
-                self.signer.as_ref().map(|slot| (slot.version, slot.ceiling(pool.clone()), slot.rule()))
-            }
-            RootRef::PoolSigner { .. } => None,
-            RootRef::Operator(id) => self.roots.roots.get(id).map(|root| (root.version, root.ceiling.clone(), root.rule.clone())),
+        match self.installed(root)? {
+            Installed::Signer(slot) => Some((slot.version, slot.ceiling(self.pool.clone()), slot.rule())),
+            Installed::Root(root) => Some((root.version, root.ceiling.clone(), root.rule.clone())),
+        }
+    }
+
+    /// What stands here for `root`. Nothing stands for a root that was never registered or for the signer of another pool.
+    fn installed(&self, root: &RootRef) -> Option<Installed<'_>> {
+        match (chain_step::answers_for(root.signer(), self.pool.as_str().as_bytes()), root) {
+            (Answers::OwnSigner, _) => self.signer.as_ref().map(Installed::Signer),
+            (Answers::RootSet, RootRef::Operator(id)) => self.roots.roots.get(id).map(Installed::Root),
+            (Answers::RootSet | Answers::Nobody, _) => None,
         }
     }
 
     /// The installed version of the named root in this observation.
     pub(crate) fn root_version(&self, root: &RootRef) -> Option<u64> {
-        match root {
-            RootRef::PoolSigner { pool } if *pool == self.pool => self.signer.as_ref().map(PoolSignerSlot::version),
-            RootRef::PoolSigner { .. } => None,
-            RootRef::Operator(id) => self.roots.roots.get(id).map(|root| root.version),
+        match self.installed(root)? {
+            Installed::Signer(slot) => Some(slot.version),
+            Installed::Root(root) => Some(root.version),
         }
     }
 
@@ -1137,15 +1147,20 @@ impl Coordinates {
         Ok((member, link))
     }
 
+    /// Where a link under the parent of digest `parent` has to hang.
+    fn place<'a>(&'a self, parent: &'a [u8; 32]) -> Place<'a> {
+        Place { cell: self.cell.as_str().as_bytes(), signer: self.root.signer(), root_version: self.root_version, parent }
+    }
+
     fn admit_delegation(&self, link: &Delegation, parent: Parent<'_>, now: Timestamp) -> Result<()> {
-        if link.cell != self.cell
-            || link.root != self.root
-            || link.root_version != self.root_version
-            || link.parent_digest != parent.digest
-            || !parent.pool_ceiling.contains(&link.pool_ceiling)
-            || !parent.coverage.contains(&link.coverage)
-            || !narrowing::delegation_stands(self.assigned(), parent.passed, link.passed(), now.0)
-        {
+        let named = Place {
+            cell: link.cell.as_str().as_bytes(), signer: link.root.signer(), root_version: link.root_version, parent: &link.parent_digest,
+        };
+        let above = Listed::new(parent.pool_ceiling, parent.coverage, parent.passed);
+        let below = Listed::new(&link.pool_ceiling, &link.coverage, link.passed());
+        if !chain_step::delegation_joins(
+            self.assigned(), self.place(&parent.digest), named, above.grant(), below.grant(), now.0,
+        ) {
             return Err(invalid_capability());
         }
         Ok(())
@@ -1197,6 +1212,26 @@ struct Parent<'a> {
     pool_ceiling: &'a PoolCeiling,
     coverage: &'a Coverage,
     passed: Passed,
+}
+
+/// All that a root or a link passes on, with its pools and labels as lists.
+struct Listed<'a> {
+    pools: Option<Vec<&'a [u8]>>,
+    extent: Extent<'a>,
+    labels: Option<LabelLists<'a>>,
+    passed: Passed,
+}
+
+impl<'a> Listed<'a> {
+    fn new(pool_ceiling: &'a PoolCeiling, coverage: &'a Coverage, passed: Passed) -> Self {
+        Self { pools: pool_ceiling.names(), extent: coverage.extent(), labels: coverage.labels().listed(), passed }
+    }
+
+    fn grant(&self) -> Grant<'_> {
+        Grant {
+            pools: self.pools.as_deref(), extent: self.extent, labels: self.labels.as_ref().map(LabelLists::labels), passed: self.passed,
+        }
+    }
 }
 
 /// The rights a chain under the assignment root may carry beyond its ceiling. Each applies at a database only where
@@ -1460,9 +1495,9 @@ impl Chain {
     /// The rights of `leaf` beyond its root's ceiling. Only a chain under the assignment root has any, and only the
     /// [`BIRTH_GATED`] rights.
     pub(crate) fn birth_gated(&self, roots: &PoolRoots, leaf: &Leaf) -> RightSet {
-        if !self.coordinates.assigned() { return RightSet::NONE; }
-        let Some((_, ceiling, _)) = roots.resolve(self.root()) else { return BIRTH_GATED };
-        BIRTH_GATED.iter().filter(|right| leaf.rights.contains(*right) && !ceiling.rights.contains(*right)).collect()
+        let ceiling = roots.resolve(self.root()).map(|(_, ceiling, _)| ceiling.rights);
+        BIRTH_GATED.iter()
+            .filter(|right| chain_step::waits_for_birth(self.coordinates.assigned(), ceiling, leaf.rights, *right)).collect()
     }
 
     /// Verify the chain once and return the tenant candidate from that same verification.
@@ -1505,15 +1540,15 @@ impl Chain {
                 one_database: matches!(leaf.coverage, Coverage::Database { .. }),
             },
         };
-        if leaf.cell != *self.cell()
-            || leaf.root != *self.root()
-            || leaf.root_version != self.root_version()
-            || leaf.parent_digest != parent.digest
-            || leaf.subject_key != proved_key
-            || !parent.pool_ceiling.contains(&leaf.pool_ceiling)
-            || !parent.coverage.contains(&leaf.coverage)
-            || !narrowing::leaf_stands(self.coordinates.assigned(), parent.passed, leaf.passed(), now.0, issuer)
-        {
+        let named = Place {
+            cell: leaf.cell.as_str().as_bytes(), signer: leaf.root.signer(), root_version: leaf.root_version, parent: &leaf.parent_digest,
+        };
+        let above = Listed::new(parent.pool_ceiling, parent.coverage, parent.passed);
+        let below = Listed::new(&leaf.pool_ceiling, &leaf.coverage, leaf.passed());
+        if !chain_step::leaf_joins(
+            self.coordinates.assigned(), self.coordinates.place(&parent.digest), named, &leaf.subject_key, &proved_key,
+            above.grant(), below.grant(), now.0, issuer,
+        ) {
             return Err(invalid_capability());
         }
 
@@ -1526,10 +1561,7 @@ impl Chain {
 }
 
 fn check_chain_size(len: usize) -> Result<()> {
-    if len > MAX_CHAIN_BYTES {
-        return Err(invalid_capability());
-    }
-    Ok(())
+    if chain_step::size_fits(len) { Ok(()) } else { Err(invalid_capability()) }
 }
 
 pub trait Attestable: Sized {

@@ -245,10 +245,10 @@
     },
     {
       "paths": [
-        "rust/crates/history/src/frame_header.rs"
+        "rust/crates/history/src/frame_header/coordinates.rs"
       ],
       "require": {
-        "the aligned map is home's stream at ordinal 0, and aligned_at takes the version's offset from its position": "pub\\s+fn\\s+aligned\\(offset:\\s*i64\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*stream:\\s*FrameStream::Home,\\s*offset,\\s*ordinal:\\s*0\\s*\\}\\s*\\}[\\s\\S]*?pub\\s+fn\\s+aligned_at\\(at:\\s*Lsn,\\s*version:\\s*Version\\)\\s*->\\s*Result<Self>\\s*\\{\\s*version_line::alignment\\(at\\.0, version\\.0\\)\\.map\\(Self::aligned\\)"
+        "the aligned map is home's stream at ordinal 0, and aligned_at takes the version's offset from its position": "pub\\s+fn\\s+aligned\\(offset:\\s+i64\\)\\s+\\->\\s+Self\\s+\\{\\s+Self\\s+\\{\\s+stream:\\s+FrameStream::Home,\\s+offset,\\s+ordinal:\\s+0\\s+\\}\\s+\\}[\\s\\S]*?pub\\s+fn\\s+aligned_at\\(at:\\s+Lsn,\\s+version:\\s+Version\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+match\\s+version_line::alignment\\(at\\.0,\\s+version\\.0\\)\\s+\\{\\s+Some\\(offset\\)\\s+=>\\s+Ok\\(Self::aligned\\(offset\\)\\),"
       }
     },
     {

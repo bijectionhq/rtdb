@@ -10,7 +10,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_core::erasure::Slot;
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_history::row_deadline::{armings::FoldedRow, ended_slot::Slice, removal};
+use rtdb_history::row_deadline::{armings::FoldedRow, ended_slot::Slice, removal, restored_wake::{Told, told_of}};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{ error::{FaultKind, Kind, Result}, id::{EntityId, Iid, TableRef}, logical::TimeUnit, timestamp::Timestamp, value::Value,
 };
@@ -311,22 +311,28 @@ impl HeadState {
         Ok(rows)
     }
 
-    /// The rows of `tables` that the masks of this head name and that had a version at `cut`. A restore to `cut` wakes their
-    /// reactions, as each erase above it did in the history that the restore undoes.
+    /// What the masks of this head take from the rows of `tables` at `cut` ([`told_of`]). A restore to `cut` wakes the
+    /// reactions of the rows that are named, as each erase above it did in the history that the restore undoes.
     pub async fn rows_consumed_at(
         &self, storage: &Arc<BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
         tables: &BTreeSet<TableRef>, cut: rtdb_value::coord::TimedCut,
-    ) -> Result<Vec<ErasedRow>> {
+    ) -> Result<ConsumedRows> {
         let masks = crate::read::masks(self);
-        let mut rows = Vec::new();
+        let mut consumed = ConsumedRows::default();
         for table in tables {
             if !self.snapshot().contains_table(table) { continue; }
             let Some(erased) = masks.table(table) else { continue };
             let subjects: BTreeSet<_> = erased.affected_rows().collect();
             let keys = crate::persisted::consumed_row_keys(self, storage, memory, table, &subjects, cut).await?;
-            rows.extend(keys.into_iter().map(|key| ErasedRow { table: table.clone(), key }));
+            for (iid, row) in keys {
+                match told_of(row.consumed, row.key.is_some(), erased.erased_since(iid, cut.basis.position())) {
+                    Told::Place => consumed.rows.extend(row.key.map(|key| ErasedRow { table: table.clone(), key })),
+                    Told::Enrollments => { consumed.unnamed.insert(table.clone()); }
+                    Told::Nobody => {}
+                }
+            }
         }
-        Ok(rows)
+        Ok(consumed)
     }
 }
 
@@ -334,6 +340,14 @@ impl HeadState {
 fn evidence_bytes(table: &TableRef, row: &RowLookup) -> u64 {
     let groups: usize = row.groups.iter().map(|group| 48 + group.group.key().len() + 18 * group.group.sums().len()).sum();
     (96 + table.schema.len() + table.table.len() + row.place.len() + 34 * row.projections.len() + groups) as u64
+}
+
+/// What the erases took from the rows that the reactions had consumed at a cut.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConsumedRows {
+    pub rows: Vec<ErasedRow>,
+    /// The tables that lost a row whose place nothing names any more. How many rows, and which, is told to nobody.
+    pub unnamed: BTreeSet<TableRef>,
 }
 
 /// The address of one row an erase ends at its owner without a row effect naming it (SHARD-v2 R73): its table and typed storage

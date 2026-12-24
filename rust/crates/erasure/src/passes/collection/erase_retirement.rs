@@ -226,10 +226,13 @@ impl Reclamation<'_> {
                 break;
             }
             let Some(review) = review.passed(Step::Family, true) else { break };
-            if settled::raise(store, domain, issuer, review).await?.is_none_or(|standing| standing.through < position) {
+            // Nothing is stored for a database whose disposal ended its erases, however long this review slept.
+            let (marks, marking) = self.storage.issuer_marks(issuer).await?;
+            if settled::raise(store, marking.as_ref(), domain, issuer, review).await?.is_none_or(|standing| standing.through < position) {
                 result.pending += 1;
                 break;
             }
+            marks.publish().await?;
             let Some(eligible) = retiring else { *held = None; continue };
             let record = retirement::publish(store, domain, eligible).await?;
             retirement::remove(store, objects, domain, issuer, position).await?;

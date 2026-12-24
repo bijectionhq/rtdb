@@ -27,6 +27,9 @@ use uuid::Uuid;
 use super::LogkeeperLogs;
 use super::settle_node::{Act, Stays, Told, Which, begin};
 
+#[cfg(test)]
+mod tests;
+
 const LOOK_EVERY: Duration = Duration::from_secs(60);
 /// How long a node has to be seen without a lease. A start writes the row before the node joins its pool, and takes less.
 /// A node that comes back later finds its logs ended. It then keeps no claim, and ends itself ([`super::leaving`]).

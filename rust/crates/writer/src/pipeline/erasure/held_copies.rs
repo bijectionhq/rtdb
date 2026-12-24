@@ -65,7 +65,7 @@ fn copy_bytes(copy: &Row) -> u64 {
 }
 
 /// The most that the removal of `copy` adds to the ledger ([`rtdb_tx::transact::ResolvedTransact::ledger_subjects`]): its row
-/// with its one version, and the posting of each of its units.
+/// with its one version, and the posting of each of its units. The entry of a removal costs less than its versions are counted.
 fn copy_removal_subjects(copy: &Row) -> usize { 3 + 2 * copy.units.len() }
 
 /// The copies that a held erase writes ahead of it, before the first of them is written.
@@ -94,7 +94,8 @@ impl ErasureWork<'_> {
             .chain_update(self.database.durable_transactions()?.head().cut().basis.position().to_be_bytes()).finalize().into();
         let mark = held_preparation(&preparation);
         let Some(copies) = Copies::of(request, mark.clone()) else { return Ok(None) };
-        let (mut bytes, mut removal_subjects) = (0u64, 0usize);
+        // The entry of the last removal, which can name one copy alone.
+        let (mut bytes, mut removal_subjects) = (0u64, 1usize);
         let mut seen = BTreeSet::new();
         let mut copied = Vec::with_capacity(versions.len());
         for version in versions {

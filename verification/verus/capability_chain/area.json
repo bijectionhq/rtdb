@@ -1,0 +1,481 @@
+{
+  "summary": "A capability chain gives no more than its narrowest link. A link joins the one above only if it names the same cell, root, version and digest, if its pools, databases, ranges and labels all lie within those above, and if it takes no further right, access or time. What the leaf then gives, the root and each link give at the same instant, for a chain of any length. A right of the leaf that waits for no birth is in the ceiling of the root. The signer of another pool answers for nothing here. It also covers what a well-formed grant is, the most bytes of a chain, and the versions of the two registers. The shell keeps the signatures, the digests, the decoding, the loop over the links, the ascending order of the lists that come from an ordered set, and the lookup of a root by its name.",
+  "caller_sources": [
+    "rust/crates/trust/src/capability.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::chain_step::holds_name": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::holds_each": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::names_admit": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::names_cover": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::labels_cover": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::reaches": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::same": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::same_place": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::delegation_joins": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::leaf_joins": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::answers_for": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::waits_for_birth": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::extent_valid": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::is_set": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::names_valid": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::size_fits": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::chain_step::a_name_in_a_gap_is_absent": "rust/crates/trust/src/capability/chain_step.rs",
+    "proof::versions::RootVersions::reach": "rust/crates/trust/src/capability/versions.rs",
+    "proof::versions::RootVersions::join": "rust/crates/trust/src/capability/versions.rs",
+    "proof::versions::root_stands": "rust/crates/trust/src/capability/versions.rs",
+    "proof::laws::naming_chains": "verification/verus/capability_chain/laws.rs",
+    "proof::laws::within_chains": "verification/verus/capability_chain/laws.rs",
+    "proof::laws::a_link_gives_what_the_one_above_gives": "verification/verus/capability_chain/laws.rs",
+    "proof::laws::a_chain_gives_no_more_than_any_link": "verification/verus/capability_chain/laws.rs",
+    "proof::laws::a_right_that_waits_for_no_birth_is_in_the_ceiling": "verification/verus/capability_chain/laws.rs",
+    "proof::laws::a_joined_demand_is_both": "verification/verus/capability_chain/laws.rs"
+  },
+  "controls": {
+    "a_wider_last_link_joins": {
+      "defect": "The reach of the leaf is not compared with that of the link above, so the last link of a chain may name more pools, databases and labels than its delegate has.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "same(holder, proved) && reaches(above, leaf)\n",
+          "replace": "same(holder, proved)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "leaf_joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expired_link_joins": {
+      "defect": "A delegation is judged at the instant zero, so one that has ended still passes authority on.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "above.passed, link.passed, now)",
+          "replace": "above.passed, link.passed, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "delegation_joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expired_leaf_joins": {
+      "defect": "A leaf is judged at the instant zero, so one that has ended still admits.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "above.passed, leaf.passed, now, issuer)",
+          "replace": "above.passed, leaf.passed, 0, issuer)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "leaf_joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_foreign_database_is_reached": {
+      "defect": "The extent of a link is not compared, so a link under a grant for one database names another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "narrowing::covers(above.extent, link.extent)",
+          "replace": "narrowing::covers(link.extent, link.extent)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_link_of_a_foreign_cell_joins": {
+      "defect": "The cell that a link names is not compared, so a link signed for another cell joins.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "same(a.cell, b.cell) && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "same_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_link_names_another_parent": {
+      "defect": "The digest of the link above is not compared, so a link that was signed under a wide parent hangs under a narrow one of the same delegate.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": " && same(a.parent, b.parent)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "same_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_link_of_an_older_root_joins": {
+      "defect": "The version of the root is not compared inside the chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "signer && a.root_version == b.root_version",
+          "replace": "signer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "same_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pool_signer_passes_as_a_root_of_the_cell": {
+      "defect": "Two roots of different kinds count as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "(Signer::Operator(x), Signer::Operator(y)) => same(x, y),\n        (_, _) => false,\n    };",
+          "replace": "(Signer::Operator(x), Signer::Operator(y)) => same(x, y),\n        (_, _) => true,\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "same_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_key_holds_the_leaf": {
+      "defect": "The key that the connection proved is not compared with the one that the leaf names.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "same(holder, proved) && ",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "leaf_joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_above_the_last_is_held": {
+      "defect": "A name that is missing in the middle of a list is passed over, so a link reaches a pool that is not listed above.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "Ordering::Less => i += 1,\n            Ordering::Equal => {",
+          "replace": "Ordering::Less => i += 1,\n            Ordering::Greater => n += 1,\n            Ordering::Equal => {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "holds_each",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_link_without_a_list_is_narrow": {
+      "defect": "A link over every pool is taken as narrower than one over named pools.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "(Some(_), None) => false,\n        (Some(held), Some(asked)) => holds_each(held, asked)",
+          "replace": "(Some(_), None) => true,\n        (Some(held), Some(asked)) => holds_each(held, asked)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "names_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "labels_to_write_are_not_compared": {
+      "defect": "Only the labels to read are compared, so a link writes rows of labels that its delegate may not write.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "holds_each(held.read, asked.read) && holds_each(held.write, asked.write)",
+          "replace": "holds_each(held.read, asked.read)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "labels_cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_signer_of_another_pool_answers": {
+      "defect": "The signer of this pool answers for that of another pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "Answers::OwnSigner } else { Answers::Nobody },\n        Signer::Operator(_) => Answers::RootSet,\n    }\n}",
+          "replace": "Answers::OwnSigner } else { Answers::OwnSigner },\n        Signer::Operator(_) => Answers::RootSet,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "answers_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_ceiling_grants": {
+      "defect": "A root that is not known here counts as one that has granted the right.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "Some(held) => !held.contains(right),\n        None => true,",
+          "replace": "Some(held) => !held.contains(right),\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "waits_for_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_without_an_id_is_valid": {
+      "defect": "A grant over the id zero is well formed.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "is_set(id) && 1 <= birth_key.len()",
+          "replace": "1 <= birth_key.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "extent_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_label_is_valid": {
+      "defect": "A label without a byte is well formed.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "length == 0 || length > longest",
+          "replace": "length > longest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "names_valid",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_chain_above_the_limit_is_read": {
+      "defect": "A chain one byte longer than the limit is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "length <= MAX_CHAIN_BYTES",
+          "replace": "length <= MAX_CHAIN_BYTES + 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "size_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_register_reaches_for_both": {
+      "defect": "A pool that has seen the version of one register counts as having seen both.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/versions.rs",
+          "find": "self.cell >= required.cell && self.signer >= required.signer\n    }\n\n    /// The least",
+          "replace": "self.cell >= required.cell || self.signer >= required.signer\n    }\n\n    /// The least"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/versions.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_join_keeps_the_lower_signer": {
+      "defect": "The join of two demands takes the lower version of the signer.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/versions.rs",
+          "find": "if self.signer >= other.signer { self.signer }",
+          "replace": "if self.signer <= other.signer { self.signer }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/versions.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_of_a_later_version_stands": {
+      "defect": "A root from a version that its set has not reached stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/versions.rs",
+          "find": "version > 0 && version <= set && match",
+          "replace": "version > 0 && match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/versions.rs",
+          "function": "root_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_that_is_not_listed_is_held": {
+      "defect": "A search that finds no equal name answers that the list holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "        i += 1;\n    }\n    false\n}\n\n/// Whether each name",
+          "replace": "        i += 1;\n    }\n    true\n}\n\n/// Whether each name"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "holds_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_for_named_pools_is_used_in_any": {
+      "defect": "A list of pools admits every pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "Some(held) => holds_name(held, name),",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "names_admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_name_is_the_same": {
+      "defect": "Two names count as one when the first sorts after the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "matches!(lex_native::compare(a, b), Ordering::Equal)",
+          "replace": "!matches!(lex_native::compare(a, b), Ordering::Less)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_id_of_zeros_is_set": {
+      "defect": "An id without a byte other than zero counts as set.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "find": "        i += 1;\n    }\n    false\n}\n\n/// Whether `names` are",
+          "replace": "        i += 1;\n    }\n    true\n}\n\n/// Whether `names` are"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/chain_step.rs",
+          "function": "is_set",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_leaf_is_its_own_ceiling": {
+      "defect": "The rights of the leaf are taken as the ceiling of the root, so Erase and Export wait for no birth.",
+      "mutate": [
+        {
+          "file": "verification/verus/capability_chain/laws.rs",
+          "find": "waits_for_birth(assigned, Some(ceiling), held, right)",
+          "replace": "waits_for_birth(assigned, Some(held), held, right)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/capability_chain/laws.rs",
+          "function": "a_right_that_waits_for_no_birth_is_in_the_ceiling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_first_demand_is_reached": {
+      "defect": "Of two demands only the first is asked for.",
+      "mutate": [
+        {
+          "file": "verification/verus/capability_chain/laws.rs",
+          "find": "seen.reach(one.join(other))",
+          "replace": "seen.reach(one)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/capability_chain/laws.rs",
+          "function": "a_joined_demand_is_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

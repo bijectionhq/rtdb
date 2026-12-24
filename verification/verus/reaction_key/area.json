@@ -1,9 +1,10 @@
 {
-  "summary": "The row key of a reaction deadline names one reaction, one lane and one place: what is written reads back, and what reads is what is written.",
+  "summary": "The row key of a reaction deadline names one reaction, one lane and one place, or the whole enrollment: what is written reads back, and what reads is what is written. No place and no lane has the key of an enrollment (no_place_has_the_key_of_an_enrollment). A caller names no place only to settle the loss of a whole enrollment (advance_names). Read in the source: that the restore alone observes the key of an enrollment, and that no caller edits a slot of the role of reactions.",
   "caller_sources": [
     "rust/crates/typed/src/submit/reaction.rs",
     "rust/crates/typed-memory/src/memory/deadlines.rs",
-    "rust/crates/row-deadlines/src/lib.rs"
+    "rust/crates/row-deadlines/src/lib.rs",
+    "rust/crates/typed/src/submit/reaction/decision.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -18,7 +19,11 @@
     "proof::key::write": "rust/crates/typed/src/submit/reaction/key.rs",
     "proof::key::read": "rust/crates/typed/src/submit/reaction/key.rs",
     "proof::big_endian::encode": "rust/crates/value/src/big_endian.rs",
-    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs"
+    "proof::big_endian::split": "rust/crates/value/src/big_endian.rs",
+    "proof::key::no_place_has_the_key_of_an_enrollment": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::key::of_place": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::key::of_enrollment": "rust/crates/typed/src/submit/reaction/key.rs",
+    "proof::key::advance_names": "rust/crates/typed/src/submit/reaction/key.rs"
   },
   "controls": {
     "a_lane_reads_as_ordinary": {
@@ -61,11 +66,11 @@
       ]
     },
     "a_key_without_a_place_is_read": {
-      "defect": "A bare prefix reads as a key.",
+      "defect": "The bare prefix of a lane reads as a key.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/submit/reaction/key.rs",
-          "find": "if place.is_empty() || place.len() > most {",
+          "find": "if place.len() > most || place.is_empty() && lane.is_some() {",
           "replace": "if place.len() > most {"
         }
       ],
@@ -124,6 +129,57 @@
         {
           "file": "rust/crates/typed/src/submit/reaction/key.rs",
           "function": "write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_without_a_name_gets_the_key_of_the_enrollment": {
+      "defect": "A change at an empty place would arm the wake of the whole enrollment.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "find": "if place.is_empty() || place.len() > most { return None; }",
+          "replace": "if place.len() > most { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "of_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_caller_names_no_place_without_a_loss": {
+      "defect": "A caller that settles no loss of an enrollment names none of its places.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "find": "place.len() <= most && place.is_empty() == settles_enrollment",
+          "replace": "place.len() <= most && (settles_enrollment || true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "advance_names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_key_of_an_enrollment_is_that_of_none": {
+      "defect": "`of_enrollment` always ends with the answer `Vec::new()`.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "find": "proof! { assert(out@ =~= spelled(whole(id@))); }\n    out",
+          "replace": "proof! { assert(out@ =~= spelled(whole(id@))); }\n    Vec::new()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "of_enrollment",
           "category": "postcondition not satisfied"
         }
       ]

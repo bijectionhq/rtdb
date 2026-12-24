@@ -275,9 +275,10 @@ fn pages(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
     Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger/pages"), issuer)?)
 }
 
-/// Every prefix `issuer`'s ledger lives under in `domain`: its entries, their pages, and its puncture records.
-pub fn prefixes(domain: &str, issuer: Uuid) -> Result<[ScopedObjectPath; 3]> {
-    Ok([entries(domain, issuer)?, pages(domain, issuer)?, punctured_prefix(domain, issuer)?])
+/// Every prefix `issuer`'s ledger lives under in `domain`: its entries, their pages, its puncture records, and the
+/// markers of its settled entries.
+pub fn prefixes(domain: &str, issuer: Uuid) -> Result<[ScopedObjectPath; 4]> {
+    Ok([entries(domain, issuer)?, pages(domain, issuer)?, punctured_prefix(domain, issuer)?, crate::settled::directory(domain, issuer)?])
 }
 
 /// How a refresh reads an ancestor's masking mark.
@@ -2915,8 +2916,8 @@ mod tests {
         let marks = MaskingMarks::new(Registers::in_memory(), "test".into(), Arc::new(rtdb_keys::memory::ManualLeaseClock::default()));
         let (parent, child) = (Uuid::from_u128(64), Uuid::from_u128(65));
         let docs = TableRef::new("public", "docs");
-        // A row's mask and its boundary.
-        let erase = 2 * SUBJECT_BYTES as usize;
+        // A row's mask, its boundary and the entry.
+        let erase = 3 * SUBJECT_BYTES as usize;
         let memory = MemoryBudget::new(2 * erase);
         let reader = ErasureReader::new(Arc::clone(&store), "test".into(), child, Some(marks.clone())).charged_to(Arc::clone(&memory));
         for (position, charged) in [(1, erase), (2, 2 * erase), (3, 2 * erase)] {

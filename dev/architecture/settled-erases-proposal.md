@@ -6,10 +6,10 @@ It was written on 2026-12-23 from the source. Nothing was run, and every size is
 
 ## Recommendation
 
-Add one small record for each database that erases: "every erase through position X is settled".
+Add one small record for each settled erase of a database: "every erase through position X is settled".
 A database that opens after that record was written keeps the closed units of those erases, and leaves their rows in the bucket.
 
-- **It saves** memory: a row of one version with a unit of its own costs 960 bytes today and about 225 after it. A row that shares its unit with others costs about nothing. The default of 256 MiB then holds about 1,200,000 such rows in place of 280,000.
+- **It saves** memory: an erase of a unit of its own that carried one row of one version costs 1,728 bytes today and 768 after it, of which 576 belong to its entry, its place in the family and its own list of units. A row that shares its unit with others costs about nothing. The default of 256 MiB then holds about 350,000 such erases in place of 150,000.
 - **It costs** one new stored record, one more read for each ledger at an opening, and a longer read for a request that starts before an old erase.
 - **It can wait.** The record only adds something, and a missing one means "nothing is settled". So it can come at any later time and closes no database.
 - **When:** once `rtdb_erase_ledger_filling_total` rises in a real deployment. Until then the operator can raise `domainStorage.eraseLedgerBytes`.
@@ -28,9 +28,9 @@ The closed unit is of use for ever. It is what refuses a later write under the e
 
 | | |
 |---|---|
-| Name | one for each issuer, beside its ledger |
-| Content | the position X, and the number of the entry at X |
-| Written by | the collector, as a conditional write that only raises X |
+| Name | one empty marker for each settled entry, in the ledger of its issuer |
+| Content | none. The name gives the position X, and the number of the entry at X |
+| Written by | the collector, which creates the next marker. The newest name is X |
 | Missing | nothing is settled, and everything is held as today |
 | Entries of the ledger | stay in the bucket, all of them |
 
@@ -60,10 +60,12 @@ The review has five readings, not four: between 2 and 3 it asks that no database
 | Part | Where |
 |---|---|
 | The order of the five readings, and that X never passes an erase that is not settled | `erase-ledger` `settled::{Review, Step}` and `order::raised`, Verus area `settled_erases` |
-| The record, one for each issuer | `settled::{frontier, raise}`, `collection/erases-settled/<database>/<domain>` |
+| The record: an empty marker for each settled entry, of which the newest name counts. A disposal ends its writers with those of the ledger | `settled::{frontier, raise}`, `data/<domain>/erase-ledger/settled/<database>/<position>.<number>` |
 | The readings | `Reclamation::review_in_order`, for the record and for the retirement alike |
 | When | each collection of a database, and the timer that reviews an archived erase asks for one while X is below that erase |
 
+The markers are swept together with the ledger, never before it.
+A ledger that retired entries before this record existed is never settled, because its first entry is gone. No such ledger exists.
 The record goes to no recovery point, so a database that is opened from one finds nothing settled.
 Because nothing is fenced for the record, it also waits until the images of every relative were read or the relative is gone.
 Two things of the retirement are not asked: its windows, and that an erase which the entry resolves is retired.

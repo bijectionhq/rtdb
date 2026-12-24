@@ -6,7 +6,7 @@ use rtdb_history::row_deadline::{KeyNamespace, REACTION_PURPOSE};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_typed::{
-    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneProgress, LanePublication, MemberProgress}},
+    changes::{KeySelector, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneProgress, LanePublication, MemberProgress}},
     submit::reaction::{AdmittedInterest, ReactionAddress},
 };
 use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest, id::Iid};
@@ -67,6 +67,18 @@ impl RowDeadlineIndex<'_> {
         let progress = self.member_progress(roots, &address).await?
             .unwrap_or_else(|| MemberProgress::existing(entry.enrolled_at, Version(0)));
         Ok((address, entry, progress))
+    }
+
+    /// The loss that the pending `event` of a whole enrollment tells its host, for its enroller, keyed or not.
+    pub async fn gated_loss(&self, roots: RowDeadlineRoots, interest: Uuid, principal: Digest, event: Uuid) -> Result<LostHistory> {
+        let entry = self.reaction_enrollment(roots, interest).await?.ok_or_else(|| stale("The reaction enrollment is absent"))?;
+        entry.require_principal(principal)?;
+        let address = ReactionAddress::of_enrollment(entry.interest.table.table_ref(), interest)
+            .ok_or_else(|| invalid("The cursor names an invalid custody address"))?;
+        let slots = self.slots(roots, address.row()).await?;
+        LostHistory::owed_by_enrollment(&slots)
+            .filter(|_| slots.get(REACTION_PURPOSE).is_some_and(|slot| slot.is_pending_event(event)))
+            .ok_or_else(|| stale("The pending reaction wake could not be consumed: StaleEvent"))
     }
 
     /// The stored member progress of a non-keyed reaction place, absent before its first consume or fresh slot.

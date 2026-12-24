@@ -1,0 +1,135 @@
+{
+  "summary": "How a redemption records the turns that ended before its own grant (LAPSED-BEFORE-GRANT-1). ends answers how many ends go ahead in whole groups and whether the grant follows. Where it follows, its group has room for all the others, so no turn that counts as ended by one clock is left for a later, slower clock to count again. Where more turns ended than fit into a bounded number of groups, no grant is made and some ends are recorded, so the wait ends.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/turns.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::lapses::ends": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+    "proof::laws::a_grant_leaves_no_end_unrecorded": "verification/verus/lapsed_before_grant/laws.rs",
+    "proof::laws::a_wait_ends": "verification/verus/lapsed_before_grant/laws.rs"
+  },
+  "controls": {
+    "an_end_stays_unrecorded": {
+      "defect": "A grant is made although the ends that its group has no room for go unrecorded, as the redemption did when it took only the first of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "find": "ahead: groups * group, grant: true",
+          "replace": "ahead: 0, grant: true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_grant_beside_a_wait": {
+      "defect": "A redemption that recorded only a part of the ends makes its grant.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "find": "ahead: LAPSE_GROUPS * group, grant: false",
+          "replace": "ahead: LAPSE_GROUPS * group, grant: true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_end_holds_up_the_writer": {
+      "defect": "One redemption records any number of ends while every other write waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "find": "if groups > LAPSE_GROUPS {",
+          "replace": "if groups > LAPSE_GROUPS && groups < 8 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wait_records_nothing": {
+      "defect": "A redemption that answers busy records no end, so the next one waits too.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "find": "ahead: LAPSE_GROUPS * group, grant: false",
+          "replace": "ahead: 0, grant: false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_of_another_size": {
+      "defect": "A writer without a group size makes groups of two records.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "find": "if burst == 0 { 1 } else { burst };",
+          "replace": "if burst == 0 { 2 } else { burst };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_grant_has_no_room": {
+      "defect": "The promise lets the remaining ends fill the group, so that the grant does not fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "find": "lapsed - out.ahead < out.group,",
+          "replace": "lapsed - out.ahead <= out.group,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lapsed_before_grant/laws.rs",
+          "function": "a_grant_leaves_no_end_unrecorded",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_wait_may_stand_still": {
+      "defect": "The promise no longer says that a wait records anything.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/turns/lapses.rs",
+          "find": "!out.grant ==> out.ahead == LAPSE_GROUPS * out.group && lapsed",
+          "replace": "!out.grant ==> lapsed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lapsed_before_grant/laws.rs",
+          "function": "a_wait_ends",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

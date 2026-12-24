@@ -170,11 +170,12 @@ impl ReservationRegister {
         self.reservation_redemptions.get(&conflict).copied()
     }
 
-    /// Charges live redemptions for their original lease. An older Reserved record has only its remaining lease.
-    pub fn reservation_charges(&self, now: Timestamp, incarnation: u64) -> impl Iterator<Item = rtdb_typed::reservation::LiveCharge> + '_ {
+    /// Charges every turn without a recorded end for its original lease, whatever a clock says. An older Reserved record has
+    /// only its remaining lease, read at `now`.
+    pub fn reservation_charges(&self, now: Timestamp) -> impl Iterator<Item = rtdb_typed::reservation::LiveCharge> + '_ {
         use rtdb_typed::reservation::LiveCharge;
 
-        self.reservations().filter(move |(sequence, turn)| *sequence > incarnation && turn.lapse > now.0).map(move |(_, turn)| LiveCharge {
+        self.reservations().map(move |(_, turn)| LiveCharge {
             lease_micros: turn.lease_micros.unwrap_or(turn.lapse.abs_diff(now.0)),
         })
     }
@@ -524,16 +525,17 @@ mod tests {
         let reopened = reopen(&held);
         assert_eq!(held.reservations().count(), 1);
         assert!(folded(&held, &reserve(4)).is_err());
-        assert_eq!(held.reservation_charges(Timestamp(850), 0).collect::<Vec<_>>(), reopened.reservation_charges(Timestamp(850), 0).collect::<Vec<_>>());
-        let charge = reopened.reservation_charges(Timestamp(899), 0).next().unwrap();
-        assert_eq!(charge.lease_micros, 300);
-        assert!(reopened.reservation_charges(Timestamp(900), 0).next().is_none());
+        assert_eq!(held.reservation_charges(Timestamp(850)).collect::<Vec<_>>(), reopened.reservation_charges(Timestamp(850)).collect::<Vec<_>>());
+        for now in [899, 900, 10_000] {
+            let charge = reopened.reservation_charges(Timestamp(now)).next().expect("only a recorded end frees the stock");
+            assert_eq!(charge.lease_micros, 300);
+        }
 
         for event in [ReservationEvent::Ended, ReservationEvent::Lapsed] {
             let ended = folded(&held, &ReservationRecord { sequence: 3, event }).unwrap();
             let reopened = reopen(&ended);
             assert_eq!(reopened.reservation_redemption(conflict), Some(ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300, principal: Some([1; 32]) }));
-            assert!(reopened.reservation_charges(Timestamp(899), 0).next().is_none());
+            assert!(reopened.reservation_charges(Timestamp(899)).next().is_none());
             let receipt = ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300, principal: Some([1; 32]) };
             assert_eq!(reopened.redemption_state(conflict, [1; 32]), RedemptionState::Replay(receipt), "the same caller replays, ended or lapsed");
             assert_eq!(reopened.redemption_state(conflict, [2; 32]), RedemptionState::Refused, "another caller is refused");
