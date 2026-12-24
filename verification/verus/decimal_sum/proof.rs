@@ -1,0 +1,30 @@
+#![feature(proc_macro_hygiene)]
+
+// The mounted sources name the crate that owns limbs and powers of ten.
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/limbs.rs"]
+pub mod limbs;
+
+#[path = "../../../rust/crates/value/src/tens.rs"]
+pub mod tens;
+
+#[path = "../../../rust/crates/typed/src/maintained/counts.rs"]
+pub mod counts;
+
+#[path = "../../../rust/crates/typed/src/maintained/signed384.rs"]
+mod signed384;
+
+/// The constant of `rtdb_typed::model` that the sum reads.
+pub mod model {
+    use vstd::prelude::*;
+
+    verus! { pub const MAX_DECIMAL_PRECISION: u8 = 38; }
+}
+
+#[path = "../../../rust/crates/typed/src/maintained/decimal_sum.rs"]
+pub mod decimal_sum;
+
+mod laws;
+
+fn main() {}

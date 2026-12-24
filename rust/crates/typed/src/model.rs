@@ -42,6 +42,7 @@ pub const MAX_INDEXES: usize = 64;
 /// The longest vector a vector column holds.
 pub const MAX_VECTOR_DIMS: u16 = 4096;
 /// A Decimal128 coefficient can hold every signed coefficient of this precision.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub const MAX_DECIMAL_PRECISION: u8 = 38;
 /// The longest `_id`, place or unit, in bytes.
 pub const MAX_KEY_BYTES: usize = 1024;

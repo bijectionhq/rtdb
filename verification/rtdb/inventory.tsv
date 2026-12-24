@@ -11326,3 +11326,16 @@ rust/crates/cell/src/lifecycle/seats/wake.rs	seat_run	verus	keep	r-w1-core	A sea
 rust/crates/effects/src/plan/contract.rs	seat_run	verus	keep	r-w1-core	A seat sends one seal, over the head that it judged, and seats only a writer that the head finds (seat_run)	design	active
 rust/crates/cell/src/lifecycle/seats/parking.rs	park_run	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
 rust/crates/effects/src/plan/contract.rs	park_run	verus	keep	r-w1-core	A park gives the seat of a fenced writer up, and drops its segment only once the end is on record (park_run)	design	active
+rust/crates/value/src/limbs.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
+rust/crates/value/src/tens.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
+rust/crates/typed/src/maintained/counts.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
+rust/crates/typed/src/maintained/signed384.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
+rust/crates/typed/src/maintained/decimal_sum.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
+rust/crates/typed/src/maintained.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	inferred	active
+rust/crates/typed/src/query.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	inferred	active
+verification/verus/decimal_sum/area.json	-	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
+verification/verus/decimal_sum/area.json	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
+verification/verus/decimal_sum/laws.rs	-	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
+verification/verus/decimal_sum/laws.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
+verification/verus/decimal_sum/proof.rs	-	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active
+verification/verus/decimal_sum/proof.rs	decimal_sum	verus	keep	r-w1-core	DECIMAL-SUM-1..2: a decimal sum shows what its rows say, in whatever order they came and left (decimal_sum)	design	active

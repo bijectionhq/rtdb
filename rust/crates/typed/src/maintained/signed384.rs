@@ -120,7 +120,7 @@ proof fn one_more_limb(sum: int, next: bool, a: int, b: int, carry: bool, unit: 
     assert(0 * unit == 0 && 1 * unit == unit);
 }
 
-proof fn tens_add(a: nat, b: nat)
+pub(super) proof fn tens_add(a: nat, b: nat)
     ensures tens(a + b) == tens(a) * tens(b),
     decreases b,
 {

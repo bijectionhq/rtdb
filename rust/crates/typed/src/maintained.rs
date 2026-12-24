@@ -8,6 +8,9 @@ mod byte_sums;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod counts;
 pub mod coverage;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod decimal_sum;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod failed_pairs;
 pub mod fused_top_k;
@@ -44,6 +47,7 @@ use std::collections::BTreeMap;
 use rtdb_value::exact_sum::{ExactSum, LinearSum, decimal_mean};
 
 pub use counts::Refusal;
+pub(crate) use decimal_sum::DecimalAccumulator;
 pub use fused_top_k::{
     ComputedJoinOutput, DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS,
     FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep,
@@ -82,9 +86,8 @@ pub use vector_top_k::{
 };
 
 use failed_pairs::FailedPairs;
-use counts::{advance, checked_add_u64, checked_mul_u64, counted};
+use counts::{advance, checked_add_u64, checked_mul_u64};
 use publication::{Move, Standing, Update, changes, staged};
-use signed384::Signed384;
 
 use crate::model::{F64, MAX_DECIMAL_PRECISION, Value};
 use crate::shown_sum::{self, Exact, Shown};
@@ -591,144 +594,24 @@ pub enum Cell<V> {
     Ordered(V),
 }
 
-/// Exact incremental decimal sum with signed retractions.
-///
-/// Used in fixed-scale mode by `Reduction::DecimalSum` and `MeasureFold::DecimalSum`
-/// (via [`Self::change`]), and in dynamically widening/contracting scale mode by
-/// `Reduction::Sum` / `Reduction::Average` (via [`Self::change_widening`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct DecimalAccumulator {
-    scale: u8,
-    contributors: i64,
-    total: Signed384,
-    scale_counts: Option<BTreeMap<u8, i64>>,
-}
-
 impl DecimalAccumulator {
-    pub(crate) fn new(scale: u8) -> Self {
-        Self { scale, contributors: 0, total: Signed384::zero(), scale_counts: None }
-    }
-
-    pub(crate) fn contributors(&self) -> i64 {
-        self.contributors
-    }
-
-    fn extra_bytes(&self) -> u64 {
-        self.scale_counts.as_ref().map_or(0, |counts| (counts.len() as u64).saturating_mul(48))
-    }
-
-    pub(crate) fn change(&mut self, scale: u8, unscaled: i128, delta: i64) -> Result<(), Refusal> {
-        if delta == 0 {
-            return Ok(());
-        }
-        if scale > self.scale || self.scale > MAX_DECIMAL_PRECISION {
-            return Err(Refusal::InvalidMeasure);
-        }
-        let next_contributors = counted(self.contributors, delta)?;
-        let next_total = self.total.plus_term(0, unscaled, delta, self.scale - scale).ok_or(Refusal::Overflow)?;
-        self.contributors = next_contributors;
-        self.total = next_total;
-        Ok(())
-    }
-
-    pub(crate) fn change_widening(&mut self, scale: u8, unscaled: i128, delta: i64) -> Result<(), Refusal> {
-        if delta == 0 {
-            return Ok(());
-        }
-        if scale > MAX_DECIMAL_PRECISION {
-            return Err(Refusal::InvalidMeasure);
-        }
-        let next_contributors = counted(self.contributors, delta)?;
-        if self.scale_counts.is_none() && scale == self.scale {
-            let next_total = self.total.plus_term(0, unscaled, delta, 0).ok_or(Refusal::Overflow)?;
-            self.contributors = next_contributors;
-            self.total = next_total;
-            return Ok(());
-        }
-        let Some(counts) = self.scale_counts.as_ref() else {
-            if delta < 0 {
-                return Err(Refusal::InvalidMultiplicity);
-            }
-            if self.contributors == 0 {
-                let next_total = Signed384::zero().plus_term(0, unscaled, delta, 0).ok_or(Refusal::Overflow)?;
-                self.scale = scale;
-                self.contributors = next_contributors;
-                self.total = next_total;
-                return Ok(());
-            }
-            let target_scale = self.scale.max(scale);
-            let next_total = self
-                .total
-                .plus_term(target_scale - self.scale, unscaled, delta, target_scale - scale)
-                .ok_or(Refusal::Overflow)?;
-            let mut counts = BTreeMap::new();
-            counts.insert(self.scale, self.contributors);
-            counts.insert(scale, delta);
-            self.scale = target_scale;
-            self.contributors = next_contributors;
-            self.total = next_total;
-            self.scale_counts = Some(counts);
-            return Ok(());
-        };
-
-        let cur_for_scale = counts.get(&scale).copied().unwrap_or(0);
-        let next_for_scale = counted(cur_for_scale, delta)?;
-        let work_scale = self.scale.max(scale);
-        let mut next_total = self
-            .total
-            .plus_term(work_scale - self.scale, unscaled, delta, work_scale - scale)
-            .ok_or(Refusal::Overflow)?;
-        let final_scale = if next_contributors == 0 {
-            0
-        } else if next_for_scale > 0 {
-            counts.keys().next_back().copied().unwrap_or(scale).max(scale)
-        } else {
-            counts.keys().rev().copied().find(|&s| s != scale).unwrap_or(0)
-        };
-        if next_contributors == 0 {
-            self.scale = 0;
-            self.contributors = 0;
-            self.total = Signed384::zero();
-            self.scale_counts = None;
-            return Ok(());
-        }
-        if final_scale < work_scale {
-            next_total = next_total
-                .over_ten_to(work_scale - final_scale)
-                .ok_or(Refusal::Overflow)?;
-        }
-        let counts_mut = self.scale_counts.as_mut().ok_or(Refusal::InvalidMeasure)?;
-        if next_for_scale == 0 {
-            counts_mut.remove(&scale);
-        } else {
-            counts_mut.insert(scale, next_for_scale);
-        }
-        if counts_mut.len() <= 1 {
-            self.scale_counts = None;
-        }
-        self.scale = final_scale;
-        self.contributors = next_contributors;
-        self.total = next_total;
-        Ok(())
-    }
-
     /// The total where a decimal of 38 digits holds it. A fresh read and a live query both ask here.
     fn shown(&self) -> Option<(i128, Value)> {
-        let unscaled = self.total.to_i128()?;
-        Some((unscaled, Value::decimal(unscaled, u32::from(self.scale))?))
+        let unscaled = self.total().to_i128()?;
+        Some((unscaled, Value::decimal(unscaled, u32::from(self.scale()))?))
     }
 
     pub(crate) fn answer<V>(&self) -> Result<Cell<V>, Refusal> {
-        if self.contributors == 0 {
+        if self.contributors() == 0 {
             return Ok(Cell::Null);
         }
         let (unscaled, _) = self.shown().ok_or(Refusal::Overflow)?;
-        Ok(Cell::Decimal { scale: self.scale, unscaled })
+        Ok(Cell::Decimal { scale: self.scale(), unscaled })
     }
 
     /// Snapshot narrowing: `Value::Null` when empty or outside 38-digit decimal range.
     pub(crate) fn answer_value(&self) -> Value {
-        if self.contributors == 0 {
+        if self.contributors() == 0 {
             return Value::Null;
         }
         self.shown().map_or(Value::Null, |(_, value)| value)
@@ -736,8 +619,8 @@ impl DecimalAccumulator {
 
     /// The mean of the exact sum, rounded once as `rtdb_value::exact_sum` rounds every average.
     pub(crate) fn average<V>(&self) -> Result<Cell<V>, Refusal> {
-        let count = u64::try_from(self.contributors).map_err(|_| Refusal::InvalidMultiplicity)?;
-        live_cell(exact_mean(decimal_mean(self.total.limbs, self.scale, count)))
+        let count = u64::try_from(self.contributors()).map_err(|_| Refusal::InvalidMultiplicity)?;
+        live_cell(exact_mean(decimal_mean(self.total().limbs, self.scale(), count)))
     }
 }
 
@@ -1239,13 +1122,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
                         Some(Accumulator::Numeric(NumericSum::Linear(_))) => return Err(Refusal::InvalidMeasure),
                         Some(Accumulator::Numeric(NumericSum::Decimal(dec))) => {
                             if budget.is_some() && delta > 0 {
-                                if dec.scale_counts.is_none() && *scale != dec.scale && dec.contributors > 0 {
-                                    added_bytes = checked_add_u64(added_bytes, 96)?;
-                                } else if let Some(counts) = &dec.scale_counts
-                                    && !counts.contains_key(scale)
-                                {
-                                    added_bytes = checked_add_u64(added_bytes, 48)?;
-                                }
+                                added_bytes = checked_add_u64(added_bytes, dec.growth(*scale))?;
                             }
                         },
                         _ => {
@@ -1290,13 +1167,7 @@ impl<K: Ord + Clone, V: Ord + Clone + PartialEq> Groups<K, V> {
                         },
                         Some(Accumulator::Average(AverageAccumulator::Decimal(dec))) => {
                             if budget.is_some() && delta > 0 {
-                                if dec.scale_counts.is_none() && *scale != dec.scale && dec.contributors > 0 {
-                                    added_bytes = checked_add_u64(added_bytes, 96)?;
-                                } else if let Some(counts) = &dec.scale_counts
-                                    && !counts.contains_key(scale)
-                                {
-                                    added_bytes = checked_add_u64(added_bytes, 48)?;
-                                }
+                                added_bytes = checked_add_u64(added_bytes, dec.growth(*scale))?;
                             }
                         },
                         _ => {
@@ -1941,6 +1812,21 @@ mod tests {
         f12_17.change(1, &[Cell::Decimal { scale: 38, unscaled: 1 }], -1).unwrap();
         let recovered_12_5 = entered(&mut f12_17);
         assert_eq!(recovered_12_5, Some(vec![Cell::Decimal { scale: 1, unscaled: 125 }]));
+
+        // The scale goes back to the finest one that is left, and the order of the rows does not show.
+        let rows = [(3, 500), (1, 15), (2, 25), (0, 4)];
+        for order in [[0, 1, 2, 3], [3, 2, 1, 0], [1, 3, 0, 2]] {
+            let mut mixed = Groups::<u8, ()>::with_bounds(vec![Reduction::Sum], 8, 8).unwrap();
+            for row in order {
+                mixed.change(1, &[Cell::Decimal { scale: rows[row].0, unscaled: rows[row].1 }], 2).unwrap();
+            }
+            assert_eq!(entered(&mut mixed), Some(vec![Cell::Decimal { scale: 3, unscaled: 12_500 }]));
+            mixed.change(1, &[Cell::Decimal { scale: 3, unscaled: 500 }], -2).unwrap();
+            assert_eq!(entered(&mut mixed), Some(vec![Cell::Decimal { scale: 2, unscaled: 1150 }]));
+            mixed.change(1, &[Cell::Decimal { scale: 1, unscaled: 15 }], -2).unwrap();
+            mixed.change(1, &[Cell::Decimal { scale: 2, unscaled: 25 }], -2).unwrap();
+            assert_eq!(entered(&mut mixed), Some(vec![Cell::Decimal { scale: 0, unscaled: 8 }]));
+        }
 
         // Counterexample #2: 6 rows of (10^38 - 1) at scale 0 + transient 10^-38 at scale 38
         // stays exact in Signed384 and recovers to exact max_dec once 5 big rows & scale-38 row retract.

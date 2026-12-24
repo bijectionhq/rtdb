@@ -2871,7 +2871,8 @@ entity ReadWithEpoch {
 -- A pair of rows with equal keys for which the ON condition fails fails the query, in every kind of join and in any order of the partners. A semi or anti join stops at its first match only where the condition cannot fail. A maintained join judges the pairs that stand after the whole commit.
 -- Only first and last matches switch outer padding and semi or anti membership.
 -- Multiway maintained relations compose up to seven join steps over bidirectional componentwise JoinKey indexes (1 to 8 keys, plain or computed left expressions), staging post-join tuple predicates through the shared join-chain staging rule so fallible predicates run only on net non-zero surviving tuples after all joins and consolidation.
--- Maintained group dimensions and measures support computed scalar expressions, exact integer/floating sums via LinearSum, exact uniform-scale decimal sums with arbitrary signed retractions, and relation-order extrema.
+-- Maintained group dimensions and measures support computed scalar expressions, exact integer/floating sums via LinearSum, exact decimal sums with arbitrary signed retractions, and relation-order extrema.
+-- A decimal sum of a group has the finest scale that a row in it has. It depends on the rows and not on the order in which they came: a row that leaves takes its scale with it.
 -- Composable MaintainedTree plans propagate leaf Z-set deltas bottom-up across bounded nested Query (including counted multiplicity expansion and constant extend fields) and UnionAll intermediates in one atomic step.
 -- Groups retract their prior answer and publish the final answer once per changed key, enforcing group, intermediate row and byte ceilings before publishing.
 -- Maintained group snapshots and ordered pages use the same group ordering and tie-breaking as fresh snapshot reductions.
