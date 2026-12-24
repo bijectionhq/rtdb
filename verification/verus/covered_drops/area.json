@@ -1,0 +1,94 @@
+{
+  "summary": "What the drop journal of a log says of the frames an erase covers. A frame counts as destroyed only where linked drops lead past it from the first position of the log, each settled and past the leases of its key. A refusal names an unconfirmed drop before a lease, and a lease only where one is left.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/frames.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--triggers-mode",
+    "silent",
+    "--rlimit",
+    "30",
+    "--no-external-by-default",
+    "--verify-module",
+    "drops",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::drops::judge": "rust/crates/erasure/src/passes/erasure/drops.rs",
+    "proof::laws::a_covered_frame_is_never_destroyed_early": "verification/verus/covered_drops/laws.rs",
+    "proof::laws::drops_without_a_beginning_destroy_nothing": "verification/verus/covered_drops/laws.rs"
+  },
+  "controls": {
+    "a_frame_past_the_frontier_counts": {
+      "defect": "A frame that the frontier has not passed counts as destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/drops.rs",
+          "find": "standing: frontier }",
+          "replace": "standing: u64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/drops.rs",
+          "function": "judge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unconfirmed_drop_is_passed_over": {
+      "defect": "A drop that no region confirmed is reported as no drop at all.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/drops.rs",
+          "find": "            if row.state.pending() { return Err(Held::Tombstone); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/drops.rs",
+          "function": "judge",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_live_lease_is_passed_over": {
+      "defect": "A lease that is over is reported, and one that still opens a frame is not.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/drops.rs",
+          "find": "if !expired(until)",
+          "replace": "if expired(until)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/drops.rs",
+          "function": "judge",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_yes_without_the_frontier_and_contract": {
+      "defect": "The contract of the judgement no longer promises that a frame it calls destroyed lies below the frontier.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/drops.rs",
+          "find": "out is Ok <==> through < frontier,",
+          "replace": "through < frontier ==> out is Ok,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/covered_drops/laws.rs",
+          "function": "a_covered_frame_is_never_destroyed_early",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -369,6 +369,7 @@ What an audit proved counts only while each audit that failed has an answer from
 `erasure/src/progress/work.rs` adds up the work of several passes. Verus area `rewrite_work` proves that no sum hides a write or a loss.
 `erase-ledger/src/erase_ledger/limits.rs` decides when a ledger is full and by when the units of an erase are removed. Verus area `erase_limits` proves that the removal is never due before the legal deadline.
 `erasure/src/passes/erasure/audit/verdict.rs` says whether the audit of an erase passed. Verus area `audit_verdict` proves that an audit that left an object unread never passes.
+`erasure/src/passes/erasure/drops.rs` judges what the drop journal says of the frames an erase covers. Verus area `covered_drops` proves that such a frame counts as destroyed only where linked drops lead past it, each settled and past its leases.
 
 #### Where the destruction of a key can stop
 

@@ -11,9 +11,9 @@
 use logkeeper_contract::{Head, Lsn, Refusal, Versioned};
 use rtdb_fold_persisted::durable_roots::{self, ColdRoot, staged_selection::StagedSelection};
 use rtdb_log::{DatabaseLog, Witnessed, database_scope::HeldSegment};
-use rtdb_reclaim_ledger::collection::{LostLog, SegmentRetirement, SegmentRetirementState, segment_collection_frontier};
+use rtdb_reclaim_ledger::collection::{LostLog, SegmentRetirement, segment_collection_frontier};
 
-use super::{extent::{self, Evidence, Kept, LogState}, frame_bound::{BoundingRoot, Unbounded, bound}, *};
+use super::{drops, extent::{self, Evidence, Kept, LogState}, frame_bound::{BoundingRoot, Unbounded, bound}, *};
 use crate::progress::{EraseEvidence, EraseProgress, EraseProgressRecords};
 use crate::settlement::lost_regions::LostRegions;
 use rtdb_erase_ledger::erase_ledger::PunctureLeft;
@@ -54,18 +54,14 @@ pub(crate) fn frames_destroyed(
     through: u64, now: Witnessed, retirements: &[(Uuid, SegmentRetirement)],
 ) -> std::result::Result<(), (FramesHeld, Lsn)> {
     let undestroyed = segment_collection_frontier(now, retirements);
-    if extent::destroyed(Evidence::Dropped { through, standing: undestroyed.0 }).is_ok() { return Ok(()); }
-    let reaches = |record: &&(Uuid, SegmentRetirement)| record.1.extent.base <= through;
-    let held = if retirements.iter().filter(reaches).any(|(_, record)| record.state.pending()) {
-        FramesHeld::KeyTombstone
-    } else if retirements.iter().filter(reaches).any(|(_, record)| {
-        matches!(record.state, SegmentRetirementState::Settled(until) if until.judge(now) != DeadlineVerdict::Past)
-    }) {
-        FramesHeld::KeyLease
-    } else {
-        FramesHeld::Undropped
-    };
-    Err((held, undestroyed))
+    drops::judge(through, undestroyed.0, retirements, |until| until.judge(now) == DeadlineVerdict::Past).map_err(|held| {
+        let held = match held {
+            drops::Held::Tombstone => FramesHeld::KeyTombstone,
+            drops::Held::Lease => FramesHeld::KeyLease,
+            drops::Held::Undropped => FramesHeld::Undropped,
+        };
+        (held, undestroyed)
+    })
 }
 
 /// What `head` says of its log.

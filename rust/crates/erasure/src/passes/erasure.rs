@@ -14,6 +14,8 @@ mod answers;
 pub(crate) mod audit;
 mod content;
 mod deadline;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod drops;
 mod extent;
 mod fold;
 mod frame_bound;
