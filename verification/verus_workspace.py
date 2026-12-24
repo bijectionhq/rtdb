@@ -8,6 +8,10 @@ The copy lies under `target/`, where the product's `.cargo/config.toml` still ap
 build folder. A file is written only when its content changed, so Cargo builds no more again than it must. The copy's
 lock file is the product's plus Verus: the run stops if anything else in it moved.
 
+A crate that the product takes from Git may opt in as well. Cargo Verus then compiles it under the ghost cfg, and Cargo gives
+it no `vstd`. So the checkout that Cargo made of it is copied beside the workspace in the same way, and the workspace takes
+every crate of that repository from there. Its lock file names them without a source, and that alone may differ.
+
 This file and `verus_workspace_selftest.py` are the same in RTDB and Bijection.
 """
 
@@ -17,6 +21,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 import fcntl
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -28,6 +33,7 @@ REVISION = "9da409bde488f7e8c74c66116249d817629f96fa"  # the release of Verus th
 # What Verus needs from crates.io and the product may lack.
 BROUGHT = {("convert_case", "0.4.0")}
 PLACE = "target/verus-workspace"
+UPSTREAM = "target/verus-upstream"  # not below PLACE, where its crates would be members of that workspace
 VERUS = re.compile(r'verus-lang/verus|^\s*vstd\s*[.=]|^name = "(?:vstd|verus_\w+)"', re.M)
 
 
@@ -57,8 +63,50 @@ def with_vstd(manifest: str) -> str:
     return amended if count else f"{manifest}\n[dependencies]\n{line}"
 
 
-def fill(root: Path, place: Path) -> str:
-    """Bring the copy up to the checkout. Returns the identity of what its lock file depends on."""
+def opted_from_git(metadata: dict) -> dict[str, dict[str, Path]]:
+    """Each Git source of the product in which some crate opts into Cargo Verus, with the manifests of its crates."""
+    found: dict[str, dict[str, Path]] = {}
+    opted = set()
+    for package in metadata["packages"]:
+        source = package.get("source") or ""
+        if not source.startswith("git+") or source.startswith(f"git+{GIT}"):
+            continue
+        found.setdefault(source, {})[package["name"]] = Path(package["manifest_path"])
+        if ((package.get("metadata") or {}).get("verus") or {}).get("verify") is True:
+            opted.add(source)
+    return {source: found[source] for source in sorted(opted)}
+
+
+def taken_from_git(root: Path, rust: str) -> dict[str, dict[str, Path]]:
+    lock = root / "Cargo.lock"
+    if not any(source.startswith("git+") for _, _, source, _ in packages(lock.read_text())):
+        return {}
+    answer = subprocess.run(["cargo", f"+{rust}", "metadata", "--locked", "--format-version", "1"], cwd=root, check=True,
+                            stdout=subprocess.PIPE, text=True)
+    return opted_from_git(json.loads(answer.stdout))
+
+
+def fill_upstream(root: Path, sources: dict[str, dict[str, Path]]) -> tuple[str, str]:
+    """Copy the checkout of each source. Returns the lines by which the workspace takes its crates, and their identity."""
+    patches, identity = [], hashlib.sha256()
+    for source, crates in sources.items():
+        checkout = Path(subprocess.check_output(["git", "rev-parse", "--show-toplevel"], text=True,
+                                                cwd=next(iter(crates.values())).parent).strip()).resolve()
+        url, _, revision = source.removeprefix("git+").partition("#")
+        url = url.partition("?")[0]
+        place = root / UPSTREAM / f"{url.rpartition('/')[2].removesuffix('.git')}-{revision[:12]}"
+        place.mkdir(parents=True, exist_ok=True)
+        identity.update(source.encode() + b"\0" + fill(checkout, place).encode())
+        patches.append(f'\n[patch."{url}"]\n')
+        for name, manifest in sorted(crates.items()):
+            folder = place / manifest.resolve().parent.relative_to(checkout)
+            patches.append(f"{name} = {{ path = {json.dumps(Path(os.path.relpath(folder, root / PLACE)).as_posix())} }}\n")
+    return "".join(patches), identity.hexdigest()
+
+
+def fill(root: Path, place: Path, patches: str = "") -> str:
+    """Bring the copy up to the checkout, with `patches` at the end of its root manifest. Returns the identity of what its
+    lock file depends on."""
     identity = hashlib.sha256()
     kept = {"Cargo.lock"}
     for name in sorted(listed(root)):
@@ -77,7 +125,7 @@ def fill(root: Path, place: Path) -> str:
             continue
         content = source.read_bytes()
         if target.name == "Cargo.toml":
-            content = with_vstd(content.decode()).encode()
+            content = (with_vstd(content.decode()) + (patches if name == "Cargo.toml" else "")).encode()
             identity.update(name.encode() + b"\0" + content)
         if not target.is_file() or target.is_symlink() or target.read_bytes() != content:
             target.unlink(missing_ok=True)
@@ -97,9 +145,11 @@ def packages(lock: str) -> set[tuple[str, str, str, str]]:
             for package in tomllib.loads(lock).get("package", [])}
 
 
-def strayed(product: str, own: str) -> list[str]:
-    """What differs between the two lock files beside Verus and what it brings."""
-    before, after = packages(product), packages(own)
+def strayed(product: str, own: str, copied: dict[str, dict[str, Path]] | None = None) -> list[str]:
+    """What differs between the two lock files beside Verus and what it brings. A copied crate only loses its source."""
+    before = {(name, version, "" if name in (copied or {}).get(source, ()) else source, checksum)
+              for name, version, source, checksum in packages(product)}
+    after = packages(own)
     added = {package for package in after - before
              if package[2] != f"git+{GIT}?rev={REVISION}#{REVISION}" and package[:2] not in BROUGHT}
     return sorted(f"{name} {version}" for name, version, *_ in added | (before - after))
@@ -112,7 +162,9 @@ def workspace(root: Path, rust: str) -> Iterator[Path]:
     place.mkdir(parents=True, exist_ok=True)
     with (place.parent / f"{place.name}.guard").open("w") as guard:
         fcntl.flock(guard, fcntl.LOCK_EX)
-        identity = fill(root, place)
+        copied = taken_from_git(root, rust)
+        patches, upstream = fill_upstream(root, copied)
+        identity = fill(root, place, patches) + upstream
         stamp, lock = place.parent / f"{place.name}.resolved", place / "Cargo.lock"
         if not (lock.is_file() and stamp.is_file() and stamp.read_text() == identity):
             stamp.unlink(missing_ok=True)
@@ -121,7 +173,7 @@ def workspace(root: Path, rust: str) -> Iterator[Path]:
             # Cargo adds what is missing from the lock file and keeps the rest.
             subprocess.run(["cargo", f"+{rust}", "metadata", "--format-version", "1"], cwd=place, check=True,
                            stdout=subprocess.DEVNULL)
-            if moved := strayed(product, lock.read_text()):
+            if moved := strayed(product, lock.read_text(), copied):
                 raise SystemExit("the lock file of the Verus workspace differs from the product's in " + ", ".join(moved))
             stamp.write_text(identity)
         yield place

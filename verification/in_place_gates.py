@@ -21,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from pathlib import Path
+import posixpath
 import re
 
 import mutants
@@ -33,6 +34,8 @@ REGISTRY = "verification/in_place.json"
 KNOWN = {"Debug", "PartialEq", "Eq", "Hash", "Default", "PartialOrd", "Ord"}
 SERDE = ("Serialize", "Deserialize")
 TESTED = re.compile(r"\btest\b")
+# A lint says nothing to Verus.
+LINT = re.compile(r"\s*#!?\[cfg_attr\(not\(verus_keep_ghost\), (?:allow|deny|warn)\(")
 
 
 @dataclass(frozen=True, order=True)
@@ -57,6 +60,14 @@ class Crate:
         self.files = {path.relative_to(root).as_posix(): mutants.Source(path.relative_to(root).as_posix(), path.read_text())
                       for path in sorted((root / self.source).rglob("*.rs"))}
         self.types: dict[str, set[str]] = {}
+        self.homes: dict[str, tuple[str, str]] = {}  # A file named by `#[path]` to the file that names it, and the module.
+        for file, source in self.files.items():
+            for at, word in enumerate(source.words):
+                if word == "mod" and source.word(at + 2) == ";":
+                    for _, text in attributes(source, at):
+                        if named := re.fullmatch(r'#\[path = "([^"]+)"\]', text):
+                            target = posixpath.normpath(posixpath.join(posixpath.dirname(file), named[1]))
+                            self.homes[target] = (file, source.word(at + 1))
         self.modules: dict[str, tuple[str, int, bool]] = {}  # A file's module to its `mod` line, and whether that opts in.
         for file, source in self.files.items():
             for at, word in enumerate(source.words):
@@ -68,6 +79,9 @@ class Crate:
                     self.modules["::".join(above)] = (file, source.line(source.tokens[at].start), marked)
 
     def module(self, file: str) -> str:
+        if file in self.homes:
+            above, own = self.homes[file]
+            return "::".join(filter(None, (self.module(above), own)))
         name = file.removeprefix(self.source).removesuffix(".rs").removesuffix("/mod")
         return "" if name in ("lib", "main") else name.replace("/", "::")
 
@@ -99,14 +113,15 @@ def gates(source: mutants.Source, allowed: int) -> list[Gap]:
     found, left = [], []
     for number, line in enumerate(source.text.split("\n"), 1):
         code = line.partition("//")[0]
-        if "not(verus_keep_ghost)" not in code.replace(OPEN, "") or TESTED.search(code):
+        if "not(verus_keep_ghost)" not in code.replace(OPEN, "") or TESTED.search(code) or LINT.match(code):
             continue
         if re.match(r"\s*#\[cfg_attr\(not\(verus_keep_ghost\), derive\(", code):
             found.append(Gap(source.file, number, line.replace("not(verus_keep_ghost)", OPEN, 1), True))
         else:
             left.append(Gap(source.file, number, f"Cargo Verus misses this item: write #[cfg({OPEN})], or ask the lead if Verus "
                             "can't read it", written=False))
-    return found + (left if len(left) > allowed else [])
+    # `Ghost` has no `Debug`. So a type with ghost state keeps that derive for rustc alone, and counts as left out.
+    return found + left if len(found) + len(left) > allowed else []
 
 
 def marks(source: mutants.Source) -> list[Gap]:

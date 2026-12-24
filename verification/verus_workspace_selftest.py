@@ -1,5 +1,6 @@
 """Fault injection for verus_workspace.py. It starts Git, and no Cargo and no Verus."""
 
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -12,6 +13,9 @@ import verus_workspace as copy  # noqa: E402
 
 LOCK = '[[package]]\nname = "small"\nversion = "0.1.0"\n\n[[package]]\nname = "syn"\nversion = "2.0.1"\nsource = "registry"\n'
 OWN = LOCK + f'\n[[package]]\nname = "vstd"\nversion = "0.0.0"\nsource = "git+{copy.GIT}?rev={copy.REVISION}#{copy.REVISION}"\n'
+URL = "https://example.org/laws.git"
+SOURCE = f"git+{URL}?rev=0123456789abcdef#0123456789abcdef"
+FOREIGN = '\n[[package]]\nname = "{}"\nversion = "0.1.0"\n'
 CRATE = '[package]\nname = "small"\n[package.metadata.verus]\nverify = true\n[dependencies]\nsyn = "2"\n'
 
 
@@ -26,6 +30,7 @@ class Workspace(unittest.TestCase):
             self.write(file, text)
         self.resolutions = 0
         self.answer = OWN
+        self.metadata = {"packages": []}
 
     def write(self, file, text):
         (self.root / file).parent.mkdir(parents=True, exist_ok=True)
@@ -37,6 +42,8 @@ class Workspace(unittest.TestCase):
         def cargo(command, **options):
             if command[0] != "cargo":
                 return run(command, **options)
+            if "--locked" in command:
+                return subprocess.CompletedProcess(command, 0, json.dumps(self.metadata))
             self.resolutions += 1
             return (Path(options["cwd"]) / "Cargo.lock").write_text(self.answer)
 
@@ -85,6 +92,48 @@ class Workspace(unittest.TestCase):
         for _ in range(2):
             with self.assertRaisesRegex(SystemExit, "syn 2.0.1, syn 2.0.2"):
                 self.enter()
+
+    def upstream(self, opts_in=True):
+        """A repository with two crates, of which `law` opts in, as Cargo checked it out for the product."""
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        checkout = Path(scratch.name).resolve()
+        subprocess.run(["git", "init", "-q"], cwd=checkout, check=True)
+        for file, text in {"Cargo.toml": "[workspace]\n", "law/Cargo.toml": CRATE if opts_in else '[package]\nname = "law"\n',
+                           "law/src/lib.rs": "", "net/Cargo.toml": '[package]\nname = "net"\n'}.items():
+            (checkout / file).parent.mkdir(parents=True, exist_ok=True)
+            (checkout / file).write_text(text)
+        self.metadata = {"packages": [
+            {"name": name, "source": SOURCE, "manifest_path": str(checkout / name / "Cargo.toml"),
+             "metadata": {"verus": {"verify": True}} if opts_in and name == "law" else None} for name in ("law", "net")]}
+        held = "".join(FOREIGN.format(name) + f'source = "{SOURCE}"\n' for name in ("law", "net"))
+        self.write("Cargo.lock", LOCK + held)
+        self.answer = OWN + ("".join(map(FOREIGN.format, ("law", "net"))) if opts_in else held)
+        return checkout
+
+    def test_a_crate_from_git_that_opts_in_gets_vstd_in_a_copy(self):
+        checkout = self.upstream()
+        place = self.enter()
+        copied = self.root / copy.UPSTREAM / "laws-0123456789ab"
+        self.assertIn(copy.REVISION, (copied / "law/Cargo.toml").read_text())
+        self.assertNotIn("vstd", (copied / "net/Cargo.toml").read_text())
+        self.assertNotIn("vstd", (checkout / "law/Cargo.toml").read_text())
+        patch_table = copy.tomllib.loads((place / "Cargo.toml").read_text())["patch"][URL]
+        self.assertEqual({name: (place / crate["path"]).resolve() for name, crate in patch_table.items()},
+                         {"law": copied / "law", "net": copied / "net"})
+        self.enter()
+        self.assertEqual(self.resolutions, 1)
+
+    def test_a_crate_from_git_that_does_not_opt_in_stays_where_it_is(self):
+        self.upstream(opts_in=False)
+        self.assertEqual((self.enter() / "Cargo.toml").read_text(), "[workspace]\n")
+        self.assertFalse((self.root / copy.UPSTREAM).exists())
+
+    def test_a_copied_crate_of_another_version_stops_the_run(self):
+        self.upstream()
+        self.answer = self.answer.replace('name = "law"\nversion = "0.1.0"', 'name = "law"\nversion = "0.2.0"')
+        with self.assertRaisesRegex(SystemExit, "law 0.1.0, law 0.2.0"):
+            self.enter()
 
     def test_a_crate_without_dependencies_gets_the_table(self):
         self.assertIn("\n[dependencies]\nvstd = ", copy.with_vstd(CRATE.partition("[dependencies]")[0]))
