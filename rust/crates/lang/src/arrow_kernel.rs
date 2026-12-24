@@ -6,7 +6,7 @@ use arrow_array::{Array, ArrowPrimitiveType, PrimitiveArray};
 use arrow_schema::DataType;
 use rtdb_budget::credit::Credit;
 use rtdb_columnar::{ChargedColumn, FundedColumn, FundedColumnBuilder, FundedPrimitiveBuilder};
-use rtdb_value::{error::Result, value::Value};
+use rtdb_value::{coercion::Width, error::Result, value::Value};
 
 use crate::{EvalContext, kernel::Operand};
 
@@ -116,6 +116,16 @@ impl<'a> SignedInput<'a> {
             .or_else(|| signed_input!(input, I16, Int16Type))
             .or_else(|| signed_input!(input, I32, Int32Type))
             .or_else(|| signed_input!(input, I64, Int64Type))
+    }
+
+    /// The width of the type. An operand that is always NULL counts as the shortest one.
+    pub(crate) fn width(&self) -> Width {
+        match self {
+            Self::I8(_) => Width::W8,
+            Self::I16(_) => Width::W16,
+            Self::I32(_) => Width::W32,
+            Self::I64(_) => Width::W64,
+        }
     }
 
     pub(crate) fn get(&self, row: usize) -> Option<i64> {

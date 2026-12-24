@@ -1,0 +1,83 @@
+{
+  "summary": "The type of an integer result. A row has the wider of the operands' types where that type holds the number, widens to INTEGER or BIGINT where it does not, and is refused past BIGINT, so no number is cut (result_width). The plan gives the same wider type (common_width against ScalarType::promote in rtdb_value, read and not proved). That the place where a result is written refuses a number past the planned type is read in query-operators/src/result.rs.",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/arithmetic.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::integer_result::common_width": "rust/crates/lang/src/integer_result.rs",
+    "proof::integer_result::result_width": "rust/crates/lang/src/integer_result.rs"
+  },
+  "controls": {
+    "the_narrower_type_is_common": {
+      "defect": "INTEGER plus BIGINT is computed as an INTEGER.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "find": "if widens(left, right) { right } else { left }",
+          "replace": "if widens(left, right) { left } else { right }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "function": "common_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_small_integers_give_an_integer": {
+      "defect": "SMALLINT plus SMALLINT gives an INTEGER where the plan says SMALLINT.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "find": "    if refusal(Entering::Integer { value, width: common }).is_none() { return Ok(common); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "function": "result_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_is_cut_to_the_common_type": {
+      "defect": "A sum past SMALLINT keeps the type SMALLINT.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "find": "if refusal(Entering::Integer { value, width: common }).is_none() { return",
+          "replace": "if refusal(Entering::Integer { value, width: Width::W64 }).is_none() { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "function": "result_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_past_bigint_is_a_bigint": {
+      "defect": "A sum past BIGINT is stored as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "find": "            Some(why) => Err(why),",
+          "replace": "            Some(_) => Ok(Width::W64),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/integer_result.rs",
+          "function": "result_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

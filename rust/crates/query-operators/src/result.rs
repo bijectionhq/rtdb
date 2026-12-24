@@ -5,7 +5,7 @@ use arrow_schema::{DataType, Field as ArrowField, Schema as ArrowSchema, SchemaR
 use rtdb_columnar::{FundedBatch, FundedColumn, to_field};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_plan::Schema;
-use rtdb_value::{error::{Anomaly, Result}, errors::OVERFLOW_ERROR, logical::{LogicalType, ScalarType}, value::Value};
+use rtdb_value::{error::Result, logical::{LogicalType, ScalarType}, numeric::{integer, integer_cell}, numeric_list::NumericCell, value::Value};
 
 use rtdb_columnar::{Column, ColumnBatch};
 use crate::invalid;
@@ -184,17 +184,22 @@ fn emit_result_column<'a>(
     {
         return Ok((array, scratch, EmittedFunding::Copy));
     }
-    // Arithmetic can widen a row to I64 even when the final value fits the declared INTEGER.
+    // Arithmetic can widen a row past the declared integer type, and what that type does not hold is an overflow.
     let target = match logical {
         LogicalType::Maybe(inner) => inner.as_ref(),
         other => other,
     };
     let (array, scratch) = rtdb_columnar::copy_evaluated_cells(logical, batch.len, memory,
-        |row| column.bound(row), |row| match (target, column.value(row)?) {
-            (LogicalType::Scalar(ScalarType::I32), Value::I64(n)) => i32::try_from(n)
-                .map(Value::I32)
-                .map_err(|_| Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")),
-            (_, value) => Ok(value),
+        |row| column.bound(row), |row| {
+            let value = column.value(row)?;
+            match (target, &value) {
+                (LogicalType::Scalar(declared @ (ScalarType::I8 | ScalarType::I16 | ScalarType::I32)),
+                    Value::I16(_) | Value::I32(_) | Value::I64(_)) => {
+                    let number = integer(&value).ok_or_else(|| crate::broken("An integer has no number"))?;
+                    integer_cell(number, declared).map(NumericCell::into_value)
+                }
+                _ => Ok(value),
+            }
         })?;
     Ok((array, scratch, EmittedFunding::Copy))
 }

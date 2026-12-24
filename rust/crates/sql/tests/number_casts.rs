@@ -192,3 +192,18 @@ async fn a_finite_sum_outside_the_range_is_refused_and_an_infinite_input_answers
         assert_eq!(first(&sum("REAL", ["-Infinity", "1", "2"], group), vec![]).await.unwrap(), Value::F32(f32::NEG_INFINITY));
     }
 }
+
+/// (Unrun.)
+#[tokio::test]
+async fn small_integers_compute_in_the_wider_of_their_types_and_refuse_what_it_does_not_hold() {
+    let small = |number: i32| format!("CAST({number} AS SMALLINT)");
+    let over = |expression: String| format!("SELECT {expression} AS v FROM (VALUES ({}, {}), ({}, {})) AS t (a, b)", small(-32_768), small(-1), small(7), small(2));
+    assert_eq!(first(&over("a + b + CAST(1 AS SMALLINT)".into()), vec![]).await.unwrap(), Value::I16(i16::MIN));
+    assert_eq!(first(&over("a % b".into()), vec![]).await.unwrap(), Value::I16(0));
+    assert_eq!(first(&over("a / CAST(2 AS SMALLINT)".into()), vec![]).await.unwrap(), Value::I16(-16_384));
+    assert_eq!(first(&over("a + CAST(-1 AS INTEGER)".into()), vec![]).await.unwrap(), Value::I32(-32_769));
+    for expression in ["a + b", "a / b", "a * b"] {
+        assert_eq!(first(&over(expression.into()), vec![]).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR, "{expression}");
+    }
+    assert_eq!(answer(&format!("{} + {}", small(1), small(2)), vec![]).await.unwrap(), Value::I16(3));
+}

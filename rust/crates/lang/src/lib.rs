@@ -19,6 +19,7 @@
 pub mod aggregate;
 mod arrow_kernel;
 pub mod cast;
+mod integer_result;
 mod interval_cast;
 pub mod catalog;
 pub mod context;

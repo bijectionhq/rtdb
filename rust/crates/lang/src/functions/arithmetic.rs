@@ -6,13 +6,15 @@ use rtdb_columnar::ChargedColumn;
 
 use rtdb_value::{
     calendar::CivilDateTime,
+    coercion::Width,
     division::{self, Refusal},
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
     extremum,
     instant_text::Instant,
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
-    numeric::{floating_value, integer, number},
+    numeric::{floating_value, integer, integer_cell, number},
+    numeric_list::NumericCell,
     order::{Direction, compare_values},
     temporal_text::{interval_parts, nanos},
     value::Value,
@@ -23,6 +25,7 @@ use crate::arrow_kernel::{NumericInput, SignedInput, check_row, primitive, primi
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
 use crate::errors::overflow;
+use crate::integer_result::{common_width, result_width};
 use crate::kernel::{Kernel, Operand, RowFn};
 use crate::value_ops::DecimalArithmetic;
 use crate::volatility::Volatility;
@@ -41,6 +44,16 @@ fn is_null(v: &Value) -> bool {
     matches!(v, Value::Null | Value::Undefined)
 }
 
+fn signed_width(value: &Value) -> Option<Width> {
+    match value {
+        Value::I8(_) => Some(Width::W8),
+        Value::I16(_) => Some(Width::W16),
+        Value::I32(_) => Some(Width::W32),
+        Value::I64(_) => Some(Width::W64),
+        _ => None,
+    }
+}
+
 fn binary_num(
     args: &[Value],
     int_op: fn(i128, i128) -> Result<i128>,
@@ -54,17 +67,15 @@ fn binary_num(
     }
     if let (Some(ia), Some(ib)) = (integer(a), integer(b)) {
         let out = int_op(ia, ib)?;
-        let narrow = matches!(a, Value::I8(_) | Value::I16(_) | Value::I32(_))
-            && matches!(b, Value::I8(_) | Value::I16(_) | Value::I32(_));
-        return if narrow {
-            if let Ok(v) = i32::try_from(out) {
-                Ok(Value::I32(v))
-            } else {
-                i64::try_from(out).map(Value::I64).map_err(|_| overflow())
-            }
-        } else {
-            i64::try_from(out).map(Value::I64).map_err(|_| overflow())
+        // An unsigned operand has no signed width, and its result is a BIGINT.
+        let (left, right) = (signed_width(a).unwrap_or(Width::W64), signed_width(b).unwrap_or(Width::W64));
+        let ty = match result_width(left, right, out)? {
+            Width::W8 => ScalarType::I8,
+            Width::W16 => ScalarType::I16,
+            Width::W32 => ScalarType::I32,
+            Width::W64 => ScalarType::I64,
         };
+        return integer_cell(out, &ty).map(NumericCell::into_value);
     }
     let (Some(fa), Some(fb)) = (number(a), number(b)) else {
         return Err(type_mismatch("Arithmetic requires numeric operands"));
@@ -370,22 +381,29 @@ fn division_column(
         if let (NumericInput::Integer(left), NumericInput::Integer(right)) = (&a, &b) {
             let at = |row| left.get(row).zip(right.get(row));
             let evaluate = |row| at(row).map(|(a, b)| integers(i128::from(a), i128::from(b))).transpose();
-            if matches!(left, SignedInput::I64(_)) || matches!(right, SignedInput::I64(_)) {
-                return primitive_column::<Int64Type>(len, ctx, |row| {
-                    evaluate(row)?.map(|value| i64::try_from(value).map_err(|_| overflow())).transpose()
-                });
-            }
-            if !modulo && matches!(left, SignedInput::I32(_)) {
-                for row in 0..len {
-                    check_row(row, ctx)?;
-                    if at(row) == Some((i64::from(i32::MIN), -1)) {
-                        return crate::lift::lift_elementwise_column(fallback, args, len, &LogicalType::Nothing, ctx);
+            // A quotient is past the common type only where the least number of that type is divided by -1. Such a column
+            // goes by rows, which widen one by one.
+            macro_rules! typed {
+                ($ty:ty, $native:ty) => {{
+                    for row in 0..len {
+                        check_row(row, ctx)?;
+                        if !modulo && at(row) == Some((i64::from(<$native>::MIN), -1)) {
+                            return crate::lift::lift_elementwise_column(fallback, args, len, &LogicalType::Nothing, ctx);
+                        }
                     }
-                }
+                    return primitive_column::<$ty>(len, ctx, |row| {
+                        evaluate(row)?.map(|value| <$native>::try_from(value).map_err(|_| overflow())).transpose()
+                    });
+                }};
             }
-            return primitive_column::<Int32Type>(len, ctx, |row| {
-                Ok(evaluate(row)?.map(|value| value as i32))
-            });
+            match common_width(left.width(), right.width()) {
+                Width::W8 => typed!(Int8Type, i8),
+                Width::W16 => typed!(Int16Type, i16),
+                Width::W32 => typed!(Int32Type, i32),
+                Width::W64 => return primitive_column::<Int64Type>(len, ctx, |row| {
+                    evaluate(row)?.map(|value| i64::try_from(value).map_err(|_| overflow())).transpose()
+                }),
+            }
         }
         let evaluate = |row| a.get(row).zip(b.get(row)).map(|(a, b)| floats(a, b)).transpose();
         if scalar_operand(result_type) == Some(ScalarType::F32) {
