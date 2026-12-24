@@ -1503,8 +1503,8 @@ class HistoryShellTests(ShellCase):
         shell = "registered-retained-roots"
         self.check_forbidden_replacements(
             shell, "fork and restore selection do not use a root object listing",
-            "let registered = RegisteredRetainedRoot::newest_published(self.database.store.as_ref(), self.database.options.database)",
-            ("let registered = rtdb_fold_persisted::durable_roots::newest_object(self.database.store.as_ref(), self.database.options.database)",),
+            "None => RegisteredRetainedRoot::newest_published(store, database).await?",
+            ("None => rtdb_fold_persisted::durable_roots::newest_object(store, database).await?",),
         )
         for law, original, mutant in (
             ("the capability requires an exact root in the K11 register or a fork edge",
