@@ -8,13 +8,13 @@
 use logkeeper_contract::effects::Monotonic;
 use rtdb_blob::DeleteOutcome;
 use rtdb_identity::issuer_records::{MediaNames, PoolDomainRecord, StorageBinding};
-use rtdb_store::register::{Domain, Register, Tagged};
+use rtdb_store::{removable_family, register::{Domain, RemovableRegister, Tagged}};
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{ControlRecords, MemberCensusRequest, Pool, bind_once};
 
 impl ControlRecords {
-    fn domain_medias(&self) -> Register<MediaNames> { self.store.family(MediaNames::FAMILY) }
+    fn domain_medias(&self) -> RemovableRegister<MediaNames> { self.store.removable(removable_family!(MediaNames::FAMILY)) }
 
     /// The media of a storage domain, or `None` where no pool was ever bound to it or a move of its media is not complete.
     pub async fn domain_media(&self, domain: &Domain) -> Result<Option<MediaNames>> {

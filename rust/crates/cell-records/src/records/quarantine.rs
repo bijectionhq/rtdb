@@ -57,7 +57,7 @@ impl ControlRecords {
                 format!("{db}'s quarantine mark does not open its recorded incident")))
     }
 
-    pub fn quarantines(&self) -> Register<QuarantineRecord> { self.store.family(ControlFamily::Quarantine.declaration()) }
+    pub fn quarantines(&self) -> RemovableRegister<QuarantineRecord> { self.store.removable(removable_family!(ControlFamily::Quarantine.declaration())) }
 
     pub fn quarantine_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
         ControlFamily::Quarantine.key(cell.as_str(), &[&db.to_string()])

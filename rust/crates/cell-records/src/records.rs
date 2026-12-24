@@ -20,10 +20,11 @@ use std::time::Duration;
 
 use futures::{StreamExt, TryStreamExt, stream::{self, FuturesUnordered}};
 pub use rtdb_store::register::{Cell, Db, Pool};
+use rtdb_store::removable_family;
 use rtdb_store::register::{Millis, NodeId};
 use rtdb_store::register::{
     Attempts, DEFAULT_CAS_BUDGET, DeleteSendOutcome, DeleteSettlement, Owner, Register, RegisterKey,
-    RegisterPrefix, RegisterStore, SendOutcome, Tagged, UpdateAction,
+    RegisterPrefix, RegisterStore, RemovableRegister, SendOutcome, Tagged, UpdateAction,
     UpdateOutcome, WriteSettlement,
 };
 use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace, Tag};
@@ -773,7 +774,7 @@ impl ControlRecords {
 
     pub fn store(&self) -> &RegisterStore { &self.store }
 
-    pub fn routes(&self) -> Register<RouteSlot> { self.store.family(ControlFamily::Route.declaration()) }
+    pub fn routes(&self) -> RemovableRegister<RouteSlot> { self.store.removable(removable_family!(ControlFamily::Route.declaration())) }
     fn route_journal(&self) -> Register<RouteJournalPage> { self.store.family(ControlFamily::RouteJournal.declaration()) }
     pub fn route_pool_closures(&self) -> Register<ClosedRoutePool> {
         self.store.family(ControlFamily::RoutePoolClosure.declaration())
@@ -781,8 +782,8 @@ impl ControlRecords {
     pub fn route_journal_bounds(&self) -> Register<RouteJournalBounds> {
         self.store.family(ControlFamily::RouteJournalBounds.declaration())
     }
-    pub fn names(&self) -> Register<NameRecord> { self.store.family(ControlFamily::Name.declaration()) }
-    pub fn name_bindings(&self) -> Register<NamedRecord> { self.store.family(ControlFamily::NameBinding.declaration()) }
+    pub fn names(&self) -> RemovableRegister<NameRecord> { self.store.removable(removable_family!(ControlFamily::Name.declaration())) }
+    pub fn name_bindings(&self) -> RemovableRegister<NamedRecord> { self.store.removable(removable_family!(ControlFamily::NameBinding.declaration())) }
     pub fn terminal_evidence(&self) -> Register<TerminalSealEvidenceRecord> { self.store.family(ControlFamily::TerminalSealEvidence.declaration()) }
     pub fn terminal_evidence_key(&self, cell: &Cell, db: Db, predecessor: u64) -> Result<RegisterKey> {
         ControlFamily::TerminalSealEvidence.key(cell.as_str(), &[&db.to_string(), &predecessor.to_string()])
@@ -796,16 +797,16 @@ impl ControlRecords {
             Anomaly::from_code(crate::errors::TERMINAL_EVIDENCE_UNSETTLED, "The terminal decision's evidence is not readable yet; retry")
         })
     }
-    pub fn members(&self) -> Register<MemberRecord> { self.store.family(ControlFamily::Member.declaration()) }
+    pub fn members(&self) -> RemovableRegister<MemberRecord> { self.store.removable(removable_family!(ControlFamily::Member.declaration())) }
     pub fn membership_log(&self) -> Register<MembershipDelta> { self.store.family(ControlFamily::MembershipHistory(MembershipHistory::Delta).declaration()) }
     pub fn membership_views(&self) -> Register<MembershipViewBucket> { self.store.family(ControlFamily::MembershipHistory(MembershipHistory::Checkpoint).declaration()) }
     pub fn membership_summaries(&self) -> Register<MembershipSummaryRecord> { self.store.family(ControlFamily::MembershipSummary.declaration()) }
-    pub fn receipts(&self) -> Register<ReceiptRecord> { self.store.family(ControlFamily::Receipt.declaration()) }
+    pub fn receipts(&self) -> RemovableRegister<ReceiptRecord> { self.store.removable(removable_family!(ControlFamily::Receipt.declaration())) }
     pub fn receipt_watermarks(&self) -> Register<i64> { self.store.family(ControlFamily::ReceiptWatermark.declaration()) }
     fn pool_domains(&self) -> Register<PoolDomainRecord> { self.store.family(PoolDomainRecord::FAMILY) }
-    pub fn census_fences(&self) -> Register<CensusFenceRecord> { self.store.family(ControlFamily::CensusFence.declaration()) }
-    pub fn parked_seals(&self) -> Register<ParkedSeal> { self.store.family(ControlFamily::ParkedSeal.declaration()) }
-    pub fn name_indexes(&self) -> Register<()> { self.store.family(ControlFamily::NameIndex.declaration()) }
+    pub fn census_fences(&self) -> RemovableRegister<CensusFenceRecord> { self.store.removable(removable_family!(ControlFamily::CensusFence.declaration())) }
+    pub fn parked_seals(&self) -> RemovableRegister<ParkedSeal> { self.store.removable(removable_family!(ControlFamily::ParkedSeal.declaration())) }
+    pub fn name_indexes(&self) -> RemovableRegister<()> { self.store.removable(removable_family!(ControlFamily::NameIndex.declaration())) }
     pub fn parked_seal_key(&self, cell: &Cell, db: Db) -> Result<RegisterKey> {
         ControlFamily::ParkedSeal.key(cell.as_str(), &[&db.to_string()])
     }

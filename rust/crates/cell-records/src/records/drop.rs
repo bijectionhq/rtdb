@@ -175,7 +175,7 @@ fn drop_caller_label<'de, D: serde::Deserializer<'de>>(deserializer: D) -> std::
 }
 
 impl ControlRecords {
-    pub fn drops(&self) -> Register<DropRecord> { self.store.family(ControlFamily::DropEvidence.declaration()) }
+    pub fn drops(&self) -> RemovableRegister<DropRecord> { self.store.removable(removable_family!(ControlFamily::DropEvidence.declaration())) }
 
     pub fn drop_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {
         ControlFamily::DropEvidence.key(pool.as_str(), &[&db.to_string()])

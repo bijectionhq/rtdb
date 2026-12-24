@@ -17,7 +17,9 @@
 //! `delete_tagged`, so a stalled or retired owner can never delete a successor's row or overwrite its cursor.
 
 use rtdb_domain::{names::CellName, tenant::TenantSelector};
-use rtdb_store::register::{DeleteSendOutcome, DeleteSettlement, Identified, SendOutcome, WriteId, WriteSettlement};
+use rtdb_store::{removable_family, register::{
+    DeleteSendOutcome, DeleteSettlement, Identified, RemovableRegister, SendOutcome, WriteId, WriteSettlement,
+}};
 use rtdb_trust::actor::{Purpose, digest};
 use rtdb_value::{
     error::{Anomaly, Result},
@@ -291,8 +293,8 @@ fn birth_key(cell: &Cell, owner: &ActorDigest, issued_key: &BoundedIdentity) -> 
 }
 
 impl ControlRecords {
-    fn receipt_births(&self) -> Register<ReceiptBirthRow> {
-        self.store().family(ControlFamily::PrincipalReceiptBirth.declaration())
+    fn receipt_births(&self) -> RemovableRegister<ReceiptBirthRow> {
+        self.store().removable(removable_family!(ControlFamily::PrincipalReceiptBirth.declaration()))
     }
 
     fn receipt_birth_floors(&self) -> Register<ReceiptBirthFloorRow> {

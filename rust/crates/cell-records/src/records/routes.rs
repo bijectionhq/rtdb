@@ -2,7 +2,7 @@
 //! An exact durable intent connects that slot to a pool's journal.
 
 use futures::{StreamExt, TryStreamExt, stream};
-use rtdb_store::register::{CasOutcome, Cell, Db, Pool, RegisterKey, RegisterPrefix, Tagged};
+use rtdb_store::{removable_family, register::{CasOutcome, Cell, Db, Pool, RegisterKey, RegisterPrefix, Tagged}};
 use rtdb_value::error::{Anomaly, PoolNeed, PoolWork, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -648,8 +648,8 @@ impl ControlRecords {
         ControlFamily::RoutePoolReference.key(cell.as_str(), &[reference.pool.as_str(), &database.to_string(), &reference.admitted.to_string()])
     }
 
-    fn pool_references(&self) -> rtdb_store::register::Register<IndexedRoute> {
-        self.store.family(ControlFamily::RoutePoolReference.declaration())
+    fn pool_references(&self) -> rtdb_store::register::RemovableRegister<IndexedRoute> {
+        self.store.removable(removable_family!(ControlFamily::RoutePoolReference.declaration()))
     }
 
     pub async fn require_open_route_pool(&self, cell: &Cell, pool: &Pool) -> Result<()> {

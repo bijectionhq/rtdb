@@ -42,8 +42,8 @@ pub struct DestroyedKeeperStore {
 pub const MAX_DESTROYED_STORE_STATEMENT: usize = 1024;
 
 impl ControlRecords {
-    fn pool_segment_holds(&self) -> Register<PoolSegmentHold> {
-        self.store.family(ControlFamily::PoolSegmentHold.declaration())
+    fn pool_segment_holds(&self) -> RemovableRegister<PoolSegmentHold> {
+        self.store.removable(removable_family!(ControlFamily::PoolSegmentHold.declaration()))
     }
 
     fn pool_segment_hold_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {

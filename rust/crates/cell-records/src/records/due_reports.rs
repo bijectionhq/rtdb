@@ -44,8 +44,8 @@ pub enum ApplyReportOutcome {
 }
 
 impl ControlRecords {
-    pub fn due_reports(&self) -> Register<DueReportRecord> { self.store.family(ControlFamily::DueReport.declaration()) }
-    pub fn due_items(&self) -> Register<DueItemState> { self.store.family(ControlFamily::DueItemState.declaration()) }
+    pub fn due_reports(&self) -> RemovableRegister<DueReportRecord> { self.store.removable(removable_family!(ControlFamily::DueReport.declaration())) }
+    pub fn due_items(&self) -> RemovableRegister<DueItemState> { self.store.removable(removable_family!(ControlFamily::DueItemState.declaration())) }
 
     pub fn due_report_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {
         let id = db.to_string();

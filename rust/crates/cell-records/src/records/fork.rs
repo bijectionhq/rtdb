@@ -114,7 +114,7 @@ pub fn attach_told(disposition: Option<&ForkDisposition>, head: AttachHead) -> A
 }
 
 impl ControlRecords {
-    pub fn fork_dispositions(&self) -> Register<ForkDisposition> { self.store.family(ControlFamily::ForkDisposition.declaration()) }
+    pub fn fork_dispositions(&self) -> RemovableRegister<ForkDisposition> { self.store.removable(removable_family!(ControlFamily::ForkDisposition.declaration())) }
 
     pub fn fork_disposition_key(&self, pool: &Pool, db: Db) -> Result<RegisterKey> {
         ControlFamily::ForkDisposition.key(pool.as_str(), &[&db.to_string()])

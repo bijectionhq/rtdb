@@ -35,19 +35,17 @@ async fn typed_register_mutations_require_the_declared_discipline_and_family() {
 
     let store = RegisterStore::in_memory();
     let owner = rtdb_store::register_owner!();
-    for (name, policy, can_replace, can_delete) in [
-        ("create", WriteDiscipline::CreateOnly, false, false),
-        ("create-delete", WriteDiscipline::CreateThenDelete, false, true),
-        ("cas", WriteDiscipline::Cas, true, false),
-        ("cas-delete", WriteDiscipline::CasThenDelete, true, true),
+    for (name, policy, can_replace) in [
+        ("create", WriteDiscipline::CreateOnly, false),
+        ("create-delete", WriteDiscipline::CreateThenDelete, false),
+        ("cas", WriteDiscipline::Cas, true),
+        ("cas-delete", WriteDiscipline::CasThenDelete, true),
     ] {
         let register = store.family(RegisterFamily::new(GrantClass::PoolMutable, policy, owner, name, 1));
         let key = register.key("pool", &["row"]).unwrap();
         let tag = register.create(&key, &1u32).await.unwrap().applied().unwrap();
         let replace = register.cas(&key, Some(&tag), &2).await;
         assert_eq!(replace.is_ok(), can_replace);
-        let tag = replace.ok().and_then(CasOutcome::applied).unwrap_or(tag);
-        assert_eq!(register.delete_tagged(&key, &tag).await.is_ok(), can_delete);
         let other = store.family(RegisterFamily::new(
             GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, owner, "other", 1,
         ));
@@ -302,19 +300,19 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
 #[tokio::test]
 async fn stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_content_tagged_store() {
     use rtdb_store::{
-        register::{GrantClass, IdentifiedRead, Register, RegisterFamily, RegisterRead, WriteDiscipline},
+        register::{GrantClass, IdentifiedRead, RegisterFamily, RegisterRead, RemovableRegister, WriteDiscipline},
         value_envelope::encode_value,
     };
 
     let (_, store) = ContentTaggedStore::open();
-    let family = RegisterFamily::new(
+    const FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::PoolMutable,
         WriteDiscipline::CasThenDelete,
         rtdb_store::register_owner!(),
         "aba-test",
         1,
     );
-    let reg: Register<String> = store.family(family);
+    let reg: RemovableRegister<String> = store.removable(rtdb_store::removable_family!(FAMILY));
     let key = reg.key("pool-a", &["slot"]).unwrap();
 
     // A1 -> B -> A2 (value restored to "A").
@@ -373,12 +371,13 @@ async fn stale_writes_deletes_and_polls_are_refused_after_aba_and_recreation_on_
 
 #[tokio::test]
 async fn cancelled_register_sends_keep_doubt_across_replacement_and_refusal() {
-    use rtdb_store::register::{DeleteSendOutcome, DeleteSettlement, GrantClass, Register, RegisterFamily, SendOutcome, WriteDiscipline};
+    use rtdb_store::register::{DeleteSendOutcome, DeleteSettlement, GrantClass, RegisterFamily, RemovableRegister, SendOutcome, WriteDiscipline};
 
     let (faulty, store) = ContentTaggedStore::open();
-    let reg: Register<u64> = store.family(RegisterFamily::new(
+    const FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(), "cancel", 1,
-    ));
+    );
+    let reg: RemovableRegister<u64> = store.removable(rtdb_store::removable_family!(FAMILY));
     let key = reg.key("pool", &["row"]).unwrap();
     reg.create(&key, &1).await.unwrap().applied().unwrap();
     let original = reg.read_identified(&key).await.unwrap().unwrap();
@@ -516,19 +515,19 @@ async fn prepared_write_distinguishes_ambiguous_retry_from_new_mutation_and_hono
 #[tokio::test]
 async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed_or_pending() {
     use rtdb_store::register::{
-        DeleteSendOutcome, DeleteSettlement, GrantClass, Register, RegisterFamily, SendOutcome,
+        DeleteSendOutcome, DeleteSettlement, GrantClass, RegisterFamily, RemovableRegister, SendOutcome,
         WriteDiscipline, WriteSettlement,
     };
 
     let (faulty, store) = ContentTaggedStore::open();
-    let cas_family = RegisterFamily::new(
+    const FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::PoolMutable,
         WriteDiscipline::CasThenDelete,
         rtdb_store::register_owner!(),
         "c15-03-pairs",
         1,
     );
-    let reg: Register<u64> = store.family(cas_family);
+    let reg: RemovableRegister<u64> = store.removable(rtdb_store::removable_family!(FAMILY));
 
     // Pair 1 (late retry vs fresh write, payload-ABA): w1 writes 20 (in doubt); rival installs
     // 99 (w2) then rewrites identical payload 20 (w3). Read-back sees (20, w3) -> must settle
@@ -611,19 +610,6 @@ async fn late_retry_payload_aba_and_delete_recreate_settle_superseded_not_landed
     reg.cas(&clean_key, Some(&first.tag), &2).await.unwrap().applied().unwrap();
     assert_eq!(reg.send_delete(&mut stale_del).await.unwrap(), DeleteSendOutcome::Conflict);
     assert!(!stale_del.in_doubt());
-
-    // Non-deletable discipline refuses prepare_delete.
-    let non_deletable: Register<u64> = store.family(RegisterFamily::new(
-        GrantClass::PoolCreateOnly,
-        WriteDiscipline::CreateOnly,
-        rtdb_store::register_owner!(),
-        "no-delete",
-        1,
-    ));
-    let nd_key = non_deletable.key("pool-a", &["k"]).unwrap();
-    non_deletable.create(&nd_key, &5).await.unwrap().applied().unwrap();
-    let nd_obs = non_deletable.read_identified(&nd_key).await.unwrap().unwrap();
-    assert!(non_deletable.prepare_delete(&nd_key, &nd_obs).is_err());
 }
 
 #[tokio::test]
@@ -631,21 +617,21 @@ async fn interrupted_readback_during_settle_preserves_outcome_unknown_and_update
     use rtdb_store::{
         fork_upload::staging::ForkStaging,
         register::{
-            Db, GrantClass, Register, RegisterFamily, SendOutcome, UpdateAction, UpdateOutcome,
+            Db, GrantClass, RegisterFamily, RemovableRegister, SendOutcome, UpdateAction, UpdateOutcome,
             WriteDiscipline,
         },
     };
     use uuid::Uuid;
 
     let (faulty, store) = ContentTaggedStore::open();
-    let family = RegisterFamily::new(
+    const FAMILY: RegisterFamily = RegisterFamily::new(
         GrantClass::PoolMutable,
         WriteDiscipline::CasThenDelete,
         rtdb_store::register_owner!(),
         "interrupted-settle",
         1,
     );
-    let reg: Register<u64> = store.family(family);
+    let reg: RemovableRegister<u64> = store.removable(rtdb_store::removable_family!(FAMILY));
 
     // 1. Interrupted read-back during settle / settle_delete while in_doubt preserves OUTCOME_UNKNOWN
     //    even when the read-back error is a definite denial.
