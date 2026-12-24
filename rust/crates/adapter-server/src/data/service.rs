@@ -22,8 +22,10 @@ mod recovery;
 mod family;
 pub(in crate::data) mod page_release;
 mod unary;
+mod call_step;
 mod index_step;
 mod directory;
+use call_step::{Carried, Leaves, Listener, Needed, ReplyKind, Sweep, Values, carried, enters_scoped, has, leaves, page_fits, reads_parked, sweeps_on};
 use index_step::{Asked, Named, Served, serve};
 use super::writer_step::{Entry, Needs, WriterVerb, enter, needs, read_needs, reopens};
 use unary::{UnaryBudget, UnaryRequest, WriterRoute, refusal, relay_effect, relay_unary};
@@ -527,23 +529,23 @@ async fn read_release(admitted: &Admitted, call: &ReadCall) -> Result<AnswerRele
             "The current Read authority cannot release the page"))
 }
 
-fn listener_supports_feature(feature: &str, owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> bool {
+fn needed(feature: &str) -> Needed {
     match feature {
-        OWNER_RELAY_FEATURE => owner_feeds,
-        rtdb_typed::owner_counter::FEATURE => owner_counters,
-        FAMILY_RELAY_FEATURE | family_subjects::FEATURE | "typed.unit-binding-adoption" | "typed.unit-binding-lineage" => family_subjects,
-        _ => true,
+        OWNER_RELAY_FEATURE => Needed::OwnerFeeds,
+        rtdb_typed::owner_counter::FEATURE => Needed::OwnerCounters,
+        FAMILY_RELAY_FEATURE | family_subjects::FEATURE | "typed.unit-binding-adoption" | "typed.unit-binding-lineage" => Needed::FamilySubjects,
+        _ => Needed::Nothing,
     }
 }
 
 fn advertised_capabilities(owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> proto::Capabilities {
     let mut reply = verbs::capabilities();
-    reply.features.retain(|name| listener_supports_feature(name, owner_feeds, family_subjects, owner_counters));
+    reply.features.retain(|name| has(Listener { owner_feeds, family_subjects, owner_counters }, needed(name)));
     reply
 }
 
 fn require_features(metadata: &MetadataMap, owner_feeds: bool, family_subjects: bool, owner_counters: bool) -> Result<(), Status> {
-    require_data_features(metadata.as_ref(), |name| listener_supports_feature(name, owner_feeds, family_subjects, owner_counters))
+    require_data_features(metadata.as_ref(), |name| has(Listener { owner_feeds, family_subjects, owner_counters }, needed(name)))
 }
 
 /// Opens a data client over the peer relay to the writer's node.
@@ -708,29 +710,53 @@ struct CertifiedCut {
     signed_cut: Option<proto::SignedCut>,
 }
 
+fn values<T>(mut values: impl Iterator<Item = T>) -> (Values, Option<T>) {
+    match (values.next(), values.next()) {
+        (None, _) => (Values::None, None),
+        (Some(value), None) => (Values::One, Some(value)),
+        (Some(_), Some(_)) => (Values::More, None),
+    }
+}
+
+/// The certificate of the writer that a peer sent with a read, and the signed cut that the read asked for with it.
+fn carried_index(
+    relayed: bool, metadata: &MetadataMap, takes: bool, asks_cover: bool,
+) -> Result<Option<(Cut, Option<proto::SignedCut>)>, Status> {
+    let (certificates, covers) = (metadata.get_all_bin(READ_INDEX_HEADER), metadata.get_all_bin(READ_INDEX_SIGNED_CUT_HEADER));
+    let ((certificates, certificate), (covers, cover)) = (values(certificates.iter()), values(covers.iter()));
+    let signed = match carried(relayed, certificates, covers, takes, asks_cover) {
+        Carried::Nothing => return Ok(None),
+        Carried::Certificate { signed } => signed,
+        Carried::CoverAlone => return Err(invalid_request_status("A signed cut requires its peer read index")),
+        Carried::NotAPeer => return Err(forbidden_status("A read index requires a pool peer relay")),
+        Carried::NoneFits => return Err(invalid_request_status("A certified read carries one peer read index")),
+        Carried::CoverUnasked => return Err(invalid_request_status("A peer read index carries at most its requested signed cut")),
+    };
+    let basis = certificate.and_then(|value| value.to_bytes().ok()).ok_or_else(|| invalid_request_status("Invalid peer read index"))?;
+    let basis = Cut::from_bytes(&basis).map_err(pre)?;
+    let cover = cover.filter(|_| signed).map(|value| {
+        value.to_bytes().ok().and_then(|bytes| proto::SignedCut::decode(bytes).ok())
+            .ok_or_else(|| invalid_request_status("Invalid read index signed cut"))
+    }).transpose()?;
+    Ok(Some((basis, cover)))
+}
+
+fn read_reply_kind(reply: &proto::ReadReply) -> ReplyKind {
+    match &reply.outcome {
+        Some(proto::read_reply::Outcome::Page(_)) => ReplyKind::Page,
+        Some(proto::read_reply::Outcome::Refusal(_)) => ReplyKind::Refusal,
+        None => ReplyKind::Unnamed,
+    }
+}
+
+fn ungranted() -> Status {
+    internal_status("A read reply has no delivery grant", RefusalEffect::NotApplied)
+}
+
 fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &DecodedRead) -> Result<Option<CertifiedCut>, Status> {
-    let values = metadata.get_all_bin(READ_INDEX_HEADER);
-    let mut values = values.iter();
-    let covers = metadata.get_all_bin(READ_INDEX_SIGNED_CUT_HEADER);
-    let mut covers = covers.iter();
-    let signed = covers.next();
-    let Some(value) = values.next() else {
-        if signed.is_some() {
-            return Err(invalid_request_status("A signed cut requires its peer read index"));
-        }
+    let Some((basis, signed_cut)) = carried_index(relayed, metadata, !request.describes, request.signed_cut.is_some())? else {
         return Ok(None);
     };
-    if !relayed {
-        return Err(forbidden_status("A read index requires a pool peer relay"));
-    }
-    if values.next().is_some() || request.describes {
-        return Err(invalid_request_status("A certified read carries one peer read index"));
-    }
-    if covers.next().is_some() || signed.is_some() && request.signed_cut.is_none() {
-        return Err(invalid_request_status("A peer read index carries at most its requested signed cut"));
-    }
-    let bytes = value.to_bytes().map_err(|_| invalid_request_status("Invalid peer read index"))?;
-    let basis = Cut::from_bytes(&bytes).map_err(pre)?;
     // The peer supplies the actual writer tip. Only a scoped exact request
     // may select an older prefix, and only on the same database.
     let asked = match request.at {
@@ -749,10 +775,6 @@ fn peer_read_index(relayed: bool, metadata: &MetadataMap, request: &DecodedRead)
         Served::AnotherPosition => return Err(invalid_request_status("The requested position belongs to another database")),
         Served::Outside => return Err(invalid_request_status("The read selector is outside the writer certificate")),
     };
-    let signed_cut = signed.map(|value| {
-        let bytes = value.to_bytes().map_err(|_| invalid_request_status("Invalid read index signed cut"))?;
-        proto::SignedCut::decode(bytes).map_err(|_| invalid_request_status("Invalid read index signed cut"))
-    }).transpose()?;
     Ok(Some(CertifiedCut { basis, signed_cut }))
 }
 
@@ -761,22 +783,9 @@ fn peer_plan_read_index(
     metadata: &MetadataMap,
     request: &DecodedPlanJoinOrder,
 ) -> Result<Option<CertifiedCut>, Status> {
-    let values = metadata.get_all_bin(READ_INDEX_HEADER);
-    let mut values = values.iter();
-    if metadata.get_all_bin(READ_INDEX_SIGNED_CUT_HEADER).iter().next().is_some() {
-        return Err(invalid_request_status("PlanJoinOrder carries no signed cut"));
-    }
-    let Some(value) = values.next() else {
+    let Some((basis, _)) = carried_index(relayed, metadata, true, false)? else {
         return Ok(None);
     };
-    if !relayed {
-        return Err(forbidden_status("A read index requires a pool peer relay"));
-    }
-    if values.next().is_some() {
-        return Err(invalid_request_status("A certified join plan carries one peer read index"));
-    }
-    let bytes = value.to_bytes().map_err(|_| invalid_request_status("Invalid peer read index"))?;
-    let basis = Cut::from_bytes(&bytes).map_err(pre)?;
     let another = || invalid_request_status("The requested join plan belongs to another database");
     // A plan always names its database, so a foreign one is refused before its selector is looked at.
     if request.database != DatabaseId(basis.database_id()) {
@@ -796,7 +805,7 @@ fn peer_plan_read_index(
 }
 
 fn require_owner_scope(cross_pool: bool, scoped: bool) -> Result<(), Status> {
-    if cross_pool && !scoped {
+    if !enters_scoped(cross_pool, scoped) {
         return Err(forbidden_status("A cross-pool request requires an owner scope"));
     }
     Ok(())
@@ -960,7 +969,7 @@ impl DataService {
         let refused = |reason| status_from_refusal(settled_refusal(reason), "Place census refused");
         let database = call.database_id();
         crate::protocol::database::admit(database, &body.database_id).map_err(refused)?;
-        let limit = std::num::NonZeroUsize::new(body.limit as usize).filter(|limit| limit.get() <= rtdb_index::occupancy::MAX_PAGE_PLACES)
+        let limit = std::num::NonZeroUsize::new(body.limit as usize).filter(|limit| page_fits(limit.get(), rtdb_index::occupancy::MAX_PAGE_PLACES))
             .ok_or_else(|| invalid_request_status("Place census limit must be from 1 to 256"))?;
         let table = rtdb_adapter_api::typed::table(body.table.as_ref())?;
         let start = match body.start {
@@ -1021,9 +1030,9 @@ impl DataService {
     /// head read that names no writer epoch is answered from the parked head.
     async fn place_read(&self, admitted: &Admitted, metadata: &MetadataMap, route: ReadRoute<'_>) -> Result<ReadPlaced, Status> {
         let name = route.name;
-        let parked = matches!(route.at, ReadCut::Head) && route.seat == ReadSeat::Certified && route.writer_epoch.is_none();
+        let (head, certified, at_epoch) = (matches!(route.at, ReadCut::Head), route.seat == ReadSeat::Certified, route.writer_epoch.is_some());
         let refused = match self.place_serving_read(admitted, metadata, route).await {
-            Err(refused) if parked && names_suspension(&refused) => refused,
+            Err(refused) if reads_parked(names_suspension(&refused), head, certified, at_epoch) => refused,
             placed => return placed,
         };
         let Some(ingress) = self.ingress() else { return Err(refused) };
@@ -1411,13 +1420,13 @@ impl DataService {
             return Err(status);
         }
         let first_view = delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (announced, first_grant) = match &first_view {
-            Some(view) => {
+        let (announced, first_grant) = match (leaves(first_view.is_some(), read_reply_kind(&first)), &first_view) {
+            (Leaves::Granted, Some(view)) => {
                 let grant = read_grant(&admitted, view.as_ref()).await?;
                 (self.announce_page(&admitted, &release, &grant).await?, Some(grant))
             }
-            None if matches!(&first.outcome, Some(proto::read_reply::Outcome::Refusal(_))) => (self.announce_refusal(&admitted, &release).await?, None),
-            None => return Err(internal_status("A read page has no delivery grant", RefusalEffect::NotApplied)),
+            (Leaves::Plain, _) => (self.announce_refusal(&admitted, &release).await?, None),
+            (Leaves::Granted | Leaves::Fault, _) => return Err(ungranted()),
         };
         let mut metadata = MetadataMap::new();
         announced.attach(&mut metadata)?;
@@ -1453,14 +1462,14 @@ impl DataService {
                     rtdb_effects::yield_now().await;
                 }
                 let view = delivery.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-                if let Some(view) = view {
-                    let grant = read_grant(&admitted, view.as_ref()).await?;
-                    service.release_page(&admitted, &release, &egress, grant, &announced).await?;
-                    trace_page(&service, &database, &reply);
-                } else if matches!(&reply.outcome, Some(proto::read_reply::Outcome::Page(_))) {
-                    Err(internal_status("A read page has no delivery grant", RefusalEffect::NotApplied))?;
-                } else {
-                    service.check_replica_delivery(&admitted, &database).await?;
+                match (leaves(view.is_some(), read_reply_kind(&reply)), view) {
+                    (Leaves::Granted, Some(view)) => {
+                        let grant = read_grant(&admitted, view.as_ref()).await?;
+                        service.release_page(&admitted, &release, &egress, grant, &announced).await?;
+                        trace_page(&service, &database, &reply);
+                    }
+                    (Leaves::Plain, _) => service.check_replica_delivery(&admitted, &database).await?,
+                    (Leaves::Granted | Leaves::Fault, _) => Err(ungranted())?,
                 }
                 yield reply;
             }
@@ -1870,7 +1879,7 @@ impl DataService {
                     }
                     None => Err(internal_status("Missing read reply outcome", RefusalEffect::NotApplied))?,
                 }
-                if matches!(&reply.outcome, Some(proto::read_reply::Outcome::Page(_))) && !fenced {
+                if matches!(leaves(fenced, read_reply_kind(&reply)), Leaves::Fault) {
                     Err(relay_read_deadline())?;
                 }
                 yield reply;

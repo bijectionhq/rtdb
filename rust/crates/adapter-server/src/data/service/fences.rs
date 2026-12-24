@@ -65,7 +65,7 @@ impl DataService {
         let lineage = crate::protocol::fences::lineage_name(&request.body.lineage)?;
         let after = request.body.after.as_deref().map(enrollment_cursor).transpose()?;
         let limit = request.body.limit as usize;
-        if !(1..=MAX_ENROLLMENT_PAGE).contains(&limit) {
+        if !page_fits(limit, MAX_ENROLLMENT_PAGE) {
             return Err(invalid_request_status("An enrollment page limit must be from 1 to 256"));
         }
         self.released_directory(Verb::ListFenceEnrollments, request, move |heads, _| async move {
@@ -89,7 +89,7 @@ impl DataService {
                 .map_err(|_| invalid_request_status("A fence page cursor is 32 bytes"))
         }).transpose()?;
         let limit = body.limit as usize;
-        if !(1..=MAX_FENCE_PAGE).contains(&limit) {
+        if !page_fits(limit, MAX_FENCE_PAGE) {
             return Err(invalid_request_status("A fence page limit must be from 1 to 1024"));
         }
         self.unary_writer_read(

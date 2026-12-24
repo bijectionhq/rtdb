@@ -17,7 +17,7 @@ impl DataService {
         let request = self.unary_request(request, UnaryBudget::Read(2))?;
         let body = &request.body;
         crate::protocol::decode::data::database(&body.database_id)?;
-        if !(1..=rtdb_typed::model::MAX_QUERIES).contains(&body.records.len()) {
+        if !page_fits(body.records.len(), rtdb_typed::model::MAX_QUERIES) {
             return Err(invalid_request_status("ReadGlobalGenerations names one to 64 records"));
         }
         let records = body.records.iter().map(rtdb_adapter_api::typed::global_ref_from_wire).collect::<Result<Vec<_>, _>>()?;
@@ -109,7 +109,7 @@ impl DataService {
         require_read_request_budget(bytes)?;
         let charge = charge(admitted.memory(), bytes, 20)?;
         let database = crate::protocol::decode::data::database(&body.database_id)?;
-        if !(1..=rtdb_typed::model::MAX_QUERIES).contains(&body.keys.len()) {
+        if !page_fits(body.keys.len(), rtdb_typed::model::MAX_QUERIES) {
             return Err(invalid_request_status("SubscribeGlobalChanges names one to 64 keys"));
         }
         let keys = body.keys.iter().map(|key| rtdb_adapter_api::typed::global_key(key)).collect::<Result<BTreeSet<_>, _>>()?;

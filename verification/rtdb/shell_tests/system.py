@@ -149,7 +149,7 @@ class SystemShellTests(ShellCase):
             ("the issuing node copies only the authenticated actor after checking the proved leaf key",
              "admitted.origin().proof.key() != Some(capability.subject_key())", "false"),
             ("the receiver verifies the pool proof before binding the holder and stable member key",
-             "&& capability.tenant_member_key() != Some(*key_digest)", "&& false"),
+             "if capability.tenant_member_key() == Some(*key_digest) => ActorKey::OfChain,", "=> ActorKey::OfChain,"),
             ("descendant probes sign the same admitted actor as family pages",
              "admission: Some(admission),", "admission: None,"),
         ):

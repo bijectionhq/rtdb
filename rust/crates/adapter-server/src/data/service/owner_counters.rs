@@ -83,13 +83,12 @@ impl DataService {
                 .map_err(pre)?;
                 let last_restore = held.last_restore.map(ExpiredRestore::from);
                 let incarnation = held.incarnation.bytes();
-                if cursor.is_some_and(|cursor| {
-                    cursor.incarnation.as_ref() != incarnation
-                        || cursor.writer_epoch != body.writer_epoch
-                        || cursor.owner != body.owner
-                        || cursor.owner_epoch != held.tenure.epoch
-                        || cursor.due_through_micros != due_through.0
-                }) {
+                let sweep = Sweep {
+                    writer_epoch: body.writer_epoch, owner: body.owner, owner_epoch: held.tenure.epoch, due_through: due_through.0,
+                };
+                if cursor.is_some_and(|cursor| !sweeps_on(cursor.incarnation.as_ref() == incarnation, Sweep {
+                    writer_epoch: cursor.writer_epoch, owner: cursor.owner, owner_epoch: cursor.owner_epoch, due_through: cursor.due_through_micros,
+                }, sweep)) {
                     return Err(refused(crate::protocol::pages::cursor_expired(
                         body.database_id,
                         FeedEnd::Anew { at: held.cut.basis.position() },

@@ -6,7 +6,7 @@ use rtdb_typed::model::MAX_KEY_BYTES;
 use rtdb_value::coord::DatabaseId;
 use tonic::Status;
 
-use super::{member_error, member_position, proto};
+use super::{member_error, member_position, member_step::cursor_fits, proto};
 
 const COORDINATE_BYTES: usize = 24;
 pub(super) const MAX_MEMBERS: usize = ((1 << 20) - 6 * MAX_KEY_BYTES) / COORDINATE_BYTES;
@@ -72,12 +72,8 @@ impl Cursor {
         let count = u32::from_be_bytes(*count) as usize;
         let intaken = u32::from_be_bytes(*intaken) as usize;
         let current = u32::from_be_bytes(*current) as usize;
-        if count > MAX_MEMBERS || intaken > count || current > count
-            || intaken < count && current != 0
-        {
-            return None;
-        }
         let (entries, position) = bytes.split_at_checked(count.checked_mul(COORDINATE_BYTES)?)?;
+        if !cursor_fits(count, MAX_MEMBERS, intaken, current, !position.is_empty()) { return None; }
         let members = entries
             .chunks_exact(COORDINATE_BYTES)
             .map(|entry| {
@@ -91,7 +87,6 @@ impl Cursor {
         let position = if position.is_empty() {
             None
         } else {
-            if intaken != count || current == count { return None; }
             let position = proto::FamilyMemberPosition::decode(position).ok()?;
             member_position(position.clone()).ok()?;
             Some(position)

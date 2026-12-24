@@ -937,6 +937,7 @@ The table says what is registered. A run record says what passed.
 | [`cut_line`](../verus/cut_line/area.json) | 9 | 5 | `rust/crates/value/src/coord/cut_line.rs` |
 | [`cut_tick`](../verus/cut_tick/area.json) | 2 | 3 | `rust/crates/value/src/cut_tick.rs` |
 | [`cut_view`](../verus/cut_view/area.json) | 14 | 7 | `rust/crates/value/src/cut_selection.rs` |
+| [`data_call_step`](../verus/data_call_step/area.json) | 13 | 12 | `rust/crates/adapter-server/src/data/service/call_step.rs` |
 | [`data_format`](../verus/data_format/area.json) | 6 | 3 | `rust/crates/format/src/magic.rs` |
 | [`database_address`](../verus/database_address/area.json) | 8 | 4 | `rust/crates/adapter-server/src/cell/heads/address_step.rs` |
 | [`dated_file`](../verus/dated_file/area.json) | 19 | 18 | `rust/crates/format/src/bloom/probe_step.rs`, `rust/crates/format/src/dated_file.rs`, `rust/crates/format/src/trie/reach_step.rs`, `rust/crates/format/src/trie/select_step.rs` |
@@ -1032,6 +1033,7 @@ The table says what is registered. A run record says what passed.
 | [`failed_pairs`](../verus/failed_pairs/area.json) | 7 | 6 | `rust/crates/typed/src/maintained/failed_pairs.rs` |
 | [`fair_shares`](../verus/fair_shares/area.json) | 33 | 23 | `rust/crates/budget/src/fair/shares.rs`, `rust/crates/budget/src/fair_share.rs`, `rust/crates/budget/src/qos/slots.rs`, `rust/crates/value/src/tally.rs` |
 | [`family_end`](../verus/family_end/area.json) | 9 | 10 | `rust/crates/reclaim/src/family_end.rs` |
+| [`family_member`](../verus/family_member/area.json) | 15 | 14 | `rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs` |
 | [`feed_admission`](../verus/feed_admission/area.json) | 6 | 6 | `rust/crates/adapter-server/src/protocol/interests/admission_step.rs` |
 | [`feed_delivery`](../verus/feed_delivery/area.json) | 93 | 63 | `rust/crates/database/src/feeds/clear_history.rs`, `rust/crates/database/src/feeds/line_point.rs`, `rust/crates/database/src/feeds/page_end.rs`, `rust/crates/database/src/feeds/page_start.rs`, `rust/crates/database/src/feeds/row_commit.rs`, `rust/crates/fold-persisted/src/history/signed_line.rs`, `rust/crates/typed/src/changes/coverage.rs`, `rust/crates/typed/src/changes/delivery.rs`, `rust/crates/typed/src/changes/replaced.rs`, `rust/crates/typed/src/changes/scoped_number.rs`, `rust/crates/typed/src/changes/told.rs`, `rust/crates/typed/src/changes/writer_cursor.rs`, `rust/crates/value/src/position/key.rs` |
 | [`feed_end`](../verus/feed_end/area.json) | 21 | 21 | `rust/crates/typed/src/changes/erase_marks.rs`, `rust/crates/typed/src/changes/feed_end.rs` |

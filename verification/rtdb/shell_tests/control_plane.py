@@ -5765,8 +5765,8 @@ class ControlPlaneShellTests(ShellCase):
              'let reply = response.into_inner();\n                selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;',
              ('let reply = response.into_inner();',)),
             ('MR rejects a label or place outside the delegated selection',
-             'hit.label != hit.place\n                    || !self.routes.admits_place(&hit.place)',
-             ('!self.routes.admits_place(&hit.place)', 'hit.label != hit.place')),
+             'hit.label == hit.place\n                    && self.routes.admits_place(&hit.place)',
+             ('self.routes.admits_place(&hit.place)', 'hit.label == hit.place')),
             ('MR projects the hit from the admitted row and the logical member cut',
              'SubjectHit::from_row(DatabaseId(cut.basis.database_id()), row, cut.system_time)',
              ('SubjectHit::from_row(DatabaseId(owner.cut().basis.database_id()), row, cut.system_time)',)),
@@ -5786,8 +5786,8 @@ class ControlPlaneShellTests(ShellCase):
              'let page = run_member(member, Some(ceiling), rows, position.clone()).await?;',
              ('let page = run_member(member, None, rows, position.clone()).await?;',)),
             ('FS1 keeps a continuation when either budget is exhausted',
-             'cursor.current == cursor.members.len() && visits > 0 && rows > 0',
-             ('cursor.current == cursor.members.len()',)),
+             'completes(cursor.current, cursor.members.len(), visits, rows)',
+             ('completes(cursor.current, cursor.members.len(), 1, 1)',)),
             ('MR reads dormant members without a writer',
              '&database,\n'
              '                        MemberRead::Dormant,\n'

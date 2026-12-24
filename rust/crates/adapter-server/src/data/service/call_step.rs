@@ -1,0 +1,182 @@
+//! What the data service decides about a call before and after its port ran. Verus area `data_call_step`.
+//!
+//! A peer sends the certificate of the writer with a read. A client may send no such certificate, because the receiver believes
+//! it. A page leaves only under a grant for its delivery.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// How many values a header has.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Values {
+    None,
+    One,
+    More,
+}
+
+/// What a read carries of the certificate of the writer.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Carried {
+    Nothing,
+    /// One certificate, and the signed cut with it if `signed`.
+    Certificate { signed: bool },
+    /// A signed cut without the certificate that it belongs to.
+    CoverAlone,
+    /// The call does not come from a peer of the pool.
+    NotAPeer,
+    /// More than one certificate, or one for a read that takes none.
+    NoneFits,
+    /// More than one signed cut, or one that the read did not ask for.
+    CoverUnasked,
+}
+
+/// `takes` says that the read may run under a certificate, and `asks_cover` that it asks for a signed cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Nothing <==> certificates is None && covers is None,
+    out is CoverAlone <==> certificates is None && !(covers is None),
+    out is NotAPeer <==> !(certificates is None) && !relayed,
+    out is Certificate <==> relayed && certificates is One && takes && (covers is None || covers is One && asks_cover),
+    out is Certificate ==> out->signed == (covers is One),
+    out is NoneFits <==> relayed && !(certificates is None) && (certificates is More || !takes),
+))]
+pub(super) fn carried(relayed: bool, certificates: Values, covers: Values, takes: bool, asks_cover: bool) -> Carried {
+    match certificates {
+        Values::None => match covers {
+            Values::None => Carried::Nothing,
+            Values::One | Values::More => Carried::CoverAlone,
+        },
+        Values::One | Values::More => {
+            if !relayed { return Carried::NotAPeer; }
+            if !takes || matches!(certificates, Values::More) { return Carried::NoneFits; }
+            match covers {
+                Values::None => Carried::Certificate { signed: false },
+                Values::One => if asks_cover { Carried::Certificate { signed: true } } else { Carried::CoverUnasked },
+                Values::More => Carried::CoverUnasked,
+            }
+        }
+    }
+}
+
+/// What a reply to a read is.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum ReplyKind {
+    Page,
+    Refusal,
+    /// The reply says nothing that this server knows.
+    Unnamed,
+}
+
+/// How a reply leaves.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Leaves {
+    /// Under the grant that was taken for it.
+    Granted,
+    /// A refusal, which carries no answer.
+    Plain,
+    /// Not at all. It is an error of this server.
+    Fault,
+}
+
+/// `granted` says that a grant or a witness for the delivery is there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Granted <==> granted && !(kind is Unnamed),
+    out is Plain <==> !granted && kind is Refusal,
+))]
+pub(super) fn leaves(granted: bool, kind: ReplyKind) -> Leaves {
+    match kind {
+        ReplyKind::Unnamed => Leaves::Fault,
+        ReplyKind::Page => if granted { Leaves::Granted } else { Leaves::Fault },
+        ReplyKind::Refusal => if granted { Leaves::Granted } else { Leaves::Plain },
+    }
+}
+
+/// What a feature needs of the listener that serves it.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Needed {
+    /// Every data listener serves it.
+    Nothing,
+    OwnerFeeds,
+    FamilySubjects,
+    OwnerCounters,
+}
+
+/// What a listener has beside the common features.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct Listener {
+    pub(super) owner_feeds: bool,
+    pub(super) family_subjects: bool,
+    pub(super) owner_counters: bool,
+}
+
+/// Whether the listener serves the feature. It advertises the same ones that it lets a request require.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (needed is Nothing || needed is OwnerFeeds && listener.owner_feeds
+        || needed is FamilySubjects && listener.family_subjects || needed is OwnerCounters && listener.owner_counters),
+))]
+pub(super) fn has(listener: Listener, needed: Needed) -> bool {
+    match needed {
+        Needed::Nothing => true,
+        Needed::OwnerFeeds => listener.owner_feeds,
+        Needed::FamilySubjects => listener.family_subjects,
+        Needed::OwnerCounters => listener.owner_counters,
+    }
+}
+
+/// Whether a refused read is answered from the parked head: the database is suspended, and the read asks for the head without
+/// a certificate of its own and without naming a writer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (suspended && head && certified && !at_epoch)))]
+pub(super) fn reads_parked(suspended: bool, head: bool, certified: bool, at_epoch: bool) -> bool {
+    suspended && head && certified && !at_epoch
+}
+
+/// Whether a request that arrives through another pool names the scope of the owner that lets it in.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (cross_pool ==> scoped)))]
+pub(super) fn enters_scoped(cross_pool: bool, scoped: bool) -> bool { !cross_pool || scoped }
+
+/// Whether a page of `limit` entries may be asked for.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (0 < limit <= most)))]
+pub(super) fn page_fits(limit: usize, most: usize) -> bool { 0 < limit && limit <= most }
+
+/// What a cursor of a counter sweep was sealed for, against the sweep that presents it.
+#[derive(Clone, Copy)]
+pub(super) struct Sweep {
+    pub(super) writer_epoch: u64,
+    pub(super) owner: u32,
+    pub(super) owner_epoch: u64,
+    pub(super) due_through: i64,
+}
+
+/// Whether a cursor goes on in this sweep. `same_life` says that both name one incarnation of the database.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_life && sealed == now)))]
+pub(super) fn sweeps_on(same_life: bool, sealed: Sweep, now: Sweep) -> bool {
+    same_life && sealed.writer_epoch == now.writer_epoch && sealed.owner == now.owner
+        && sealed.owner_epoch == now.owner_epoch && sealed.due_through == now.due_through
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_client_supplies_no_certificate() {
+        assert_eq!(carried(false, Values::One, Values::None, true, true), Carried::NotAPeer);
+        assert_eq!(carried(false, Values::None, Values::None, true, true), Carried::Nothing);
+        assert_eq!(carried(true, Values::One, Values::One, true, false), Carried::CoverUnasked);
+        assert_eq!(carried(true, Values::More, Values::None, true, false), Carried::NoneFits);
+    }
+
+    #[test]
+    fn a_page_without_a_grant_does_not_leave() {
+        assert_eq!(leaves(false, ReplyKind::Page), Leaves::Fault);
+        assert_eq!(leaves(true, ReplyKind::Unnamed), Leaves::Fault);
+        assert_eq!(leaves(false, ReplyKind::Refusal), Leaves::Plain);
+    }
+}

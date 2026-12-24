@@ -48,6 +48,8 @@ use super::{RelayAnswer, from_wire_witness, relay_witness, REQUIRE_HEADER, autho
 
 mod cursor;
 mod descendant;
+mod member_step;
+use member_step::{ActorKey, ClientClaim, Next, Reply, Seat, Stands, Work, admits_client, admits_delegate, answers, completes, position_fits, reads_at, stands, work};
 use cursor::{Cursor, MAX_MEMBERS, Progress};
 use super::FamilyRelay;
 use crate::data::{adapter::right_of, writer_step::read_needs};
@@ -133,24 +135,25 @@ impl Selection {
         rows: u32,
         position: Option<&proto::FamilyMemberPosition>,
     ) -> Result<(), Status> {
-        if reply.member_database_id.as_ref() != member.0.as_slice()
-            || ceiling.is_some_and(|at| reply.ceiling != at)
-            || reply.rows_scanned > rows
-            || reply.hits.len() > reply.rows_scanned as usize
-            || rows == 0 && reply.next.is_some()
-            || reply.next.as_ref().is_some_and(|next| {
-                position == Some(next) || member_position(next.clone()).is_err()
-            })
-            || reply.hits.len() > effective_limit(self.limit)
-            || reply.hits.iter().any(|hit| {
-                hit.member_database_id != reply.member_database_id
-                    || hit.place.is_empty()
-                    || hit.place.len() > MAX_KEY_BYTES
-                    || hit.label != hit.place
-                    || !self.routes.admits_place(&hit.place)
-                    || BoundUnit::from_bytes(&hit.unit).is_none()
-            })
-        {
+        let judged = Reply {
+            of_member: reply.member_database_id.as_ref() == member.0.as_slice(),
+            ceiling: reply.ceiling,
+            rows: reply.rows_scanned,
+            hits: reply.hits.len(),
+            next: match &reply.next {
+                None => Next::End,
+                Some(next) if position == Some(next) || member_position(next.clone()).is_err() => Next::Stuck,
+                Some(_) => Next::Further,
+            },
+            hits_fit: reply.hits.iter().all(|hit| {
+                hit.member_database_id == reply.member_database_id
+                    && (1..=MAX_KEY_BYTES).contains(&hit.place.len())
+                    && hit.label == hit.place
+                    && self.routes.admits_place(&hit.place)
+                    && BoundUnit::from_bytes(&hit.unit).is_some()
+            }),
+        };
+        if !answers(judged, ceiling, rows, effective_limit(self.limit)) {
             return Err(incomplete());
         }
         Ok(())
@@ -158,10 +161,7 @@ impl Selection {
 }
 
 fn member_position(position: proto::FamilyMemberPosition) -> Result<MemberSubjectPosition, Status> {
-    if position.table > 1 || position.suffix.len() > 4 * MAX_KEY_BYTES
-        || position.place.len() > MAX_KEY_BYTES
-        || !position.suffix.is_empty() && position.place.is_empty()
-    {
+    if !position_fits(position.table, position.suffix.len(), position.place.len(), MAX_KEY_BYTES) {
         return Err(invalid_cursor());
     }
     let after = (!position.place.is_empty()).then(|| SubjectCandidatePosition {
@@ -169,6 +169,14 @@ fn member_position(position: proto::FamilyMemberPosition) -> Result<MemberSubjec
         place: position.place.to_vec(),
     });
     Ok(MemberSubjectPosition { table: position.table, part: position.part, after })
+}
+
+fn seat(target: &FamilyMemberTarget) -> Seat {
+    match target {
+        FamilyMemberTarget::Writer(WriterTarget::Local { .. }) => Seat::Here,
+        FamilyMemberTarget::Writer(WriterTarget::Peer(_)) => Seat::AtPeer,
+        FamilyMemberTarget::Dormant { .. } => Seat::Dormant,
+    }
 }
 
 fn wire_position(position: MemberSubjectPosition) -> proto::FamilyMemberPosition {
@@ -525,7 +533,7 @@ impl FamilySubjects {
                         break;
                     }
                 }
-                cursor.current == cursor.members.len() && visits > 0 && rows > 0
+                completes(cursor.current, cursor.members.len(), visits, rows)
             }
         };
         capability.check(self.wall.now()).map_err(member_error)?;
@@ -600,12 +608,12 @@ impl FamilySubjects {
         // The current pool signature covers the full grant chain and the actor whose connection proved this leaf.
         let key = chain.unverified_leaf().map_err(member_error)?.subject_key;
         let capability = roots.admit(&chain, key, now).map_err(member_error)?;
-        if capability.pool().as_str() != pool || !capability.rights().contains(needed) {
-            return Err(protected());
-        }
-        if let TenantSelector::CapabilityKey { key_digest, .. } = delegation.actor()
-            && capability.tenant_member_key() != Some(*key_digest)
-        {
+        let actor = match delegation.actor() {
+            TenantSelector::CapabilityKey { key_digest, .. } if capability.tenant_member_key() == Some(*key_digest) => ActorKey::OfChain,
+            TenantSelector::CapabilityKey { .. } => ActorKey::Another,
+            _ => ActorKey::Unnamed,
+        };
+        if !admits_delegate(capability.pool().as_str() == pool, capability.rights().contains(needed), actor) {
             return Err(protected());
         }
         Ok(MemberAuthority::Delegated { capability, delegation })
@@ -622,14 +630,17 @@ impl FamilySubjects {
         let principal = admitted.principal();
         let capability = principal.capability().ok_or_else(protected)?;
         let local = self.ingress.pool();
-        if !matches!(capability.root(), rtdb_trust::capability::RootRef::Operator(_))
-            || capability.pool().as_str() != local
-            || !capability.leaf().pool_ceiling.admits(&home)
-            || !capability.rights().contains(needed)
-            || origin.proof.key() != Some(capability.subject_key())
-            || (!origin.relayed && origin.authorized_pool.as_ref() != Some(&home))
-            || query.and_then(|query| query.database_id.as_ref()).is_some_and(|id| id.as_ref() != root.0.as_slice())
-        {
+        let claim = ClientClaim {
+            of_operator: matches!(capability.root(), rtdb_trust::capability::RootRef::Operator(_)),
+            of_pool: capability.pool().as_str() == local,
+            admits_home: capability.leaf().pool_ceiling.admits(&home),
+            holds_right: capability.rights().contains(needed),
+            proves_key: origin.proof.key() == Some(capability.subject_key()),
+            through_peer: origin.relayed,
+            home_admitted: origin.authorized_pool.as_ref() == Some(&home),
+            one_root: query.and_then(|query| query.database_id.as_ref()).is_none_or(|id| id.as_ref() == root.0.as_slice()),
+        };
+        if !admits_client(claim) {
             return Err(protected());
         }
         let root_name = query.map(|query| query.database.clone());
@@ -646,31 +657,28 @@ impl FamilySubjects {
     ) -> Result<MemberPage, Status> {
         let routing = self.routing().ok_or_else(incomplete)?;
         let query = request.query.as_ref().ok_or_else(protected)?;
-        let (member, authority) = match (&request.delegation, &request.routed, client.as_ref()) {
-            (Some(delegation), None, None) => {
-                let member = DatabaseId::from_slice(&delegation.member).ok_or_else(protected)?;
-                let authority = self.member_authority(delegation, member_read::request_digest(query), member, Right::Read).await?;
-                (member, authority)
-            }
-            (None, Some(routed), Some((admitted, _))) => self.client_member_authority(routed, admitted, Right::Read, Some(query))?,
-            _ => return Err(protected()),
-        };
+        let digest = member_read::request_digest(query);
+        let (member, authority) = self.asked_member(
+            &request.delegation, &request.routed, client.as_ref().map(|(admitted, _)| *admitted), digest, Right::Read, Some(query),
+        ).await?;
         let routed = origin.relayed;
         let (target, authority) = self.authorized_member(routing, member, authority, origin).await?;
         let rows_scanned = request.rows_scanned;
         let position = request.position.clone();
-        if rows_scanned > selection.work.rows_scanned {
-            return Err(invalid_request_status("The member page exceeds the delegated scan's row budget"));
-        }
-        let work = match (request.ceiling, NonZeroU32::new(rows_scanned), request.position.clone()) {
-            (None, None, None) => MemberSubjectWork::Intake,
-            (Some(ceiling), Some(rows), position) => MemberSubjectWork::Scan {
-                ceiling, rows, position: position.map(member_position).transpose()?.unwrap_or_default(),
+        let work = match (work(request.ceiling, rows_scanned, position.is_some(), selection.work.rows_scanned), NonZeroU32::new(rows_scanned)) {
+            (Work::Intake, _) => MemberSubjectWork::Intake,
+            (Work::Scan { ceiling }, Some(rows)) => MemberSubjectWork::Scan {
+                ceiling, rows, position: position.clone().map(member_position).transpose()?.unwrap_or_default(),
             },
-            _ => return Err(invalid_request_status("A member scan requires its intake ceiling and a row budget")),
+            (Work::Scan { .. } | Work::Unformed, _) => return Err(invalid_request_status(
+                "A member scan requires its intake ceiling and a row budget within the one of its scan",
+            )),
         };
+        if !reads_at(seat(&target), routed) {
+            return Err(incomplete());
+        }
         match target {
-            FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
+            FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) => {
                 let session = peer.relay_member(self.ingress.pool()).map_err(member_error)?;
                 let mut peer = relay_to_peer(peer).await.map_err(|_| incomplete())?;
                 let ceiling = request.ceiling;
@@ -722,7 +730,7 @@ impl FamilySubjects {
                 authority.check().await.map_err(member_error)?;
                 Ok(page)
             }
-            FamilyMemberTarget::Dormant { database, hold: _view } if !routed => {
+            FamilyMemberTarget::Dormant { database, hold: _view } => {
                 if database.database_id() != member.0 {
                     return Err(protected());
                 }
@@ -739,7 +747,21 @@ impl FamilySubjects {
                 authority.check().await.map_err(member_error)?;
                 Ok(page)
             }
-            _ => Err(incomplete()),
+        }
+    }
+
+    /// The member that a request names, under the one authority that it stands on.
+    async fn asked_member<'a>(
+        &self, delegation: &'a Option<proto::MemberReadDelegation>, routed: &Option<proto::RoutedFamilyMember>,
+        client: Option<&'a Admitted>, digest: [u8; 32], needed: Right, query: Option<&proto::ReadRequest>,
+    ) -> Result<(DatabaseId, MemberAuthority<'a>), Status> {
+        match (stands(delegation.is_some(), routed.is_some(), client.is_some()), delegation, routed, client) {
+            (Stands::Delegated, Some(delegation), _, _) => {
+                let member = DatabaseId::from_slice(&delegation.member).ok_or_else(protected)?;
+                Ok((member, self.member_authority(delegation, digest, member, needed).await?))
+            }
+            (Stands::Client, _, Some(routed), Some(admitted)) => self.client_member_authority(routed, admitted, needed, query),
+            _ => Err(protected()),
         }
     }
 

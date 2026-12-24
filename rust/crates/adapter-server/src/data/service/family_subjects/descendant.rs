@@ -75,17 +75,10 @@ impl FamilySubjects {
         if request.parent_request_digest.len() != 32 || request.bindings.is_empty() {
             return Err(protected());
         }
-        let (member, authority) = match (&request.delegation, &request.routed, client.as_ref()) {
-            (Some(delegation), None, None) => {
-                let member = DatabaseId::from_slice(&delegation.member).ok_or_else(protected)?;
-                let authority = self.member_authority(
-                    delegation, member_read::descendant_probe_digest(&request), member, Right::Write,
-                ).await?;
-                (member, authority)
-            }
-            (None, Some(routed), Some((admitted, _))) => self.client_member_authority(routed, admitted, Right::Write, None)?,
-            _ => return Err(protected()),
-        };
+        let digest = member_read::descendant_probe_digest(&request);
+        let (member, authority) = self.asked_member(
+            &request.delegation, &request.routed, client.as_ref().map(|(admitted, _)| *admitted), digest, Right::Write, None,
+        ).await?;
         let routed = origin.relayed;
         let (target, authority) = self.authorized_member(routing, member, authority, origin).await?;
         let bindings = request.bindings.iter().map(binding_ref_from_wire).collect::<Result<Vec<_>, _>>()?;
@@ -95,8 +88,9 @@ impl FamilySubjects {
         }) {
             return Err(protected());
         }
+        if !reads_at(seat(&target), routed) { return Err(incomplete()); }
         let (database, attached, source, _hold) = match target {
-            FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
+            FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) => {
                 let session = peer.relay_member(self.ingress.pool()).map_err(member_error)?;
                 let mut peer = relay_to_peer(peer).await.map_err(|_| incomplete())?;
                 let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
@@ -112,8 +106,7 @@ impl FamilySubjects {
                 attachment.placed().authorize_provisioned(authority.authority.tenant_member()).map_err(member_error)?;
                 (None, Some(attachment), MemberRead::Writer, Some(hold))
             }
-            FamilyMemberTarget::Dormant { database, hold } if !routed => (Some(database), None, MemberRead::Dormant, Some(hold)),
-            _ => return Err(incomplete()),
+            FamilyMemberTarget::Dormant { database, hold } => (Some(database), None, MemberRead::Dormant, Some(hold)),
         };
         let database = attached.as_ref().map(|attachment| attachment.placed()).or(database.as_ref()).ok_or_else(incomplete)?;
         if database.database_id() != member.0 { return Err(protected()); }

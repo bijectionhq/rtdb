@@ -3866,7 +3866,7 @@ class WriterShellTests(ShellCase):
             ("scoped-delivery", "a move invalidates the segment lease before sending its voluntary fence",
              "seat.stand().mark_fenced();\n            let (end, chain)", "let (end, chain)"),
             ("scoped-delivery", "the read handoff still checks its custody delivery grant",
-             "service.release_page(&admitted, &release, &egress, grant, &announced).await?;\n                    trace_page(&service, &database, &reply);",
+             "service.release_page(&admitted, &release, &egress, grant, &announced).await?;\n                        trace_page(&service, &database, &reply);",
              "trace_page(&service, &database, &reply);"),
             ("certified-read-index", "certified delivery checks live database access before handing off pages",
              "self.check_read(admitted, call.database())?;\n        handoff(", "handoff("),

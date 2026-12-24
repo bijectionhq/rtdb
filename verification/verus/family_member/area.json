@@ -1,0 +1,270 @@
+{
+  "summary": "A page of one member of a family: the one authority that it stands on, where the member may be read, what the page asks for, which reply answers it, and the counts of the cursor over the members.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/data/service/family_subjects.rs",
+    "rust/crates/adapter-server/src/data/service/family_subjects/cursor.rs",
+    "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::member_step::stands": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::admits_client": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::admits_delegate": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::reads_at": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::work": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::answers": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::cursor_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::position_fits": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::member_step::completes": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+    "proof::laws::an_unknown_caller_needs_a_delegation": "verification/verus/family_member/laws.rs",
+    "proof::laws::no_member_is_read_without_the_right": "verification/verus/family_member/laws.rs",
+    "proof::laws::a_peer_sends_no_call_on": "verification/verus/family_member/laws.rs",
+    "proof::laws::an_intake_brings_no_hit": "verification/verus/family_member/laws.rs",
+    "proof::laws::a_scan_makes_progress": "verification/verus/family_member/laws.rs",
+    "proof::laws::no_page_is_last_before_every_intake": "verification/verus/family_member/laws.rs"
+  },
+  "controls": {
+    "two_authorities_stand": {
+      "defect": "A request with a delegation and a routed client stands on the delegation.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "        (true, false, false) => Stands::Delegated,",
+          "replace": "        (true, _, _) => Stands::Delegated,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_routed_request_needs_no_caller": {
+      "defect": "A routed request stands without an admitted caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "        (false, true, true) => Stands::Client,",
+          "replace": "        (false, true, _) => Stands::Client,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_client_reads_without_the_right": {
+      "defect": "A routed client reads a member without the right.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "    claim.of_operator && claim.of_pool && claim.admits_home && claim.holds_right && claim.proves_key\n        && (claim.through_peer || claim.home_admitted) && claim.one_root\n}",
+          "replace": "    claim.of_operator && claim.of_pool && claim.admits_home && claim.proves_key\n        && (claim.through_peer || claim.home_admitted) && claim.one_root\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "admits_client",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_client_comes_for_any_home": {
+      "defect": "A client reads a member for a home pool that its ingress did not admit.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "        && (claim.through_peer || claim.home_admitted) && claim.one_root\n}",
+          "replace": "        && claim.one_root\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "admits_client",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_delegate_reads_without_the_right": {
+      "defect": "A delegation of a chain without the right is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "    of_pool && holds_right && match key {",
+          "replace": "    of_pool && match key {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "admits_delegate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_delegate_borrows_a_key": {
+      "defect": "A delegation names the actor of another key than its chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "        ActorKey::Another => false,",
+          "replace": "        ActorKey::Another => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "admits_delegate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_call_goes_through_two_peers": {
+      "defect": "A call that a peer sent goes to another peer.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "        Seat::AtPeer | Seat::Dormant => !through_peer,",
+          "replace": "        Seat::AtPeer | Seat::Dormant => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "reads_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_passes_the_budget_of_its_scan": {
+      "defect": "A page reads more rows than its scan may.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "if 0 < rows && rows <= most {",
+          "replace": "if 0 < rows {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_answers_at_another_cut": {
+      "defect": "A member answers at another cut than the one it was taken in at.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "        Some(ceiling) => reply.ceiling == ceiling,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scan_stands_still": {
+      "defect": "A member gives the position that it was asked from, and the scan never ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "        Next::Stuck => false,",
+          "replace": "        Next::Stuck => rows != 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_member_answers": {
+      "defect": "The reply of another member is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "    reply.of_member && at_ceiling",
+          "replace": "    at_ceiling"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cursor_scans_before_the_intake": {
+      "defect": "A cursor scans a member while others are not taken in.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": " && (intaken == members || current == 0)\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "cursor_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_suffix_comes_without_its_place": {
+      "defect": "A position names a suffix and no place.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "\n        && (suffix == 0 || place != 0)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "position_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_out_of_budget_is_the_last": {
+      "defect": "A page that ran out of rows says that it is the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "find": "    current == members && visits > 0 && rows > 0\n}",
+          "replace": "    current == members && visits > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/service/family_subjects/member_step.rs",
+          "function": "completes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
