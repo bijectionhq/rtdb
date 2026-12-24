@@ -235,7 +235,7 @@ mod tests {
     fn a_dense_range_is_one_fill_and_splits_and_heals_around_a_removal() {
         let mut set: UnitSegmentBitmap = (64..64 * 101).collect();
         assert_eq!(set.chunk_count(), 1);
-        assert_eq!(set.encode().len(), 4 + 1 + 1 + 2, "a hundred full words cost a few bytes");
+        assert_eq!(encoded(&set).len(), 1 + 1 + 2, "a hundred full words cost a few bytes");
         assert!(set.remove(64 * 50 + 3));
         assert_eq!(set.chunk_count(), 3);
         assert!(set.insert(64 * 50 + 3));
