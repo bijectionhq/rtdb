@@ -39,10 +39,6 @@ impl ScanAdmissionBudget {
         Self::new(LaneConcurrencyLimits::from_total(total))
     }
 
-    pub fn limits(&self) -> LaneConcurrencyLimits {
-        self.gate.limits()
-    }
-
     pub fn snapshot(&self) -> LaneConcurrencySnapshot {
         self.gate.snapshot()
     }

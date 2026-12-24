@@ -9751,3 +9751,12 @@ verification/verus/fair_shares/laws.rs	-	verus	keep	r-w1-core	What a database ge
 verification/verus/fair_shares/laws.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 verification/verus/fair_shares/proof.rs	-	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
 verification/verus/fair_shares/proof.rs	fair_shares	verus	keep	r-w1-core	What a database gets of a node that others use too (fair_shares)	design	active
+rust/crates/value/src/budget.rs	traffic_lanes	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	design	active
+rust/crates/budget/src/traffic_lane/lanes.rs	traffic_lanes	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	design	active
+rust/crates/budget/src/traffic_lane.rs	traffic_lanes	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	inferred	active
+verification/verus/traffic_lanes/area.json	-	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	design	active
+verification/verus/traffic_lanes/area.json	traffic_lanes	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	design	active
+verification/verus/traffic_lanes/laws.rs	-	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	design	active
+verification/verus/traffic_lanes/laws.rs	traffic_lanes	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	design	active
+verification/verus/traffic_lanes/proof.rs	-	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	design	active
+verification/verus/traffic_lanes/proof.rs	traffic_lanes	verus	keep	r-w1-core	The places of a gate by traffic lane (traffic_lanes)	design	active

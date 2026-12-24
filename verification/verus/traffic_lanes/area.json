@@ -1,0 +1,201 @@
+{
+  "summary": "The places of a gate by traffic lane. All lanes together never use more places than there are, bulk and background work never take the reserve of interactive work (TRAFFIC-LANES-1), and a place that is given back leaves every lane with what it had (TRAFFIC-LANES-2). Interactive work can hold the two others back, which the file states.",
+  "caller_sources": [
+    "rust/crates/budget/src/traffic_lane.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "foreign_contracts": [
+    "logkeeper-count-admits-one"
+  ],
+  "required_functions": {
+    "proof::budget::count_admits_one": "rust/crates/value/src/budget.rs",
+    "proof::budget::count_admits": "rust/crates/value/src/budget.rs",
+    "proof::lanes::part": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::least": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::LaneConcurrencyLimits::new": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::LaneConcurrencyLimits::from_total": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::Lanes::new": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::Lanes::used": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::Lanes::take": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::Lanes::give_back": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::Lanes::reserve_and_rest": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::Lanes::counts_add_up": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::Lanes::counts_make_it_sound": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::laws::the_reserve_is_for_interactive_work": "verification/verus/traffic_lanes/laws.rs",
+    "proof::laws::a_place_comes_back": "verification/verus/traffic_lanes/laws.rs"
+  },
+  "controls": {
+    "bulk_work_takes_the_reserve": {
+      "defect": "Bulk work is judged by its own limit alone and takes places that are reserved for interactive work.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "if !count_admits_one(self.bulk, self.limits.bulk_max) || !count_admits_one(others, most_beside) {",
+          "replace": "if !count_admits_one(self.bulk, self.limits.bulk_max) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_permit_empties_a_lane": {
+      "defect": "The end of one permit gives back every place of its lane.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "self.interactive -= 1;",
+          "replace": "self.interactive = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "give_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_limit_is_above_its_part": {
+      "defect": "The limit of bulk work can be larger than what the reserve leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "bulk_max: least(bulk_max, others)",
+          "replace": "bulk_max"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reserve_is_small": {
+      "defect": "Six places of 100 are reserved for interactive work instead of 60.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "part(total, 60)",
+          "replace": "part(total, 6)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "from_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_gate_is_in_use": {
+      "defect": "A new gate counts a place that nobody took.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "interactive: 0, bulk: 0,",
+          "replace": "interactive: 1, bulk: 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_lanes_are_told_as_each_other": {
+      "defect": "The places of bulk work are told as those of background work.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "{ (self.interactive, self.bulk, self.background) }",
+          "replace": "{ (self.interactive, self.background, self.bulk) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "used",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_limit_is_the_least": {
+      "defect": "The first of two limits is taken without a look at the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "{ if a < b { a } else { b } }",
+          "replace": "{ a }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_small_gate_reserves_nothing": {
+      "defect": "A part of a small gate is rounded down to no place.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "if portion == 0 { 1 } else { portion }",
+          "replace": "portion"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bulk_work_asks_for_the_reserve": {
+      "defect": "Bulk work asks for the place that is reserved for interactive work.",
+      "mutate": [
+        {
+          "file": "verification/verus/traffic_lanes/laws.rs",
+          "find": "lanes.take(TrafficLane::Interactive)",
+          "replace": "lanes.take(TrafficLane::Bulk)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/traffic_lanes/laws.rs",
+          "function": "the_reserve_is_for_interactive_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_does_not_come_back": {
+      "defect": "A place is taken and never given back.",
+      "mutate": [
+        {
+          "file": "verification/verus/traffic_lanes/laws.rs",
+          "find": "        lanes.give_back(lane);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/traffic_lanes/laws.rs",
+          "function": "a_place_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
