@@ -14,6 +14,8 @@ mod listing;
 mod listing_walk;
 #[path = "../../../rust/crates/cell-records/src/records/key_page.rs"]
 mod key_page;
+#[path = "../../../rust/crates/value/src/page.rs"]
+pub mod page;
 
 mod laws;
 

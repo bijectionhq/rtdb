@@ -581,7 +581,7 @@ async fn completed_storage_disposal_retires_timers_and_marks() {
     for (db, retained) in [(db, false), (other, true)] {
         let prefix = rtdb_cell_records::records::ControlFamily::QuarantineEvidence.prefix(cell.as_str(), &[&db.to_string()]).unwrap();
         let incidents = parks.quarantine_evidence().list_page(&prefix, None, 3).await.unwrap();
-        assert_eq!(incidents.len(), 2, "the evidence of an incident outlives its database");
+        assert_eq!(incidents.into_items().len(), 2, "the evidence of an incident outlives its database");
         let key = TerminalRegisters::terminal_seal_key(&cell, db).unwrap();
         assert_eq!(objects.get_tagged(&key).await.unwrap().is_some(), retained);
     }
@@ -804,8 +804,7 @@ impl RegisterDisposer<'_> {
         let mut named_elsewhere = None;
         loop {
             let page = records.store().list(prefix.as_str(), after.as_deref(), REGISTER_DISPOSAL_PAGE_SIZE).await?;
-            let complete = page.len() < REGISTER_DISPOSAL_PAGE_SIZE;
-            for key in &page {
+            for key in page.as_slice() {
                 let (bound_pool, name) = key.strip_prefix(prefix.as_str()).and_then(|rest| rest.split_once('/')).ok_or_else(||
                     rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL, format!("Invalid database binding: {key}")))?;
                 let bound_pool = Pool::new(bound_pool);
@@ -822,8 +821,8 @@ impl RegisterDisposer<'_> {
                 )?;
                 records.name_indexes().delete(&reg_key).await?;
             }
-            if complete { break; }
-            after = page.into_iter().last();
+            let Some(last) = page.resume() else { break };
+            after = Some(last.clone());
         }
         if let Some(elsewhere) = named_elsewhere {
             return Err(rtdb_value::error::Anomaly::from_code(rtdb_cell_records::errors::REGISTER_DISPOSAL,
@@ -878,13 +877,13 @@ impl RegisterDisposer<'_> {
         let mut after = None;
         loop {
             let page = evidence.list_page(&prefix, after.as_deref(), REGISTER_DISPOSAL_PAGE_SIZE).await?;
-            for key in &page {
+            for key in page.as_slice() {
                 if selected.as_ref().is_none_or(|selected| selected.as_str() != key) {
                     records.store().delete(&removable.removable_key(key)?).await?;
                 }
             }
-            if page.len() < REGISTER_DISPOSAL_PAGE_SIZE { return Ok(()); }
-            after = page.into_iter().last();
+            let Some(last) = page.resume() else { return Ok(()) };
+            after = Some(last.clone());
         }
     }
 

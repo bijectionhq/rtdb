@@ -8863,8 +8863,6 @@ verification/verus/retire_run/proof.rs	-	verus	keep	r-w1-core	A Move is taken of
 verification/verus/retire_run/proof.rs	retire_run	verus	keep	r-w1-core	A Move is taken off the head only after the source's copies are gone, and a release without an answer is read for (retire_run)	design	active
 rust/crates/value/src/page.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
 rust/crates/value/src/page_merge.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
-rust/crates/effects/src/page_read.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
-rust/crates/effects/src/plan/contract.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
 verification/verus/paging/area.json	-	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
 verification/verus/paging/area.json	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
 verification/verus/paging/laws.rs	-	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
@@ -9197,6 +9195,7 @@ rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs	paging	verus	ke
 rust/crates/adapter-server/src/data/service/fences.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
 rust/crates/blob/src/io_region.rs	shared_once	verus	keep	r-w1-core	What a read holds of others (no Lean rule): each shared handle once, and none of either list lost (shared_once)	design	active
 rust/crates/blob/src/memory.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
+rust/crates/store/src/register.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
 rust/crates/cell-records/src/fences/census.rs	paging	verus	keep	r-w1-core	Pages of a listing tell each item once, and a merged page stops at the first stop of its parts (paging)	design	active
 rust/crates/cell-records/src/records.rs	control_family	verus	keep	r-w1-core	Register families of the control plane (no Lean rule): one name each, a create-only grant never replaces, and one key segment for each grant class and scope (control_family)	design	active
 rust/crates/cell/src/lifecycle/started.rs	given_back	verus	keep	r-w1-core	A caller that leaves in the middle leaves no begun act, no writer and no key slot behind (given_back)	design	active
@@ -10500,6 +10499,7 @@ verification/verus/name_bind_run/laws.rs	name_bind_run	verus	keep	r-w1-core	A na
 verification/verus/name_bind_run/proof.rs	-	verus	keep	r-w1-core	A name of the cell is told as bound only after its register holds it over the reservation (name_bind_run)	design	active
 verification/verus/name_bind_run/proof.rs	name_bind_run	verus	keep	r-w1-core	A name of the cell is told as bound only after its register holds it over the reservation (name_bind_run)	design	active
 rust/crates/cell-records/src/records/key_page.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	design	active
+rust/crates/value/src/page.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	design	active
 rust/crates/cell-records/src/records/receipt_reclamation.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	inferred	active
 rust/crates/cell-records/src/records/principal_receipt_births.rs	whole_walk	verus	keep	r-w1-core	A walk over every page of a listing or every position of a span: nothing skipped, nothing twice, and a real end (whole_walk)	inferred	active
 rust/crates/value/src/algebra/cut.rs	join_runs	verus	keep	r-w1-core	The four ways to join give the pairs whose keys meet, in the order of the left side (join_runs)	design	active

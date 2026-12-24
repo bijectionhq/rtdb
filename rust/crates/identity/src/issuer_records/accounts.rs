@@ -1,11 +1,10 @@
 //! The cell's account authority. Control publishes one permanent register per cell account.
 
 use async_trait::async_trait;
-use rtdb_effects::{page_read, plan::drive};
 use rtdb_store::register::{
     Cell, GrantClass, NumberedEdit, Register, RegisterFamily, RegisterKey, RegisterStore, WriteDiscipline, decode_envelope,
 };
-use rtdb_value::{error::{Anomaly, Result}, page::PageSize};
+use rtdb_value::error::{Anomaly, Result};
 use rtdb_domain::cell_account::{AccountEdit, AccountId, CellAccount, CellAccountPage, CellAccountState};
 
 pub const CELL_ACCOUNTS: RegisterFamily = RegisterFamily::new(
@@ -65,10 +64,7 @@ impl AccountRecords {
         let limit = (if limit == 0 { DEFAULT_PAGE_SIZE } else { limit }) as usize;
         let prefix = self.register.prefix(self.cell.as_str(), &[])?;
         let after = after.map(|account| account_key(self.cell.as_str(), account)).transpose()?;
-        let listed = drive(
-            page_read::begin(after.as_ref().map(RegisterKey::as_str), PageSize(limit)),
-            |asked| self.register.list_page(&prefix, asked.after, asked.count),
-        ).await?;
+        let listed = self.register.list_page(&prefix, after.as_ref().map(RegisterKey::as_str), limit).await?;
         let account_of = |key: &String| {
             key.strip_prefix(prefix.as_str()).and_then(|id| AccountId::parse(id).ok())
                 .filter(|account| account != home)

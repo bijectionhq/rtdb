@@ -1229,14 +1229,14 @@ impl DueRegisters<'_> {
         let mut after = None;
         while due.len() < limit {
             let remaining = limit - due.len();
-            let keys = self.store.list(&prefix, after.as_deref(), remaining).await?;
-            for key in &keys {
+            let page = self.store.list(&prefix, after.as_deref(), remaining).await?;
+            for key in page.as_slice() {
                 let selected = DueWork::select(pool, shard, key)?;
                 if selected.marker.at > until { return Ok(Some(due)); }
                 due.push(selected);
             }
-            if keys.len() < remaining { break; }
-            after = keys.into_iter().last();
+            let Some(last) = page.resume() else { break };
+            after = Some(last.clone());
         }
         Ok(Some(due))
     }
@@ -1263,7 +1263,7 @@ impl DueRegisters<'_> {
     /// The time of the shard's first time-index entry: every entry names ready work.
     async fn first_ready_at(&self, pool: &Pool, shard: &DueBucket) -> Result<Option<Millis>> {
         let keys = self.store.list(&queue_prefix(pool, shard), None, 1).await?;
-        keys.first().map(|key| DueWork::select(pool, shard, key).map(|work| work.marker.at)).transpose()
+        keys.as_slice().first().map(|key| DueWork::select(pool, shard, key).map(|work| work.marker.at)).transpose()
     }
 
     async fn move_index(&self, work: &DueWork, target: DueBucket) -> Result<Option<IndexedMarker>> {
@@ -1327,14 +1327,13 @@ impl DueRegisters<'_> {
         let mut after = None;
         let mut markers = Vec::new();
         loop {
-            let keys = self.store.list(&prefix, after.as_deref(), PAGE).await?;
-            let complete = keys.len() < PAGE;
-            for key in &keys {
+            let page = self.store.list(&prefix, after.as_deref(), PAGE).await?;
+            for key in page.as_slice() {
                 let Some(subject) = key.strip_prefix(&root_prefix) else { continue; };
                 markers.extend(self.listed_deadlines_under(pool, subject).await?);
             }
-            if complete { return Ok(markers); }
-            after = keys.into_iter().last();
+            let Some(last) = page.resume() else { return Ok(markers) };
+            after = Some(last.clone());
         }
     }
 
@@ -1388,9 +1387,9 @@ impl DueRegisters<'_> {
                     0 => REPAIR_PAGE,
                     request => request,
                 };
-                let keys = self.store.list(&prefix, Some(&after), request).await?;
-                let complete = crate::scan_step::list_reached_end(keys.len(), request);
-                for key in keys {
+                let page = self.store.list(&prefix, Some(&after), request).await?;
+                let complete = page.is_last();
+                for key in page.into_items() {
                     examined += 1;
                     let work = DueWork::select(pool, &shard, &key)?;
                     if work.marker.at > through { break 'shard; }
@@ -1454,8 +1453,8 @@ impl DueRegisters<'_> {
         let prefix = format!("{root}{db}-");
         let mut after = None;
         loop {
-            let keys = self.store.list(&prefix, after.as_deref(), REPAIR_PAGE).await?;
-            for key in &keys {
+            let page = self.store.list(&prefix, after.as_deref(), REPAIR_PAGE).await?;
+            for key in page.as_slice() {
                 let subject = key.strip_prefix(&root).ok_or_else(|| invalid_key(key))?;
                 let register = subject_key(from, subject)?;
                 while let Some(index) = read_env::<MarkerIndex>(self.store, &register, DUE_FORMAT).await? {
@@ -1472,8 +1471,8 @@ impl DueRegisters<'_> {
                     if !found { break; }
                 }
             }
-            if keys.len() < REPAIR_PAGE { return Ok(()); }
-            after = keys.into_iter().last();
+            let Some(last) = page.resume() else { return Ok(()) };
+            after = Some(last.clone());
         }
     }
 

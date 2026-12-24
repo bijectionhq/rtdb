@@ -1,7 +1,7 @@
 //! What a reader holds who followed a walk to its end.
 
 use crate::{listing::ListContinuation, listing_walk::*, span_walk::*};
-use crate::key_page::{KeyPage, text};
+use crate::{key_page::{KeyPage, text}, page::Page};
 use vstd::prelude::*;
 
 verus! {
@@ -108,7 +108,8 @@ fn a_walk_over_a_span_leaves_no_position_out(first: u64, last: u64, found: &Vec<
     if walk.asks().is_some() { None } else { Some(done) }
 }
 
-/// A store that gives the keys of one listing in order, at most `limit` at once and as many as there are.
+/// A store that gives the keys of one listing in order. It gives fewer than it was asked for where it likes, also none, and says
+/// whether more follow.
 pub trait Ordered {
     spec fn listing(&self) -> Seq<Seq<char>>;
 
@@ -121,15 +122,15 @@ pub trait Ordered {
             forall|i: int| 0 <= i < self.listing().len() ==> #[trigger] self.before(Some(self.listing()[i])) == i + 1,
     ;
 
-    fn page(&self, after: Option<&str>, limit: usize) -> (out: Vec<String>)
+    fn page(&self, after: Option<&str>, limit: usize) -> (out: Page<String>)
         requires
             0 <= self.before(match after { Some(after) => Some(after@), None => None::<Seq<char>> }) <= self.listing().len(),
         ensures
             ({
                 let start = self.before(match after { Some(after) => Some(after@), None => None::<Seq<char>> });
-                let left = self.listing().len() - start;
-                &&& out@.len() == if left < limit { left } else { limit as int }
-                &&& forall|i: int| 0 <= i < out@.len() ==> (#[trigger] out@[i])@ == self.listing()[start + i]
+                &&& start + out.items().len() <= self.listing().len()
+                &&& out.more() == (start + out.items().len() < self.listing().len())
+                &&& forall|i: int| 0 <= i < out.items().len() ==> (#[trigger] out.items()[i])@ == self.listing()[start + i]
             }),
     ;
 }
@@ -154,18 +155,20 @@ fn a_sweep_that_saves_its_place_leaves_no_key_out<S: Ordered>(store: &S, limit: 
         decreases stops.len() - round,
     {
         let after: Option<&str> = match &saved { Some(key) => Some(key.as_str()), None => None };
-        let keys = store.page(after, limit);
+        let page = store.page(after, limit);
+        let ghost keys = page.items();
         let ghost start = done@.len() as int;
-        let mut walk = KeyPage::begin(after, &keys, limit);
+        let mut walk = KeyPage::begin(after, &page);
         let mut left = stops[round];
         while left > 0
             invariant
-                walk.valid(), walk.keys() == keys@, walk.limit() == limit,
-                0 <= start, 0 <= walk.taken() <= keys@.len(),
+                walk.valid(), walk.keys() == keys, walk.more() == page.more(),
+                page.more() == (start + keys.len() < store.listing().len()),
+                0 <= start, 0 <= walk.taken() <= keys.len(),
                 done@.len() == start + walk.taken(),
-                start + keys@.len() <= store.listing().len(),
+                start + keys.len() <= store.listing().len(),
                 store.before(walk.last()) == done@.len(),
-                forall|i: int| 0 <= i < keys@.len() ==> (#[trigger] keys@[i])@ == store.listing()[start + i],
+                forall|i: int| 0 <= i < keys.len() ==> (#[trigger] keys[i])@ == store.listing()[start + i],
                 forall|i: int| 0 <= i < done@.len() ==> (#[trigger] done@[i])@ == store.listing()[i],
             decreases left,
         {
@@ -173,7 +176,7 @@ fn a_sweep_that_saves_its_place_leaves_no_key_out<S: Ordered>(store: &S, limit: 
             let Ok(key) = next else { return None; };
             proof {
                 store.places();
-                assert(key@ == keys@[walk.taken()]@);
+                assert(key@ == keys[walk.taken()]@);
                 assert(key@ == store.listing()[start + walk.taken()]);
             }
             done.push(key.to_owned());

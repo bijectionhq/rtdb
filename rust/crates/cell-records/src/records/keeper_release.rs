@@ -79,7 +79,7 @@ impl ControlRecords {
     /// Whether some database that left `pool` may still have segments on its keepers. The pool may not retire then.
     pub async fn pool_holds_segments(&self, pool: &Pool) -> Result<bool> {
         let prefix = ControlFamily::PoolSegmentHold.prefix(pool.as_str(), &[])?;
-        Ok(!self.store.list(prefix.as_str(), None, 1).await?.is_empty())
+        Ok(!self.store.list(prefix.as_str(), None, 1).await?.as_slice().is_empty())
     }
 
     /// Ends the hold that `held` read, once every segment its database left in `pool` is gone from its keepers. The caller

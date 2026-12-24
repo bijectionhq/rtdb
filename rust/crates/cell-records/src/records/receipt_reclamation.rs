@@ -378,7 +378,7 @@ impl ControlRecords {
             };
             let after = cursor_state.cursor.as_deref();
             let keys = self.store().list(prefix.as_str(), after, remaining).await?;
-            let mut walk = KeyPage::begin(after, &keys, remaining);
+            let mut walk = KeyPage::begin(after, &keys);
             while let Some(next) = walk.asks() {
                 let key = next.map_err(|Disorder| Anomaly::from_code(rtdb_store::errors::STORE, "The pool backlog listing gave its keys out of order"))?;
                 if let Some(name) = key.strip_prefix(prefix.as_str())
@@ -636,7 +636,7 @@ impl ControlRecords {
             lease.pass.as_ref().is_some_and(|pass| pass.incomplete), lease.pass.as_ref().is_some_and(|pass| pass.had_live_retained),
         );
         let mut reached_watermark = false;
-        let mut walk = KeyPage::begin(lease.cursor(), &page, page_limit);
+        let mut walk = KeyPage::begin(lease.cursor(), &page);
 
         while let Some(next) = walk.asks() {
             let full = next.map_err(|Disorder| Anomaly::from_code(rtdb_store::errors::STORE, "The lifecycle receipt listing gave its keys out of order"))?;

@@ -52,7 +52,7 @@
         "a reader lists an entry only while its slot holds that event fired and pending": "match index\\.named_slot\\(roots, due\\.timer\\.id\\)\\.await\\? \\{\\s*Some\\(NamedSlot \\{ row, role, slot: Slot::FiredPending\\(slot\\) \\}\\) =>\\s*FiredStanding::Pending \\{ writer_epoch: observed\\.writer_epoch, row: FiredRow \\{ row, role, slot \\} \\},",
         "a reader keeps an entry whose fire or adoption may still land": "Err\\(Refusal::NotFound\\) => return Ok\\(FiredStanding::Undecided\\),[\\s\\S]*?Some\\(NamedSlot \\{ slot: Slot::Armed\\(_\\), \\.\\. \\}\\) => FiredStanding::Undecided,",
         "a reader forgets only the entry it listed before it read the head again": "let listed = fired\\.listed\\(pool, due\\)\\.await\\?;\\s+if let FiredStanding::Spurious = self\\.fired_standing\\(pool, &listed\\.due\\)\\.await\\? \\{\\s+fired\\.forget_listed\\(&listed\\)\\.await\\?;\\s+\\}",
-        "a page examines at most its scan of the selection's fired index": "let want = \\(FIRED_DEADLINE_SCAN - examined\\)\\.min\\(rtdb_cell_due::fired_dues::LIST_PAGE\\);\\s+let entries = fired\\.row_page\\(&pool, selection, scan\\.as_ref\\(\\), want\\)\\.await\\?;"
+        "a page examines at most its scan of the selection's fired index": "let want = \\(FIRED_DEADLINE_SCAN - examined\\)\\.min\\(rtdb_cell_due::fired_dues::LIST_PAGE\\);\\s+let \\(entries, complete\\) = fired\\.row_page\\(&pool, selection, scan\\.as_ref\\(\\), want\\)\\.await\\?;"
       }
     },
     {

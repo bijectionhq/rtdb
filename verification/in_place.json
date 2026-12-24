@@ -654,8 +654,10 @@
         "rtdb_value::outcome::Standing::settle": "rust/crates/value/src/outcome.rs",
         "rtdb_value::outcome::classify": "rust/crates/value/src/outcome.rs",
         "rtdb_value::page::Cursor::open": "rust/crates/value/src/page.rs",
+        "rtdb_value::page::Page::as_slice": "rust/crates/value/src/page.rs",
         "rtdb_value::page::Page::cut": "rust/crates/value/src/page.rs",
         "rtdb_value::page::Page::into_items": "rust/crates/value/src/page.rs",
+        "rtdb_value::page::Page::is_last": "rust/crates/value/src/page.rs",
         "rtdb_value::page::Page::resume": "rust/crates/value/src/page.rs",
         "rtdb_value::page::PageSize::ask": "rust/crates/value/src/page.rs",
         "rtdb_value::page::PageSize::most": "rust/crates/value/src/page.rs",
@@ -678,6 +680,11 @@
         "rtdb_value::period_relation::nonempty": "rust/crates/value/src/period_relation.rs",
         "rtdb_value::place::key::row_key_into": "rust/crates/value/src/place/key.rs",
         "rtdb_value::place::key::split_key": "rust/crates/value/src/place/key.rs",
+        "rtdb_value::place::selector::Selector::check": "rust/crates/value/src/place/selector.rs",
+        "rtdb_value::place::selector::Selector::overlaps": "rust/crates/value/src/place/selector.rs",
+        "rtdb_value::place::selector::family_of": "rust/crates/value/src/place/selector.rs",
+        "rtdb_value::place::selector::has_a_member": "rust/crates/value/src/place/selector.rs",
+        "rtdb_value::place::selector::share_a_place": "rust/crates/value/src/place/selector.rs",
         "rtdb_value::position::key::TransactionKey::advances": "rust/crates/value/src/position/key.rs",
         "rtdb_value::position::key::TransactionKey::at_or_before": "rust/crates/value/src/position/key.rs",
         "rtdb_value::position::key::TransactionKey::version": "rust/crates/value/src/position/key.rs",
@@ -905,12 +912,7 @@
         "rtdb_value::word_bits::same_value": "rust/crates/value/src/word_bits.rs",
         "rtdb_value::zone::FixedOffset::from_seconds": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::FixedOffset::seconds": "rust/crates/value/src/zone.rs",
-        "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs",
-        "rtdb_value::place::selector::Selector::check": "rust/crates/value/src/place/selector.rs",
-        "rtdb_value::place::selector::Selector::overlaps": "rust/crates/value/src/place/selector.rs",
-        "rtdb_value::place::selector::family_of": "rust/crates/value/src/place/selector.rs",
-        "rtdb_value::place::selector::has_a_member": "rust/crates/value/src/place/selector.rs",
-        "rtdb_value::place::selector::share_a_place": "rust/crates/value/src/place/selector.rs"
+        "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs"
       },
       "controls": {
         "calendar_from_epoch_day_refuses_as_overflow": {

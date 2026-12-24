@@ -55,8 +55,7 @@ impl HeadAccess {
             let (databases, complete) = match within.take() {
                 Some((db, timer)) => (vec![(db, Some(timer))], false),
                 None => {
-                    let listed = self.registers.fired_dues().databases(&pool, scan, LIST_PAGE).await?;
-                    let complete = listed.len() < LIST_PAGE;
+                    let (listed, complete) = self.registers.fired_dues().databases(&pool, scan, LIST_PAGE).await?;
                     (listed.into_iter().map(|db| (db, None)).collect(), complete)
                 }
             };
@@ -86,8 +85,7 @@ impl HeadAccess {
         let fired = self.registers.fired_dues();
         loop {
             let want = (FIRED_DEADLINE_SCAN - *examined).min(LIST_PAGE);
-            let timers = fired.ids(pool, db, after, want).await?;
-            let complete = timers.len() < want;
+            let (timers, complete) = fired.ids(pool, db, after, want).await?;
             for timer in timers {
                 after = Some(timer);
                 let Some(due) = fired.entry(pool, db, timer).await? else { continue };

@@ -353,7 +353,7 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     let restarted = DueStore::new(registers.directory().shared().objects().space().clone());
     let store = restarted.directory().shared().objects();
     let prefix = ControlFamily::DueTimeIndex.prefix(pool.as_str(), &[bucket.as_str()]).unwrap().into_string();
-    let keys = store.list(&prefix, None, 3).await.unwrap();
+    let keys = store.list(&prefix, None, 3).await.unwrap().into_items();
     assert_eq!(keys.len(), 2);
     assert!(keys[0].starts_with(&format!("{prefix}00000000000000000000/after_erase/{}/", retired.id)));
 
@@ -367,7 +367,7 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     let rebuilt = timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap().work;
     assert_eq!(rebuilt.len(), 1);
     assert_eq!(rebuilt[0].marker, home);
-    assert_eq!(store.list(&prefix, None, 3).await.unwrap(), [rebuilt[0].key()]);
+    assert_eq!(store.list(&prefix, None, 3).await.unwrap().into_items(), [rebuilt[0].key()]);
     let repaired = timers.repair_page(&pool, &bucket, None, QueueScan::Repair, &mut String::new()).await.unwrap();
     assert_eq!(repaired.work, rebuilt);
     assert!(repaired.through.is_none());
@@ -380,7 +380,7 @@ async fn a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repai
     assert_eq!(*exec.row_fires.lock(), vec![row.id]);
     assert_eq!(timers.invitation(&home).await.unwrap(), Invitation::Absent);
     assert_eq!(timers.invitation(&retired).await.unwrap(), Invitation::Absent);
-    assert!(store.list(&prefix, None, 3).await.unwrap().is_empty());
+    assert!(store.list(&prefix, None, 3).await.unwrap().into_items().is_empty());
     assert!(timers.repair_page(&pool, &bucket, None, QueueScan::Acquire, &mut String::new()).await.unwrap().work.is_empty());
 }
 

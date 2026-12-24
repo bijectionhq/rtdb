@@ -1,5 +1,5 @@
 {
-  "summary": "A page of armed row deadlines asks each list for the smaller of a page and what its scan budget has left, stops once the budget is spent or a list comes back short, and so never examines more index keys than its budget, however its lists come back.",
+  "summary": "A page of armed row deadlines asks each list for the smaller of a page and what its scan budget has left, stops once the budget is spent or a list says that it is the last one, and so never examines more index keys than its budget, however its lists come back.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -11,7 +11,6 @@
   ],
   "required_functions": {
     "proof::scan_step::scan_request": "rust/crates/cell-due/src/scan_step.rs",
-    "proof::scan_step::list_reached_end": "rust/crates/cell-due/src/scan_step.rs",
     "proof::laws::a_page_examines_at_most_its_budget": "verification/verus/due_scan/laws.rs",
     "proof::laws::a_whole_list_continues_only_within_budget": "verification/verus/due_scan/laws.rs"
   },
@@ -29,23 +28,6 @@
         {
           "file": "rust/crates/cell-due/src/scan_step.rs",
           "function": "scan_request",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_whole_list_reads_as_the_end": {
-      "defect": "A list that returned all it asked for is taken as the end of its index.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell-due/src/scan_step.rs",
-          "find": "    listed < requested\n}",
-          "replace": "    listed <= requested\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell-due/src/scan_step.rs",
-          "function": "list_reached_end",
           "category": "postcondition not satisfied"
         }
       ]

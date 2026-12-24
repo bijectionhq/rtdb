@@ -304,9 +304,9 @@ class ProtocolsShellTests(ShellCase):
             ("Get reads the current durable account register",
              "self.cell_account_records(home, account)?.current(account).await", ("self.cache.get(account)",)),
             ("List seeks exclusively with a bounded page and one continuation witness",
-             "self.register.list_page(&prefix, asked.after, asked.count)",
-             ("self.register.list_page(&prefix, None, asked.count)",
-              "self.register.list_page(&prefix, asked.after, limit)")),
+             "self.register.list_page(&prefix, after.as_ref().map(RegisterKey::as_str), limit)",
+             ("self.register.list_page(&prefix, None, limit)",
+              "self.register.list_page(&prefix, after.as_ref().map(RegisterKey::as_str), limit + 1)")),
             ("List reads every returned account from its current durable register",
              "let record = self.current(&account).await?.ok_or_else(||", ("let record = cached.ok_or_else(||",)),
         ):

@@ -2,11 +2,13 @@
 //!
 //! A sweep that comes back later saves the last key that it took and lists what follows it. So the page gives its keys one by
 //! one and in their order, each has to be taken before the next one comes, and the place to save is the last one taken. The
-//! listing is over only where the page was shorter than asked for and every key of it was taken.
+//! listing is over only where the page says that it is the last one and every key of it was taken. How many keys the page has
+//! tells nothing: a store may give fewer than it was asked for although more follow.
 //! `verification/verus/whole_walk` mounts this file, beside the walk over the pages that a provider names itself.
 
 #![allow(unexpected_cfgs)]
 
+use rtdb_value::page::Page;
 #[cfg(verus_keep_ghost)]
 use {rtdb_value::text_order::{text_order, texts_compare_by_their_bytes}, core::cmp::Ordering, vstd::prelude::*};
 
@@ -16,7 +18,7 @@ pub struct Disorder;
 
 pub struct KeyPage<'a> {
     keys: &'a [String],
-    limit: usize,
+    more: bool,
     taken: usize,
     last: Option<String>,
 }
@@ -34,7 +36,8 @@ pub open spec fn text(key: Option<String>) -> Option<Seq<char>> {
 impl<'a> KeyPage<'a> {
     pub closed spec fn keys(&self) -> Seq<String> { self.keys@ }
 
-    pub closed spec fn limit(&self) -> usize { self.limit }
+    /// The store found another key behind this page.
+    pub closed spec fn more(&self) -> bool { self.more }
 
     /// How many of the keys were taken.
     pub closed spec fn taken(&self) -> int { self.taken as int }
@@ -54,18 +57,18 @@ impl<'a> KeyPage<'a> {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'a> KeyPage<'a> {
-    /// `keys` are what a listing of at most `limit` keys after `after` gave.
+    /// `page` is what the listing gave after `after`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            out.valid(), out.keys() == keys@, out.limit() == limit, out.taken() == 0,
+            out.valid(), out.keys() == page.items(), out.more() == page.more(), out.taken() == 0,
             out.last() == match after { Some(after) => Some(after@), None => None::<Seq<char>> },
     ))]
-    pub fn begin(after: Option<&str>, keys: &'a [String], limit: usize) -> Self {
+    pub fn begin(after: Option<&str>, page: &'a Page<String>) -> Self {
         let last = match after {
             Some(after) => Some(after.to_owned()),
             None => None,
         };
-        Self { keys, limit, taken: 0, last }
+        Self { keys: page.as_slice(), more: !page.is_last(), taken: 0, last }
     }
 
     /// The next key, which stays the next one until it is taken. `None`: every key of the page was taken.
@@ -92,7 +95,7 @@ impl<'a> KeyPage<'a> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(self).valid(),
         ensures
-            final(self).valid(), final(self).keys() == old(self).keys(), final(self).limit() == old(self).limit(),
+            final(self).valid(), final(self).keys() == old(self).keys(), final(self).more() == old(self).more(),
             old(self).taken() < old(self).keys().len() ==> final(self).taken() == old(self).taken() + 1
                 && final(self).last() == Some(old(self).keys()[old(self).taken()]@),
             old(self).taken() == old(self).keys().len() ==> final(self).taken() == old(self).taken()
@@ -105,12 +108,12 @@ impl<'a> KeyPage<'a> {
         self.taken += 1;
     }
 
-    /// Whether no key follows: every key was taken, and the listing had room for more.
+    /// Whether no key follows: every key was taken, and the store found none behind them.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.valid(),
-        ensures out == (self.taken() == self.keys().len() && self.keys().len() < self.limit()),
+        ensures out == (self.taken() == self.keys().len() && !self.more()),
     ))]
-    pub fn is_last(&self) -> bool { self.taken >= self.keys.len() && self.keys.len() < self.limit }
+    pub fn is_last(&self) -> bool { self.taken >= self.keys.len() && !self.more }
 
     /// The place to go on from. `None` where no key was ever taken.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures text(out) == self.last()))]
@@ -119,43 +122,48 @@ impl<'a> KeyPage<'a> {
 
 #[cfg(test)]
 mod tests {
+    use rtdb_value::page::PageSize;
+
     use super::*;
 
-    fn keys(names: &[&str]) -> Vec<String> { names.iter().map(|&name| name.to_owned()).collect() }
-
-    #[test]
-    fn a_page_that_is_left_early_goes_on_at_the_first_key_that_was_not_taken() {
-        let listed = keys(&["b", "c", "d"]);
-        let mut page = KeyPage::begin(Some("a"), &listed, 9);
-        assert_eq!(page.asks(), Some(Ok("b")));
-        assert_eq!(page.asks(), Some(Ok("b")), "a key that nobody took stays the next one");
-        page.take();
-        assert!(!page.is_last());
-        assert_eq!(page.into_place().as_deref(), Some("b"));
+    fn page(names: &[&str], limit: usize) -> Page<String> {
+        Page::cut(names.iter().map(|&name| name.to_owned()).collect(), PageSize(limit))
     }
 
     #[test]
-    fn a_listing_is_over_only_after_a_page_with_room() {
-        let listed = keys(&["b", "c"]);
-        for (limit, over) in [(2, false), (3, true)] {
-            let mut page = KeyPage::begin(None, &listed, limit);
-            while let Some(key) = page.asks() { key.unwrap(); page.take(); }
-            assert_eq!(page.is_last(), over);
-            page.take();
-            assert_eq!(page.into_place().as_deref(), Some("c"));
+    fn a_page_that_is_left_early_goes_on_at_the_first_key_that_was_not_taken() {
+        let listed = page(&["b", "c", "d"], 9);
+        let mut walk = KeyPage::begin(Some("a"), &listed);
+        assert_eq!(walk.asks(), Some(Ok("b")));
+        assert_eq!(walk.asks(), Some(Ok("b")), "a key that nobody took stays the next one");
+        walk.take();
+        assert!(!walk.is_last());
+        assert_eq!(walk.into_place().as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn a_listing_is_over_only_where_no_key_was_found_behind_the_page() {
+        for (limit, over, place) in [(1, false, "b"), (2, true, "c"), (3, true, "c")] {
+            let listed = page(&["b", "c"], limit);
+            let mut walk = KeyPage::begin(None, &listed);
+            while let Some(key) = walk.asks() { key.unwrap(); walk.take(); }
+            assert_eq!(walk.is_last(), over);
+            walk.take();
+            assert_eq!(walk.into_place().as_deref(), Some(place));
         }
-        assert!(KeyPage::begin(Some("a"), &[], 1).is_last());
-        assert_eq!(KeyPage::begin(Some("a"), &[], 1).into_place().as_deref(), Some("a"));
+        let empty = page(&[], 1);
+        assert!(KeyPage::begin(Some("a"), &empty).is_last());
+        assert_eq!(KeyPage::begin(Some("a"), &empty).into_place().as_deref(), Some("a"));
     }
 
     #[test]
     fn a_key_that_does_not_follow_is_refused() {
-        for listed in [keys(&["a"]), keys(&["\u{41}"])] {
-            assert_eq!(KeyPage::begin(Some("a"), &listed, 9).asks(), Some(Err(Disorder)));
+        for listed in [page(&["a"], 9), page(&["\u{41}"], 9)] {
+            assert_eq!(KeyPage::begin(Some("a"), &listed).asks(), Some(Err(Disorder)));
         }
-        let listed = keys(&["b", "b"]);
-        let mut page = KeyPage::begin(None, &listed, 9);
-        page.take();
-        assert_eq!(page.asks(), Some(Err(Disorder)));
+        let listed = page(&["b", "b"], 9);
+        let mut walk = KeyPage::begin(None, &listed);
+        walk.take();
+        assert_eq!(walk.asks(), Some(Err(Disorder)));
     }
 }

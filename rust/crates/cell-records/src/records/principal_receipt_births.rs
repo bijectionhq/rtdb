@@ -573,7 +573,7 @@ impl ControlRecords {
 
         let pass_floor_micros = pass_bound(lease.pass.as_ref().map(|pass| pass.pass_floor_micros), lease.floor.as_micros());
         let mut tally = Tally::resumed(lease.pass.as_ref().is_some_and(|pass| pass.incomplete), false);
-        let mut walk = KeyPage::begin(lease.cursor(), &page, page_limit);
+        let mut walk = KeyPage::begin(lease.cursor(), &page);
 
         while let Some(next) = walk.asks() {
             let full = next.map_err(|Disorder| Anomaly::from_code(rtdb_store::errors::STORE, "The receipt birth listing gave its keys out of order"))?;

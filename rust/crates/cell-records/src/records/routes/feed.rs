@@ -31,7 +31,7 @@ impl ControlRecords {
         let prefix = self.route_journal_prefix(cell, pool)?;
         // Pages are keyed by their last position, so this also lists the page containing after + 1.
         let start = (after != RoutePosition::ORIGIN).then(|| self.route_page_key(cell, pool, after)).transpose()?;
-        let keys = self.store.list(prefix.as_str(), start.as_ref().map(RegisterKey::as_str), limit).await?;
+        let keys = self.store.list(prefix.as_str(), start.as_ref().map(RegisterKey::as_str), limit).await?.into_items();
         let mut archived = Vec::with_capacity(keys.len());
         for key in keys {
             if Self::route_page_tip(&key)? >= tip {
@@ -94,9 +94,9 @@ impl ControlRecords {
         } else {
             (Vec::new(), Vec::new())
         };
-        let keys = self.store.list(prefix.as_str(), after.as_deref(), limit).await?;
-        let after = (keys.len() == limit).then(|| keys.last().cloned()).flatten();
-        let routes = stream::iter(keys)
+        let page = self.store.list(prefix.as_str(), after.as_deref(), limit).await?;
+        let after = page.resume().cloned();
+        let routes = stream::iter(page.into_items())
             .map(|key| async move { self.indexed_route(cell, pool, &key).await })
             .buffered(ROUTE_READS)
             .try_filter_map(|slot| async move {

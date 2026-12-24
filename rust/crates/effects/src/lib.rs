@@ -5,7 +5,7 @@
 //! `cancel` drops a future at each of its awaits, for the tests of what a caller that leaves leaves behind.
 //! [`act`] carries what the runner of a long act asks of it.
 //! [`actor`] owns the loop of an Active Object over a pure core.
-//! [`plan`] owns the loop of a decision that needs answers from I/O. [`page_read`] is the plan that reads one page of a listing.
+//! [`plan`] owns the loop of a decision that needs answers from I/O.
 //! This crate defines no clock, timer or randomness port of its own.
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -24,7 +24,6 @@ pub mod deterministic;
 pub mod entropy;
 pub mod guidance;
 pub mod manual;
-pub mod page_read;
 pub mod panics;
 pub mod plan;
 pub mod plaintext_hold;

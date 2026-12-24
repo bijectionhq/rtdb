@@ -230,11 +230,12 @@ impl FiredDues<'_> {
         self.store.delete(&removable_key(&db_key(pool, due.db, due.timer.id)?)?).await
     }
 
-    /// The entries of the selected index after `after`, in name order, at most `limit` and [`LIST_PAGE`].
+    /// The entries of the selected index after `after`, in name order, at most `limit` and [`LIST_PAGE`], and whether they
+    /// are the last ones.
     /// [`FiredSelection::admits`] tells the entries of a longer table name apart.
     pub async fn row_page(
         &self, pool: &Pool, selection: &FiredSelection<'_>, after: Option<&FiredDuePosition>, limit: usize,
-    ) -> Result<Vec<FiredEntry>> {
+    ) -> Result<(Vec<FiredEntry>, bool)> {
         let (directory, start) = match selection.table {
             FiredTables::Exact(table) => {
                 let directory = ControlFamily::FiredRowDues
@@ -251,7 +252,9 @@ impl FiredDues<'_> {
         };
         let prefix = format!("{directory}{start}");
         let after = after.map(|after| format!("{directory}{}", after.after));
-        let keys = self.store.list(&prefix, after.as_deref(), limit.min(LIST_PAGE)).await?;
+        let page = self.store.list(&prefix, after.as_deref(), limit.min(LIST_PAGE)).await?;
+        let complete = page.is_last();
+        let keys = page.into_items();
         let mut entries = Vec::with_capacity(keys.len());
         for key in keys {
             let name = key.strip_prefix(directory.as_str()).ok_or_else(|| foreign_name(&key))?.to_owned();
@@ -261,24 +264,30 @@ impl FiredDues<'_> {
             };
             entries.push(FiredEntry { name, due });
         }
-        Ok(entries)
+        Ok((entries, complete))
     }
 
-    /// The databases with an entry in `pool`, strictly after `after`, by id, at most `limit`. It costs one scan of the
-    /// names under `db/`, so it follows the fired, unclaimed deadlines and not the databases of the pool.
-    pub async fn databases(&self, pool: &Pool, after: Option<Db>, limit: usize) -> Result<Vec<Db>> {
+    /// The databases with an entry in `pool`, strictly after `after`, by id, at most `limit`, and whether they are the last
+    /// ones. It costs one scan of the names under `db/`, so it follows the fired, unclaimed deadlines and not the databases of the pool.
+    pub async fn databases(&self, pool: &Pool, after: Option<Db>, limit: usize) -> Result<(Vec<Db>, bool)> {
         let prefix = ControlFamily::FiredRowDues.prefix(pool.as_str(), &["db"])?.into_string();
         let after = after.map(|db| db.to_string());
-        self.store.list_directories(&prefix, after.as_deref(), limit).await?.iter()
-            .map(|name| parse_db(name).ok_or_else(|| foreign_name(name))).collect()
+        let page = self.store.list_directories(&prefix, after.as_deref(), limit).await?;
+        let databases = page.as_slice().iter()
+            .map(|name| parse_db(name).ok_or_else(|| foreign_name(name))).collect::<Result<_>>()?;
+        Ok((databases, page.is_last()))
     }
 
-    /// The timers of `db`'s entries in `pool`, strictly after `after`, in order, at most `limit`.
-    pub async fn ids(&self, pool: &Pool, db: Db, after: Option<TimerId>, limit: usize) -> Result<Vec<TimerId>> {
+    /// The timers of `db`'s entries in `pool`, strictly after `after`, in order, at most `limit`, and whether they are the last
+    /// ones.
+    pub async fn ids(&self, pool: &Pool, db: Db, after: Option<TimerId>, limit: usize) -> Result<(Vec<TimerId>, bool)> {
         let prefix = ControlFamily::FiredRowDues.prefix(pool.as_str(), &["db", &db.to_string()])?.into_string();
         let after = after.map(|timer| format!("{prefix}{timer}"));
-        self.store.list(&prefix, after.as_deref(), limit).await?.iter()
-            .map(|key| key.strip_prefix(prefix.as_str()).and_then(TimerId::parse).ok_or_else(|| foreign_name(key))).collect()
+        let page = self.store.list(&prefix, after.as_deref(), limit).await?;
+        let timers = page.as_slice().iter()
+            .map(|key| key.strip_prefix(prefix.as_str()).and_then(TimerId::parse).ok_or_else(|| foreign_name(key)))
+            .collect::<Result<_>>()?;
+        Ok((timers, page.is_last()))
     }
 
     /// The entry of one timer of `db`, if it is still there.
@@ -293,15 +302,14 @@ impl FiredDues<'_> {
         let mut dues = Vec::new();
         let mut after: Option<String> = None;
         while dues.len() < limit {
-            let keys = self.store.list(&prefix, after.as_deref(), (limit - dues.len()).min(LIST_PAGE)).await?;
-            let complete = keys.len() < (limit - dues.len()).min(LIST_PAGE);
-            for key in &keys {
+            let page = self.store.list(&prefix, after.as_deref(), (limit - dues.len()).min(LIST_PAGE)).await?;
+            for key in page.as_slice() {
                 if let Some((bytes, _)) = self.store.get_tagged(key).await? {
                     dues.push(decode_envelope(FIRED_FORMAT, &bytes)?);
                 }
             }
-            if complete { break; }
-            after = keys.into_iter().last();
+            let Some(last) = page.resume() else { break };
+            after = Some(last.clone());
         }
         Ok(dues)
     }
@@ -449,8 +457,7 @@ mod tests {
         let mut out = Vec::new();
         let mut after = None;
         loop {
-            let page = fired.row_page(pool, selection, after.as_ref(), 2).await.unwrap();
-            let complete = page.len() < 2;
+            let (page, complete) = fired.row_page(pool, selection, after.as_ref(), 2).await.unwrap();
             for due in page.iter().filter_map(|entry| entry.due.as_ref()).filter(|due| selection.admits(due)) {
                 out.push((due.db, due.timer.id));
             }
@@ -522,7 +529,7 @@ mod tests {
         let timer = index.written_names().await.unwrap().timer(&deadline);
         registers.fired_dues().record(&pool, &FiredDue { db, timer }).await.unwrap();
         let store = registers.directory().shared().objects();
-        let keys = store.list("", None, 64).await.unwrap();
+        let keys = store.list("", None, 64).await.unwrap().into_items();
         assert!(keys.len() >= 2);
         for key in keys {
             let (body, _) = store.get_tagged(&key).await.unwrap().unwrap();
@@ -570,14 +577,14 @@ mod tests {
         for event in 1..=5 { fired.record(&pool, &due(1, "ranges", "owner", event)).await.unwrap(); }
         for db in 2..=3 { fired.record(&pool, &due(db, "leases", "lease", 9)).await.unwrap(); }
         fired.record(&Pool::new("other"), &due(4, "ranges", "owner", 1)).await.unwrap();
-        assert_eq!(fired.databases(&pool, None, 2).await.unwrap(), [id(1), id(2)]);
-        assert_eq!(fired.databases(&pool, Some(id(2)), 2).await.unwrap(), [id(3)]);
-        assert_eq!(fired.ids(&pool, id(1), Some(TimerId::of_test(3)), 8).await.unwrap(), [TimerId::of_test(4), TimerId::of_test(5)]);
-        assert_eq!(fired.ids(&pool, id(1), Some(TimerId::first()), 1).await.unwrap(), [TimerId::of_test(1)]);
+        assert_eq!(fired.databases(&pool, None, 2).await.unwrap(), (vec![id(1), id(2)], false));
+        assert_eq!(fired.databases(&pool, Some(id(2)), 2).await.unwrap(), (vec![id(3)], true));
+        assert_eq!(fired.ids(&pool, id(1), Some(TimerId::of_test(3)), 8).await.unwrap(), (vec![TimerId::of_test(4), TimerId::of_test(5)], true));
+        assert_eq!(fired.ids(&pool, id(1), Some(TimerId::first()), 1).await.unwrap(), (vec![TimerId::of_test(1)], false));
         assert_eq!(fired.entry(&pool, id(1), TimerId::of_test(4)).await.unwrap(), Some(due(1, "ranges", "owner", 4)));
         fired.forget_database(&pool, id(2)).await.unwrap();
         assert_eq!(fired.entry(&pool, id(2), TimerId::of_test(9)).await.unwrap(), None);
-        assert_eq!(fired.databases(&pool, None, 8).await.unwrap(), [id(1), id(3)]);
+        assert_eq!(fired.databases(&pool, None, 8).await.unwrap(), (vec![id(1), id(3)], true));
     }
 
     #[test]

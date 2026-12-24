@@ -261,8 +261,7 @@ impl HeadAccess {
         let mut after = resume.cloned();
         loop {
             let want = (FIRED_DEADLINE_SCAN - examined).min(rtdb_cell_due::fired_dues::LIST_PAGE);
-            let entries = fired.row_page(&pool, selection, scan.as_ref(), want).await?;
-            let complete = entries.len() < want;
+            let (entries, complete) = fired.row_page(&pool, selection, scan.as_ref(), want).await?;
             for entry in entries {
                 scan = FiredDuePosition::from_name(entry.name.clone());
                 let Some(due) = entry.due else { continue };

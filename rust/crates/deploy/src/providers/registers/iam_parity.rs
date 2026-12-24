@@ -270,7 +270,7 @@ async fn capture(db: &DbRef, annex: &str, hint: &str, enrollment: &str, sdk_regi
         let family = Register::<()>::new(RegisterStore::new(registers), ControlFamily::FenceEnrollment.declaration());
         for suffix in [&[][..], &["ns"][..]] {
             let prefix = family.prefix("c1", suffix).unwrap();
-            assert!(family.list_page(&prefix, None, 1).await.unwrap().is_empty());
+            assert!(family.list_page(&prefix, None, 1).await.unwrap().into_items().is_empty());
         }
         let head = head_key(db);
         media.put_if(&head, Bytes::from_static(b"head"), Condition::Absent).await.unwrap();

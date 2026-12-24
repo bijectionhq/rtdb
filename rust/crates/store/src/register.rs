@@ -20,7 +20,7 @@ use bytes::Bytes;
 use logkeeper_law::{settle_tagged_delete, settle_tagged_mutation, settled_tagged_write};
 /// The send-doubt latch and settlement verdicts every identified register mutation shares, whatever store carries it.
 pub use logkeeper_law::{Attempt, MutationSends, Sent, TaggedSettlement};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, page::{Page, PageSize}};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 pub use rtdb_blob::{DeleteOutcome, ListContinuation, ListingWalk, Tag};
@@ -1009,30 +1009,31 @@ impl RegisterStore {
         })
     }
 
-    /// At most `limit` keys under `prefix` strictly after `after`, in key order.
-    /// Provider pages can be unordered, so this scans their native cursors once.
-    pub async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
-        if limit == 0 {
-            return Ok(Vec::new());
-        }
+    /// At most `limit` keys under `prefix` strictly after `after`, in key order, and at least one where one is left.
+    ///
+    /// Provider pages can be unordered, and one can be short although more keys follow. So this scans their native cursors
+    /// once, to the end that the provider names. The page says that more follow because another key was found.
+    pub async fn list(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Page<String>> {
         if let Some(after) = after {
             register_object_key(after)?;
         }
-        self.collect_names(prefix, limit, |key| {
+        let size = PageSize(limit);
+        let found = self.collect_names(prefix, size.ask(), |key| {
             (key.starts_with(prefix) && after.is_none_or(|after| key > after)).then_some(key)
-        }).await
+        }).await?;
+        Ok(Page::cut(found, size))
     }
 
     /// At most `limit` names directly under the directory `prefix` (which ends in `/`) that hold a key below them, strictly
-    /// after `after`, in name order. It scans the listing once and keeps at most `limit` names, however many keys one holds.
-    pub async fn list_directories(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
-        if limit == 0 {
-            return Ok(Vec::new());
-        }
-        self.collect_names(prefix, limit, |key| {
+    /// after `after`, in name order, as [`Self::list`] gives keys. It scans the listing once and keeps the names of one page and
+    /// the next, however many keys one holds.
+    pub async fn list_directories(&self, prefix: &str, after: Option<&str>, limit: usize) -> Result<Page<String>> {
+        let size = PageSize(limit);
+        let found = self.collect_names(prefix, size.ask(), |key| {
             let (name, _) = key.strip_prefix(prefix)?.split_once('/')?;
             after.is_none_or(|after| name > after).then_some(name)
-        }).await
+        }).await?;
+        Ok(Page::cut(found, size))
     }
 
     /// One provider page of the keys under the directory `prefix`, which ends in `/`, each with the tag of its write, and
@@ -1057,6 +1058,7 @@ impl RegisterStore {
         self.collect_names(prefix, usize::MAX, |key| key.starts_with(prefix).then_some(key)).await
     }
 
+    /// The first `limit` names that `select` finds, out of all pages of the listing.
     async fn collect_names(
         &self, prefix: &str, limit: usize, select: impl for<'k> Fn(&'k str) -> Option<&'k str> + Send,
     ) -> Result<Vec<String>> {
@@ -1154,7 +1156,7 @@ impl<T> Register<T> {
         self.store.list_all(prefix.as_str()).await
     }
 
-    pub async fn list_page(&self, prefix: &RegisterPrefix, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
+    pub async fn list_page(&self, prefix: &RegisterPrefix, after: Option<&str>, limit: usize) -> Result<Page<String>> {
         self.check_family(prefix.1)?;
         self.store.list(prefix.as_str(), after, limit).await
     }
@@ -1814,12 +1816,62 @@ mod tests {
             store.create(&format!("rtdb/pool/p/{name}"), &b"x"[..]).await.unwrap();
         }
         store.create("rtdb/pool/q/a", &b"x"[..]).await.unwrap();
-        assert_eq!(store.list("rtdb/pool/p/", None, 2).await.unwrap(), ["rtdb/pool/p/a", "rtdb/pool/p/b"]);
-        assert_eq!(store.list("rtdb/pool/p/", Some("rtdb/pool/p/b"), 10).await.unwrap(), ["rtdb/pool/p/c", "rtdb/pool/p/d"]);
+        let first = store.list("rtdb/pool/p/", None, 2).await.unwrap();
+        assert_eq!(first.resume().map(String::as_str), Some("rtdb/pool/p/b"));
+        assert_eq!(first.into_items(), ["rtdb/pool/p/a", "rtdb/pool/p/b"]);
+        for limit in [2, 10] {
+            let last = store.list("rtdb/pool/p/", Some("rtdb/pool/p/b"), limit).await.unwrap();
+            assert!(last.is_last(), "a full page can be the last one");
+            assert_eq!(last.into_items(), ["rtdb/pool/p/c", "rtdb/pool/p/d"]);
+        }
         assert_eq!(store.list_all("rtdb/pool/p/").await.unwrap().len(), 4);
         store.remove("rtdb/pool/p/a").await.unwrap();
         store.remove("rtdb/pool/p/a").await.unwrap();
         assert_eq!(store.list_all("rtdb/pool/p/").await.unwrap(), ["rtdb/pool/p/b", "rtdb/pool/p/c", "rtdb/pool/p/d"]);
+    }
+
+    #[tokio::test]
+    async fn a_short_provider_page_with_more_behind_it_is_not_the_end() {
+        use std::{ops::Range, sync::Arc};
+        use async_trait::async_trait;
+        use rtdb_blob::{
+            AbortOutcome, BlobMeta, BlobStore, ListPage, NamespaceId, StagePayload, UploadToken, error::Result as BlobResult,
+        };
+
+        /// Gives one key at a time, whatever it is asked for.
+        struct ShortPages(Arc<dyn BlobStore>);
+
+        #[async_trait]
+        impl BlobStore for ShortPages {
+            fn namespace(&self) -> &NamespaceId { self.0.namespace() }
+            async fn create(&self, key: &ObjectKey, bytes: Bytes) -> BlobResult<CreateOutcome> { self.0.create(key, bytes).await }
+            async fn replace(&self, key: &ObjectKey, tag: &Tag, bytes: Bytes) -> BlobResult<ReplaceOutcome> { self.0.replace(key, tag, bytes).await }
+            async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> BlobResult<DeleteOutcome> { self.0.delete_tagged(key, tag).await }
+            async fn read(&self, key: &ObjectKey, range: Option<Range<u64>>, ctx: &ReadContext) -> BlobResult<Bytes> { self.0.read(key, range, ctx).await }
+            async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<BlobMeta> { self.0.head(key, ctx).await }
+            async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> BlobResult<Option<(Bytes, Tag)>> { self.0.get_tagged(key, ctx).await }
+            async fn list_page(&self, prefix: Option<&ObjectKey>, continuation: Option<&ListContinuation>, _: usize, ctx: &ReadContext) -> BlobResult<ListPage> {
+                self.0.list_page(prefix, continuation, 1, ctx).await
+            }
+            async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> BlobResult<UploadToken> { self.0.stage(key, payload).await }
+            async fn complete(&self, token: &UploadToken) -> BlobResult<CreateOutcome> { self.0.complete(token).await }
+            async fn abort(&self, token: &UploadToken) -> BlobResult<AbortOutcome> { self.0.abort(token).await }
+            async fn completed(&self, token: &UploadToken) -> BlobResult<Option<BlobMeta>> { self.0.completed(token).await }
+            fn certifies_tagged_absence(&self) -> bool { true }
+        }
+
+        let (opened, _) = MemoryBlobStore::new("short-pages")
+            .open_decorated(&StorageRoot::root(), |inner| Arc::new(ShortPages(inner))).unwrap();
+        let store = RegisterStore::new(opened.registers);
+        for name in ["a", "b", "c", "d"] {
+            store.create(&format!("rtdb/pool/p/{name}"), &b"x"[..]).await.unwrap();
+        }
+        let first = store.list("rtdb/pool/p/", None, 3).await.unwrap();
+        assert!(!first.is_last());
+        assert_eq!(first.into_items(), ["rtdb/pool/p/a", "rtdb/pool/p/b", "rtdb/pool/p/c"]);
+        let whole = store.list("rtdb/pool/p/", None, 4).await.unwrap();
+        assert!(whole.is_last());
+        assert_eq!(whole.into_items().len(), 4);
     }
 
     #[tokio::test]
@@ -1829,9 +1881,9 @@ mod tests {
             store.create(&format!("rtdb/pool/p/{key}"), &b"x"[..]).await.unwrap();
         }
         store.create("rtdb/pool/q/z/1", &b"x"[..]).await.unwrap();
-        assert_eq!(store.list_directories("rtdb/pool/p/", None, 2).await.unwrap(), ["a", "b"]);
-        assert_eq!(store.list_directories("rtdb/pool/p/", Some("a"), 8).await.unwrap(), ["b", "c"]);
-        assert!(store.list_directories("rtdb/pool/p/", Some("c"), 8).await.unwrap().is_empty());
+        assert_eq!(store.list_directories("rtdb/pool/p/", None, 2).await.unwrap().into_items(), ["a", "b"]);
+        assert_eq!(store.list_directories("rtdb/pool/p/", Some("a"), 8).await.unwrap().into_items(), ["b", "c"]);
+        assert!(store.list_directories("rtdb/pool/p/", Some("c"), 8).await.unwrap().into_items().is_empty());
     }
 
     #[tokio::test]

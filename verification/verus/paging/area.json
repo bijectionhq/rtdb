@@ -16,7 +16,8 @@
     "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs",
     "rust/crates/log/src/database_scope.rs",
     "rust/crates/store-fs/src/blob_store.rs",
-    "rust/crates/blob/src/memory.rs"
+    "rust/crates/blob/src/memory.rs",
+    "rust/crates/store/src/register.rs"
   ],
   "required_functions": {
     "proof::page::PageSize::most": "rust/crates/value/src/page.rs",
@@ -31,18 +32,16 @@
     "proof::page_merge::full_before": "rust/crates/value/src/page_merge.rs",
     "proof::page_merge::Part::merge": "rust/crates/value/src/page_merge.rs",
     "proof::page_merge::Part::moved_on": "rust/crates/value/src/page_merge.rs",
-    "proof::page_read::begin": "rust/crates/effects/src/page_read.rs",
-    "proof::page_read::a_page_of_what_was_found": "rust/crates/effects/src/page_read.rs",
-    "proof::page_read::PageRead::step": "rust/crates/effects/src/page_read.rs",
     "proof::laws::all_pages_are_the_listing": "verification/verus/paging/laws.rs",
     "proof::laws::a_page_is_its_part_of_the_listing": "verification/verus/paging/laws.rs",
-    "proof::laws::a_read_page_is_the_start_of_what_was_found": "verification/verus/paging/laws.rs",
     "proof::laws::a_merged_page_leaves_no_gap": "verification/verus/paging/laws.rs",
     "proof::laws::a_reader_never_returns": "verification/verus/paging/laws.rs",
     "proof::laws::a_listing_that_stands_is_refused": "verification/verus/paging/laws.rs",
     "proof::laws::a_cursor_of_another_question_or_reader_is_refused": "verification/verus/paging/laws.rs",
     "proof::laws::two_listings_that_go_up": "verification/verus/paging/laws.rs",
-    "proof::laws::two_listings_that_go_down": "verification/verus/paging/laws.rs"
+    "proof::laws::two_listings_that_go_down": "verification/verus/paging/laws.rs",
+    "proof::page::Page::is_last": "rust/crates/value/src/page.rs",
+    "proof::page::Page::as_slice": "rust/crates/value/src/page.rs"
   },
   "controls": {
     "a_merged_page_passes_the_first_stop": {
@@ -236,15 +235,32 @@
       "defect": "The reader asks for the page alone, so a full page looks like the end.",
       "mutate": [
         {
-          "file": "rust/crates/effects/src/page_read.rs",
-          "find": "count: size.ask()",
-          "replace": "count: size.most()"
+          "file": "rust/crates/value/src/page.rs",
+          "find": "pub fn ask(self) -> usize { self.most() + 1 }",
+          "replace": "pub fn ask(self) -> usize { self.most() }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/effects/src/page_read.rs",
-          "function": "begin",
+          "file": "rust/crates/value/src/page.rs",
+          "function": "ask",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_with_more_behind_it_is_the_last": {
+      "defect": "A page is taken for the last one although another item was found behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "find": "pub fn is_last(&self) -> bool { !self.more }",
+          "replace": "pub fn is_last(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/page.rs",
+          "function": "is_last",
           "category": "postcondition not satisfied"
         }
       ]

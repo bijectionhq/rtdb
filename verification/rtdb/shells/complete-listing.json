@@ -60,6 +60,14 @@
       "forbid": {
         "no place is stated outside a reading": "pub fn (?:new|at|now)\\([^)]*\\) -> (?:Self|ReadSince|Observed)|pub struct (?:ReadSince|Observed)\\(pub u64"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/store/src/register.rs"
+      ],
+      "require": {
+        "a page of register keys says that more follow only because another key was found, after the provider named the end": "let\\s*size\\s*=\\s*PageSize\\(limit\\);\\s*let\\s*found\\s*=\\s*self\\.collect_names\\(prefix,\\s*size\\.ask\\(\\),\\s*\\|key\\|\\s*\\{\\s*\\(key\\.starts_with\\(prefix\\)[\\s\\S]*?Ok\\(Page::cut\\(found,\\s*size\\)\\)[\\s\\S]*?let\\s*size\\s*=\\s*PageSize\\(limit\\);\\s*let\\s*found\\s*=\\s*self\\.collect_names\\(prefix,\\s*size\\.ask\\(\\),\\s*\\|key\\|\\s*\\{\\s*let\\s*\\(name,\\s*_\\)[\\s\\S]*?Ok\\(Page::cut\\(found,\\s*size\\)\\)[\\s\\S]*?let\\s*mut\\s*walk\\s*=\\s*ListingWalk::begin\\(\\);[\\s\\S]*?while\\s*let\\s*Some\\(after\\)\\s*=\\s*walk\\.asks\\(\\)\\s*\\{[\\s\\S]*?walk\\.advance\\(page\\.next,\\s*directory\\.as_ref\\(\\)\\)"
+      }
     }
   ]
 }

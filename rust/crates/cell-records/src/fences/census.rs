@@ -9,10 +9,9 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_effects::{page_read, plan::drive};
 use rtdb_store::register::{Attempts, Cell, Pool, Register, RegisterKey, RegisterPrefix, RegisterStore, Ruling, Tagged};
 use rtdb_typed::fence::{FenceActor, FenceLineageName, FenceNamespace};
-use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}, page::PageSize};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -280,10 +279,7 @@ impl FenceCensus {
         let limit = limit.clamp(1, MAX_CENSUS_PAGE);
         let prefix = self.take_prefix(rebuild, held.take)?;
         let after = after.map(|after| self.member_key(rebuild, held.take, after)).transpose()?;
-        let listed = drive(
-            page_read::begin(after.as_ref().map(|key| key.as_str()), PageSize(limit)),
-            |asked| self.members.list_page(&prefix, asked.after, asked.count),
-        ).await.map_err(read_error)?;
+        let listed = self.members.list_page(&prefix, after.as_ref().map(|key| key.as_str()), limit).await.map_err(read_error)?;
         let database_of = |key: &String| {
             key.strip_prefix(prefix.as_str()).and_then(super::parse_database).ok_or_else(invalid_record)
         };

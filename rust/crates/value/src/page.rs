@@ -7,7 +7,7 @@
 //! To read a listing in pages:
 //!
 //! - Take the size from the request with [`PageSize`]. No limit is harmful: zero asks for one item.
-//! - Read through `rtdb_effects::page_read::begin`, or list synchronously and [`cut`](Page::cut) the run.
+//! - List it and [`cut`](Page::cut) the run. A register listing (`RegisterStore::list`) is such a page already.
 //! - Take the position of the next page from [`Page::resume`] before the items are turned into an answer.
 //! - A cursor that the client keeps names its [`question`](Cursor::question): everything on which the listing depends, the
 //!   reader's scope included where the listing depends on it. Rights that only allow the call are judged on every request.
@@ -103,6 +103,13 @@ impl<T> Page<T> {
     ))]
     pub fn resume(&self) -> Option<&T> { if self.more { self.items.as_slice().last() } else { None } }
 
+    /// Whether the listing ends with this page.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.more()))]
+    pub fn is_last(&self) -> bool { !self.more }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.items()))]
+    pub fn as_slice(&self) -> &[T] { self.items.as_slice() }
+
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.items()))]
     pub fn into_items(self) -> Vec<T> { self.items }
 }
@@ -143,6 +150,8 @@ mod tests {
     fn a_page_that_ends_on_its_last_item_says_so() {
         let page = Page::cut(vec![4, 5], PageSize(2));
         assert_eq!(page.resume(), None);
+        assert!(page.is_last());
+        assert!(!Page::cut(vec![4, 5, 6], PageSize(2)).is_last());
         assert_eq!(Page::<u8>::cut(vec![], PageSize(0)).resume(), None);
     }
 

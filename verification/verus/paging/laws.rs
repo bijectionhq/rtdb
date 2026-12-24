@@ -1,6 +1,6 @@
 //! What a reader learns who follows a listing page by page.
 
-use crate::{contract::Law, page::*, page_merge::*, page_read::*};
+use crate::{page::*, page_merge::*};
 use vstd::prelude::*;
 
 verus! {
@@ -65,13 +65,6 @@ proof fn a_page_is_its_part_of_the_listing(run: Seq<u64>, at: int, size: PageSiz
     if page.more() {
         assert(page.items().last() == run[next - 1]);
     }
-}
-
-/// The driver's page is true to the listing: whatever the port found for the question, the page is its start.
-proof fn a_read_page_is_the_start_of_what_was_found<K: Copy, T>(after: Option<K>, size: PageSize, page: Page<T>)
-    requires <PageRead<K> as Law<Listing<K>, Vec<T>, Page<T>>>::meets(PageRead { after, size }, page),
-    ensures exists|found: Vec<T>| #[trigger] listed(PageRead { after, size }.asks(), found) && page.starts(found@, size),
-{
 }
 
 /// A reader whose pages all moved on is never again at a position where it was, so it doesn't go round.

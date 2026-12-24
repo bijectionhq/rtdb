@@ -764,9 +764,9 @@ impl ControlRecords {
     /// takes it over. Without a node here the data would stay for good.
     async fn armed_timer(&self, pool: &Pool) -> Result<Option<LeftInPool>> {
         let armed = ControlFamily::DueItemState.prefix(pool.as_str(), &[])?;
-        let Some(first) = self.store.list(armed.as_str(), None, 1).await?.pop() else { return Ok(None) };
+        let Some(first) = self.store.list(armed.as_str(), None, 1).await?.into_items().pop() else { return Ok(None) };
         let queue = ControlFamily::DueTimeIndex.prefix(pool.as_str(), &[])?;
-        let queued = self.store.list(queue.as_str(), None, 1).await?.pop();
+        let queued = self.store.list(queue.as_str(), None, 1).await?.into_items().pop();
         // `<bucket>/<time>/<kind>/<id>/<generation>`
         let named = queued.as_deref().and_then(|key| key.strip_prefix(queue.as_str())).and_then(|key| {
             let parts: Vec<_> = key.split('/').collect();
@@ -798,18 +798,15 @@ impl ControlRecords {
         let prefix = self.pool_reference_prefix(cell, pool)?;
         let mut after = None;
         loop {
-            let keys = self.store.list(prefix.as_str(), after.as_deref(), SCAN_PAGE).await?;
-            let full = keys.len() == SCAN_PAGE;
-            after = keys.last().cloned();
-            let mut slots = stream::iter(keys).map(|key| async move {
+            let page = self.store.list(prefix.as_str(), after.as_deref(), SCAN_PAGE).await?;
+            after = page.resume().cloned();
+            let mut slots = stream::iter(page.into_items()).map(|key| async move {
                 self.indexed_route(cell, pool, &key).await
             }).buffered(ROUTE_READS);
             while let Some(slot) = slots.try_next().await? {
                 if let Some((database, _)) = slot { return Ok(Some(database)); }
             }
-            if !full {
-                return Ok(None);
-            }
+            if after.is_none() { return Ok(None); }
         }
     }
 
@@ -817,9 +814,9 @@ impl ControlRecords {
     /// for a pool that closed, and answers the other lifecycle Moves that have not left their route slot.
     pub async fn recover_moves_page(&self, cell: &Cell, after: Option<&str>) -> Result<MoveRecoveryPage> {
         let prefix = ControlFamily::Route.prefix(cell.as_str(), &[])?;
-        let keys = self.store.list(prefix.as_str(), after, SCAN_PAGE).await?;
-        let next = if keys.len() == SCAN_PAGE { keys.last().cloned() } else { None };
-        let unfinished = stream::iter(keys).map(|key| async move {
+        let listed = self.store.list(prefix.as_str(), after, SCAN_PAGE).await?;
+        let next = listed.resume().cloned();
+        let unfinished = stream::iter(listed.into_items()).map(|key| async move {
             self.recover_refused_move(cell, &key).await.unwrap_or_else(|error| {
                 tracing::warn!(code = %error.code, "Could not recover a lifecycle Move");
                 None
@@ -859,10 +856,10 @@ impl ControlRecords {
     /// needs, so each of them can be finished without its caller.
     pub async fn open_attaches_page(&self, pool: &Pool, after: Option<&str>) -> Result<AttachRecoveryPage> {
         let prefix = ControlFamily::ForkDisposition.prefix(pool.as_str(), &[])?;
-        let keys = self.store.list(prefix.as_str(), after, SCAN_PAGE).await?;
-        let next = if keys.len() == SCAN_PAGE { keys.last().cloned() } else { None };
+        let listed = self.store.list(prefix.as_str(), after, SCAN_PAGE).await?;
+        let next = listed.resume().cloned();
         let mut page = AttachRecoveryPage { next, ..AttachRecoveryPage::default() };
-        let mut found = stream::iter(keys).map(|key| async move {
+        let mut found = stream::iter(listed.into_items()).map(|key| async move {
             self.unsettled_attach(pool, &key).await.unwrap_or_else(|error| {
                 tracing::warn!(code = %error.code, "Could not read a fork disposition");
                 None
@@ -883,14 +880,13 @@ impl ControlRecords {
         let prefix = ControlFamily::ForkDisposition.prefix(pool.as_str(), &[])?;
         let mut after = None;
         loop {
-            let keys = self.store.list(prefix.as_str(), after.as_deref(), SCAN_PAGE).await?;
-            let full = keys.len() == SCAN_PAGE;
-            after = keys.last().cloned();
-            let mut found = stream::iter(keys).map(|key| async move { self.unsettled_attach(pool, &key).await }).buffered(ROUTE_READS);
+            let page = self.store.list(prefix.as_str(), after.as_deref(), SCAN_PAGE).await?;
+            after = page.resume().cloned();
+            let mut found = stream::iter(page.into_items()).map(|key| async move { self.unsettled_attach(pool, &key).await }).buffered(ROUTE_READS);
             while let Some(found) = found.try_next().await? {
                 if let Some((child, _)) = found { return Ok(Some(child)); }
             }
-            if !full { return Ok(None); }
+            if after.is_none() { return Ok(None); }
         }
     }
 
@@ -921,7 +917,7 @@ impl ControlRecords {
 
     async fn trim_route_journal(&self, cell: &Cell, pool: &Pool, floor: RoutePosition) -> Result<()> {
         let prefix = self.route_journal_prefix(cell, pool)?;
-        for key in self.store.list(prefix.as_str(), None, ROUTE_PAGE_ENTRIES).await? {
+        for key in self.store.list(prefix.as_str(), None, ROUTE_PAGE_ENTRIES).await?.into_items() {
             if Self::route_page_tip(&key)? >= floor {
                 break;
             }

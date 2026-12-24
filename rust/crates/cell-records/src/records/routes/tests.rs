@@ -193,7 +193,7 @@ async fn a_crashed_page_commit_resumes_at_any_entry_and_settles_before_the_next_
     assert_eq!(replayed[..2], entries[1..]);
     assert_eq!(replayed[2..].iter().map(|entry| entry.position).collect::<Vec<_>>(), [RoutePosition(4), RoutePosition(5)]);
     let prefix = restarted.route_journal_prefix(&cell, &pool).unwrap();
-    let keys = restarted.store.list(prefix.as_str(), None, 16).await.unwrap();
+    let keys = restarted.store.list(prefix.as_str(), None, 16).await.unwrap().into_items();
     assert_eq!(keys.iter().map(|key| ControlRecords::route_page_tip(key).unwrap()).collect::<Vec<_>>(),
         [RoutePosition(3), RoutePosition(5)]);
     restarted.trim_route_journal(&cell, &pool, RoutePosition(2)).await.unwrap();

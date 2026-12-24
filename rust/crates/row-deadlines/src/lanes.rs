@@ -593,7 +593,7 @@ mod tests {
         let roots = index.stage_repartition(roots, OWNER, f.interest.id, Version(2), LaneCount::ONE, Version(6)).await.unwrap();
         let roots = index.record_reaction_cut(roots, Version(6)).await.unwrap();
         let root_count = || async {
-            f.store.objects().list(&index.pages.prefix, None, 1000).await.unwrap().into_iter()
+            f.store.objects().list(&index.pages.prefix, None, 1000).await.unwrap().into_items().into_iter()
                 .filter(|key| key.contains("/roots/")).count()
         };
         let before = root_count().await;

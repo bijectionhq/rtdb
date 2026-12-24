@@ -218,7 +218,7 @@ impl FenceEnrollments {
             self.cell.as_str(), &[&namespace, &after.ledger.hex(), &after.database.hex()],
         )).transpose()?;
         self.store.list_page(&prefix, after.as_ref().map(|key| key.as_str()), limit).await
-            .map_err(read_error)?.iter().map(|key| {
+            .map_err(read_error)?.as_slice().iter().map(|key| {
                 key.strip_prefix(prefix.as_str()).and_then(FenceEnrollment::parse).ok_or_else(invalid_record)
             }).collect()
     }

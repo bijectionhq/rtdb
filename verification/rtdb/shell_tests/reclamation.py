@@ -534,6 +534,10 @@ class ReclamationShellTests(ShellCase):
             (whole, "Self { since: ReadSince(draw()), walk: ListingWalk::begin()", "Self { since: ReadSince(u64::MAX), walk: ListingWalk::begin()"),
             ("a listed directory has a known family", "if KeyFamily::directory_space(directory).is_none() || KeyFamily::archive_manifest_in(directory)?.is_some() {", "if false {"),
             ("the birth index is whole or refused", "while let Some(after) = pages.asks() {", "if let Some(after) = pages.asks() {"),
+            ("a page of register keys says that more follow only because another key was found, after the provider named the end",
+             "self.collect_names(prefix, size.ask(), |key| {\n            (key", "self.collect_names(prefix, size.most(), |key| {\n            (key"),
+            ("a page of register keys says that more follow only because another key was found, after the provider named the end",
+             "while let Some(after) = walk.asks() {", "if let Some(after) = walk.asks() {"),
         ):
             self.check_rejected_replacements("complete-listing", law, original, (mutant,))
         damaged = ("a root object that does not open is ranked at the bound of a later root that opens, and among a copy "
