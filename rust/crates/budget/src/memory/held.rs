@@ -5,8 +5,8 @@
 //! sequence of uses, what was taken less what was given back is what the holders hold
 //! (`verification/verus/memory_reservation`, `every_use_keeps_the_account`).
 //!
-//! [`Account`] is the port to the shared counters. That `MemoryBudget` keeps its contract is read and not proved: its
-//! counters are atomics that other threads move, and [`admitted`] is the step they take.
+//! [`Account`] is the port to the shared counters. [`super::levels`] proves its contract for each kind of budget over the
+//! counter of that budget and the account above it, and [`admitted`] is the step that a counter takes.
 
 #![allow(unexpected_cfgs)]
 
