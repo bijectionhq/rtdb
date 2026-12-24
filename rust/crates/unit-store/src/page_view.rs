@@ -15,6 +15,11 @@ use rtdb_format::zone_map::PageDirectoryZoneMaps;
 use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAYOUT};
 use rtdb_value::error::Anomaly;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod overlay;
+
+use overlay::{Entry, Excess, Unsound};
+
 /// Basis-point denominator (`10_000` = 100%) used for exact integer patch-ratio checks.
 pub const PATCH_RATIO_DENOMINATOR: u64 = 10_000;
 
@@ -247,8 +252,6 @@ pub fn pack_patch_pages(pages: &[Vec<u8>]) -> (Bytes, PatchPagesPaging) {
 /// The path segment that separates a view key's base unit from its encoded overlay.
 const VIEW_SEPARATOR: &str = "/~view/";
 
-const ENCODING: u8 = 1;
-
 /// One page of a view read from a patch: page `page` of the patch unit `patch`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PatchPage {
@@ -304,21 +307,15 @@ impl PageView {
                     patches.len() - 1
                 }
             };
-            entries.push((*page, u16::try_from(index).map_err(|_| malformed("an overlay names too many patches"))?, patch.page));
+            let index = u16::try_from(index).map_err(|_| malformed("an overlay names too many patches"))?;
+            entries.push(Entry { page: *page, patch: index, patch_page: patch.page });
         }
-        let mut bytes = vec![ENCODING];
-        bytes.extend_from_slice(&u16::try_from(patches.len()).map_err(|_| malformed("an overlay names too many patches"))?.to_le_bytes());
-        for patch in patches {
-            let name = patch.as_str().as_bytes();
-            bytes.extend_from_slice(&u16::try_from(name.len()).map_err(|_| malformed("a patch key is too long"))?.to_le_bytes());
-            bytes.extend_from_slice(name);
-        }
-        bytes.extend_from_slice(&u32::try_from(entries.len()).map_err(|_| malformed("an overlay names too many pages"))?.to_le_bytes());
-        for (page, patch, patch_page) in entries {
-            bytes.extend_from_slice(&page.to_le_bytes());
-            bytes.extend_from_slice(&patch.to_le_bytes());
-            bytes.extend_from_slice(&patch_page.to_le_bytes());
-        }
+        let patches: Vec<&[u8]> = patches.into_iter().map(|patch| patch.as_str().as_bytes()).collect();
+        let bytes = overlay::write(&patches, &entries).map_err(|excess| malformed(match excess {
+            Excess::Patches => "an overlay names too many patches",
+            Excess::Key => "a patch key is too long",
+            Excess::Pages => "an overlay names too many pages",
+        }))?;
         ObjectKey::new(format!("{}{VIEW_SEPARATOR}{}", self.base, URL_SAFE_NO_PAD.encode(bytes)))
     }
 
@@ -326,44 +323,22 @@ impl PageView {
     pub fn parse(key: &ObjectKey) -> Result<Option<Self>> {
         let Some((base, encoded)) = key.as_str().split_once(VIEW_SEPARATOR) else { return Ok(None) };
         let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| malformed("a view key's overlay is not base64"))?;
-        let mut reader = Reader { bytes: &bytes, at: 0 };
-        if reader.take::<1>()? != [ENCODING] { return Err(malformed("a view key's overlay has an unknown encoding")) }
-        let mut patches = Vec::new();
-        for _ in 0..u16::from_le_bytes(reader.take()?) {
-            let length = usize::from(u16::from_le_bytes(reader.take()?));
-            let name = std::str::from_utf8(reader.slice(length)?).map_err(|_| malformed("a patch key is not text"))?;
-            patches.push(ObjectKey::new(name)?);
-        }
+        let overlay = overlay::read(&bytes).map_err(|why| malformed(match why {
+            Unsound::Encoding => "a view key's overlay has an unknown encoding",
+            Unsound::Truncated => "a view key's overlay is truncated",
+            Unsound::Trailing => "a view key's overlay has trailing bytes",
+        }))?;
+        let patches = overlay.patches.into_iter().map(|patch| {
+            ObjectKey::new(std::str::from_utf8(patch).map_err(|_| malformed("a patch key is not text"))?)
+        }).collect::<Result<Vec<_>>>()?;
         let mut pages = BTreeMap::new();
-        for _ in 0..u32::from_le_bytes(reader.take()?) {
-            let page = u32::from_le_bytes(reader.take()?);
-            let patch = patches.get(usize::from(u16::from_le_bytes(reader.take()?))).ok_or_else(|| malformed("an overlaid page names no patch"))?;
-            let patch_page = u32::from_le_bytes(reader.take()?);
-            if pages.insert(page, PatchPage { patch: patch.clone(), page: patch_page }).is_some() {
+        for entry in overlay.entries {
+            let patch = patches.get(usize::from(entry.patch)).ok_or_else(|| malformed("an overlaid page names no patch"))?;
+            if pages.insert(entry.page, PatchPage { patch: patch.clone(), page: entry.patch_page }).is_some() {
                 return Err(malformed("an overlay names one page twice"));
             }
         }
-        if reader.at != bytes.len() { return Err(malformed("a view key's overlay has trailing bytes")) }
         Ok(Some(Self::new(ObjectKey::new(base)?, pages)?))
-    }
-}
-
-struct Reader<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn slice(&mut self, length: usize) -> Result<&'a [u8]> {
-        let truncated = || malformed("a view key's overlay is truncated");
-        let end = self.at.checked_add(length).ok_or_else(truncated)?;
-        let slice = self.bytes.get(self.at..end).ok_or_else(truncated)?;
-        self.at = end;
-        Ok(slice)
-    }
-
-    fn take<const N: usize>(&mut self) -> Result<[u8; N]> {
-        self.slice(N)?.first_chunk().copied().ok_or_else(|| malformed("a view key's overlay is truncated"))
     }
 }
 

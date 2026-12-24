@@ -1,0 +1,109 @@
+{
+  "summary": "The bytes of an overlay in the key of a page view. The writer refuses what the encoding cannot count, and writes the keys of the patches and the overlaid pages. An entry reads back as it was written, and bytes that are read as an overlay are the ones that are written for it.",
+  "caller_sources": [
+    "rust/crates/unit-store/src/page_view.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::overlay::one_more_key": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::overlay::one_more_page": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::overlay::one_entry": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::overlay::Entry::write": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::overlay::Entry::read": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::overlay::read_patches": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::overlay::read_entries": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::overlay::read": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::overlay::write": "rust/crates/unit-store/src/page_view/overlay.rs",
+    "proof::laws::a_written_entry_reads_back": "verification/verus/view_overlay/laws.rs",
+    "proof::laws::an_overlay_has_one_stored_form": "verification/verus/view_overlay/laws.rs"
+  },
+  "controls": {
+    "two_fields_of_an_entry_are_exchanged": {
+      "defect": "The page of the patch is read before the number of the patch's page.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "let entry = Self { page, patch, patch_page };",
+          "replace": "let entry = Self { page: patch_page, patch, patch_page: page };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_refused_entry_is_half_taken": {
+      "defect": "A cut entry takes its first number.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "        let patch = ahead.u16_le()?;\n",
+          "replace": "        *input = ahead;\n        let patch = ahead.u16_le()?;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_behind_an_overlay_are_accepted": {
+      "defect": "Bytes behind the last entry are passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "    if input.finish().is_err() { return Err(Unsound::Trailing); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "another_encoding_is_read": {
+      "defect": "The byte that names the encoding is not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "if encoding != ENCODING { return Err(Unsound::Encoding); }",
+          "replace": "if encoding == 0 { return Err(Unsound::Encoding); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_long_key_is_cut": {
+      "defect": "A key whose length its field cannot hold is written with a length that is cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "find": "        if key.len() > u16::MAX as usize { return Err(Excess::Key); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/page_view/overlay.rs",
+          "function": "write",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

@@ -14,6 +14,8 @@ pub mod budget;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod byte_difference;
 pub mod bin_start;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod byte_reader;
 pub mod byte_sum;
 pub mod cell;
 pub mod admission;
