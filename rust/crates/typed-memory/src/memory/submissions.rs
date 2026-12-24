@@ -361,6 +361,8 @@ impl MemoryDatabase {
 
     pub(super) fn publish_control(&mut self, position: u64, time: Timestamp) {
         let mut state = self.state.as_ref().clone();
+        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
+        state.end_shown_erased(time, &erased);
         state.time = Some(time);
         self.publish(position, state, Effects::default(), &ancestry::Step::Control);
     }

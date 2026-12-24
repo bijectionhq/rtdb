@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Deref, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, change_event_key, is_writer_change_key};
 use rtdb_index::read_token::TokenSealer;
-use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, Slot, Slots, armings::snapshot_armings, continued_slots, removal::ShownRow, reconcile_restored_slots, restored_wake::may_have_consumed};
+use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, Slot, Slots, armings::snapshot_armings, continued_slots, ended_slot::{Slice, has_ended}, reconcile_restored_slots, restored_wake::may_have_consumed};
 use rtdb_value::{
     coord::{DatabaseId, Version},
     error::{Anomaly, IncorrectKind, Kind},
@@ -365,7 +365,7 @@ impl MemoryDatabase {
         let now = self.retention.witnessed_time().0;
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
         let mut changes = BTreeMap::new();
-        for (row, slots) in self.state.deadlines.iter().filter(|(row, _)| !self.state.deadline_row_erased(row, &erased)) {
+        for (row, slots) in self.state.deadlines.iter().filter(|(row, _)| !self.state.deadline_row_ended(row, &erased, Timestamp(now))) {
             if self.stage_due_reaction_conversion(row, slots, now, &mut changes)? { continue; }
             for (role, armed) in slots.armed().filter(|(_, armed)| armed.at_micros <= now) {
                 changes.entry(row.clone()).or_insert_with(|| slots.clone())
@@ -422,7 +422,8 @@ impl MemoryDatabase {
     pub fn next_deadline(&self) -> Result<Option<Timestamp>> {
         self.require_live()?;
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
-        Ok(self.state.deadlines.iter().filter(|(row, _)| !self.state.deadline_row_erased(row, &erased))
+        let now = self.retention.witnessed_time();
+        Ok(self.state.deadlines.iter().filter(|(row, _)| !self.state.deadline_row_ended(row, &erased, now))
             .flat_map(|(_, slots)| slots.armed().map(|(_, armed)| Timestamp(armed.at_micros))).min())
     }
 
@@ -434,8 +435,9 @@ impl MemoryDatabase {
         let limit = rtdb_typed::request_limit::admitted_limit(limit, DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE as usize)
             .ok_or_else(|| Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid fired deadline page size"))?;
         let erased = self.erasures.lock().expect("memory erase ledger").closed_units(rtdb_value::coord::DatabaseId(self.id));
+        let now = self.retention.witnessed_time();
         let fired = self.state.deadlines.iter()
-            .filter(|(row, _)| rows.contains(row) && !self.state.deadline_row_erased(row, &erased))
+            .filter(|(row, _)| rows.contains(row) && !self.state.deadline_row_ended(row, &erased, now))
             .flat_map(|(row, slots)| {
                 let mut pending = slots.pending().map(|(role, slot)| FiredRow { row: row.clone(), role: role.to_owned(), slot })
                     .collect::<Vec<_>>();
@@ -468,7 +470,7 @@ impl MemoryDatabase {
         });
         state.reactions = Arc::new(ReactionRegistry::from_enrollments(reopened)?);
         let rows = state.deadlines.iter().filter(|(row, _)| {
-            ReactionAddress::parts(&row.row_key).is_none() && !state.deadline_row_erased(row, erased)
+            ReactionAddress::parts(&row.row_key).is_none() && !state.deadline_row_ended(row, erased, cap_time)
         });
         let folded = snapshot_armings(rows, |armed| !self.masked_armings.contains(&armed.event_id));
         let pre_restore: BTreeMap<_, _> = self.state.deadlines.iter()
@@ -736,19 +738,40 @@ impl State {
         Ok(())
     }
 
-    fn deadline_row_erased(&self, row: &RowAddress, erased: &BTreeSet<UnitDigest>) -> bool {
+    /// Whether the deadlines of `row` have ended at `now`, because the row showed an erased version since this state's own time
+    /// ([`has_ended`]). Each commit ends those that ended before it ([`Self::end_shown_erased`]), so every arm here is no later
+    /// than that time, and so is every erase but one that a restore went back below, which holds from the cut on.
+    pub(super) fn deadline_row_ended(&self, row: &RowAddress, erased: &BTreeSet<UnitDigest>, now: Timestamp) -> bool {
         if erased.is_empty() { return false; }
-        let Some(table) = TableName::new(&row.table.schema, &row.table.table).and_then(|name| self.tables.get(&name)) else {
-            return false;
-        };
-        let now = self.time.unwrap_or(Timestamp::MIN).0;
-        let taken = table.rows.get(&row.row_key).and_then(|events| events.at(now)).filter(|event| event.row().is_some())
-            .map(|event| event.erased(erased));
-        !ShownRow::of_version(taken).keeps_deadlines()
+        let (Some(table), Some(since)) = (
+            TableName::new(&row.table.schema, &row.table.table).and_then(|name| self.tables.get(&name)), self.time,
+        ) else { return false };
+        let Some(events) = table.rows.get(&row.row_key) else { return false };
+        let slices: Vec<_> = events.iter().map(|event| Slice {
+            from: event.valid.from, until: event.valid.to.unwrap_or(i64::MAX), written: event.version.system_from,
+            taken: match event.stored() {
+                EventOp::Put => event.erased(erased).then_some(i64::MIN),
+                EventOp::Redacted => Some(i64::MIN),
+                EventOp::Delete | EventOp::Erase => None,
+            },
+        }).collect();
+        has_ended(since.0, now.max(since).0, &slices)
+    }
+
+    /// Ends the deadlines that ended by the clock alone since this state's time, before a commit at `now` moves it. Afterwards
+    /// no reader can tell. Only a table with valid time can come to show an erased version without a commit.
+    pub(super) fn end_shown_erased(&mut self, now: Timestamp, erased: &BTreeSet<UnitDigest>) {
+        if erased.is_empty() { return; }
+        let ended: Vec<_> = self.deadlines.iter().map(|(row, _)| row)
+            .filter(|row| ReactionAddress::parts(&row.row_key).is_none())
+            .filter(|row| TableName::new(&row.table.schema, &row.table.table).and_then(|name| self.tables.get(&name))
+                .is_some_and(|table| table.def.def.valid_time()))
+            .filter(|row| self.deadline_row_ended(row, erased, now)).cloned().collect();
+        for row in ended { self.deadlines.replace(row, Slots::default()); }
     }
 
     pub(super) fn erased_armings<'a>(&'a self, erased: &'a BTreeSet<UnitDigest>) -> impl Iterator<Item = Uuid> + 'a {
-        self.deadlines.iter().filter(|(row, _)| self.deadline_row_erased(row, erased))
+        self.deadlines.iter().filter(|(row, _)| self.deadline_row_ended(row, erased, Timestamp::MIN))
             .flat_map(|(_, slots)| slots.arming_events())
     }
 }

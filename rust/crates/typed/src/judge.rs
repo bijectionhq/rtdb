@@ -1174,11 +1174,16 @@ fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>,
 /// row the batch deletes, whose visible version it erases, or whose table it drops, reported once, at the first removal
 /// of its row. A batch's removals take effect before its own deadline edits, so what it arms itself stands, and a
 /// deadline armed on a row absent at the commit is refused ([`Refusal::RowAbsent`]).
+///
+/// A write that leaves the row in place names the deadlines of it that had ended before the batch
+/// ([`Predecessor::ended_deadlines`]). It takes the evidence away, since a slice that it hides can be compacted.
 #[derive(Default)]
 struct Cancellations {
     commit_time: i64,
     rows: BTreeSet<(TableName, Vec<u8>)>,
     tables: BTreeSet<TableName>,
+    /// The deadlines reported at a write that left their row in place.
+    ended: BTreeSet<(TableName, Vec<u8>, String)>,
     cancelled: Vec<RowDeadlineCancelled>,
 }
 
@@ -1186,7 +1191,8 @@ impl Cancellations {
     /// Records what `write`, of operation `mutation`, removes.
     fn removes(&mut self, view: &impl Predecessor, mutation: u32, write: &Write) -> Result<(), Refusal> {
         match write {
-            Write::Delete { valid, .. } if !valid.at(self.commit_time).contains(self.commit_time) => {}
+            Write::Delete { table, key, valid, .. } if !valid.at(self.commit_time).contains(self.commit_time) =>
+                self.ends(view, mutation, table, key, &[])?,
             Write::Delete { table, key, .. } | Write::Erase { table, key, ends_visible: true, .. } => {
                 if self.tables.contains(table) || !self.rows.insert((table.clone(), key.clone())) { return Ok(()); }
                 self.cancel(view.row_deadlines(table, Some(key))?, mutation, table);
@@ -1198,13 +1204,27 @@ impl Cancellations {
                     .collect();
                 self.cancel(held, mutation, table);
             }
-            Write::Erase { ends_visible: false, .. } | Write::Put { .. } | Write::Define { .. }
-            | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } | Write::InstantSeries(_) => {}
+            Write::Erase { table, key, versions, ends_visible: false, .. } => self.ends(view, mutation, table, key, versions)?,
+            Write::Put { table, row } => self.ends(view, mutation, table, &row.key(), &[])?,
+            Write::Define { .. } | Write::EndExpiries { .. } | Write::FoldExpired { .. } | Write::SetGlobal { .. } | Write::InstantSeries(_) => {}
         }
         Ok(())
     }
 
-    fn cancel(&mut self, held: Vec<crate::submit::HeldDeadline>, mutation: u32, table: &TableName) {
+    /// Reports the deadlines of a row that the batch keeps which had ended, or which an erase of `erased` ends.
+    fn ends(
+        &mut self, view: &impl Predecessor, mutation: u32, table: &TableName, key: &[u8], erased: &[VersionAt],
+    ) -> Result<(), Refusal> {
+        if self.tables.contains(table) || self.rows.contains(&(table.clone(), key.to_vec())) { return Ok(()); }
+        let held = view.ended_deadlines(table, key, erased)?;
+        let ended: Vec<_> = held.iter().map(|held| (table.clone(), held.row_key.clone(), held.role.clone())).collect();
+        self.cancel(held, mutation, table);
+        self.ended.extend(ended);
+        Ok(())
+    }
+
+    fn cancel(&mut self, mut held: Vec<crate::submit::HeldDeadline>, mutation: u32, table: &TableName) {
+        held.retain(|held| !self.ended.contains(&(table.clone(), held.row_key.clone(), held.role.clone())));
         self.cancelled.extend(held.into_iter().map(|held| RowDeadlineCancelled {
             mutation_ordinal: mutation,
             address: RowDeadlineAddress { key: Key { table: table.table_ref(), bytes: held.row_key.into() }, role: held.role },

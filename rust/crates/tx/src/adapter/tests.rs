@@ -37,6 +37,8 @@ struct View {
     /// The projections of staged indexes whose backfill has not covered their table.
     building: BTreeSet<[u8; 32]>,
     deadlines: Vec<(TableName, rtdb_typed::submit::HeldDeadline)>,
+    /// The roles of those of `deadlines` that ended by the clock alone.
+    ended: BTreeSet<&'static str>,
     /// Bound rows (by storage key) this view has not read: the judge asks for them (SHARD-v2 R59).
     bounds_unread: BTreeSet<Vec<u8>>,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
@@ -162,6 +164,9 @@ impl Predecessor for View {
             .filter(|(legal_hold_definition, held)| legal_hold_definition == table && key.is_none_or(|key| held.row_key == key))
             .map(|(_, held)| held.clone())
             .collect())
+    }
+    fn ended_deadlines(&self, table: &TableName, key: &[u8], _: &[VersionAt]) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
+        Ok(self.row_deadlines(table, Some(key))?.into_iter().filter(|held| self.ended.contains(held.role.as_str())).collect())
     }
     fn arm_observations_loaded(&self, _: rtdb_typed::submit::Branch) -> bool { true }
     fn global_generation(&self, _: &rtdb_typed::submit::GlobalRef) -> Option<Version> { None }
@@ -1797,6 +1802,9 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn row_deadlines(&self, table: &TableName, key: Option<&[u8]>) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
             self.0.row_deadlines(table, key)
         }
+        fn ended_deadlines(&self, table: &TableName, key: &[u8], erased: &[VersionAt]) -> Result<Vec<rtdb_typed::submit::HeldDeadline>, Refusal> {
+            self.0.ended_deadlines(table, key, erased)
+        }
         fn arm_observations_loaded(&self, _: rtdb_typed::submit::Branch) -> bool { true }
         fn global_generation(&self, _: &rtdb_typed::submit::GlobalRef) -> Option<Version> { None }
         fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { Default::default() }
@@ -2694,6 +2702,20 @@ fn a_retract_resolves_its_interval_at_ordering_and_uses_the_predecessors_deadlin
     assert_eq!(cancelled[0].armed.event_id.as_u128(), 42);
     assert_eq!(super::SubmitFrame::decode(&SubmitFrame::from_batch(batch.clone()).encode().unwrap()).unwrap().outcome(), batch.outcome());
     assert_eq!(decide(&view, &submit(vec![retract, arm(b"a", 500)])).unwrap_err(), Refusal::RowAbsent { mutation: 1 });
+}
+
+/// A put takes the evidence away that a deadline had ended, so its record names that deadline, once, and only that one. A
+/// delete that follows in the batch names the other.
+#[test]
+fn a_put_reports_each_deadline_of_its_row_that_had_ended() {
+    let mut view = holding_deadlines(&[b"a"]);
+    assert!(cancelled(outcome(&view, &submit(vec![put(b"a", "ada")]))).is_empty());
+    view.ended.insert("owner");
+    let key = row_key(b"home", b"a");
+    assert_eq!(cancelled(outcome(&view, &submit(vec![put(b"a", "ada"), put(b"a", "bob")]))), vec![(0, key.clone(), "owner".into(), 10)]);
+    let delete = Mutation::Delete { table: table(), place: b"home".to_vec(), id: b"a".to_vec(), units: Default::default() };
+    assert_eq!(cancelled(outcome(&view, &submit(vec![put(b"a", "ada"), delete]))),
+        vec![(0, key.clone(), "owner".into(), 10), (1, key, "expiry".into(), 1)]);
 }
 
 #[test]

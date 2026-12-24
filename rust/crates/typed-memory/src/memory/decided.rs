@@ -291,6 +291,7 @@ impl MemoryDatabase {
         if let Cow::Owned(carries) = carries {
             state.carries = Arc::new(carries);
         }
+        if let Some(time) = decided.head().time { state.end_shown_erased(time, erased); }
         state.time = decided.head().time;
         if !advance.is_empty() { Arc::make_mut(&mut state.epochs).advance(advance); }
         let mut effects = Effects::default();

@@ -1,0 +1,133 @@
+//! The handle through which the two own logs of one node are born and rolled.
+//!
+//! It reaches no other database, and it ends neither log. Neither is born before a row says that the node has some, because
+//! their IDs follow from the node's ID and no register lists them: without the row nobody finds them once the node is gone.
+
+use std::sync::Arc;
+
+use bytes::Bytes;
+use logkeeper_contract::{
+    Birth, BoxFuture, CellId, DbRef, Head, HeadVersion, Heads, Next, NodeId, PoolId, Refusal, RetireUnborn, RetireUnbornOutcome,
+    SealEnvelope, Sealed, Versioned, WriteError, WriteResult,
+};
+use rtdb_value::error::Result;
+
+use crate::{probe::node_probe_log, served::node_served_log};
+
+/// Writes the row of this node. A repeat finds it and changes nothing.
+pub trait OwnLogsRow: Send + Sync {
+    fn write(&self) -> BoxFuture<'_, Result<()>>;
+}
+
+/// Decorator: the [`Heads`] of one node's own logs.
+pub struct NodeHeads {
+    heads: Arc<dyn Heads>,
+    served: DbRef,
+    probe: DbRef,
+    row: Arc<dyn OwnLogsRow>,
+}
+
+impl NodeHeads {
+    /// The logs of the running `node`. A birth goes on only once `row` is written.
+    pub fn running(heads: Arc<dyn Heads>, row: Arc<dyn OwnLogsRow>, cell: CellId, pool: PoolId, node: NodeId) -> Self {
+        let served = node_served_log(cell.clone(), pool.clone(), node);
+        Self { heads, served, probe: node_probe_log(cell, pool, node), row }
+    }
+
+    pub(crate) fn served(&self) -> &DbRef { &self.served }
+
+    pub(crate) fn probe(&self) -> &DbRef { &self.probe }
+
+    fn require_own(&self, db: &DbRef) -> std::result::Result<(), Refusal> {
+        if *db == self.served || *db == self.probe { Ok(()) } else { Err(Refusal::NotInScope) }
+    }
+}
+
+impl Heads for NodeHeads {
+    fn birth<'a>(&'a self, db: &'a DbRef, birth: Birth) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
+        Box::pin(async move {
+            self.require_own(db)?;
+            if let Err(error) = self.row.write().await {
+                tracing::warn!(code = %error.code.name, "The row of this node's own logs could not be written, so none is born");
+                // Nothing was sent to the head register.
+                return Err(WriteError::Definite(Refusal::Unreachable));
+            }
+            self.heads.birth(db, birth).await
+        })
+    }
+
+    fn retire_unborn(&self, _: RetireUnborn) -> BoxFuture<'_, WriteResult<RetireUnbornOutcome>> {
+        Box::pin(std::future::ready(Err(Refusal::InvalidBasis.into())))
+    }
+
+    fn seal(&self, envelope: SealEnvelope) -> BoxFuture<'_, WriteResult<Sealed>> {
+        Box::pin(async move {
+            self.require_own(envelope.db())?;
+            if !matches!(envelope.next(), Next::Hot { .. }) { return Err(Refusal::InvalidBasis.into()); }
+            self.heads.seal(envelope).await
+        })
+    }
+
+    /// Neither log has an annex.
+    fn set_annex<'a>(&'a self, _: &'a DbRef, _: HeadVersion, _: Bytes) -> BoxFuture<'a, WriteResult<Versioned<Head>>> {
+        Box::pin(std::future::ready(Err(Refusal::InvalidBasis.into())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use logkeeper_contract::{CellId, HeadReads, NoRoots, NodeId};
+    use logkeeper_testkit::MemoryLog;
+    use rtdb_value::error::Anomaly;
+
+    use super::*;
+
+    /// A row that is written once `up`.
+    struct Row { up: AtomicBool }
+
+    impl OwnLogsRow for Row {
+        fn write(&self) -> BoxFuture<'_, Result<()>> {
+            Box::pin(async move {
+                if self.up.load(Ordering::Relaxed) { return Ok(()); }
+                Err(Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "No register answers"))
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn no_log_is_born_before_its_row() {
+        let world = MemoryLog::world(std::time::Duration::from_millis(50));
+        let (cell, pool) = (CellId::new("c").unwrap(), logkeeper_testkit::test_pool("p"));
+        let log = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
+        let row = Arc::new(Row { up: AtomicBool::new(false) });
+        let heads = NodeHeads::running(log.clone(), row.clone(), cell, pool, NodeId(1));
+        let db = heads.served().clone();
+        let birth = || Birth::empty(db.db, Bytes::from_static(b"served"));
+        assert!(matches!(heads.birth(&db, birth()).await, Err(WriteError::Definite(Refusal::Unreachable))));
+        assert!(log.head(&db).await.unwrap().is_none());
+        row.up.store(true, Ordering::Relaxed);
+        heads.birth(&db, birth()).await.unwrap();
+        assert!(log.head(&db).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn the_handle_reaches_only_the_logs_of_its_node_and_a_running_node_ends_none() {
+        let world = MemoryLog::world(std::time::Duration::from_millis(50));
+        let (cell, pool) = (CellId::new("c").unwrap(), logkeeper_testkit::test_pool("p"));
+        let log = Arc::new(MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots)));
+        let row = Arc::new(Row { up: AtomicBool::new(true) });
+        let running = NodeHeads::running(log.clone(), row, cell.clone(), pool.clone(), NodeId(1));
+        let other = node_served_log(cell.clone(), pool.clone(), NodeId(2));
+        let birth = |db: &DbRef| Birth::empty(db.db, Bytes::from_static(b"served"));
+        assert!(matches!(running.birth(&other, birth(&other)).await, Err(WriteError::Definite(Refusal::NotInScope))));
+        let db = running.served().clone();
+        let born = running.birth(&db, birth(&db)).await.unwrap();
+        let end = || SealEnvelope::new(&db, born.version, Next::End(logkeeper_contract::Ending::Terminal {
+            expected_end: logkeeper_contract::Lsn(0), memo: Bytes::new(),
+        }));
+        assert!(matches!(running.seal(end()).await, Err(WriteError::Definite(Refusal::InvalidBasis))));
+        assert_eq!(log.head(&db).await.unwrap().unwrap(), born);
+    }
+}

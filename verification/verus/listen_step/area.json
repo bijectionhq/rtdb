@@ -1,0 +1,106 @@
+{
+  "summary": "The one listener of RTDB. A connection that was accepted is served while a place is free, told that none is while a place for that is free, and closed otherwise, so no more are held than there are places. A peer that sends no first byte, or takes nothing of what is written to it, is waited for from the first instant of the wait, however often it is tried, and ends at the limit.",
+  "caller_sources": [
+    "rust/crates/net/src/listen.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::listen_step::admit": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::listen_step::waiting": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::listen_step::overdue": "rust/crates/net/src/listen/listen_step.rs",
+    "proof::laws::places_are_never_exceeded": "verification/verus/listen_step/laws.rs",
+    "proof::laws::a_free_place_serves": "verification/verus/listen_step/laws.rs",
+    "proof::laws::a_wait_keeps_its_start": "verification/verus/listen_step/laws.rs",
+    "proof::laws::a_peer_that_does_nothing_ends": "verification/verus/listen_step/laws.rs",
+    "proof::laws::a_peer_that_goes_on_stays": "verification/verus/listen_step/laws.rs"
+  },
+  "controls": {
+    "one_place_too_many": {
+      "defect": "One connection more than there are places is served.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "    if serving < places {\n        Arrival::Serve",
+          "replace": "    if serving <= places {\n        Arrival::Serve"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refusals_without_a_limit": {
+      "defect": "Every connection past the last place is kept to be told so.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "    } else if refusing < places {\n        Arrival::Refuse",
+          "replace": "    } else if refusing <= places {\n        Arrival::Refuse"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_try_starts_the_wait_again": {
+      "defect": "A peer that takes nothing is waited for again after every try.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "        Some(start) => Some(start),",
+          "replace": "        Some(_) => Some(now),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "waiting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wait_outlives_what_ended_it": {
+      "defect": "A peer that did its part is ended by the wait before.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "    if !waits {\n        return None;",
+          "replace": "    if !waits {\n        return before;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "waiting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_limit_is_passed_over": {
+      "defect": "A connection is held at its limit, and ends only beyond it.",
+      "mutate": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "find": "now >= start && now - start >= limit",
+          "replace": "now >= start && now - start > limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/net/src/listen/listen_step.rs",
+          "function": "overdue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

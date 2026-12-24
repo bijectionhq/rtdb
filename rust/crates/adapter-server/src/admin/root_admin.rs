@@ -2,9 +2,9 @@
 use std::{io, pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
 
 use futures::StreamExt;
-use logkeeper_contract::effects::{Monotonic, WallClock};
+use logkeeper_contract::effects::WallClock;
 use rtdb_identity::{OperatorAdmission, OperatorIdentity};
-use rtdb_net::{BoundListener, NetStream, Network, listen::{AcceptConfig, AcceptMetrics, next_stream}};
+use rtdb_net::{NetStream, Network, listen::Listening};
 use rtdb_trust::operator::OperatorActor;
 use rtdb_adapter_api::{operator::v1 as proto, whole_stream::WholeAnswers, OperatorClient};
 use rtdb_cell::control::ControlPlane;
@@ -171,49 +171,44 @@ fn refusal(status: Status) -> rtdb_value::error::Anomaly {
 
 use rtdb_cell::lifecycle::region_recovery::OperatorRecovery;
 
+/// Serves the operators that `accept` lets in, until its shutdown.
 pub async fn serve_operator(
     roots: Arc<dyn GrantRootAdmin>,
     plane: Arc<ControlPlane>,
     home: Option<rtdb_domain::cell_account::AccountId>,
     recovery: OperatorRecovery,
-    listener: Box<dyn BoundListener>,
+    accept: Listening,
     admission: OperatorAdmission,
-    monotonic: Arc<dyn Monotonic>,
     cancellation: CancellationToken,
 ) -> rtdb_value::error::Result<()> {
-    let incoming = connections(listener, admission, monotonic);
-    Server::builder()
+    let (admitted, incoming) = tokio::sync::mpsc::channel(32);
+    let incoming = tokio_stream::wrappers::ReceiverStream::new(incoming).map(io::Result::Ok);
+    let serving = Server::builder()
         .http2_max_header_list_size(rtdb_auth::MAX_REQUEST_HEADER_LIST_BYTES)
         .max_concurrent_streams(16)
         .concurrency_limit_per_connection(16)
         .add_service(WholeAnswers::of(OperatorService { roots, cell: CellOperatorService { plane, home, recovery } }))
-        .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned())
-        .await.map_err(transport_error)
+        .serve_with_incoming_shutdown(incoming, cancellation.cancelled_owned());
+    tokio::try_join!(admit(accept, admission, admitted), async { serving.await.map_err(transport_error) })?;
+    Ok(())
 }
 
-fn connections(
-    listener: Box<dyn BoundListener>, admission: OperatorAdmission, monotonic: Arc<dyn Monotonic>,
-) -> futures::stream::BoxStream<'static, io::Result<Connection<OperatorPeer>>> {
+/// Hands the server each connection that an operator's certificate opened. One that fails ends alone.
+async fn admit(
+    accept: Listening, admission: OperatorAdmission, admitted: tokio::sync::mpsc::Sender<Connection<OperatorPeer>>,
+) -> rtdb_value::error::Result<()> {
     let admission = Arc::new(admission);
-    // The server stops when this stream ends, so a failed accept must not end it.
-    futures::stream::unfold((listener, monotonic), |(mut listener, monotonic)| async move {
-        let stream = next_stream(
-            listener.as_mut(), &AcceptConfig::default(), &AcceptMetrics::default(), monotonic.as_ref(),
-        ).await;
-        Some((stream, (listener, monotonic)))
-    }).map(move |stream| {
-        let admission = admission.clone();
+    accept.run(move |stream| {
+        let (admission, admitted) = (admission.clone(), admitted.clone());
         async move {
             let ip = stream.peer_addr().as_tcp().map(|addr| addr.ip());
             match admission.accept(stream, Duration::from_secs(10)).await {
-                Ok((stream, certified)) => Ok(Some(Connection(stream, OperatorPeer {
-                    actor: OperatorActor::from_handshake(&certified), ip,
-                }))),
-                Err(error) => {
-                    tracing::debug!(%error, "Operator handshake refused");
-                    Ok(None)
+                Ok((stream, certified)) => {
+                    let peer = OperatorPeer { actor: OperatorActor::from_handshake(&certified), ip };
+                    let _ = admitted.send(Connection(stream, peer)).await;
                 }
+                Err(error) => tracing::debug!(%error, "Operator handshake refused"),
             }
         }
-    }).buffer_unordered(32).filter_map(|result: io::Result<_>| async move { result.transpose() }).boxed()
+    }, |_| async {}).await
 }

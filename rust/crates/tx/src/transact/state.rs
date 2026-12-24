@@ -2346,7 +2346,7 @@ pub(crate) fn prepare(
             let looked_up = vacant.spend(&tx).ok_or_else(invalid_record)?;
             let cut = tx.receipt.timed_cut();
             if tx.adapter_frame.is_none() {
-                let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals());
+                let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals(), &tx.effects, tx.receipt.system_time);
                 let misses = reads.misses();
                 if !misses.is_empty() {
                     return Ok(Resolved::NeedReads(misses));

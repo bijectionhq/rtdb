@@ -1,0 +1,27 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/net/src/listen.rs"],
+      "require": {
+        "the listener gives a place as its step says": "(?s)let arrival = listen_step::admit\\(held\\(&self\\.permits\\), held\\(&refusals\\), places as u64\\);\\s*let permit = match arrival \\{\\s*Arrival::Serve => self\\.permits\\.clone\\(\\)\\.try_acquire_owned\\(\\)\\.ok\\(\\),\\s*Arrival::Refuse \\| Arrival::Close => None,",
+        "every accepted stream has its limits before it is served": "(?s)stream\\.inner = Box::new\\(Patient::new\\(stream\\.inner, &self\\.config, self\\.metrics\\.clone\\(\\), self\\.monotonic\\.clone\\(\\)\\)\\);.*?serve\\(stream\\)\\.await;",
+        "a wait is counted and ended by the step": "(?s)self\\.since = listen_step::waiting\\(self\\.since, waits, now\\);.*?if listen_step::overdue\\(self\\.since, now, nanos\\(self\\.limit\\)\\) \\{ return true; \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/*/src/**/*.rs"],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/deploy/src/providers/registers/iam_parity.rs",
+        "rust/crates/net/src/contract.rs",
+        "rust/crates/net/src/faulty.rs",
+        "rust/crates/net/src/listen.rs",
+        "rust/crates/net/src/tcp.rs"
+      ],
+      "forbid": {
+        "a connection accepted outside the one listener": "(?s)\\A(?:(?!#\\[cfg\\((?:any\\()?test[^\\]]*\\)\\]\\s*(?:#\\[[^\\]]*\\]\\s*)*(?:pub(?:\\([^)]*\\))? )?mod ).)*?(?:\\.accept\\(\\)\\s*\\.await|axum::serve\\(|\\bnext_stream\\(|\\bTcpIncoming\\b)"
+      }
+    }
+  ]
+}

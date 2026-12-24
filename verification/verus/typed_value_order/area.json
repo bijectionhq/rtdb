@@ -1,5 +1,5 @@
 {
-  "summary": "The canonical order of typed values, by which rows, groups, pages and extrema compare. Over the exact numbers and every kind that an ordered index holds it is one total order: mirrored and transitive, also between integers and decimals of different scales. The scalar that an index encodes is read from the value itself, and the stored bytes of two values sort as the values do. Every NaN is one value above all other floats, and the two zeros are two neighbours.",
+  "summary": "The canonical order of typed values, by which rows, groups, pages and extrema compare. Over the exact numbers and every kind that an ordered index holds it is one total order: mirrored and transitive, also between integers and decimals of different scales. The scalar that an index encodes is read from the value itself, a row's column gives the same key, and the stored bytes of two values sort as the values do. Every NaN is one value above all other floats, and the two zeros are two neighbours.",
   "caller_sources": [
     "rust/crates/typed/src/model.rs",
     "rust/crates/typed/src/query/tuple_expr.rs"
@@ -25,6 +25,7 @@
   ],
   "required_functions": {
     "proof::model::Value::ordered_scalar": "rust/crates/typed/src/model/index_value.rs",
+    "proof::model::Value::field": "rust/crates/typed/src/model/index_value.rs",
     "proof::alike::one_key_comes_first": "rust/crates/typed/src/query/tuple_expr/alike.rs",
     "proof::alike::integers_are_decimals": "rust/crates/typed/src/query/tuple_expr/alike.rs",
     "proof::alike::alike": "rust/crates/typed/src/query/tuple_expr/alike.rs",
@@ -37,6 +38,7 @@
     "proof::laws::two_values_compare_as_their_keys": "verification/verus/typed_value_order/laws.rs",
     "proof::laws::stored_bytes_sort_as_values": "verification/verus/typed_value_order/laws.rs",
     "proof::laws::a_reader_compares_as_the_index_sorts": "verification/verus/typed_value_order/laws.rs",
+    "proof::laws::a_row_and_a_query_name_one_key": "verification/verus/typed_value_order/laws.rs",
     "proof::laws::the_odd_floats_have_one_place": "verification/verus/typed_value_order/laws.rs"
   },
   "controls": {
@@ -70,6 +72,40 @@
         {
           "file": "rust/crates/typed/src/model/index_value.rs",
           "function": "ordered_scalar",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_index_reads_an_id_as_bytes": {
+      "defect": "An index reads the id of a row as a byte string.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/index_value.rs",
+          "find": "FieldValue::Id(bytes.as_slice())",
+          "replace": "FieldValue::Binary(bytes.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/index_value.rs",
+          "function": "field",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_index_reads_an_instant_as_a_number": {
+      "defect": "An index reads an instant of a row as an integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/index_value.rs",
+          "find": "FieldValue::Timestamp(*micros)",
+          "replace": "FieldValue::Int64(*micros)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/index_value.rs",
+          "function": "field",
           "category": "postcondition not satisfied"
         }
       ]

@@ -2289,6 +2289,13 @@ mod tests {
         });
     }
 
+    /// Every client here is the node itself, whose row would stand.
+    struct NoRow;
+
+    impl crate::node_heads::OwnLogsRow for NoRow {
+        fn write(&self) -> BoxFuture<'_, rtdb_value::error::Result<()>> { Box::pin(std::future::ready(Ok(()))) }
+    }
+
     #[test]
     fn a_probe_log_rolls_in_the_zones_of_the_served_log_and_takes_no_record() {
         use logkeeper_contract::{NoRoots, Record};
@@ -2302,7 +2309,9 @@ mod tests {
             ledger.open().await.unwrap();
             let serving = registers.read(&served, None).await.unwrap();
 
-            let prober = crate::probe::ProbeLog::of(log.clone(), log.clone(), scope.cell, scope.pool, NodeId(1));
+            let prober = crate::probe::ProbeLog::of(
+                Arc::new(crate::node_heads::NodeHeads::running(log.clone(), Arc::new(NoRow), scope.cell, scope.pool, NodeId(1))), log.clone(),
+            );
             let first = prober.roll().await.unwrap();
             tokio::time::advance(cell.quiet() * 2).await;
             let second = prober.roll().await.unwrap();

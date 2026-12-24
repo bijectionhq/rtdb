@@ -1,14 +1,25 @@
-//! Listener supervision and permit ownership for byte transports.
+//! The one way in which RTDB takes connections from clients and peers.
+//!
+//! [`Listening`] owns what every listener needs: it goes on after a failed accept, it holds no more connections than it has
+//! places, it ends a peer that sends or takes nothing, it stops, and it counts. A caller gives its limits and what to do
+//! with a stream. No other code accepts a connection (`verification/rtdb/shells/one-listener.json`).
+//!
+//! What it decides is in [`listen_step`]. Here is the I/O around it.
 
-use std::{future::Future, sync::Arc, sync::atomic::{AtomicU64, Ordering}, time::Duration};
+use std::{future::Future, io, pin::Pin, sync::Arc, sync::atomic::{AtomicU64, Ordering}, task::{Context, Poll}, time::Duration};
 
-use logkeeper_contract::effects::Monotonic;
+use logkeeper_contract::effects::{Monotonic, Pause, Tick};
+use logkeeper_net::WireStream;
 use rtdb_value::{error::Result, pause::next_pause};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
 use crate::{Acceptance, BoundListener, NetAddress, NetStream};
+
+mod listen_step;
+use listen_step::Arrival;
 
 /// Listener transport configuration.
 pub enum ListenerMode {
@@ -27,6 +38,10 @@ pub struct AcceptMetrics {
     pub accept_errors: AtomicU64,
     pub handshake_failures: AtomicU64,
     pub alpn_mismatches: AtomicU64,
+    /// Peers that sent no first byte in time.
+    pub silent: AtomicU64,
+    /// Peers that took nothing of what was written to them for [`AcceptConfig::unread`].
+    pub unread: AtomicU64,
 }
 
 impl AcceptMetrics {
@@ -34,13 +49,19 @@ impl AcceptMetrics {
     pub fn refused_permits(&self) -> u64 { self.refused_permits.load(Ordering::Relaxed) }
     pub fn handshake_failures(&self) -> u64 { self.handshake_failures.load(Ordering::Relaxed) }
     pub fn alpn_mismatches(&self) -> u64 { self.alpn_mismatches.load(Ordering::Relaxed) }
+    pub fn silent(&self) -> u64 { self.silent.load(Ordering::Relaxed) }
+    pub fn unread(&self) -> u64 { self.unread.load(Ordering::Relaxed) }
 }
 
-/// Transport tunables for [`Listening`].
+/// The limits of a [`Listening`].
 #[derive(Clone, Debug)]
 pub struct AcceptConfig {
+    /// The places. As many connections again are told that none is free.
     pub max_connections: usize,
+    /// How long a peer has to send its first byte, and to finish its TLS handshake.
     pub handshake_timeout: Duration,
+    /// How long a peer may take nothing of what is written to it. A protocol can have less patience.
+    pub unread: Duration,
     pub backoff_initial: Duration,
     pub backoff_max: Duration,
 }
@@ -50,6 +71,7 @@ impl Default for AcceptConfig {
         Self {
             max_connections: 256,
             handshake_timeout: Duration::from_secs(10),
+            unread: Duration::from_secs(120),
             backoff_initial: Duration::from_millis(10),
             backoff_max: Duration::from_secs(1),
         }
@@ -58,7 +80,7 @@ impl Default for AcceptConfig {
 
 /// The next connection of `listener`. A failed accept, as for want of a file descriptor, says nothing of the next one, so it
 /// is counted and logged, and the listener is asked again after a pause.
-pub async fn next_stream(
+async fn next_stream(
     listener: &mut dyn BoundListener, config: &AcceptConfig, metrics: &AcceptMetrics, monotonic: &dyn Monotonic,
 ) -> NetStream {
     let mut paused = None;
@@ -76,8 +98,100 @@ pub async fn next_stream(
     }
 }
 
-/// Active Object driving one listener with connection permits, accept backoff and
-/// independently scheduled handshakes.
+/// The bytes of an accepted connection, which ends when its peer sends no first byte or takes nothing of what it is offered.
+/// A write that waits is the peer's fault alone: its bytes are ready here.
+struct Patient {
+    inner: Box<dyn WireStream>,
+    monotonic: Arc<dyn Monotonic>,
+    metrics: Arc<AcceptMetrics>,
+    opened: Tick,
+    first: Wait,
+    taken: Wait,
+}
+
+/// One thing that the peer owes.
+struct Wait {
+    limit: Duration,
+    /// Since when, in nanoseconds after the connection was accepted.
+    since: Option<u64>,
+    alarm: Option<Pause<'static>>,
+}
+
+fn nanos(span: Duration) -> u64 { u64::try_from(span.as_nanos()).unwrap_or(u64::MAX) }
+
+impl Wait {
+    fn new(limit: Duration, since: Option<u64>) -> Self { Self { limit, since, alarm: None } }
+
+    /// Notes at `now` whether the peer still owes it, and answers whether it has for too long. The alarm wakes the task, so
+    /// that a peer that does nothing is asked about again.
+    fn overdue(&mut self, waits: bool, now: u64, monotonic: &Arc<dyn Monotonic>, cx: &mut Context<'_>) -> bool {
+        self.since = listen_step::waiting(self.since, waits, now);
+        let Some(since) = self.since else {
+            self.alarm = None;
+            return false;
+        };
+        if listen_step::overdue(self.since, now, nanos(self.limit)) { return true; }
+        let left = self.limit.saturating_sub(Duration::from_nanos(now.saturating_sub(since)));
+        let alarm = self.alarm.get_or_insert_with(|| {
+            let monotonic = Arc::clone(monotonic);
+            Box::pin(async move { monotonic.sleep(left).await })
+        });
+        alarm.as_mut().poll(cx).is_ready()
+    }
+}
+
+impl Patient {
+    fn new(inner: Box<dyn WireStream>, config: &AcceptConfig, metrics: Arc<AcceptMetrics>, monotonic: Arc<dyn Monotonic>) -> Self {
+        Self {
+            inner, metrics, opened: monotonic.now(), monotonic,
+            first: Wait::new(config.handshake_timeout, Some(0)), taken: Wait::new(config.unread, None),
+        }
+    }
+
+    fn now(&self) -> u64 { nanos(self.monotonic.now().saturating_duration_since(self.opened)) }
+}
+
+fn timed_out(text: &'static str) -> io::Error { io::Error::new(io::ErrorKind::TimedOut, text) }
+
+impl AsyncRead for Patient {
+    fn poll_read(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+        let this = &mut *self;
+        let polled = Pin::new(&mut *this.inner).poll_read(cx, buf);
+        // After the first byte the protocol above knows what it waits for.
+        if this.first.since.is_some() {
+            let now = this.now();
+            if this.first.overdue(polled.is_pending(), now, &this.monotonic, cx) {
+                this.metrics.silent.fetch_add(1, Ordering::Relaxed);
+                return Poll::Ready(Err(timed_out("The peer sent no first byte")));
+            }
+        }
+        polled
+    }
+}
+
+impl AsyncWrite for Patient {
+    fn poll_write(mut self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+        let this = &mut *self;
+        let polled = Pin::new(&mut *this.inner).poll_write(cx, buf);
+        let now = this.now();
+        if this.taken.overdue(polled.is_pending(), now, &this.monotonic, cx) {
+            this.metrics.unread.fetch_add(1, Ordering::Relaxed);
+            return Poll::Ready(Err(timed_out("The peer stopped reading")));
+        }
+        polled
+    }
+
+    // Neither gives the peer more to take, and a socket answers both at once.
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut *self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut *self.inner).poll_shutdown(cx)
+    }
+}
+
+/// The accept loop of one listener, with its places and its handshakes, each on a task of its own.
 pub struct Listening {
     listener: Box<dyn BoundListener>,
     mode: Arc<ListenerMode>,
@@ -119,6 +233,8 @@ impl Listening {
         self.listener.local_addr()
     }
 
+    /// Serves each connection until the shutdown. A connection that finds no place is given to `refuse`, for as long as a
+    /// handshake may take. A stream holds its place until it is dropped, also when `serve` hands it to another task.
     pub async fn run<Serve, ServeFut, Refuse, RefuseFut>(
         mut self,
         serve: Serve,
@@ -134,8 +250,10 @@ impl Listening {
         let refuse = Arc::new(refuse);
         let mut tasks = JoinSet::new();
         let connections = CancellationToken::new();
-        // Keep saturated clients that wait on protocol refusal from accumulating tasks.
-        let refusals = Arc::new(Semaphore::new(self.config.max_connections.max(1)));
+        let places = self.config.max_connections.max(1);
+        let refusals = Arc::new(Semaphore::new(places));
+        // Only this loop takes places, so what it reads as free stays free until it takes it.
+        let held = move |of: &Semaphore| places.saturating_sub(of.available_permits()) as u64;
 
         loop {
             let mut stream = tokio::select! {
@@ -147,9 +265,14 @@ impl Listening {
 
             let within = self.config.handshake_timeout;
             let shutdown = connections.clone();
-            let Ok(permit) = self.permits.clone().try_acquire_owned() else {
+            let arrival = listen_step::admit(held(&self.permits), held(&refusals), places as u64);
+            let permit = match arrival {
+                Arrival::Serve => self.permits.clone().try_acquire_owned().ok(),
+                Arrival::Refuse | Arrival::Close => None,
+            };
+            let Some(permit) = permit else {
                 self.metrics.refused_permits.fetch_add(1, Ordering::Relaxed);
-                if let Ok(refusal_permit) = refusals.clone().try_acquire_owned() {
+                if matches!(arrival, Arrival::Refuse) && let Ok(refusal_permit) = refusals.clone().try_acquire_owned() {
                     let refuse = refuse.clone();
                     let monotonic = self.monotonic.clone();
                     tasks.spawn(async move {
@@ -160,6 +283,7 @@ impl Listening {
                 continue;
             };
 
+            stream.inner = Box::new(Patient::new(stream.inner, &self.config, self.metrics.clone(), self.monotonic.clone()));
             self.metrics.accepted.fetch_add(1, Ordering::Relaxed);
             stream.permit = Some(permit);
             let mode = self.mode.clone();
@@ -244,6 +368,45 @@ mod tests {
         );
         dialled.unwrap();
         assert_eq!(metrics.accept_errors.load(Ordering::Relaxed), 3);
+    }
+
+    /// Serves one connection that sends `greeting`, and writes to it without end. Answers what ended the stream.
+    async fn ended_by(greeting: &[u8]) -> (io::ErrorKind, Arc<AcceptMetrics>) {
+        let monotonic = rtdb_effects::system::monotonic();
+        let net = MemoryNetwork::new(monotonic.clone());
+        let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
+        let address = listener.local_addr();
+        let metrics = Arc::new(AcceptMetrics::default());
+        let stop = CancellationToken::new();
+        let limits = AcceptConfig {
+            handshake_timeout: Duration::from_millis(50), unread: Duration::from_millis(50), ..Default::default()
+        };
+        let accept = Listening::new(listener, ListenerMode::Plain, limits, Arc::clone(&metrics), monotonic, stop.clone());
+        let (tell, mut ended) = tokio::sync::mpsc::channel(1);
+        let serving = tokio::spawn(accept.run(move |mut stream| {
+            let tell = tell.clone();
+            async move {
+                let error = loop {
+                    if let Err(error) = stream.read_u8().await { break error; }
+                    if let Err(error) = stream.write_all(&[0; 1 << 24]).await { break error; }
+                };
+                let _ = tell.send(error.kind()).await;
+            }
+        }, |_| async {}));
+        let mut client = net.dial(&address, Duration::from_secs(5)).await.unwrap();
+        client.write_all(greeting).await.unwrap();
+        let kind = tokio::time::timeout(Duration::from_secs(5), ended.recv()).await.unwrap().unwrap();
+        stop.cancel();
+        serving.await.unwrap().unwrap();
+        (kind, metrics)
+    }
+
+    #[tokio::test]
+    async fn a_peer_that_sends_or_takes_nothing_gives_its_place_back() {
+        let (kind, metrics) = ended_by(b"").await;
+        assert_eq!((kind, metrics.silent(), metrics.unread()), (io::ErrorKind::TimedOut, 1, 0));
+        let (kind, metrics) = ended_by(b"x").await;
+        assert_eq!((kind, metrics.silent(), metrics.unread()), (io::ErrorKind::TimedOut, 0, 1));
     }
 
     #[tokio::test]

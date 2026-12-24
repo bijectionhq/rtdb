@@ -762,6 +762,17 @@ impl Predecessor for PredecessorView<'_> {
         }
         Ok(held)
     }
+    fn ended_deadlines(&self, table: &TableName, key: &[u8], erased: &[VersionAt]) -> Result<Vec<HeldDeadline>, Refusal> {
+        let row = RowAddress { table: table.table_ref(), row_key: key.to_vec() };
+        if !self.db.state.deadlines.contains_key(&row) { return Ok(Vec::new()); }
+        let nothing_left = !erased.is_empty() && self.db.state.tables.get(table).is_some_and(|table| {
+            table.rows.get(key).is_some_and(|events| {
+                table.visible(events, |event| event.erased(self.erased)).all(|(_, event)| erased.contains(&version_at(event.version)))
+            })
+        });
+        if !nothing_left && !self.db.state.deadline_row_ended(&row, self.erased, self.commit_time) { return Ok(Vec::new()); }
+        self.row_deadlines(table, Some(key))
+    }
     fn erases_in_parts(&self) -> bool { false }
     fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
 }

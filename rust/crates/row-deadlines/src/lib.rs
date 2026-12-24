@@ -35,7 +35,7 @@ use rtdb_log::{DatabaseLog, deadline::RowDeadlineRoots};
 use logkeeper_contract::HeadVersion;
 use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneProgress}, submit::reaction::{ReactionAddress, ReactionDebtChange}};
 use rtdb_history::lineage::ForkPurpose;
-use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline, WrittenArmings}, continued_slots, reconcile_restored_slots, row_prefix, table_prefix};
+use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, KeyNamespace, RowAddress, RowRange, Slot, Slots, armings::{Armings, FoldedRow, FoldedRowDeadline, WrittenArmings}, continued_slots, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, GrantClass, RegisterFamily, RegisterStore, RemovableKey, WriteDiscipline};
 use rtdb_store::value_envelope::{decode_value, encode_value};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{EntityId, Iid, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
@@ -135,14 +135,19 @@ pub const ROW_DEADLINE_VALUE_COLUMN: &str = "v";
 /// The rows a decided write removes (NoDeadlineOutlivesItsRow): each row it deletes or whose visible version it erases,
 /// and each table it drops, every row of which it removes. Every row deadline on a removed row ends in the same
 /// decision: each index stages its removal before the write's own deadline edits.
+///
+/// `slots` are the deadlines of rows that the write leaves in place, which ended because their row showed an erased version
+/// since they were armed ([`rtdb_history::row_deadline::ended_slot`]). The write says so, and an arm of the same row that came
+/// after that stands.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct RowRemovals {
     pub rows: BTreeSet<RowAddress>,
     pub tables: BTreeSet<TableRef>,
+    pub slots: BTreeSet<(RowAddress, String)>,
 }
 
 impl RowRemovals {
-    pub fn is_empty(&self) -> bool { self.rows.is_empty() && self.tables.is_empty() }
+    pub fn is_empty(&self) -> bool { self.rows.is_empty() && self.tables.is_empty() && self.slots.is_empty() }
 
     /// Whether `row` is removed, alone or with its table.
     pub fn removes(&self, row: &RowAddress) -> bool { self.rows.contains(row) || self.tables.contains(&row.table) }
@@ -658,8 +663,9 @@ impl<'a> RowDeadlineIndex<'a> {
     }
 
     /// The one removal of row deadlines (NoDeadlineOutlivesItsRow): every row `removals` removes that holds a slot at
-    /// `roots`, each with no slot left, which a write stages before its own deadline edits ([`Self::stage_rows_ending`]
-    /// then ends their fired slots too). A dropped table's rows are read from its one contiguous key range.
+    /// `roots`, each with no slot left, and every row of which it ends single slots, with the slots that stay. A write stages
+    /// them before its own deadline edits ([`Self::stage_rows_ending`] then ends their fired slots too). A dropped table's
+    /// rows are read from its one contiguous key range.
     pub async fn removed(
         &self, roots: RowDeadlineRoots, removals: &RowRemovals,
     ) -> Result<(BTreeMap<RowAddress, Slots>, Vec<RowDeadlineTimer>)> {
@@ -680,6 +686,21 @@ impl<'a> RowDeadlineIndex<'a> {
                 at_micros: slot.at_micros, event_id: slot.event_id,
             }));
         }
+        let mut kept = BTreeMap::<RowAddress, Slots>::new();
+        for (row, role) in removals.slots.iter().filter(|(row, _)| !removals.removes(row)) {
+            let slots = match kept.entry(row.clone()) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => entry.insert(self.read_slots(&root, &slot_key(row)).await?),
+            };
+            if let Some(Slot::Armed(slot)) = slots.end(role) {
+                armed.push(RowDeadlineTimer {
+                    target: DueTarget::Unsharded,
+                    table: row.table.clone(), row_key: row.row_key.clone(), role: role.clone(),
+                    at_micros: slot.at_micros, event_id: slot.event_id,
+                });
+            }
+        }
+        removed.extend(kept);
         Ok((removed, armed))
     }
 
@@ -1135,7 +1156,7 @@ mod tests {
         let roots = index.stage_automatic_expiry(RowDeadlineRoots::default(), &RowRemovals::default(), BTreeMap::from([
             (removed.clone(), true), (neighbor.clone(), true), (other.clone(), true),
         ])).await.unwrap();
-        let mut removals = RowRemovals { rows: BTreeSet::from([removed.row.clone()]), tables: BTreeSet::new() };
+        let mut removals = RowRemovals { rows: BTreeSet::from([removed.row.clone()]), tables: BTreeSet::new(), slots: BTreeSet::new() };
         let roots = index.stage_automatic_expiry(roots, &removals, BTreeMap::from([(rearmed.clone(), true)])).await.unwrap();
         let page = NonZeroUsize::new(10).unwrap();
         assert_eq!(index.fired_automatic_expiries(roots, 40, page).await.unwrap(), vec![neighbor, rearmed, other.clone()]);
@@ -1381,7 +1402,7 @@ mod tests {
         }
         let roots = index.stage_rows(RowDeadlineRoots::default(), staged).await.unwrap();
         let roots = index.stage_fire(roots, rows[0].clone(), "expire", Uuid::from_u128(1), 2_000).await.unwrap().unwrap().0;
-        let removals = RowRemovals { rows: [rows[2].clone(), row_in(&seats, b"never")].into(), tables: [seats.clone()].into() };
+        let removals = RowRemovals { rows: [rows[2].clone(), row_in(&seats, b"never")].into(), tables: [seats.clone()].into(), slots: BTreeSet::new() };
         let (removed, armed) = index.removed(roots, &removals).await.unwrap();
         assert_eq!(removed.keys().cloned().collect::<BTreeSet<_>>(), [rows[0].clone(), rows[1].clone(), rows[2].clone(), row_in(&seats, b"never")].into());
         assert!(removed.values().all(Slots::is_empty));
@@ -1393,6 +1414,27 @@ mod tests {
         }
         assert!(!index.slots(next, &rows[3]).await.unwrap().is_empty());
         assert_eq!(next.fired, None);
+    }
+
+    #[tokio::test]
+    async fn a_write_that_leaves_its_row_ends_only_the_slots_that_it_names() {
+        let objects = DeadlineStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let index = RowDeadlineIndex::new(&objects, &memory, "cell", Db(Uuid::from_u128(1)));
+        let mut slots = Slots::default();
+        for (n, role) in ["armed", "fired", "stands"].into_iter().enumerate() {
+            slots.edit(role, Edit::Set { at_micros: 1_000 }, || Uuid::from_u128(n as u128 + 1)).unwrap();
+        }
+        let roots = index.stage_rows(RowDeadlineRoots::default(), BTreeMap::from([(row(b"a"), slots)])).await.unwrap();
+        let roots = index.stage_fire(roots, row(b"a"), "fired", Uuid::from_u128(2), 2_000).await.unwrap().unwrap().0;
+        let named = ["armed", "fired", "unknown"].map(|role| (row(b"a"), role.to_owned()));
+        let (left, armed) = index.removed(roots, &RowRemovals { slots: named.into(), ..RowRemovals::default() }).await.unwrap();
+        assert_eq!(armed.iter().map(|timer| timer.event_id).collect::<Vec<_>>(), [Uuid::from_u128(1)]);
+        let (next, ended) = index.stage_rows_ending(roots, left, DeadlineTransition::Transaction).await.unwrap();
+        assert_eq!(ended.into_iter().map(|fired| fired.role).collect::<Vec<_>>(), ["fired"]);
+        let slots = index.slots(next, &row(b"a")).await.unwrap();
+        assert_eq!(slots.armed().map(|(role, _)| role.to_owned()).collect::<Vec<_>>(), ["stands"]);
+        assert_eq!(slots.pending().count(), 0);
     }
 
     #[test]

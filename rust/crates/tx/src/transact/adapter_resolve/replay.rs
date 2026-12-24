@@ -296,24 +296,23 @@ pub(in crate::transact) fn check_record(
             {
                 return Err(invalid_record());
             }
-            // Each cancelled deadline's row is one the frame's writes remove: deleted, its visible version erased, or its
-            // table dropped.
+            // Each cancelled deadline's row is one the frame's writes remove, or one they write to, whose deadline had ended
+            // before. Which of them had ended the record alone says: the slices that showed it may be gone.
             let (mut removed, mut dropped) = (BTreeSet::new(), BTreeSet::new());
             for write in writes.iter().filter(|_| !cancelled.is_empty()) {
                 match write {
-                    adapter::Write::Delete { valid, .. } if !valid.at(receipt.system_time.0).contains(receipt.system_time.0) => {}
-                    adapter::Write::Delete { table, key, .. } | adapter::Write::Erase { table, key, ends_visible: true, .. } => {
-                        removed.insert((table.table_ref(), key.as_slice()));
+                    adapter::Write::Delete { table, key, .. } | adapter::Write::Erase { table, key, .. } => {
+                        removed.insert((table.table_ref(), key.clone()));
                     }
+                    adapter::Write::Put { table, row } => { removed.insert((table.table_ref(), row.key())); }
                     adapter::Write::Drop(table) => { dropped.insert(table.table_ref()); }
-                    adapter::Write::Erase { ends_visible: false, .. } | adapter::Write::Put { .. } | adapter::Write::Define { .. }
-                    | adapter::Write::EndExpiries { .. } | adapter::Write::FoldExpired { .. } | adapter::Write::SetGlobal { .. }
+                    adapter::Write::Define { .. } | adapter::Write::EndExpiries { .. } | adapter::Write::FoldExpired { .. } | adapter::Write::SetGlobal { .. }
                     | adapter::Write::InstantSeries(_) => {}
                 }
             }
             if !cancelled.iter().all(|ended| {
                 let key = &ended.address.key;
-                dropped.contains(&key.table) || removed.contains(&(key.table.clone(), key.bytes.as_ref()))
+                dropped.contains(&key.table) || removed.contains(&(key.table.clone(), key.bytes.to_vec()))
             }) {
                 return Err(invalid_record());
             }

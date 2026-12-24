@@ -1305,6 +1305,7 @@ impl MemoryDatabase {
         let marker = self.next_cut(time)?;
         let erased = family.closed_units(id);
         self.restore_deadlines(&mut state, cap, marker, &erased)?;
+        state.end_shown_erased(time, &erased);
         state.time = Some(time);
         state.incarnation = self.state.incarnation.saturating_add(1);
         // The epochs never rewind with the state: every one advances from the head's, so none a client observed recurs.

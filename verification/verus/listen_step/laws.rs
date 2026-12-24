@@ -1,0 +1,60 @@
+// The places of a listener and the patience it has with a peer (`rtdb_net::listen::Listening`).
+use crate::listen_step::{Arrival, admit, arrival, late, overdue, waiting, waits_since};
+use vstd::prelude::*;
+
+verus! {
+
+/// No more connections are served, or told that no place is free, than there are places.
+pub fn places_are_never_exceeded(serving: u64, refusing: u64, places: u64)
+    requires serving <= places, refusing <= places,
+{
+    match admit(serving, refusing, places) {
+        Arrival::Serve => { assert(serving + 1 <= places); }
+        Arrival::Refuse => { assert(refusing + 1 <= places); }
+        Arrival::Close => { assert(serving == places && refusing == places); }
+    }
+}
+
+/// A free place is given to whoever comes.
+proof fn a_free_place_serves(serving: u64, refusing: u64, places: u64)
+    requires serving < places,
+    ensures arrival(serving, refusing, places) is Serve,
+{
+}
+
+/// The wait after tries at these instants, at each of which the peer let the listener wait.
+spec fn waited(before: Option<u64>, tries: Seq<u64>) -> Option<u64>
+    decreases tries.len(),
+{
+    if tries.len() == 0 { before } else { waits_since(waited(before, tries.drop_last()), true, tries.last()) }
+}
+
+/// However often it is tried, a wait counts from its first instant.
+proof fn a_wait_keeps_its_start(start: u64, tries: Seq<u64>)
+    ensures waited(Some(start), tries) == Some(start),
+    decreases tries.len(),
+{
+    if tries.len() > 0 { a_wait_keeps_its_start(start, tries.drop_last()); }
+}
+
+/// So a peer that takes nothing holds its place for no longer than the limit.
+proof fn a_peer_that_does_nothing_ends(start: u64, tries: Seq<u64>, now: u64, limit: u64)
+    requires now >= start + limit,
+    ensures late(waited(Some(start), tries), now, limit),
+{
+    a_wait_keeps_its_start(start, tries);
+}
+
+/// A peer that did its part has its whole patience again.
+pub fn a_peer_that_goes_on_stays(before: Option<u64>, now: u64, later: u64, limit: u64)
+    requires now <= later < now + limit,
+{
+    let none = waiting(before, false, now);
+    let ended = overdue(none, later, limit);
+    assert(!ended);
+    let begun = waiting(none, true, now);
+    let ended = overdue(begun, later, limit);
+    assert(!ended);
+}
+
+}

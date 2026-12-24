@@ -628,7 +628,12 @@ pub(crate) fn authenticate_kept_event(
 /// unit of its visible version; a table, and every row of
 /// it, by its drop (a drop the same record redefines it after included: its generation starts at the record). Only a
 /// typed table's rows carry deadlines, so only typed tables count.
-pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) -> RowRemovals {
+///
+/// `ended` are the deadlines that the record's own answer says it ended. Those of a row that it leaves in place had ended
+/// before by the clock alone, or an erase left the row without a version, so only the slot goes ([`RowRemovals::slots`]).
+pub fn row_removals<'a>(
+    cut: Cut, metadata: &super::Metadata, effects: &[Effect], ended: impl IntoIterator<Item = &'a rtdb_typed::submit::RowDeadlineAddress>,
+) -> RowRemovals {
     let typed = |table: &TableRef| rtdb_typed::model::typed_table(&table.schema, &table.table);
     let mut removals = RowRemovals::default();
     for effect in effects {
@@ -645,7 +650,20 @@ pub fn row_removals(cut: Cut, metadata: &super::Metadata, effects: &[Effect]) ->
         }
     }
     removals.tables.extend(ended_tables(cut, metadata).filter(|table| typed(table)).cloned());
+    let slots: BTreeSet<_> = ended.into_iter()
+        .map(|address| (RowAddress { table: address.key.table.clone(), row_key: address.key.bytes.to_vec() }, address.role.clone()))
+        .filter(|(row, _)| !removals.removes(row)).collect();
+    removals.slots = slots;
     removals
+}
+
+/// The deadlines that the answer of a record says it ended, whether a typed submission or another transaction decided it.
+pub(crate) fn ended_addresses(receipt: &crate::model::Receipt) -> impl Iterator<Item = &rtdb_typed::submit::RowDeadlineAddress> {
+    let adapter = match &receipt.adapter {
+        Some(rtdb_typed::submit::Evidence::Applied { cancelled, .. }) => cancelled.as_slice(),
+        _ => &[],
+    };
+    adapter.iter().map(|ended| &ended.address).chain(receipt.cancelled_deadlines.iter().map(|ended| &ended.address))
 }
 
 /// The tables whose rows a record at `cut` ends by a drop. A table that the same record defines again is one of them,
@@ -871,7 +889,7 @@ fn stage_over(
     floor: Timestamp, memory: &Arc<MemoryBudget>, adapter_frame: Option<&crate::adapter::SubmitFrame>, histories: &dyn RowHistories,
     mut due: DueRoom,
 ) -> Result<Staged> {
-    let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, erase_by, sweep, settles: _ } = record;
+    let RecordBody { metadata, effects, write_admission, text_erase, text_writes, row_addresses: address_source, ended_labels: ended_source, erase_by, sweep, settles } = record;
     let erase_by = || erase_by.ok_or_else(crate::errors::invalid_record);
     let addresses = rtdb_fold_persisted::history::Addresses::new(catalog, base.snapshot().lineage_keys());
     let mut buffer = TransactionBuffer::new(base.snapshot().clone(), tx_key(cut)?, Arc::clone(memory))?;
@@ -1089,7 +1107,7 @@ fn stage_over(
     // The folded deadline table records the rows this record removes ahead of its own deadline edits, in the order the
     // writer stages both into the deadline index: a removal ends the slots armed before it, and the record's own arms
     // stand (NoDeadlineOutlivesItsRow).
-    let removals = row_removals(cut, metadata, effects);
+    let removals = row_removals(cut, metadata, effects, ended_addresses(settles));
     let row_deadlines = match adapter_frame {
         Some(frame) => match frame.outcome() {
             rtdb_typed::judge::BatchOutcome::Writes { row_deadlines, .. } => row_deadlines.clone(),
@@ -1112,6 +1130,14 @@ fn stage_over(
         for row in &removals.rows {
             let row = folded_row(lineage_keys, &buffer.placement(&row.table), &row.table, &row.row_key)?;
             buffer.put_byte_key(table.clone(), row_deadline_cleared_cells(&row)?, valid)?;
+        }
+        for (row, role) in &removals.slots {
+            // The record's own edit of the slot is its newest entry.
+            if row_deadlines.iter().any(|edit| edit.address.role == *role && edit.address.key.table == row.table && edit.address.key.bytes == row.row_key) {
+                continue;
+            }
+            let row = folded_row(lineage_keys, &buffer.placement(&row.table), &row.table, &row.row_key)?;
+            buffer.delete(table.clone(), &row_deadline_slot_id(&row, role), valid)?;
         }
         for edit in row_deadlines {
             let key = &edit.address.key;

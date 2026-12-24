@@ -29,7 +29,7 @@ use rtdb_log::database_scope::{CellWriteFence, KeyTombstone, SegmentKeyReconcili
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
 use rtdb_log::probe::{NodeProbe, ProbeLog};
 use rtdb_log::recovery_history::{RecoveryHistory, SegmentShipper};
-use rtdb_log::row_first::RowFirst;
+use rtdb_log::node_heads::NodeHeads;
 use rtdb_log::served::{ClaimKeeper, PoolClaims, Revocations};
 use rtdb_value::error::{Anomaly, Result};
 use futures::{FutureExt, future::BoxFuture};
@@ -528,11 +528,8 @@ impl LogkeeperLogs {
                     records: feed_keys.clone(), pool: Pool::new(own.name.as_str()),
                     node: rtdb_store::register::NodeId::new(identity.node().to_string()),
                 };
-                let heads: Arc<dyn logkeeper_contract::Heads> =
-                    Arc::new(RowFirst::new(Arc::clone(&roles) as Arc<dyn logkeeper_contract::Heads>, Arc::new(row)));
-                let probe = ProbeLog::of(
-                    Arc::clone(&heads), Arc::clone(&roles) as Arc<dyn logkeeper_contract::HeadReads>, cell.clone(), own.clone(), node,
-                );
+                let heads = Arc::new(NodeHeads::running(roles.clone(), Arc::new(row), cell.clone(), own.clone(), node));
+                let probe = ProbeLog::of(Arc::clone(&heads), Arc::clone(&roles) as Arc<dyn logkeeper_contract::HeadReads>);
                 let revocations = Arc::new(Revocations::over(
                     heads, roles as Arc<dyn logkeeper_contract::HeadReads>, served, Arc::clone(&verifier),
                 ));

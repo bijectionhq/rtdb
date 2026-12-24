@@ -24,8 +24,11 @@ pub mod ordered;
 pub mod field;
 #[path = "../../../rust/crates/value/src/index_key/order.rs"]
 pub mod order;
+#[path = "../../../rust/crates/value/src/index_key/value.rs"]
+pub mod value;
 pub mod index_key {
     pub use crate::field::{self, Scalar};
+    pub use crate::value::{self, FieldValue};
     pub use crate::order::compare_scalars;
 }
 
@@ -38,8 +41,21 @@ pub mod model {
     #[derive(Clone, Copy)]
     pub struct F64(pub u64);
 
+    /// The float that these bits are.
+    pub uninterp spec fn float_of(bits: u64) -> f64;
+
     impl F64 {
         pub open spec fn word(self) -> u64 { crate::float_bits::key_of(self.0) }
+
+        pub open spec fn held(self) -> f64 { float_of(self.0) }
+
+        /// The crate returns the field itself. This body never answers, so the contract assumes nothing.
+        #[verifier::exec_allows_no_decreases_clause]
+        pub fn get(self) -> (out: f64)
+            ensures out == self.held(),
+        {
+            loop {}
+        }
 
         pub fn order_key(self) -> (out: u64)
             ensures out == self.word(),
@@ -47,6 +63,10 @@ pub mod model {
             crate::float_bits::key(self.0)
         }
     }
+
+    /// The numbers of a vector, of which no contract speaks. This body never answers.
+    #[verifier::exec_allows_no_decreases_clause]
+    pub fn plain_components(components: &[u32]) -> std::borrow::Cow<'_, [f32]> { loop {} }
 
     /// The number that a struct holds stands for fields that no proof reads.
     pub enum Value {

@@ -88,10 +88,20 @@
         "rust/crates/log/src/database_scope/head_acts.rs",
         "rust/crates/log/src/scoped_head.rs",
         "rust/crates/log/src/served.rs",
-        "rust/crates/host/src/logkeeper_logs.rs"
+        "rust/crates/log/src/node_heads.rs"
       ],
       "forbid": {
         "no other module holds the handle that seals a head": "Arc<dyn (?:logkeeper_contract::)?Heads>"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/node_heads.rs"
+      ],
+      "require": {
+        "a node's handle reaches only the two logs of that node": "fn require_own\\(&self, db: &DbRef\\) -> std::result::Result<\\(\\), Refusal> \\{\\s*if \\*db == self\\.served \\|\\| \\*db == self\\.probe \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(Refusal::NotInScope\\) \\}[\\s\\S]*?fn birth<'a>[\\s\\S]*?self\\.require_own\\(db\\)\\?;[\\s\\S]*?self\\.heads\\.birth\\(db, birth\\)[\\s\\S]*?fn seal\\([\\s\\S]*?self\\.require_own\\(envelope\\.db\\(\\)\\)\\?;[\\s\\S]*?self\\.heads\\.seal\\(envelope\\)",
+        "a running node's log is only rolled": "if !matches!\\(envelope\\.next\\(\\), Next::Hot \\{ \\.\\. \\}\\) \\{ (?:self\\.require_ended\\(\\)\\?;|return Err\\(Refusal::InvalidBasis\\.into\\(\\)\\);) \\}\\s*self\\.heads\\.seal\\(envelope\\)",
+        "no log is born before the row of its node": "if let Err\\(error\\) = (?:self\\.)?row\\.write\\(\\)\\.await \\{[\\s\\S]*?return Err\\(WriteError::Definite\\(Refusal::Unreachable\\)\\);\\s*\\}\\s*self\\.heads\\.birth\\(db, birth\\)"
       }
     },
     {
