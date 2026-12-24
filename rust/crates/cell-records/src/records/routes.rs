@@ -925,7 +925,7 @@ impl ControlRecords {
             if Self::route_page_tip(&key)? >= floor {
                 break;
             }
-            self.store.delete(&key).await?;
+            self.store.delete(&removable_family!(ControlFamily::RouteJournal.declaration()).removable_key(&key)?).await?;
         }
         Ok(())
     }

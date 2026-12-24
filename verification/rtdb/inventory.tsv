@@ -9276,3 +9276,85 @@ verification/verus/interval_cut/laws.rs	interval_cut	verus	keep	r-w4-query	An in
 verification/verus/interval_cut/proof.rs	-	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
 verification/verus/interval_cut/proof.rs	interval_cut	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
 verification/rtdb/shells/interval-cut.json	-	shell	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
+rust/crates/crypto/src/cbor.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+rust/crates/value/src/byte_reader.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+rust/crates/value/src/field.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+rust/crates/value/src/big_endian.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+rust/crates/crypto/src/signed.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+rust/crates/trust/src/capability.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+rust/crates/keys/src/family_head/recovery/image.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+verification/verus/cbor_items/area.json	-	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+verification/verus/cbor_items/area.json	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+verification/verus/cbor_items/laws.rs	-	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+verification/verus/cbor_items/laws.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+verification/verus/cbor_items/proof.rs	-	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+verification/verus/cbor_items/proof.rs	cbor_items	verus	keep	r-w1-core	CBOR items of signed statements (no Lean rule): each item has one form, is read as it was written, and claims no more than is left (cbor_items)	design	active
+rust/crates/value/src/lex.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/byte_order_keys.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/text_order.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/timestamp.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/coord/line.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/coord/cut.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/id/table.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/unit_digest/stored.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/lawful_keys.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/comparison.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/lookup.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+verification/verus/lawful_keys/area.json	-	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+verification/verus/lawful_keys/area.json	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+verification/verus/lawful_keys/laws.rs	-	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+verification/verus/lawful_keys/laws.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+verification/verus/lawful_keys/proof.rs	-	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+verification/verus/lawful_keys/proof.rs	lawful_keys	verus	keep	r-w1-core	Lawful orders of the key types: tables by schema and name, databases, erasure units and UUIDs by their bytes (lawful_keys)	design	active
+rust/crates/value/src/lex.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/value/src/byte_order_keys.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/value/src/text_order.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/blob/src/key/path.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/blob/src/key/order.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/value/src/comparison.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/value/src/lookup.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+verification/verus/object_key_order/area.json	-	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+verification/verus/object_key_order/area.json	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+verification/verus/object_key_order/laws.rs	-	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+verification/verus/object_key_order/laws.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+verification/verus/object_key_order/proof.rs	-	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+verification/verus/object_key_order/proof.rs	object_key_order	verus	keep	r-w1-core	Lawful order of object keys by the bytes of their text (object_key_order)	design	active
+rust/crates/value/src/lex.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/byte_order_keys.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/text_order.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/timestamp.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/coord/line.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/coord/cut.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/id/table.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/unit_digest/stored.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/lawful_keys.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/typed/src/submit/reaction/enrolled.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/typed/src/submit/reaction/decision.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	inferred	active
+verification/verus/reaction_enrolled/area.json	-	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+verification/verus/reaction_enrolled/area.json	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+verification/verus/reaction_enrolled/laws.rs	-	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+verification/verus/reaction_enrolled/laws.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+verification/verus/reaction_enrolled/proof.rs	-	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+verification/verus/reaction_enrolled/proof.rs	reaction_enrolled	verus	keep	r-w1-core	An interest sees the frames after its enrollment and none up to it (reaction_enrolled)	design	active
+rust/crates/value/src/lex.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/value/src/byte_order_keys.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/typed/src/generation_floor/floor.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/typed/src/generation_floor.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	inferred	active
+verification/verus/generation_floor/area.json	-	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+verification/verus/generation_floor/area.json	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+verification/verus/generation_floor/laws.rs	-	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+verification/verus/generation_floor/laws.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+verification/verus/generation_floor/proof.rs	-	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+verification/verus/generation_floor/proof.rs	generation_floor	verus	keep	r-w1-core	A purged generation is never written again: floors, their join, and the judgement of a write (generation_floor)	design	active
+rust/crates/history/src/row_deadline/armings.rs	deadline_rebuild	verus	keep	r-w1-core	The deadlines of a row that a restore or a birth reads back are those that the live index held, and none of an erased row (deadline_rebuild)	design	active
+rust/crates/fold-persisted/src/persisted/read_set/scan.rs	deadline_rebuild	verus	keep	r-w1-core	The deadlines of a row that a restore or a birth reads back are those that the live index held, and none of an erased row (deadline_rebuild)	design	active
+rust/crates/fold-persisted/src/census/fold.rs	deadline_rebuild	verus	keep	r-w1-core	The deadlines of a row that a restore or a birth reads back are those that the live index held, and none of an erased row (deadline_rebuild)	design	active
+rust/crates/typed-memory/src/memory/deadlines.rs	deadline_rebuild	verus	keep	r-w1-core	The deadlines of a row that a restore or a birth reads back are those that the live index held, and none of an erased row (deadline_rebuild)	design	active
+rust/crates/history/src/row_deadline/removal.rs	deadline_rebuild	verus	keep	r-w1-core	The deadlines of a row that a restore or a birth reads back are those that the live index held, and none of an erased row (deadline_rebuild)	design	active
+rust/crates/fold-core/src/erasure/mask_step.rs	deadline_rebuild	verus	keep	r-w1-core	The deadlines of a row that a restore or a birth reads back are those that the live index held, and none of an erased row (deadline_rebuild)	design	active
+verification/verus/deadline_rebuild/area.json	-	verus	keep	r-w1-core	The deadlines of a row that a restore or a birth reads back are those that the live index held, and none of an erased row (deadline_rebuild)	design	active
+verification/verus/deadline_rebuild/area.json	deadline_rebuild	verus	keep	r-w1-core	The deadlines of a row that a restore or a birth reads back are those that the live index held, and none of an erased row (deadline_rebuild)	design	active
+verification/verus/deadline_rebuild/laws.rs	-	verus	keep	r-w1-core	The deadlines of a row that a restore or a birth reads back are those that the live index held, and none of an erased row (deadline_rebuild)	design	active
+verification/verus/deadline_rebuild/laws.rs	deadline_rebuild	verus	keep	r-w1-core	The deadlines of a row that a restore or a birth reads back are those that the live index held, and none of an erased row (deadline_rebuild)	design	active
+verification/verus/deadline_rebuild/proof.rs	-	verus	keep	r-w1-core	The deadlines of a row that a restore or a birth reads back are those that the live index held, and none of an erased row (deadline_rebuild)	design	active
+verification/verus/deadline_rebuild/proof.rs	deadline_rebuild	verus	keep	r-w1-core	The deadlines of a row that a restore or a birth reads back are those that the live index held, and none of an erased row (deadline_rebuild)	design	active

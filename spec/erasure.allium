@@ -363,6 +363,7 @@ rule LedgerCarriesExactVersions {
     -- An inherited erase carries its issuer's keeper ceiling, which the receiving database's own clock may still read below.
     -- Every write decided under inherited masks therefore takes a time strictly after the latest admission time they hold, so no whole-subject mask covers a write acknowledged after it.
     -- A restore reads every ancestor's masking afresh under its family party. Its marker takes a time after those erases, awake or parked, and the census and row deadlines it rebuilds count no row they mask.
+    -- Of a row's deadlines a restore or a birth brings back none where an erase takes the version that the row shows at the cut, whatever older version still names its key. The live index ends them by the same rule (row_deadline::removal, area deadline_rebuild).
     -- The reflected prefixes survive checkpoint and retain the prefix already applied below a raised version floor.
     when: UnitEraseCommitted(erase)
     ensures:
@@ -911,7 +912,7 @@ entity ReceiptOfAnErase {
 -- The erased content of a row is its values, its labels and units, and its key: a key often names the person the row is about.
 -- So a stored copy of the key alone is a copy of the row, and no erase is purged while one is stored where RTDB controls it. A digest of the key under a secret that the erase destroys is no copy.
 -- A row's iid is a digest of its key under the lineage secret, which outlives the erase. RTDB keeps iids as addresses: in history, in the erase ledger and in the folded row-deadline table. An iid alone gives no key, not even a short or guessable one. A holder of the lineage secret can test a guessed key against it until that secret is destroyed.
--- The folded row-deadline table therefore names a row by its iid and never by its key (row_deadline::armings::FoldedRow). A restore and a table drop take the key from the application row, so an erased row gives them none and its deadlines stay ended.
+-- The folded row-deadline table therefore names a row by its iid and never by its key (row_deadline::armings::FoldedRow). A restore and a table drop take the key from the application row, so a row that is erased whole gives them none. A row of which an erase left older versions still names its key, and its deadlines end by the version that it shows (row_deadline::removal).
 -- Purged is settlement: every page, derived file, held copy and receipt version the erase reaches is rewritten to a tombstone, superseded keys are destroyed in both key-home regions after their holders' leases, and EraseStatusAnswer.purged holds.
 -- A deadline bound is a premise, not evidence: X20's legal deadline is met only under rtdb.allium Premise ledger X-17 (the scheduler runs deadline-driven removal), X-8 and X-9 (the object store and both key-home buckets delete what a settled tombstone names within the provider's stated window) and X-14 (copies outside them).
 -- A status that reports family_masked reports that the erase is hidden; only purged reports physical destruction, and neither implies the other's evidence.

@@ -995,17 +995,23 @@ impl RegisterStore {
 
     /// Removes the register's current value, or confirms it absent: a value replaced between the read and the tagged
     /// delete stands.
-    pub async fn delete(&self, key: &str) -> Result<()> {
+    pub async fn delete(&self, key: &RemovableKey) -> Result<()> { self.remove(&key.0).await }
+
+    pub async fn delete_tagged(&self, key: &RemovableKey, tag: &Tag) -> Result<DeleteOutcome> {
+        self.remove_tagged(&key.0, tag).await
+    }
+
+    async fn remove(&self, key: &str) -> Result<()> {
         if let Some((_, tag)) = self.get_tagged(key).await? {
             if rtdb_effects::buggify!("store::race_tagged_delete") {
                 rtdb_effects::yield_now().await;
             }
-            self.delete_tagged(key, &tag).await?;
+            self.remove_tagged(key, &tag).await?;
         }
         Ok(())
     }
 
-    pub async fn delete_tagged(&self, key: &str, tag: &Tag) -> Result<DeleteOutcome> {
+    async fn remove_tagged(&self, key: &str, tag: &Tag) -> Result<DeleteOutcome> {
         self.space.delete_tagged(&register_object_key(key)?, tag).await.map_err(|error| match error {
             Error::Unsupported(message) => Anomaly::from_code(crate::errors::DELETE_VERSION, message),
             error => write_error(error),
@@ -1261,6 +1267,55 @@ impl RemovableFamily {
         assert!(family.write_discipline.allows_delete(), "The declaration of this register family has no deletion");
         Self(family)
     }
+
+    /// `key`, as a listing or a key builder gave it, for [`RegisterStore::delete`]. A key of another family is refused, also
+    /// when that family can be deleted too, so what was decided about one kind of record deletes no other.
+    pub fn removable_key(self, key: &str) -> Result<RemovableKey> {
+        let (before_scope, after_scope) = RegisterNamespace::Family(self.0).path_parts();
+        let suffix = key.strip_prefix(before_scope.as_str()).and_then(|rest| rest.split_once('/'))
+            .filter(|(scope, _)| valid_component(scope))
+            .and_then(|(_, rest)| rest.strip_prefix(after_scope.trim_start_matches('/')));
+        match suffix {
+            Some(suffix) if suffix.is_empty() || suffix.starts_with('/') => Ok(RemovableKey(key.to_owned())),
+            _ => Err(invalid_key(key)),
+        }
+    }
+}
+
+/// The key of one register whose family is declared with deletion. [`RegisterStore`] deletes by this value and by no other.
+/// It says that such a record can be deleted at all. Why this one goes now is for its owner to decide.
+///
+/// ```compile_fail,E0308
+/// # async fn gone(store: rtdb_store::register::RegisterStore) {
+/// store.delete("rtdb/pool/p/pool-mutable/doc/slot/a").await.unwrap();
+/// # }
+/// ```
+///
+/// ```compile_fail,E0423
+/// let key = rtdb_store::register::RemovableKey("rtdb/pool/p/a".to_owned());
+/// ```
+#[derive(Debug, PartialEq, Eq)]
+pub struct RemovableKey(String);
+
+/// A directory of registers from before the families, whose keys no [`RegisterFamily`] builds. Its records can be deleted.
+#[derive(Clone, Copy)]
+pub struct RemovableRoot(&'static str);
+
+impl RemovableRoot {
+    /// Declares `directory`, which ends in `/`. For a `const`: a directory of the families does not compile there.
+    pub const fn new(directory: &'static str) -> Self {
+        let bytes = directory.as_bytes();
+        assert!(matches!(bytes, [_, .., b'/']), "A directory ends in a slash");
+        assert!(!matches!(bytes, [b'r', b't', b'd', b'b', b'/', ..]), "The families declare their own deletion");
+        Self(directory)
+    }
+
+    pub fn removable_key(self, key: &str) -> Result<RemovableKey> {
+        match key.strip_prefix(self.0) {
+            Some(name) if !name.is_empty() => Ok(RemovableKey(key.to_owned())),
+            _ => Err(invalid_key(key)),
+        }
+    }
 }
 
 /// The [`RemovableFamily`](crate::register::RemovableFamily) of a declaration. A family that is declared without deletion
@@ -1306,12 +1361,12 @@ impl<T> RemovableRegister<T> {
 
     pub async fn delete(&self, key: &RegisterKey) -> Result<()> {
         self.check_family(key.1)?;
-        self.store.delete(key.as_str()).await
+        self.store.remove(key.as_str()).await
     }
 
     pub async fn delete_tagged(&self, key: &RegisterKey, tag: &Tag) -> Result<DeleteOutcome> {
         self.check_family(key.1)?;
-        self.store.delete_tagged(key.as_str(), tag).await
+        self.store.remove_tagged(key.as_str(), tag).await
     }
 
     /// Prepares one conditional tagged delete targeting `observed`'s exact `(tag, write)`.
@@ -1335,7 +1390,7 @@ impl<T> RemovableRegister<T> {
     pub async fn send_delete(&self, prepared: &mut PreparedDelete) -> Result<DeleteSendOutcome> {
         self.check_family(prepared.key.1)?;
         let pending = prepared.sends.begin();
-        match self.store.delete_tagged(prepared.key.as_str(), &prepared.target_tag).await {
+        match self.store.remove_tagged(prepared.key.as_str(), &prepared.target_tag).await {
             Ok(DeleteOutcome::Deleted) => {
                 let _ = pending.finish(Sent::Committed);
                 Ok(DeleteSendOutcome::Deleted)
@@ -1723,6 +1778,24 @@ mod tests {
         assert_eq!(del_superseded.law(), logkeeper_law::DeleteSettlement::Superseded);
     }
 
+    #[test]
+    fn a_key_can_be_deleted_only_in_the_family_that_it_was_decided_for() {
+        let family = crate::removable_family!(TEST_FAMILY);
+        let key = TEST_FAMILY.key("p", &["a", "b"]).unwrap();
+        assert_eq!(family.removable_key(key.as_str()).unwrap(), RemovableKey(key.as_str().to_owned()));
+        let longer = RegisterFamily::new(
+            TEST_FAMILY.grant_class(), TEST_FAMILY.write_discipline(), TEST_FAMILY.owner(), "another", 1,
+        ).key("p", &["a"]).unwrap();
+        let neighbour = key.as_str().replace(TEST_FAMILY.family(), &format!("{}-kept", TEST_FAMILY.family()));
+        let scopeless = key.as_str().replace("/p/", "//");
+        for foreign in [longer.as_str(), neighbour.as_str(), scopeless.as_str(), "rtdb/pool/p/a", ""] {
+            assert!(family.removable_key(foreign).is_err(), "{foreign}");
+        }
+        const OLD: RemovableRoot = RemovableRoot::new("old/");
+        assert!(OLD.removable_key("old/c/1").is_ok());
+        for foreign in ["old/", "older/c", key.as_str()] { assert!(OLD.removable_key(foreign).is_err(), "{foreign}"); }
+    }
+
     #[tokio::test]
     async fn register_create_cas_update_and_tagged_delete() {
         let store = RegisterStore::in_memory();
@@ -1765,9 +1838,9 @@ mod tests {
         assert_eq!(store.cas(key, Some(&first), &b"c"[..]).await.unwrap(), CasOutcome::Conflict);
         assert_eq!(store.read_tagged(key, &second).await.unwrap(), TaggedObject::Unchanged);
         assert!(matches!(store.read_tagged(key, &first).await.unwrap(), TaggedObject::Changed(bytes, tag) if bytes == b"b"[..] && tag == second));
-        assert_eq!(store.delete_tagged(key, &first).await.unwrap(), DeleteOutcome::Conflict, "a stale tag removes nothing");
-        assert_eq!(store.delete_tagged(key, &second).await.unwrap(), DeleteOutcome::Deleted);
-        assert_eq!(store.delete_tagged(key, &second).await.unwrap(), DeleteOutcome::Missing);
+        assert_eq!(store.remove_tagged(key, &first).await.unwrap(), DeleteOutcome::Conflict, "a stale tag removes nothing");
+        assert_eq!(store.remove_tagged(key, &second).await.unwrap(), DeleteOutcome::Deleted);
+        assert_eq!(store.remove_tagged(key, &second).await.unwrap(), DeleteOutcome::Missing);
         assert_eq!(store.get_tagged(key).await.unwrap(), None);
         assert_eq!(store.read_tagged(key, &second).await.unwrap(), TaggedObject::Missing);
     }
@@ -1782,8 +1855,8 @@ mod tests {
         assert_eq!(store.list("rtdb/pool/p/", None, 2).await.unwrap(), ["rtdb/pool/p/a", "rtdb/pool/p/b"]);
         assert_eq!(store.list("rtdb/pool/p/", Some("rtdb/pool/p/b"), 10).await.unwrap(), ["rtdb/pool/p/c", "rtdb/pool/p/d"]);
         assert_eq!(store.list_all("rtdb/pool/p/").await.unwrap().len(), 4);
-        store.delete("rtdb/pool/p/a").await.unwrap();
-        store.delete("rtdb/pool/p/a").await.unwrap();
+        store.remove("rtdb/pool/p/a").await.unwrap();
+        store.remove("rtdb/pool/p/a").await.unwrap();
         assert_eq!(store.list_all("rtdb/pool/p/").await.unwrap(), ["rtdb/pool/p/b", "rtdb/pool/p/c", "rtdb/pool/p/d"]);
     }
 

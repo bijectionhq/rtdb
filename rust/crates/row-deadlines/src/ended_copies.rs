@@ -31,7 +31,7 @@ use rtdb_value::{coord::Version, error::Result, id::TableRef};
 use uuid::Uuid;
 
 use super::{
-    NAMED_SLOT_FORMAT, ROW_DEADLINE_SLOT_FORMAT, RowDeadlineIndex, TreeEdits,
+    NAMED_SLOT_FORMAT, ROW_DEADLINE_SLOT_FORMAT, RowDeadlineIndex, TreeEdits, removable_key,
     reaction_cuts::{cut_key, encode_cut, inline_cut, stored_cut},
     stored::{CONCURRENT, LISTED_BYTES, LIST_PAGE, Named, ROUND, Stored},
 };
@@ -229,7 +229,7 @@ impl RowDeadlineIndex<'_> {
     /// The secret goes first, so that nothing left by a stop halfway opens. A repeat finds only the rest. A fork that is still
     /// being born reads the index of its parent, and the caller waits for it before it comes here.
     pub async fn delete_all(&self, _ended: UnreadHead) -> Result<()> {
-        self.pages.objects.delete(&self.pages.secret_key()).await?;
+        self.pages.objects.delete(&removable_key(&self.pages.secret_key())?).await?;
         let prefix = format!("{}/", self.pages.prefix);
         let mut next = None;
         let mut cursors = ListingCursors::default();
@@ -237,7 +237,7 @@ impl RowDeadlineIndex<'_> {
             let (page, more) = self.pages.objects.scan_page(&prefix, next.as_ref(), LIST_PAGE).await?;
             observe_token(&mut cursors, more.as_ref(), &prefix)?;
             futures::stream::iter(page)
-                .map(|(key, _)| async move { self.pages.objects.delete(&key).await })
+                .map(|(key, _)| async move { self.pages.objects.delete(&removable_key(&key)?).await })
                 .buffer_unordered(CONCURRENT).try_collect::<()>().await?;
             if more.is_none() { return Ok(()); }
             next = more;
@@ -316,7 +316,7 @@ mod tests {
         ).await.unwrap();
         let live = index.stage_rows(armed_roots, BTreeMap::from([(gone, Slots::default())])).await.unwrap();
         let damaged = index.pages.key(PageDigest(armed_roots.slots.unwrap()), "roots");
-        index.pages.objects.delete(&damaged).await.unwrap();
+        index.pages.objects.delete(&removable_key(&damaged).unwrap()).await.unwrap();
         index.pages.objects.create(&damaged, bytes::Bytes::from_static(b"damaged")).await.unwrap();
 
         for _ in 0..2 {
@@ -324,7 +324,7 @@ mod tests {
             assert_eq!(index.delete_unreached(stored, live, None).await.unwrap().damaged, BTreeSet::from([damaged.clone()]));
             assert!(keys_of(&index).await.contains(&damaged));
         }
-        index.pages.objects.delete(&damaged).await.unwrap();
+        index.pages.objects.delete(&removable_key(&damaged).unwrap()).await.unwrap();
         assert!(!stores(&index, b"erased-row-key").await, "the damaged root kept no page of the erased row");
         assert_eq!(index.slots(live, &kept).await.unwrap(), armed(2));
     }

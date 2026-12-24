@@ -14,7 +14,6 @@ test-support = ["rtdb-effects/deterministic"]
 [dependencies]
 aes-siv = "0.7"
 aws-lc-rs = "=1.19.0"
-minicbor = { version = "=2.3.1", features = ["alloc"] }
 rtdb-effects.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
@@ -23,6 +22,7 @@ subtle.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
+minicbor = { version = "=2.3.1", features = ["alloc"] }
 rtdb-effects = { workspace = true, features = ["deterministic"] }
 
 [lints]

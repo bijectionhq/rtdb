@@ -5,6 +5,7 @@ use std::sync::Arc;
 use imbl::{OrdMap, OrdSet};
 use rtdb_fold_core::erasure::EraseMark;
 use rtdb_format::{census::CensusRegister, event::{StoredEvent, StoredOperation}};
+use rtdb_history::row_deadline::removal::ShownRow;
 use rtdb_value::{error::Result, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
@@ -278,11 +279,11 @@ impl CensusFold {
         Ok(())
     }
 
-    /// Whether this head's visible version of the row is among the versions the ledger masks.
+    /// Whether the masks end the row's deadlines: they take the version that this head shows of it ([`ShownRow::keeps_deadlines`]).
     pub(crate) fn removes_visible_row(&self, id: RowId, masks: &rtdb_fold_core::erasure::ErasedIids) -> bool {
-        self.rows.get(&id).and_then(|row| row.timeline.contribution()).is_some_and(|version| {
-            masks.erases(id.1, version.system_from, version.version, version.ordinal)
-        })
+        let taken = self.rows.get(&id).and_then(|row| row.timeline.contribution())
+            .map(|version| masks.erases(id.1, version.system_from, version.version, version.ordinal));
+        !ShownRow::of_version(taken).keeps_deadlines()
     }
 
     /// The version row `iid` of the table `table` contributes now: its system time and event ordinal. No content.
@@ -298,10 +299,6 @@ impl CensusFold {
             .filter_map(|((_, iid), row)| {
                 row.timeline.contribution().map(|version| (*iid, (version.system_from, version.version, version.ordinal)))
             })
-    }
-
-    pub(crate) fn visible_row(&self, id: RowId) -> bool {
-        self.rows.get(&id).is_some_and(|row| row.timeline.contribution().is_some())
     }
 
     pub(crate) fn apply_masks<'a>(

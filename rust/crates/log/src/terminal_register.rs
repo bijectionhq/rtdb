@@ -8,7 +8,7 @@
 use logkeeper_contract::{EndCause, Head};
 use rtdb_blob::{RegisterSpace, Tag};
 use rtdb_store::register::{
-    CasOutcome, Cell, Db, Pool, RecordPlace, RegisterStore, Tagged, WriteDiscipline, check_component, decode_envelope, encode_envelope,
+    CasOutcome, Cell, Db, Pool, RecordPlace, RegisterStore, RemovableRoot, Tagged, WriteDiscipline, check_component, decode_envelope, encode_envelope,
 };
 use rtdb_value::{coord::TerminalCut, error::{Anomaly, Result}, timestamp::Timestamp};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -192,6 +192,9 @@ pub struct TerminalRegisters<'a> {
     store: &'a RegisterStore,
 }
 
+const TERMINALS: RemovableRoot = RemovableRoot::new("terminal/");
+const TERMINAL_SEALS: RemovableRoot = RemovableRoot::new("terminal-seal/");
+
 impl TerminalRegisters<'_> {
     pub fn terminal_key(cell: &Cell, db: Db) -> Result<String> {
         component("cell", cell.as_str())?;
@@ -216,11 +219,11 @@ impl TerminalRegisters<'_> {
     }
 
     pub async fn forget_decision(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(&Self::terminal_key(cell, db)?).await
+        self.store.delete(&TERMINALS.removable_key(&Self::terminal_key(cell, db)?)?).await
     }
 
     pub async fn forget_seal(&self, cell: &Cell, db: Db) -> Result<()> {
-        self.store.delete(&Self::terminal_seal_key(cell, db)?).await
+        self.store.delete(&TERMINAL_SEALS.removable_key(&Self::terminal_seal_key(cell, db)?)?).await
     }
 }
 

@@ -7,7 +7,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, utf8::encode_utf8};
 
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+/// The names of a table. Tables are ordered by schema, and within a schema by name (`crate::lawful_keys`).
+#[allow(clippy::derived_hash_with_manual_eq, reason = "Equality and the hash both read the two names alone.")]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Hash, serde::Serialize, serde::Deserialize))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct TableRef {
     pub schema: String,

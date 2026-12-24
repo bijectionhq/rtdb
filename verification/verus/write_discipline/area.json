@@ -1,5 +1,5 @@
 {
-  "summary": "Which writes a register family admits after the create. Premise: Register::require_replace stands before every replacement, and only a family that removable_family! made has a typed deletion. RegisterStore::delete and delete_tagged, by a key text, ask no declaration.",
+  "summary": "Which writes a register family admits after the create. Premise: Register::require_replace stands before every replacement, and only a family that removable_family! made has a typed deletion. RegisterStore::delete and delete_tagged take a RemovableKey, which only such a family makes, or a directory from before the families. RegisterSpace::delete_tagged below the store asks no declaration.",
   "caller_sources": [
     "rust/crates/store/src/register.rs",
     "rust/crates/deploy/src/iam/register_access.rs"

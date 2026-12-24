@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Deref, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, change_event_key, is_writer_change_key};
 use rtdb_index::read_token::TokenSealer;
-use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, Slot, Slots, armings::snapshot_armings, continued_slots, reconcile_restored_slots};
+use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, Slot, Slots, armings::snapshot_armings, continued_slots, removal::ShownRow, reconcile_restored_slots};
 use rtdb_value::{
     coord::{DatabaseId, Version},
     error::{Anomaly, IncorrectKind, Kind},
@@ -670,8 +670,9 @@ impl State {
             return false;
         };
         let now = self.time.unwrap_or(Timestamp::MIN).0;
-        table.rows.get(&row.row_key).and_then(|events| events.at(now))
-            .is_some_and(|event| event.row().is_some() && event.erased(erased))
+        let taken = table.rows.get(&row.row_key).and_then(|events| events.at(now)).filter(|event| event.row().is_some())
+            .map(|event| event.erased(erased));
+        !ShownRow::of_version(taken).keeps_deadlines()
     }
 
     pub(super) fn erased_armings<'a>(&'a self, erased: &'a BTreeSet<UnitDigest>) -> impl Iterator<Item = Uuid> + 'a {

@@ -1176,17 +1176,21 @@ impl ControlRecords {
         let log = ControlFamily::MembershipHistory(MembershipHistory::Delta).prefix(pool.as_str(), &[])?;
         let views = ControlFamily::MembershipHistory(MembershipHistory::Checkpoint).prefix(pool.as_str(), &[])?;
         let version_of = |key: &str, from_end: usize| -> Option<u64> { key.rsplit('/').nth(from_end)?.parse().ok() };
-        let mut retired: Vec<String> = self.store.list_all(log.as_str()).await?
+        let delta = removable_family!(ControlFamily::MembershipHistory(MembershipHistory::Delta).declaration());
+        let checkpoint = removable_family!(ControlFamily::MembershipHistory(MembershipHistory::Checkpoint).declaration());
+        let mut retired: Vec<_> = self.store.list_all(log.as_str()).await?
             .into_iter()
             .filter(|key| version_of(key, 0).is_some_and(|version| version <= log_floor))
+            .map(|key| delta.removable_key(&key))
             .collect();
         retired.extend(
             self.store.list_all(views.as_str()).await?
                 .into_iter()
-                .filter(|key| version_of(key, 1).is_some_and(|version| version < checkpoint_floor)),
+                .filter(|key| version_of(key, 1).is_some_and(|version| version < checkpoint_floor))
+                .map(|key| checkpoint.removable_key(&key)),
         );
         stream::iter(retired)
-            .map(|key| async move { self.store.delete(&key).await })
+            .map(|key| async move { self.store.delete(&key?).await })
             .buffer_unordered(MEMBER_READS)
             .try_collect::<Vec<()>>()
             .await

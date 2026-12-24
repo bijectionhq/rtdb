@@ -1,0 +1,129 @@
+{
+  "summary": "When the deadlines of a row end with it. An erase ends them where it takes the version that the row shows (ShownRow), and an arm of the folded table stands unless a removal of its row or a drop of its table was committed later (stands). What a birth reads back is what the live index held after the same records (a_rebuild_finds_what_live_held), and a restore to a cut before an erase brings back no deadline of the erased row (a_restore_brings_back_no_deadline_of_an_erased_row). Read in the source: that the live index applies a record's removals before its edits, that the folded table keeps the newest entry of each key, that the arms which an ancestor's mask ended are dropped by their event, and that no version is left to name the key after an erase of the whole row.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/history/src/row_deadline/armings.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/scan.rs",
+    "rust/crates/fold-persisted/src/census/fold.rs",
+    "rust/crates/typed-memory/src/memory/deadlines.rs"
+  ],
+  "required_functions": {
+    "proof::removal::ShownRow::of_version": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::ShownRow::of_masked": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::ShownRow::keeps_deadlines": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::stands": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::laws::a_rebuild_finds_what_live_held": "verification/verus/deadline_rebuild/laws.rs",
+    "proof::laws::a_restore_brings_back_no_deadline_of_an_erased_row": "verification/verus/deadline_rebuild/laws.rs",
+    "proof::laws::live_and_rebuild_judge_alike": "verification/verus/deadline_rebuild/laws.rs"
+  },
+  "controls": {
+    "an_erased_version_counts_as_none": {
+      "defect": "A restore to a cut before an erase arms the deadline of the erased row again, because an older version still names its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "Some(EventOp::Redacted) => ShownRow::Erased,",
+          "replace": "Some(EventOp::Redacted) => ShownRow::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "of_masked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_whose_valid_time_ended_loses_its_deadline": {
+      "defect": "A birth drops a deadline that the live index holds, because the row shows no version at the instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "            ShownRow::Erased => false,\n            ShownRow::Nothing | ShownRow::Standing => true,",
+          "replace": "            ShownRow::Erased | ShownRow::Nothing => false,\n            ShownRow::Standing => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "keeps_deadlines",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_erase_ends_nothing": {
+      "defect": "The mask of an ancestor's erase leaves the deadline of the row in the live index.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "Some(true) => ShownRow::Erased,",
+          "replace": "Some(true) => ShownRow::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "of_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drop_of_the_table_is_forgotten": {
+      "defect": "A deadline of a dropped table comes back.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "!removed_after(armed, row) && !removed_after(armed, table)",
+          "replace": "!removed_after(armed, row)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_removal_at_the_same_time_is_forgotten": {
+      "defect": "Of two records with one time, the later one removes the row, and its deadline comes back.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "(Some(removed), Some(armed)) => removed > armed,",
+          "replace": "(Some(_), Some(_)) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "removed_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_ends_its_own_arms": {
+      "defect": "A record that replaces a row and arms it loses the new deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "(Some(removed), Some(armed)) => removed > armed,",
+          "replace": "(Some(removed), Some(armed)) => removed >= armed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "removed_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

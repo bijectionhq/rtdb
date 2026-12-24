@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 
 use rtdb_blob::Tag;
 use rtdb_blob::TaggedObject;
+use rtdb_store::{removable_family, register::RemovableKey};
 use rtdb_store::register::{CasOutcome, Db, Millis, NodeId, Pool, RegisterRead, RegisterStore, Tagged};
 use rtdb_store::register::{check_component, decode_envelope, encode_envelope};
 use rtdb_row_deadlines::{EventTimer, TimerId};
@@ -454,6 +455,10 @@ impl DueWork {
             self.marker.kind.as_str(), self.marker.id, self.generation.simple())
     }
 
+    fn removable_key(&self) -> Result<RemovableKey> {
+        removable_family!(ControlFamily::DueTimeIndex.declaration()).removable_key(&self.key())
+    }
+
     pub(crate) fn bucket(&self) -> &DueBucket { &self.shard }
 
     /// The work a time-index key names, or a refusal for any key that is not one this queue writes.
@@ -474,6 +479,10 @@ impl DueWork {
 
 fn invalid_key(key: &str) -> Anomaly {
     Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, format!("Not a timer key: {key}"))
+}
+
+fn removable_subject(key: &str) -> Result<RemovableKey> {
+    removable_family!(ControlFamily::DueItemState.declaration()).removable_key(key)
 }
 
 fn subject_key(pool: &Pool, id: &str) -> Result<String> {
@@ -1538,7 +1547,7 @@ impl DueRegisters<'_> {
         if index.tag != listed.tag { return Ok(false); }
         let Some(entry) = index.value.remove(&marker.index_key()) else { return Ok(true) };
         let cleared = if index.value.is_empty() {
-            self.store.delete_tagged(&key, &listed.tag).await?.is_absent()
+            self.store.delete_tagged(&removable_subject(&key)?, &listed.tag).await?.is_absent()
         } else {
             cas_env(self.store, &key, Some(&listed.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
         };
@@ -1563,7 +1572,7 @@ impl DueRegisters<'_> {
     }
 
     async fn remove_invitation(&self, work: &DueWork) -> Result<()> {
-        self.store.delete(&work.key()).await?;
+        self.store.delete(&work.removable_key()?).await?;
         self.notices.emit(work.clone(), false);
         Ok(())
     }
@@ -1586,7 +1595,7 @@ impl DueRegisters<'_> {
                 self.remove_invitation(&work).await?;
             }
             let cleared = if index.value.is_empty() {
-                self.store.delete_tagged(&key, &index.tag).await?.is_absent()
+                self.store.delete_tagged(&removable_subject(&key)?, &index.tag).await?.is_absent()
             } else {
                 cas_env(self.store, &key, Some(&index.tag), &index.value, DUE_FORMAT).await?.applied().is_some()
             };
@@ -1880,7 +1889,7 @@ mod tests {
             value.publishing.insert(work.key(), 20);
             true
         }).await.unwrap();
-        timers.store.delete(&work.key()).await.unwrap();
+        timers.store.delete(&work.removable_key().unwrap()).await.unwrap();
 
         assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [marker.clone()]);
         timers.clear_disposed(&marker).await.unwrap();
@@ -2046,7 +2055,7 @@ mod tests {
             value.publishing.insert(key.clone(), 20);
             true
         }).await.unwrap();
-        timers.store.delete(&key).await.unwrap();
+        timers.store.delete(&work.removable_key().unwrap()).await.unwrap();
         assert!(!timers.armed(&marker).await.unwrap());
         let restored = timers.due(&pool, &shard, 20, 1).await.unwrap().pop().unwrap();
         assert_eq!(restored.key(), key);
@@ -2235,7 +2244,7 @@ mod tests {
             value.publishing.insert(successor.key(), successor.marker.at);
             true
         }).await.unwrap();
-        timers.store.delete(&successor.key()).await.unwrap();
+        timers.store.delete(&successor.removable_key().unwrap()).await.unwrap();
         let rebuilt = timers.repair_page(&pool, successor.bucket(), None, QueueScan::Acquire, &mut String::new()).await.unwrap().work;
         assert_eq!(rebuilt, [successor.clone()], "a new shard owner publishes what the summary announced");
         assert!(timers.current(&successor).await.unwrap());

@@ -85,7 +85,8 @@ mod tests {
         let current = records.terminal_evidence_key(&cell, db, 7).unwrap();
         store.family(family.declaration()).create(&current, &json!({"database": db})).await.unwrap();
         assert_eq!(records.require_versioned_terminal_evidence(&cell).await.unwrap_err().code, FORMAT_UNSUPPORTED);
-        store.delete(legacy.as_str()).await.unwrap();
+        let removable = rtdb_store::removable_family!(ControlFamily::TerminalSealEvidence.declaration());
+        store.delete(&removable.removable_key(legacy.as_str()).unwrap()).await.unwrap();
         records.require_versioned_terminal_evidence(&cell).await.unwrap();
 
         let receipts = store.family(ControlFamily::Receipt.declaration());

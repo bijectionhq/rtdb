@@ -4425,6 +4425,7 @@ class TransactionShellTests(ShellCase):
         law = "a reaction interest is considered once per changed table and member after grouping its rows (R73)"
         for original, mutants in (
             ("groups.entry((table, place))", ("groups.entry((table, key))",)),
+            ("if interests.enrolled.precedes(&interest.id.into(), at) { continue; }", ("",)),
             ("if interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }", ("",)),
             ("|key| *key < range.start()", ("|key| *key <= range.start()",)),
             ("|key| u64::from(*key) >= range.end()", ("|key| u64::from(*key) > range.end()",)),
@@ -5417,7 +5418,7 @@ class TransactionShellTests(ShellCase):
              "tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default()",
              "after.generation_floors().purged()"),
             ("a wrapping unit requires live evidence naming its exact generation",
-             "current != Some(unit.generation)", "false"),
+             "let published = publication.map(|live| live.0.get(&unit.protection).copied());", "let published = Some(Some(unit.generation));"),
             ("embedded adjudication checks the same generation evidence at its ordered time",
              "lease.and_then(|lease| lease.at(time))", "None"),
             ("the ordered generation decision uses a live clock observation",
@@ -5431,9 +5432,12 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a write below its current generation floor never commits",
-            "let floor = predecessor(&unit.protection).max(self.get(&unit.protection));\n            if !floor.admits(unit.generation) {",
-            ("let floor = predecessor(&unit.protection).max(self.get(&unit.protection));\n            if false {",
-             "let floor = predecessor(&unit.protection).max(self.get(&unit.protection));\n            if floor.admits(unit.generation) {"),
+            "let floor = predecessor(&unit.protection).later(self.get(&unit.protection));",
+            ("let floor = predecessor(&unit.protection);", "let floor = self.get(&unit.protection);"),
+        )
+        self.check_rejected_replacements(
+            shell, "a write below its current generation floor never commits",
+            "floor },\n            })?;", ("floor },\n            });",),
         )
         self.check_rejected_replacements(
             shell, "the selected arm checks new wrapping units before staging a put",
@@ -5496,8 +5500,8 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "an owner's generation floor never decreases",
-            "let raised = current.max(minimum);",
-            ("let raised = minimum;", "let raised = current.min(minimum);"),
+            "if let Some(raised) = self.get(&protection).raised_to(minimum) {",
+            ("let raised = minimum; {", "if let Some(raised) = minimum.raised_to(self.get(&protection)) {"),
         )
         self.check_rejected_replacements(
             shell, "a fork starts with the birth root's generation floors",
@@ -5571,11 +5575,11 @@ class TransactionShellTests(ShellCase):
                 REPOSITORY.root, {**sources, changed: sources[changed].replace(original, replacement, 1)}, "form", form))
 
         writer, submit, model = form["writer"], "rust/crates/typed/src/submit.rs", "rust/crates/typed/src/model.rs"
-        table, floor = "rust/crates/value/src/id/table.rs", "rust/crates/typed/src/generation_floor.rs"
+        table, floor = "rust/crates/value/src/id/table.rs", "rust/crates/typed/src/generation_floor/floor.rs"
         # What decides no byte may change under one name.
         for path, original, replacement in (
             (submit, "/// A whole row version, commit terms filled.", "/// Another comment."),
-            (floor, "Eq, Ord, PartialEq, PartialOrd, Serialize", "Eq, PartialEq, Serialize"),
+            (floor, "derive(Debug, Eq, PartialEq, serde", "derive(Debug, Eq, PartialEq, PartialOrd, serde"),
             (table, "    pub schema: String,", "    pub(crate) schema: String,"),
         ):
             with self.subTest(harmless=replacement):
@@ -5588,7 +5592,7 @@ class TransactionShellTests(ShellCase):
             ("DeleteValidTime", submit, "pub enum DeleteValidTime {\n    FromCommit,", "pub enum DeleteValidTime {\n    FromCommit(u64),"),
             ("GenerationFloor", floor, "    AtLeast(u64),\n    Exhausted,", "    Exhausted,\n    AtLeast(u64),"),
             ("GenerationFloor", floor, "AtLeast(u64),", "AtLeast(u32),"),
-            ("GenerationFloor", floor, "PartialOrd, Serialize, Deserialize)]", "PartialOrd, Deserialize)]"),
+            ("GenerationFloor", floor, "PartialEq, serde::Serialize, serde::Deserialize))]", "PartialEq, serde::Deserialize))]"),
             ("TableRef", table, "    pub schema: String,", "    #[serde(default)]\n    pub schema: String,"),
             ("TableRef", table, "Hash, serde::Serialize, serde::Deserialize))]", 'Hash, serde::Serialize, serde::Deserialize), serde(into = "String"))]'),
         ):

@@ -46,6 +46,7 @@ use uuid::Uuid;
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_row_deadlines::{EventTimer, TimerId};
 use rtdb_blob::Tag;
+use rtdb_store::{removable_family, register::RemovableKey};
 use rtdb_store::register::{CasOutcome, Db, Pool, RegisterStore, check_component, decode_envelope, encode_envelope};
 use rtdb_typed::model::typed_table;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
@@ -215,18 +216,18 @@ impl FiredDues<'_> {
     /// The caller lists, and then finds a head that does not name the slot and that no publication in progress will name.
     pub async fn forget_listed(&self, listed: &ListedFired) -> Result<bool> {
         for (key, tag) in &listed.writes {
-            if !self.store.delete_tagged(key, tag).await?.is_absent() { return Ok(false); }
+            if !self.store.delete_tagged(&removable_key(key)?, tag).await?.is_absent() { return Ok(false); }
         }
         Ok(true)
     }
 
     /// Forgets every projection of a database that nothing reads any more.
     async fn forget(&self, pool: &Pool, due: &FiredDue) -> Result<()> {
-        self.store.delete(&row_key(pool, due)?).await?;
+        self.store.delete(&removable_key(&row_key(pool, due)?)?).await?;
         if let Some(key) = family_key(pool, due)? {
-            self.store.delete(&key).await?;
+            self.store.delete(&removable_key(&key)?).await?;
         }
-        self.store.delete(&db_key(pool, due.db, due.timer.id)?).await
+        self.store.delete(&removable_key(&db_key(pool, due.db, due.timer.id)?)?).await
     }
 
     /// The entries of the selected index after `after`, in name order, at most `limit` and [`LIST_PAGE`].
@@ -356,7 +357,7 @@ impl FiredDues<'_> {
                 && decode_envelope::<FiredDue>(FIRED_FORMAT, &bytes)? == *due
             {
                 guard.check().await?;
-                self.store.delete_tagged(&key, &tag).await?;
+                self.store.delete_tagged(&removable_key(&key)?, &tag).await?;
             }
         }
         Ok(())
@@ -379,6 +380,10 @@ fn parse_entry(name: &str) -> Option<(Db, TimerId)> {
 }
 
 fn parse_db(name: &str) -> Option<Db> { Uuid::try_parse(name).ok().map(Db).filter(|db| db.to_string() == name) }
+
+fn removable_key(key: &str) -> Result<RemovableKey> {
+    removable_family!(ControlFamily::FiredRowDues.declaration()).removable_key(key)
+}
 
 fn row_key(pool: &Pool, due: &FiredDue) -> Result<String> {
     let timer = &due.timer;

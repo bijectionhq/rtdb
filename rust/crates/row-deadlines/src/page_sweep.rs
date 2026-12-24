@@ -225,7 +225,7 @@ mod tests {
 
         let (_, checkpoint) = index.reaction_cut(live, Version(9)).await.unwrap().unwrap();
         assert!(!index.slots(checkpoint, &row).await.unwrap().is_empty());
-        for page in held.difference(&head) { index.pages.objects.delete(&index.pages.page_key(*page)).await.unwrap(); }
+        for page in held.difference(&head) { index.pages.objects.delete(&crate::removable_key(&index.pages.page_key(*page)).unwrap()).await.unwrap(); }
         let lost = index.slots(checkpoint, &row).await.unwrap_err();
         assert_eq!(lost.code.name, crate::errors::PAGE_MISSING.name, "a sweep that knows the head alone loses the checkpoint");
     }

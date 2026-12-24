@@ -1,0 +1,134 @@
+{
+  "summary": "The orders of the key types of rtdb-value: a table by its schema and then its name, a database, an erasure unit and a UUID by their bytes. Each comparison is the shipped one, its order is proved lawful from the two trusted sentences on the order of texts and of byte strings, and a map keyed by one of the types answers under its key alone.",
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::lawful_keys::lawful_through": "rust/crates/value/src/lawful_keys.rs",
+    "proof::lawful_keys::tables_are_ordered": "rust/crates/value/src/lawful_keys.rs",
+    "proof::lawful_keys::databases_are_ordered": "rust/crates/value/src/lawful_keys.rs",
+    "proof::lawful_keys::units_are_ordered": "rust/crates/value/src/lawful_keys.rs",
+    "proof::lawful_keys::uuids_are_ordered": "rust/crates/value/src/lawful_keys.rs",
+    "proof::table::TableRef::eq": "rust/crates/value/src/lawful_keys.rs",
+    "proof::table::TableRef::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
+    "proof::table::TableRef::cmp": "rust/crates/value/src/lawful_keys.rs",
+    "proof::cut::DatabaseId::eq": "rust/crates/value/src/lawful_keys.rs",
+    "proof::cut::DatabaseId::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
+    "proof::cut::DatabaseId::cmp": "rust/crates/value/src/lawful_keys.rs",
+    "proof::unit_digest::UnitDigest::eq": "rust/crates/value/src/lawful_keys.rs",
+    "proof::unit_digest::UnitDigest::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
+    "proof::unit_digest::UnitDigest::cmp": "rust/crates/value/src/lawful_keys.rs",
+    "proof::lawful_keys::UuidKey::eq": "rust/crates/value/src/lawful_keys.rs",
+    "proof::lawful_keys::UuidKey::partial_cmp": "rust/crates/value/src/lawful_keys.rs",
+    "proof::lawful_keys::UuidKey::cmp": "rust/crates/value/src/lawful_keys.rs",
+    "proof::laws::one_table_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs",
+    "proof::laws::one_key_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs",
+    "proof::laws::one_database_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs",
+    "proof::laws::one_unit_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs",
+    "proof::laws::one_uuid_is_found_and_no_other": "verification/verus/lawful_keys/laws.rs"
+  },
+  "controls": {
+    "tables_of_one_schema_are_one": {
+      "defect": "Two tables of one schema compare as equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "Ordering::Equal => self.table.cmp(&other.table),",
+          "replace": "Ordering::Equal => Ordering::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_table_is_its_name_alone": {
+      "defect": "Tables of one name in two schemas are equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "{ self.schema == other.schema && self.table == other.table }",
+          "replace": "{ self.table == other.table }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_of_tables_forgets_the_names": {
+      "defect": "The rule does not say that tables that compare equal have the same names.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "        forall|a: TableRef, b: TableRef| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> one_table(a, b),\n{",
+          "replace": "{"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/lawful_keys/laws.rs",
+          "function": "one_table_is_found_and_no_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "databases_sort_backwards": {
+      "defect": "Databases sort from the last to the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl Ord for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<16>(); }\n        self.0.cmp(&other.0)",
+          "replace": "impl Ord for DatabaseId {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<16>(); }\n        other.0.cmp(&self.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "units_sort_backwards": {
+      "defect": "Erasure units sort from the last to the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl Ord for UnitDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<32>(); }\n        self.0.cmp(&other.0)",
+          "replace": "impl Ord for UnitDigest {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<32>(); }\n        other.0.cmp(&self.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uuids_sort_backwards": {
+      "defect": "UUIDs sort from the last to the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "find": "impl Ord for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<16>(); }\n        self.0.cmp(&other.0)",
+          "replace": "impl Ord for UuidKey {\n    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]\n    fn cmp(&self, other: &Self) -> Ordering {\n        #[cfg(verus_keep_ghost)]\n        proof! { byte_strings_compare_lexicographically::<16>(); }\n        other.0.cmp(&self.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lawful_keys.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

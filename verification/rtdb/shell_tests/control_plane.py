@@ -1164,8 +1164,8 @@ class ControlPlaneShellTests(ShellCase):
             ("a removal at a move asks the head that selects it",
              "if self.head.selects().await? { return Ok(()); }", "return Ok(());"),
             ("a finisher removes only the write it read before it checked the move",
-             "                guard.check().await?;\n                self.store.delete_tagged(&key, &tag).await?;",
-             "                self.store.delete_tagged(&key, &tag).await?;"),
+             "                guard.check().await?;\n                self.store.delete_tagged(&removable_key(&key)?, &tag).await?;",
+             "                self.store.delete_tagged(&removable_key(&key)?, &tag).await?;"),
             ("a move is taken off the head only after the source's copies are gone",
              "                selected.check().await?;\n", "                guard.check().await?;\n"),
             ("a settled disposal is proof only once its writer's last write has landed",
@@ -1793,7 +1793,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "deadline-copies", "a fired entry is forgotten only at the writes it was listed at",
-            "if !self.store.delete_tagged(key, tag).await?.is_absent() { return Ok(false); }", ("self.store.delete(key).await?;",),
+            "if !self.store.delete_tagged(&removable_key(key)?, tag).await?.is_absent() { return Ok(false); }", ("self.store.delete(&removable_key(key)?).await?;",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a parked restore records the fires it brings back before the head names them",

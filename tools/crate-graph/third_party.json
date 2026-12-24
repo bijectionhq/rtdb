@@ -31,7 +31,6 @@
   "ciborium": ["erase-ledger", "erasure", "fold-persisted", "query-scan", "session", "value", "writer"],
   "flatbuffers": ["format"],
   "lz4_flex": ["format"],
-  "minicbor": ["crypto"],
   "parquet": ["format"],
   "prost": ["catalog", "fold-persisted", "format", "history", "tx", "wire"],
   "prost-types": ["fold-persisted", "format", "history", "wire"],

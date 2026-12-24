@@ -9,7 +9,7 @@ use rtdb_store::register::Tag;
 use rtdb_value::{error::Result, object::PhysicalObjectName};
 use uuid::Uuid;
 
-use super::{DeadlinePages, RowDeadlineIndex};
+use super::{DeadlinePages, RowDeadlineIndex, removable_key};
 
 pub(crate) const LIST_PAGE: usize = 1_000;
 /// A round ends its listing once it holds this many objects.
@@ -90,7 +90,7 @@ impl RowDeadlineIndex<'_> {
                 }
             }
         };
-        self.pages.objects.delete_tagged(&key, &tag).await?;
+        self.pages.objects.delete_tagged(&removable_key(&key)?, &tag).await?;
         Ok(None)
     }
 }

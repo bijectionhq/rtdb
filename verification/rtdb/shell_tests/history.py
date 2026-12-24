@@ -71,6 +71,11 @@ class HistoryShellTests(ShellCase):
     def test_no_deletion_takes_what_a_reader_still_asks_for(self):
         shell = "deletion-sites"
         for law, original, mutant in (
+            ("the register store deletes only by a key that its family declared removable",
+             "pub async fn delete(&self, key: &RemovableKey) -> Result<()> { self.remove(&key.0).await }",
+             "pub async fn delete(&self, key: &str) -> Result<()> { self.remove(key).await }"),
+            ("a removable key lies in the family that it was made for",
+             "Some(suffix) if suffix.is_empty() || suffix.starts_with('/') =>", "Some(_) =>"),
             ("a birth below the kept checkpoints is refused", "        if at < kept_from {\n", "        if false {\n"),
             ("a birth reads the floor of the head whose checkpoints it takes",
              "let kept_from = if lost { position } else {", "let kept_from = if true { position } else {"),
@@ -1583,9 +1588,10 @@ class HistoryShellTests(ShellCase):
              ("&& boundary.version > since",)),
             ("a typed proof refuses an intersecting inherited erase before using row changes",
              "if inherited_erase_since(view, &table, predicate, since) {", ("if false {",)),
-            ("only a positioned whole ledger mask cancels a covered deadline arm",
-             "head.meta.ledger_erase_slot(boundary, source) == Some(rtdb_fold_core::erasure::Slot::Erased)",
-             ("head.meta.ledger_erase_slot(boundary, source).is_some()", "boundary.time >= time")),
+            ("a rebuild ends the deadlines of the row whose version at the cut is erased",
+             "if !ShownRow::of_masked(shown).keeps_deadlines() { continue; }", ("",)),
+            ("a rebuild ends the deadlines of the row whose version at the cut is erased",
+             "if weighed(&event, cut).after_cut { return Ok(()); }", ("",)),
         ):
             self.check_rejected_replacements("version-time", law, original, mutants)
 
@@ -2016,8 +2022,8 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements(name, law, original, (mutant,))
         for original, mutant in (
-            ("any(|removed| *removed > at)", "any(|removed| removed.time > at.time)"),
-            ("any(|removed| *removed > at)", "any(|removed| *removed >= at)"),
+            ("(self.time.0, self.version.map(|version| version.0))", "(self.time.0, None)"),
+            ("marker(tables.get(&row.table))", "None"),
             ("version: event.position.map(|position| position.transaction)", "version: None"),
         ):
             self.check_rejected_replacements(

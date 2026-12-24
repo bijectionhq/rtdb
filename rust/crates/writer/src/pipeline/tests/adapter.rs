@@ -6646,41 +6646,130 @@ async fn a_parked_restore_arms_its_first_row_expiry_before_its_head_is_public() 
     assert_eq!(index.next_automatic_expiry(roots).await.unwrap(), Some(2_000), "the timer that stands is the one the head owes");
 }
 
+/// Takes every timer and keeps none.
+struct SilentTimers;
+impl crate::due::DueReporter for SilentTimers {
+    fn report<'a>(&'a self, _: Uuid, _: crate::due::ReportPosition, _: &'a crate::due::DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+    fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+    fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
+    fn clear_ended_row_deadlines<'a>(
+        &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
+        _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
+        Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
+    }
+}
+
+/// An erase ends the deadlines of the version that a row shows. A restore to a cut between that version and the erase brings
+/// none back, although an older version of the row still names its key. Else the old deadline would end a row put afterwards.
+#[tokio::test]
+async fn a_restore_below_an_erase_leaves_no_deadline_for_a_row_put_afterwards() {
+    use rtdb_history::row_deadline::{Edit, RowAddress};
+    use rtdb_log::deadline::RowDeadlineHead;
+    use rtdb_row_deadlines::RowDeadlineIndex;
+    use rtdb_store::register::Db;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    writer.options.due_reporter = Some(Arc::new(SilentTimers));
+    let row_key = deadline_key(b"seat");
+    let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
+    let arm = adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+        address: adapter::RowDeadlineAddress { key: row_key, role: "expire".into() },
+        edit: Edit::Set { at_micros: 90_000 },
+    });
+
+    cell.at(10_000);
+    let request = submission(&cell, &writer, 1, vec![], vec![put_value(b"seat", b"older")]);
+    submit(&mut writer, epoch, request).await;
+    cell.at(20_000);
+    let request = submission(&cell, &writer, 2, vec![], vec![put_unit(b"seat", b"private", b"subject"), arm]);
+    let armed = submit(&mut writer, epoch, request).await;
+    assert!(matches!(armed.adapter, Some(Evidence::Applied { .. })), "{armed:?}");
+    cell.at(30_000);
+    let request = submission(&cell, &writer, 3, vec![], vec![erase_unit(b"subject")]);
+    let erased = submit(&mut writer, epoch, request).await;
+    assert!(matches!(erased.adapter, Some(Evidence::Applied { .. })), "{erased:?}");
+
+    cell.at(40_000);
+    writer.forks().restore_to(armed.system_time).await.unwrap();
+    cell.at(50_000);
+    let request = submission(&cell, &writer, 4, vec![], vec![put_value(b"seat", b"new")]);
+    let put = submit(&mut writer, epoch, request).await;
+    assert!(matches!(put.adapter, Some(Evidence::Applied { .. })), "{put:?}");
+
+    // The due of the database reads what it fires from this index.
+    let log = cell.logs.observer(DATABASE);
+    let RowDeadlineHead::Open(roots) = RowDeadlineHead::from_head(&log.head().await.unwrap()).unwrap()
+        else { panic!("expected an open head"); };
+    let index = RowDeadlineIndex::new(writer.options.row_deadline_store.as_ref().unwrap(), &writer.options.memory, log.db.cell.as_str(), Db(DATABASE));
+    assert!(index.slots(roots, &row).await.unwrap().is_empty(), "the deadline of the erased version ended with it");
+}
+
+/// A row whose valid time ended keeps its deadline in the live index until a record removes it, and so it does where a birth
+/// reads the deadlines back from the folded table.
+#[tokio::test]
+async fn a_rebuild_keeps_the_deadline_of_a_row_whose_valid_time_ended() {
+    use rtdb_history::row_deadline::{Edit, RowAddress};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.options.due_reporter = Some(Arc::new(SilentTimers));
+    let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.valid_mode = (true).into();
+    let slice = |id: &[u8], to| {
+        let adapter::Mutation::Put { table, mut row } = put_value(id, b"value") else { unreachable!() };
+        row.valid_from = Some(adapter::Instant::At(0));
+        row.valid_to = Some(adapter::Instant::At(to));
+        adapter::Mutation::Put { table, row }
+    };
+    let row_key = deadline_key(b"seat");
+    let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
+    let arm = adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {
+        address: adapter::RowDeadlineAddress { key: row_key, role: "expire".into() },
+        edit: Edit::Set { at_micros: 90_000 },
+    });
+
+    cell.at(10_000);
+    let request = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition), slice(b"seat", 20_000), arm]);
+    let armed = submit(&mut writer, epoch, request).await;
+    assert!(matches!(armed.adapter, Some(Evidence::Applied { .. })), "{armed:?}");
+    cell.at(30_000);
+    let request = submission(&cell, &writer, 2, vec![], vec![slice(b"other", 80_000)]);
+    let later = submit(&mut writer, epoch, request).await;
+    assert!(matches!(later.adapter, Some(Evidence::Applied { .. })), "{later:?}");
+
+    let head = writer.head();
+    let rebuilt = rtdb_fold_persisted::persisted::folded_row_deadlines(
+        &writer.erasure().masked(head).unwrap(), &writer.buffers(), &writer.options.memory, head.cut(),
+    ).await.unwrap();
+    assert_eq!(rebuilt.rows.get(&row).unwrap()["expire"].at_micros, 90_000);
+}
+
 /// The record of a restore and its rewound row deadlines settle together, so a writer lost right after the record leaves
 /// no deadline of the undone history armed.
 #[tokio::test]
 async fn a_writer_lost_after_a_restores_record_leaves_the_row_deadlines_rewound() {
-    use crate::due::{DueReporter, DueSet, ReportPosition, RowDeadlineDue};
     use rtdb_history::row_deadline::{Armed, Edit, RowAddress, Slot};
     use rtdb_log::deadline::RowDeadlineHead;
     use rtdb_row_deadlines::RowDeadlineIndex;
     use rtdb_store::register::Db;
 
-    struct Timers;
-    impl DueReporter for Timers {
-        fn report<'a>(&'a self, _: Uuid, _: ReportPosition, _: &'a DueSet) -> futures::future::BoxFuture<'a, Result<()>> {
-            Box::pin(async { Ok(()) })
-        }
-
-        fn arm_row_deadline<'a>(&'a self, _: Uuid, _: &'a RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> {
-            Box::pin(async { Ok(()) })
-        }
-        fn record_fired_row_deadline<'a>(&'a self, _: Uuid, _: &'a crate::due::RowDeadlineDue) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn reconcile_row_deadlines<'a>(&'a self, _: Uuid, _: crate::due::HeadRead<'a, crate::due::HeldDeadlines>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn row_deadlines_ended<'a>(&'a self, _: Uuid, _: &'a [crate::due::RowDeadlineDue], _: crate::due::HeadRead<'a, std::collections::BTreeSet<Uuid>>) -> futures::future::BoxFuture<'a, Result<()>> { Box::pin(async { Ok(()) }) }
-        fn clear_ended_row_deadlines<'a>(
-            &'a self, _: &'a str, _: Uuid, _: Option<&'a rtdb_log::DatabaseLog>,
-            _: rtdb_log::deadline::CopyBasis<&'a rtdb_row_deadlines::ErasedPlaces>, _: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-        ) -> futures::future::BoxFuture<'a, Result<rtdb_log::deadline::ReviewedCopies>> {
-            Box::pin(async { Ok(rtdb_log::deadline::ReviewedCopies { left: rtdb_log::deadline::EndedCopies::Cleared, damaged: Default::default() }) })
-        }
-    }
-
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let objects = writer.options.row_deadline_store.clone().unwrap();
-    writer.options.due_reporter = Some(Arc::new(Timers));
+    writer.options.due_reporter = Some(Arc::new(SilentTimers));
     let row_key = deadline_key(b"seat");
     let row = RowAddress { table: row_key.table.clone(), row_key: row_key.bytes.to_vec() };
     let edit_op = |role: &str, edit: Edit<i64>| adapter::Mutation::RowDeadline(adapter::RowDeadlineEdit {

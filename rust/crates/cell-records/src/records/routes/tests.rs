@@ -623,7 +623,9 @@ async fn a_cursor_below_the_retained_floor_is_refused_with_the_floor() {
     let raised = RouteJournalBounds { floor: RoutePosition(3), ..bounds.value };
     records.route_journal_bounds().cas(&key, Some(&bounds.tag), &raised).await.unwrap().applied().unwrap();
     for trimmed in [RoutePosition(1), RoutePosition(2)] {
-        records.store().delete(records.route_page_key(&cell, &pool, trimmed).unwrap().as_str()).await.unwrap();
+        let page = records.route_page_key(&cell, &pool, trimmed).unwrap();
+        let journal = rtdb_store::removable_family!(ControlFamily::RouteJournal.declaration());
+        records.store().delete(&journal.removable_key(page.as_str()).unwrap()).await.unwrap();
     }
 
     for cursor in [RoutePosition::ORIGIN, RoutePosition(1)] {

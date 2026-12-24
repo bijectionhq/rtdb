@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/store/src/register.rs"
+      ],
+      "require": {
+        "the register store deletes only by a key that its family declared removable": "pub async fn delete\\(&self, key: &RemovableKey\\) -> Result<\\(\\)> \\{ self\\.remove\\(&key\\.0\\)\\.await \\}[\\s\\S]*?pub async fn delete_tagged\\(&self, key: &RemovableKey, tag: &Tag\\)[\\s\\S]*?\\n    async fn remove\\(&self, key: &str\\)[\\s\\S]*?\\n    async fn remove_tagged\\(&self, key: &str, tag: &Tag\\)",
+        "a removable key lies in the family that it was made for": "suffix\\.is_empty\\(\\) \\|\\| suffix\\.starts_with\\('/'\\) => Ok\\(RemovableKey\\(key\\.to_owned\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [

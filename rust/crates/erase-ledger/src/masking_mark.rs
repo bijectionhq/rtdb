@@ -86,7 +86,9 @@ impl<'a> MaskingMarkRegisters<'a> {
     /// Loses a mark, which nothing in production does.
     #[cfg(test)]
     pub(crate) async fn lose(&self, domain: &str, db: Db) -> Result<()> {
-        self.store.delete(&Self::masking_mark_key(domain, db)?).await
+        let key = rtdb_blob::key::ObjectKey::new(Self::masking_mark_key(domain, db)?)?;
+        if let Some((_, tag)) = self.store.get_tagged(key.as_str()).await? { self.store.space().delete_tagged(&key, &tag).await?; }
+        Ok(())
     }
 
     /// Gives `db` a mark at no position, unless it has one. Refused on a closed mark, so an ended database gets no new

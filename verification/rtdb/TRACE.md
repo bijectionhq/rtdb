@@ -997,6 +997,7 @@ The table says what is registered. A run record says what passed.
 | [`fresh_cut`](../verus/fresh_cut/area.json) | 14 | 14 | `rust/crates/database/src/view_cache/turns.rs`, `rust/crates/log/src/fresh/joining.rs`, `rust/crates/writer/src/pipeline/fresh/confirm_step.rs` |
 | [`fresh_observation`](../verus/fresh_observation/area.json) | 6 | 6 | `rust/crates/adapter-api/src/evidence/observation.rs`, `rust/crates/value/src/timestamp.rs` |
 | [`gathered_parts`](../verus/gathered_parts/area.json) | 3 | 2 | `rust/crates/tx/src/publication/gathered.rs` |
+| [`generation_floor`](../verus/generation_floor/area.json) | 12 | 9 | `rust/crates/typed/src/generation_floor/floor.rs` |
 | [`generation_gaps`](../verus/generation_gaps/area.json) | 26 | 18 | `rust/crates/erasure/src/passes/collection/coverage/certified.rs`, `rust/crates/erasure/src/passes/collection/coverage/gaps.rs`, `rust/crates/erasure/src/passes/collection/coverage/leftover.rs` |
 | [`gone_answer`](../verus/gone_answer/area.json) | 4 | 3 | `rust/crates/cell-records/src/gone_answer.rs` |
 | [`grant_step`](../verus/grant_step/area.json) | 3 | 2 | `rust/crates/cell/src/lifecycle/seats/grant_step.rs` |
@@ -1051,6 +1052,7 @@ The table says what is registered. A run record says what passed.
 | [`last_below`](../verus/last_below/area.json) | 7 | 6 | `rust/crates/fold-persisted/src/persisted/last_below.rs` |
 | [`late_key`](../verus/late_key/area.json) | 4 | 5 | `rust/crates/reclaim-ledger/src/collection/late_key.rs` |
 | [`late_retirement`](../verus/late_retirement/area.json) | 6 | 4 | `rust/crates/erasure/src/pending_retirements/late.rs` |
+| [`lawful_keys`](../verus/lawful_keys/area.json) | 22 | 6 | `rust/crates/value/src/lawful_keys.rs` |
 | [`leaf_cover`](../verus/leaf_cover/area.json) | 19 | 7 | `rust/crates/index/src/spatial/leaf_range.rs` |
 | [`lease_step`](../verus/lease_step/area.json) | 3 | 1 | `rust/crates/keys/src/keyrings/lease_step.rs` |
 | [`ledger_marks`](../verus/ledger_marks/area.json) | 15 | 11 | `rust/crates/erase-ledger/src/masking_mark/ledger.rs`, `rust/crates/erase-ledger/src/retirement/record.rs` |
@@ -1084,6 +1086,7 @@ The table says what is registered. A run record says what passed.
 | [`named_step`](../verus/named_step/area.json) | 6 | 5 | `rust/crates/fold-persisted/src/history/named_line/named_step.rs`, `rust/crates/fold-persisted/src/history/named_line/unwoken_step.rs` |
 | [`native_page_cut`](../verus/native_page_cut/area.json) | 3 | 4 | `rust/crates/native-api/src/grpc/query/page_cut.rs` |
 | [`nearest_integer`](../verus/nearest_integer/area.json) | 2 | 2 | `rust/crates/value/src/nearest_integer.rs` |
+| [`object_key_order`](../verus/object_key_order/area.json) | 5 | 3 | `rust/crates/blob/src/key/order.rs` |
 | [`one_parent`](../verus/one_parent/area.json) | 6 | 3 | `rust/crates/format/src/run_index/one_parent.rs` |
 | [`one_table`](../verus/one_table/area.json) | 2 | 2 | `rust/crates/fold-persisted/src/keyed.rs` |
 | [`open_units`](../verus/open_units/area.json) | 4 | 3 | `rust/crates/typed/src/erase/open_units.rs` |
@@ -1144,6 +1147,7 @@ The table says what is registered. A run record says what passed.
 | [`ranked_prior`](../verus/ranked_prior/area.json) | 3 | 7 | `rust/crates/typed/src/maintained/prior.rs` |
 | [`ranked_window`](../verus/ranked_window/area.json) | 21 | 16 | `rust/crates/typed/src/maintained/window.rs`, `rust/crates/typed/src/maintained/window_step.rs` |
 | [`reaction_debt_counts`](../verus/reaction_debt_counts/area.json) | 8 | 9 | `rust/crates/typed/src/submit/reaction/debt.rs` |
+| [`reaction_enrolled`](../verus/reaction_enrolled/area.json) | 5 | 3 | `rust/crates/typed/src/submit/reaction/enrolled.rs` |
 | [`reaction_key`](../verus/reaction_key/area.json) | 10 | 6 | `rust/crates/typed/src/submit/reaction/key.rs`, `rust/crates/value/src/big_endian.rs` |
 | [`read_ahead`](../verus/read_ahead/area.json) | 7 | 5 | `rust/crates/fold-persisted/src/persisted/read_ahead.rs` |
 | [`read_basis`](../verus/read_basis/area.json) | 18 | 9 | `rust/crates/adapter-server/src/protocol/read_step.rs` |
@@ -4067,8 +4071,8 @@ None of them is mounted by a flagship area (`retained_watch_ack`, `reclaim_kerne
 
 | Trusted | Where | What would discharge it |
 | --- | --- | --- |
-| The library compares two byte strings (`[u8]`, `[u8; N]`, `Vec<u8>`) lexicographically: the first different byte decides, and a proper prefix is less | the axiom `byte_strings_compare_lexicographically` of `rust/crates/value/src/byte_order_keys.rs`, mounted by `byte_keys`, by the areas that walk keys with `lex_native.rs`, by `trie_leaf_merge` and by `trie_insert` | Accepted: documented by the standard library, read in the source of Rust 1.100.0, and a test compares the order with `lex::compare`. That the order is lawful is proved. It is the only statement about the comparison of slices and arrays: `lex_native::compare` and `compare_row_keys` are proved from it. The order of texts would follow from this one if the library's comparison of `str` by its bytes were stated instead. That is not done. |
-| The library compares `String` and `str` lexicographically by their bytes | the axiom `texts_compare_by_their_bytes` of `rust/crates/value/src/text_order.rs`, mounted by `text_lookup`, `page_reach`, `entry`, `own_cut`, `adapter_submit_judge`, `domain_epoch`, `epoch_mask` | Accepted: documented by the standard library, and a test compares the order with `lex::compare`. That the order is lawful, and that `String` borrowed as `str` keeps it, is proved. |
+| The library compares two byte strings (`[u8]`, `[u8; N]`, `Vec<u8>`) lexicographically: the first different byte decides, and a proper prefix is less | the axiom `byte_strings_compare_lexicographically` of `rust/crates/value/src/byte_order_keys.rs`, mounted by `byte_keys`, `generation_floor`, `lawful_keys`, `object_key_order` and `reaction_enrolled`, by the areas that walk keys with `lex_native.rs`, by `trie_leaf_merge` and by `trie_insert` | Accepted: documented by the standard library, read in the source of Rust 1.100.0, and a test compares the order with `lex::compare`. That the order is lawful is proved. It is the only statement about the comparison of slices and arrays: `lex_native::compare` and `compare_row_keys` are proved from it. The order of texts would follow from this one if the library's comparison of `str` by its bytes were stated instead. That is not done. |
+| The library compares `String` and `str` lexicographically by their bytes | the axiom `texts_compare_by_their_bytes` of `rust/crates/value/src/text_order.rs`, mounted by `text_lookup`, `page_reach`, `entry`, `own_cut`, `adapter_submit_judge`, `domain_epoch`, `epoch_mask`, `lawful_keys`, `object_key_order`, `reaction_enrolled` | Accepted: documented by the standard library, and a test compares the order with `lex::compare`. That the order is lawful, and that `String` borrowed as `str` keeps it, is proved. |
 | The types `serde_json::Value` and `uuid::Uuid` exist | `rust/crates/value/src/foreign/serde_json.rs` and `rust/crates/value/src/foreign/uuid.rs`, for the whole crate under Cargo Verus | Accepted: a checked definition can hold one. Nothing is said of a field, of equality, of order or of a function. |
 | `u128::from_be_bytes` gives the number that the bytes spell, the first highest | `rust/crates/format/src/iid_native.rs`, mounted by `iid_block` and `iid_bounds` | Accepted: documented by the standard library. That the numbers order as the bytes do is proved. |
 | `review` returns, and it changes nothing but the pending shards and the hints | `rust/crates/cell-due/src/due_runner/director.rs`, area `due_director` | Accepted: it has no contract, so the proof takes nothing from its result, and its signature lends the held shards for reading alone. That it lists the right shards is not proved. `verification/tla/Director` and the unit tests run it. |
