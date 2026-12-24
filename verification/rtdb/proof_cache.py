@@ -217,6 +217,8 @@ def _request(cfg: CacheConfig, method: str, key: str, timeout: int, *, source: P
             if connection is None:
                 kind = http.client.HTTPConnection if endpoint.scheme == "http" else http.client.HTTPSConnection
                 connection = _CONNECTIONS.open = kind(endpoint.netloc, timeout=10)
+            # An answer with `Connection: close` leaves no socket behind.
+            if connection.sock is None:
                 connection.connect()
             connection.sock.settimeout(timeout)
             headers = _signed_headers(cfg, method, endpoint.netloc, path, "")

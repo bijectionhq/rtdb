@@ -188,7 +188,7 @@ class SharedResults(unittest.TestCase):
 
     def setUp(self):
         case = self
-        case.objects, case.refuse, case.asked = {}, False, 0
+        case.objects, case.refuse, case.asked, case.hang_up = {}, False, 0, False
 
         class Bucket(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -197,6 +197,8 @@ class SharedResults(unittest.TestCase):
                 case.asked += 1
                 self.send_response(status)
                 self.send_header("content-length", str(len(body)))
+                if case.hang_up:
+                    self.send_header("connection", "close")
                 self.end_headers()
                 self.wfile.write(body)
 
@@ -241,6 +243,13 @@ class SharedResults(unittest.TestCase):
     PASS = {"status": "PASS", "exit_code": 0, "input_digests": {"a": "1"}}
 
     def test_another_machine_gets_the_result(self):
+        self.assertTrue(proof_cache.put_cached_result("p-v1", "area", "key", self.PASS))
+        self.machine("two")
+        self.assertEqual(proof_cache.get_cached_result("p-v1", "area", "key", {"a": "1"}), self.PASS)
+        self.assertIsNone(proof_cache.get_cached_result("p-v1", "area", "other", {"a": "1"}))
+
+    def test_a_server_that_closes_each_connection_is_asked_again(self):
+        self.hang_up = True
         self.assertTrue(proof_cache.put_cached_result("p-v1", "area", "key", self.PASS))
         self.machine("two")
         self.assertEqual(proof_cache.get_cached_result("p-v1", "area", "key", {"a": "1"}), self.PASS)
