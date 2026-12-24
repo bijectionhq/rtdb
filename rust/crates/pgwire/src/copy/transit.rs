@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use arrow_schema::Schema;
 use rtdb_columnar::FundedBatch;
-use rtdb_budget::memory::MemoryBudget;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::copy_format::CopyFormat;
-use rtdb_xtdb_wire::TransitCodec;
+use rtdb_xtdb_wire::{DecodedTransit, TransitCodec};
 use rtdb_session::{IngestDocuments, PutDocuments};
 use rtdb_value::{logical::{ListKind, LogicalType}, error::Result, ordered::StructFields, id::TableRef, value::Value};
 
@@ -16,21 +16,44 @@ const PAGE_ROWS: usize = 128;
 
 pub(super) enum TransitDocuments {
     Arrow(IngestDocuments),
-    Rows(Vec<StructFields<Value>>),
+    Rows(Vec<StructFields<Value>>, Held),
+}
+
+/// The charge for the decoded values that are held.
+#[derive(Default)]
+pub(super) struct Held(Option<Arc<MemoryReservation>>);
+
+impl Held {
+    /// Adds the charge for one value, and room for the `cells` that it is spread over: each stands beside its row, in a list
+    /// that grows.
+    fn add(&mut self, mut charge: Arc<MemoryReservation>, cells: usize) -> Result<()> {
+        let room = cells.checked_mul(4 * std::mem::size_of::<(usize, Value)>())
+            .ok_or_else(|| protocol("COPY allocation overflow"))?;
+        let mut room = charge.budget().reserve(room)?;
+        let shared = || protocol("The charge of a COPY value is shared");
+        Arc::get_mut(&mut charge).ok_or_else(shared)?.absorb(Arc::get_mut(&mut room).ok_or_else(shared)?)?;
+        match &mut self.0 {
+            Some(held) => Arc::get_mut(held).ok_or_else(shared)?.absorb(Arc::get_mut(&mut charge).ok_or_else(shared)?),
+            None => {
+                self.0 = Some(charge);
+                Ok(())
+            }
+        }
+    }
 }
 
 impl TransitDocuments {
     pub(super) fn row_count(&self) -> usize {
         match self {
             Self::Arrow(documents) => documents.row_count(),
-            Self::Rows(rows) => rows.len(),
+            Self::Rows(rows, _) => rows.len(),
         }
     }
 
     pub(super) fn into_operation(self, table: TableRef, memory: &Arc<MemoryBudget>) -> Result<PutDocuments> {
         match self {
             Self::Arrow(documents) => Ok(PutDocuments::arrow(table, documents)),
-            Self::Rows(rows) => PutDocuments::rows(table, rows, memory),
+            Self::Rows(rows, _held) => PutDocuments::rows(table, rows, memory),
         }
     }
 }
@@ -40,8 +63,8 @@ pub(super) fn read(
 ) -> Result<TransitDocuments> {
     {
         let mut pages = DocumentPages::default();
-        let staged = visit(file, format, size, |value| {
-            let valid_id = pages.append(value)?;
+        let staged = visit(file, format, size, memory, |decoded| {
+            let valid_id = pages.append(decoded)?;
             if !valid_id || (pages.rows == PAGE_ROWS && !pages.flush(owns_transaction, memory)) {
                 pages = DocumentPages::default();
                 return Ok(ControlFlow::Break(()));
@@ -59,24 +82,27 @@ pub(super) fn read(
 
     // The row writer owns layouts whose union order or nested field presence can change across
     // pages or operations, and the original document used by a missing-ID diagnostic.
-    let mut rows = Vec::new();
-    let _ = visit(file, format, size, |value| {
+    let (mut rows, mut held) = (Vec::new(), Held::default());
+    let _ = visit(file, format, size, memory, |decoded| {
+        let (value, charge) = decoded.into_parts();
         let Value::Struct(fields) = value else { return Err(expected_document()); };
+        held.add(charge, 1)?;
         rows.push(fields);
         Ok(ControlFlow::Continue(()))
     })?;
-    Ok(TransitDocuments::Rows(rows))
+    Ok(TransitDocuments::Rows(rows, held))
 }
 
 fn visit(
-    file: &mut (impl Read + Seek), format: CopyFormat, size: usize, consume: impl FnMut(Value) -> Result<ControlFlow<()>>,
+    file: &mut (impl Read + Seek), format: CopyFormat, size: usize, memory: &Arc<MemoryBudget>,
+    consume: impl FnMut(DecodedTransit) -> Result<ControlFlow<()>>,
 ) -> Result<ControlFlow<()>> {
     file.seek(SeekFrom::Start(0)).map_err(io_error)?;
     let reader = BufReader::new(file);
     if format == CopyFormat::TransitJson {
-        TransitCodec::visit_json_sequence(reader, io_error, consume)
+        TransitCodec::visit_json_sequence(reader, io_error, memory, consume)
     } else {
-        TransitCodec::visit_msgpack_sequence(reader, size, io_error, consume)
+        TransitCodec::visit_msgpack_sequence(reader, size, io_error, memory, consume)
     }
 }
 
@@ -90,11 +116,15 @@ struct DocumentPages {
     columns: StructFields<Vec<(usize, Value)>>,
     types: StructFields<LogicalType>,
     finished: Vec<IngestDocuments>,
+    /// Pays for `columns`.
+    held: Held,
 }
 
 impl DocumentPages {
-    fn append(&mut self, value: Value) -> Result<bool> {
+    fn append(&mut self, decoded: DecodedTransit) -> Result<bool> {
+        let (value, charge) = decoded.into_parts();
         let Value::Struct(fields) = value else { return Err(expected_document()); };
+        self.held.add(charge, fields.len())?;
         let mut valid_id = false;
         for (name, value) in fields {
             if name == "_id" {
@@ -117,6 +147,7 @@ impl DocumentPages {
         match self.finish_page(owns_transaction, memory) {
             Ok(Some(page)) => {
                 self.rows = 0;
+                self.held = Held::default();
                 self.finished.push(page);
                 true
             }
@@ -249,14 +280,42 @@ mod tests {
                 assert_eq!(document, expected_document());
                 bytes.extend_from_slice(tail);
                 let expected = match format {
-                    CopyFormat::TransitJson => transit::decode_json_sequence(&bytes),
-                    _ => transit::decode_msgpack_sequence(&bytes),
+                    CopyFormat::TransitJson => transit::decode_json_sequence(&bytes, &memory),
+                    _ => transit::decode_msgpack_sequence(&bytes, &memory),
                 }.unwrap_err();
                 let Err(actual) = read_bytes(&bytes, format, false, &memory) else { panic!("Expected invalid wire value") };
                 assert_eq!(actual, expected);
             }
         }
         assert_eq!(memory.used_bytes(), 0);
+    }
+
+    #[test]
+    fn transit_copy_charges_each_use_of_a_cached_name_and_refuses_what_does_not_fit() {
+        // The JSON writer has no short codes, so its text is made here. The other writer uses them.
+        let document = |format, length: usize, uses: usize| {
+            let name = "a".repeat(length);
+            if format == CopyFormat::TransitJson {
+                return format!("{{\"_id\":1,\"n\":[\"~:{name}\"{}]}}", ",\"^0\"".repeat(uses - 1)).into_bytes();
+            }
+            encode(format, &T::Map(vec![
+                (T::String("_id".into()), T::Integer(1)),
+                (T::String("n".into()), T::Array(vec![T::Keyword(name); uses])),
+            ]))
+        };
+        let memory = MemoryBudget::new(1 << 22);
+        for format in FORMATS {
+            let fits = document(format, 64, 16);
+            assert_eq!(read_bytes(&fits, format, true, &memory).unwrap().row_count(), 1);
+            // The text is under 20 KiB, and its names together have 16 MiB.
+            let large = document(format, 1 << 13, 1 << 11);
+            assert!(large.len() < 20 << 10);
+            let Err(refused) = read_bytes(&large, format, true, &memory) else { panic!("Expected a memory refusal") };
+            assert_eq!(refused.kind, memory.reserve(1 << 23).unwrap_err().kind);
+            assert_eq!(memory.used_bytes(), 0);
+            assert_eq!(read_bytes(&fits, format, true, &memory).unwrap().row_count(), 1);
+        }
+        assert!(memory.peak_bytes() <= 1 << 22);
     }
 
     #[test]
@@ -268,7 +327,7 @@ mod tests {
             let messages = (0..PAGE_ROWS as i64).map(document).chain([rejected.clone(), document(-1)]);
             let bytes = messages.flat_map(|message| encode(format, &message)).collect::<Vec<_>>();
             let actual = read_bytes(&bytes, format, true, &memory).unwrap();
-            let TransitDocuments::Rows(rows) = actual else { panic!("Expected row diagnostic input") };
+            let TransitDocuments::Rows(rows, held) = actual else { panic!("Expected row diagnostic input") };
             assert_eq!(rows.len(), PAGE_ROWS + 2);
             for (row, fields) in rows[..PAGE_ROWS].iter().enumerate() {
                 assert_eq!(fields.get("_id"), Some(&Value::I64(row as i64)));
@@ -276,6 +335,7 @@ mod tests {
             assert_eq!(rows[PAGE_ROWS].keys().map(String::as_str).collect::<Vec<_>>(), ["field"]);
             assert_eq!(rows[PAGE_ROWS].get("field"), Some(&Value::Null));
             assert_eq!(rows[PAGE_ROWS + 1].get("_id"), Some(&Value::I64(-1)));
+            drop(held);
         }
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -287,7 +347,7 @@ mod tests {
         let auto = read_bytes(bytes, CopyFormat::TransitJson, true, &memory).unwrap();
         let explicit = read_bytes(bytes, CopyFormat::TransitJson, false, &memory).unwrap();
         assert!(matches!(auto, TransitDocuments::Arrow(_)));
-        assert!(matches!(explicit, TransitDocuments::Rows(_)));
+        assert!(matches!(explicit, TransitDocuments::Rows(..)));
 
         let table = TableRef::new("public", "docs");
         auto.into_operation(table.clone(), &memory).unwrap();

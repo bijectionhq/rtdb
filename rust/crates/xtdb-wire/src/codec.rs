@@ -57,10 +57,10 @@ impl DecodedTransit {
 pub struct TransitCodec;
 
 impl TransitCodec {
-    /// Decodes a single Transit JSON payload into a native [`Value`].
-    pub fn decode_json(bytes: &[u8]) -> Result<Value, TransitRefusal> {
-        let input = wire::decode_json_with(bytes, &mut NativeInput).map_err(TransitRefusal::from)?;
-        input.into_value()
+    /// Decodes a single Transit JSON payload into a native [`Value`] under a [`MemoryBudget`].
+    pub fn decode_json_in(bytes: &[u8], memory: &Arc<MemoryBudget>) -> RtdbResult<DecodedTransit> {
+        let (input, charge) = wire::decode_json_with_in(bytes, memory, &mut NativeInput)?;
+        native(input, charge, memory, Shape::Value)
     }
 
     /// Decodes a single Transit MessagePack payload into a native [`Value`].
@@ -89,38 +89,40 @@ impl TransitCodec {
         wire::encode_json(&wire).map_err(TransitRefusal::from)
     }
 
-    /// Streams consecutive Transit JSON values from a seekable reader, invoking `visit` on each decoded value.
+    /// Streams consecutive Transit JSON values from a seekable reader, invoking `visit` on each decoded value with its charge.
     /// Wire validation continues across the remainder of the sequence even after `visit` breaks.
     pub fn visit_json_sequence(
         reader: impl BufRead + Seek,
         io_error: fn(io::Error) -> Anomaly,
-        mut visit: impl FnMut(Value) -> RtdbResult<ControlFlow<()>>,
+        memory: &Arc<MemoryBudget>,
+        mut visit: impl FnMut(DecodedTransit) -> RtdbResult<ControlFlow<()>>,
     ) -> RtdbResult<ControlFlow<()>> {
         let mut conversion = Ok(ControlFlow::Continue(()));
-        let native = |input: Input| {
+        let convert = |input: Input, charge| {
             if matches!(conversion, Ok(ControlFlow::Continue(()))) {
-                conversion = input.into_value().map_err(TransitRefusal::into_anomaly).and_then(&mut visit);
+                conversion = native(input, charge, memory, Shape::Value).and_then(&mut visit);
             }
         };
-        wire::visit_json_sequence_with(reader, io_error, &mut NativeInput, native)?;
+        wire::visit_json_sequence_with(reader, io_error, memory, &mut NativeInput, convert)?;
         conversion
     }
 
-    /// Streams consecutive Transit MessagePack values from a reader of known byte length.
+    /// Streams consecutive Transit MessagePack values from a reader of known byte length, each with its charge.
     /// Wire validation continues across the remainder of the sequence even after `visit` breaks.
     pub fn visit_msgpack_sequence(
         reader: impl Read,
         length: usize,
         io_error: fn(io::Error) -> Anomaly,
-        mut visit: impl FnMut(Value) -> RtdbResult<ControlFlow<()>>,
+        memory: &Arc<MemoryBudget>,
+        mut visit: impl FnMut(DecodedTransit) -> RtdbResult<ControlFlow<()>>,
     ) -> RtdbResult<ControlFlow<()>> {
         let mut conversion = Ok(ControlFlow::Continue(()));
-        let native = |input: Input| {
+        let convert = |input: Input, charge| {
             if matches!(conversion, Ok(ControlFlow::Continue(()))) {
-                conversion = input.into_value().map_err(TransitRefusal::into_anomaly).and_then(&mut visit);
+                conversion = native(input, charge, memory, Shape::Value).and_then(&mut visit);
             }
         };
-        wire::visit_msgpack_sequence_with(reader, length, io_error, &mut NativeInput, native)?;
+        wire::visit_msgpack_sequence_with(reader, length, io_error, memory, &mut NativeInput, convert)?;
         conversion
     }
 
@@ -148,12 +150,19 @@ fn size_error() -> Anomaly {
 }
 
 fn decode_msgpack_shaped(bytes: &[u8], memory: &Arc<MemoryBudget>, shape: Shape) -> RtdbResult<DecodedTransit> {
-    let (input, wire_reservation) = wire::decode_msgpack_with_in(bytes, memory, &mut NativeInput)?;
+    let (input, charge) = wire::decode_msgpack_with_in(bytes, memory, &mut NativeInput)?;
+    native(input, charge, memory, shape)
+}
+
+/// The native value of `input`, which `wire_reservation` pays for. What is held in the end is charged for the value alone.
+fn native(
+    input: Input, wire_reservation: Arc<MemoryReservation>, memory: &Arc<MemoryBudget>, shape: Shape,
+) -> RtdbResult<DecodedTransit> {
     let bound = input.conversion_bound()?.checked_add(8192).ok_or_else(size_error)?;
     let mut reservation = memory.reserve(bound)?;
     let value = input.convert(shape).map_err(TransitRefusal::into_anomaly)?;
     drop(wire_reservation);
-    let retained = value.retained_bytes()?.checked_add(8192).ok_or_else(size_error)?;
+    let retained = value.retained_bytes()?;
     Arc::get_mut(&mut reservation)
         .ok_or_else(|| wire::invalid("A Transit conversion shares its reservation"))?
         .shrink_to(retained)?;
@@ -964,6 +973,43 @@ fn append_id(builder: &mut dyn ArrayBuilder, input: &Input) -> Option<()> {
 mod tests {
     use super::*;
 
+    fn decoded(json: &[u8]) -> RtdbResult<Value> {
+        TransitCodec::decode_json_in(json, &MemoryBudget::new(1 << 24)).map(|decoded| decoded.into_parts().0)
+    }
+
+    /// One keyword of half the bytes, and then the short code for it as often as it fits.
+    fn repeated_keyword(length: usize) -> Vec<u8> {
+        let mut json = format!("[\"~:{}\"", "a".repeat(length / 2)).into_bytes();
+        while json.len() + 6 <= length { json.extend_from_slice(b",\"^0\""); }
+        json.push(b']');
+        json
+    }
+
+    #[test]
+    fn each_use_of_a_cached_name_is_charged_before_it_is_copied() {
+        let memory = MemoryBudget::new(1 << 24);
+        let small = TransitCodec::decode_json_in(&repeated_keyword(256), &memory).unwrap();
+        assert_eq!(small.value().list_view().unwrap().len(), 25);
+        drop(small);
+        let refused = TransitCodec::decode_json_in(&repeated_keyword(1 << 15), &memory).unwrap_err();
+        assert_eq!(refused.kind, memory.reserve(1 << 25).unwrap_err().kind);
+        assert_eq!(memory.used_bytes(), 0);
+        assert!(memory.peak_bytes() <= 1 << 24);
+    }
+
+    #[test]
+    fn nested_counts_that_the_input_does_not_keep_claim_no_room() {
+        // Each map says that it has as many entries as the bytes behind it could hold, and its first key is the next map.
+        let mut bytes = Vec::new();
+        for _ in 0..120 { bytes.extend_from_slice(&[0xdf, 0, 0, 0x40, 0]); }
+        bytes.resize(bytes.len() + (1 << 16), 0xc1);
+        let memory = MemoryBudget::new(1 << 20);
+        let refused = TransitCodec::decode_msgpack_in(&bytes, &memory).unwrap_err();
+        assert!(refused.message.unwrap().contains("0xc1"));
+        assert!(memory.peak_bytes() < 1 << 16, "{}", memory.peak_bytes());
+        assert_eq!(memory.used_bytes(), 0);
+    }
+
     #[test]
     fn round_trips_native_values_across_json_and_msgpack() {
         let mut fields = StructFields::new();
@@ -978,7 +1024,7 @@ mod tests {
         let doc = Value::Struct(fields);
 
         let json = TransitCodec::encode_json(&doc).unwrap();
-        assert_eq!(TransitCodec::decode_json(&json).unwrap(), doc);
+        assert_eq!(decoded(&json).unwrap(), doc);
 
         let msgpack = TransitCodec::encode_msgpack(&doc).unwrap();
         assert_eq!(TransitCodec::decode_msgpack(&msgpack).unwrap(), doc);
@@ -987,7 +1033,7 @@ mod tests {
     #[test]
     fn decodes_xtdb_byte_array_into_native_bytes() {
         let json = br#"["~#xtdb/byte-array","0xdeadbeef"]"#;
-        assert_eq!(TransitCodec::decode_json(json).unwrap(), Value::Binary(vec![0xde, 0xad, 0xbe, 0xef]));
+        assert_eq!(decoded(json).unwrap(), Value::Binary(vec![0xde, 0xad, 0xbe, 0xef]));
 
         let msgpack = wire::encode_msgpack(&T::Tagged {
             tag: "xtdb/byte-array".into(),
@@ -1000,7 +1046,7 @@ mod tests {
     #[test]
     fn sorts_decoded_map_keys_in_utf8_byte_order() {
         let json = br#"["^ ","z",1,"a",2,"m",3]"#;
-        let Value::Struct(fields) = TransitCodec::decode_json(json).unwrap() else {
+        let Value::Struct(fields) = decoded(json).unwrap() else {
             panic!("expected struct");
         };
         let keys: Vec<&str> = fields.keys().map(String::as_str).collect();
@@ -1024,17 +1070,18 @@ mod tests {
             (br#"["~#custom/tag",123]"#, TransitRefusal::UnknownTag("custom/tag".into())),
         ];
         for (input, expected) in cases {
-            assert_eq!(TransitCodec::decode_json(input).unwrap_err(), *expected);
+            assert_eq!(decoded(input).unwrap_err(), expected.clone().into_anomaly());
         }
     }
 
     #[test]
     fn decodes_sequences_and_resets_cache_between_values() {
         let input = br#"{"_id":1,"k":"~:cached/value"}{"_id":2,"k":"~:cached/value"}"#;
-        let values = wire::decode_json_sequence(input).unwrap();
+        let memory = MemoryBudget::new(1 << 20);
+        let values = wire::decode_json_sequence(input, &memory).unwrap();
         assert_eq!(values.len(), 2);
 
         let broken = br#"["~:cache/first",1] ["^0"]"#;
-        assert!(matches!(wire::decode_json_sequence(broken).map_err(TransitRefusal::from), Err(TransitRefusal::Malformed(_))));
+        assert!(matches!(wire::decode_json_sequence(broken, &memory).map_err(TransitRefusal::from), Err(TransitRefusal::Malformed(_))));
     }
 }
