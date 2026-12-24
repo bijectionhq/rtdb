@@ -1,0 +1,82 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as logkeeper_contract;
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+pub mod coord {
+    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Version, WriterEpoch}};
+}
+pub use line::Lsn;
+
+/// What the header carries and no checked function looks into, and the refusals, whose words nobody reads here.
+mod carried {
+    use crate::{coordinates::FrameCoordinates, line::{Lsn, Version}};
+    use vstd::prelude::*;
+
+    verus! {
+    pub struct Anomaly(pub Vec<u8>);
+    pub struct IdleRound(pub Vec<u8>);
+    pub struct SegmentHeader(pub Vec<u8>);
+
+    #[derive(Clone, Copy)]
+    pub struct SegmentId(pub u128);
+
+    #[derive(Clone, Copy)]
+    pub struct ClockBounds { pub max_behind_us: u64, pub max_ahead_us: u64, pub max_rate_ppm: u32 }
+
+    impl ClockBounds {
+        pub const EXACT: ClockBounds = ClockBounds { max_behind_us: 0, max_ahead_us: 0, max_rate_ppm: 0 };
+    }
+
+    pub fn malformed() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn extension_unsupported() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unmapped_version() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unaligned_cut() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unheld_version() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unsupported_stream(_at: FrameCoordinates) -> Anomaly { Anomaly(Vec::new()) }
+    pub fn misaligned(_at: Lsn, _version: Version, _offset: i64) -> Anomaly { Anomaly(Vec::new()) }
+    pub fn own_history() -> Anomaly { Anomaly(Vec::new()) }
+    pub fn unfit_import() -> Anomaly { Anomaly(Vec::new()) }
+    }
+}
+pub use carried::{ClockBounds, SegmentHeader, SegmentId};
+use carried::{
+    extension_unsupported, malformed, misaligned, own_history, unaligned_cut, unfit_import, unheld_version, unmapped_version,
+    unsupported_stream,
+};
+pub mod error {
+    pub use crate::carried::Anomaly;
+    pub type Result<T> = std::result::Result<T, Anomaly>;
+}
+mod idle { pub use crate::carried::IdleRound; }
+
+#[path = "../../../rust/crates/history/src/frame_header/version_line.rs"]
+mod version_line;
+#[path = "../../../rust/crates/history/src/frame_header/coordinates.rs"]
+mod coordinates;
+#[path = "../../../rust/crates/history/src/frame_header/commitment.rs"]
+mod commitment;
+#[path = "../../../rust/crates/history/src/frame_header/header.rs"]
+mod header;
+mod frame_header {
+    pub use crate::coordinates::{FrameCoordinates, FrameStream};
+    pub(crate) use crate::version_line::alignment;
+}
+
+#[path = "../../../rust/crates/history/src/lineage/statement.rs"]
+mod statement;
+#[path = "../../../rust/crates/history/src/lineage/imported.rs"]
+mod imported;
+#[path = "../../../rust/crates/history/src/lineage/birth.rs"]
+mod birth;
+mod lineage { pub use crate::birth::Birth; }
+
+mod laws;
+
+fn main() {}

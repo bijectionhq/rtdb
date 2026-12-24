@@ -1,3 +1,4 @@
+mod birth;
 pub mod fork_pins;
 mod fork_wire;
 mod imported;
@@ -5,6 +6,7 @@ pub mod restore;
 mod audience;
 mod statement;
 
+pub use birth::{Birth, DatabaseClass, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LossStart};
 pub use imported::Imported;
 pub use audience::Audience;
 pub use statement::{AudienceDigest, BirthStatement, BirthTerms};
@@ -33,18 +35,6 @@ use crate::{
 
 pub use crate::basis::interval::RestoreMark;
 
-/// The class a database is created with, signed in its birth and fixed for its life.
-///
-/// A ledger database is never forked, restored, rewound or succeeded from surviving history.
-/// Erasure, reads, writes and capability admission treat it as any other database.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DatabaseClass {
-    #[default]
-    Data,
-    Ledger,
-}
-
 /// Why a child database is born, chosen at its birth and fixed for its life.
 ///
 /// It decides who owns the duties the parent had accepted at the cut. One database at most may own a duty that leads to
@@ -58,47 +48,6 @@ pub enum ForkPurpose {
     /// writes one.
     Branch,
 }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Birth {
-    Created { database: DatabaseId, writer_epoch: WriterEpoch, class: DatabaseClass, terms: BirthTerms },
-    Forked(ForkedBirth),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ForkedBirth {
-    start: ForkStart,
-    terms: BirthTerms,
-}
-
-/// A checked import cannot acquire a second predecessor, lose its root,
-/// or be combined with a branch, empty loss or filtered cut.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum ForkStart {
-    Ordinary { child: DatabaseId, origin: ForkOrigin },
-    Imported(Imported),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ForkOrigin {
-    Branch { from: ForkPoint },
-    SucceedsLoss { lost: DatabaseId, start: LossStart },
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LossStart {
-    Empty,
-    At(ForkPoint),
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ForkPoint {
-    pub cut: TimedCut,
-    pub filter: Option<FilterDigest>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct FilterDigest(pub [u8; 32]);
 
 impl From<[u8; 32]> for FilterDigest {
     fn from(bytes: [u8; 32]) -> Self {
@@ -299,85 +248,6 @@ fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {
     hash.finalize().into()
 }
 
-impl ForkedBirth {
-    pub fn new(child: DatabaseId, origin: ForkOrigin, terms: BirthTerms) -> Result<Self> {
-        let parent = match origin {
-            ForkOrigin::Branch { from } => from.cut.basis.database,
-            ForkOrigin::SucceedsLoss { lost, .. } => lost,
-        };
-        if child == parent || origin.point().is_some_and(|point| point.cut.basis.database == child) {
-            return Err(invalid("A fork cannot continue its own history"));
-        }
-        Ok(Self { start: ForkStart::Ordinary { child, origin }, terms })
-    }
-
-    pub fn imported(
-        child: DatabaseId, lost: DatabaseId, point: ForkPoint, root: [u8; 32], terms: BirthTerms,
-    ) -> Result<Self> {
-        let cut = imported::checked(
-            root, child.0, lost.0, point.cut.basis.database_id(), point.cut.basis.version.0,
-            point.cut.system_time.0, point.filter.is_some(),
-        ).map_err(|why| invalid(match why {
-            imported::Invalid::Cut => "An imported genesis requires its root and a nonempty predecessor cut",
-            imported::Invalid::SelfFork => "A fork cannot continue its own history",
-        }))?;
-        Ok(Self { start: ForkStart::Imported(cut), terms })
-    }
-
-    pub fn terms(self) -> BirthTerms { self.terms }
-
-    pub fn import_cut(self) -> Option<Imported> {
-        match self.start {
-            ForkStart::Imported(cut) => Some(cut),
-            ForkStart::Ordinary { .. } => None,
-        }
-    }
-
-    /// Only catalog-free imports start at physical one with the surviving version as offset.
-    pub fn open_import(self, position: u64, coordinates: crate::frame_header::FrameCoordinates) -> Option<Imported> {
-        self.import_cut()?.placed(
-            position, coordinates.stream == crate::frame_header::FrameStream::Home, coordinates.offset, coordinates.ordinal,
-        )
-    }
-
-    pub fn imported_root(self) -> Option<[u8; 32]> {
-        let (digest, ..) = self.import_cut()?.fields();
-        Some(digest)
-    }
-
-    pub fn child(self) -> DatabaseId {
-        match self.start {
-            ForkStart::Ordinary { child, .. } => child,
-            ForkStart::Imported(cut) => {
-                let (_, child, ..) = cut.fields();
-                DatabaseId(child)
-            }
-        }
-    }
-
-    pub fn origin(self) -> ForkOrigin {
-        match self.start {
-            ForkStart::Ordinary { origin, .. } => origin,
-            ForkStart::Imported(cut) => {
-                let (_, _, lost, version, time) = cut.fields();
-                let cut = TimedCut { basis: Cut::new(lost, version), system_time: Timestamp(time) };
-                ForkOrigin::SucceedsLoss {
-                    lost: DatabaseId(lost), start: LossStart::At(ForkPoint { cut, filter: None }),
-                }
-            }
-        }
-    }
-
-    pub fn point(self) -> Option<ForkPoint> { self.origin().point() }
-
-    pub fn branch(self) -> Option<ForkPoint> {
-        match self.origin() {
-            ForkOrigin::Branch { from } => Some(from),
-            ForkOrigin::SucceedsLoss { .. } => None,
-        }
-    }
-}
-
 impl Birth {
     /// Shortest canonical encoding of any valid `Birth` (`Created` with 16-byte database, small epoch, class and
     /// the 32-byte statement and audience digest).
@@ -395,53 +265,6 @@ impl Birth {
         1 + 2 + fork
     };
 
-    pub fn database(self) -> DatabaseId {
-        match self {
-            Self::Created { database, .. } => database,
-            Self::Forked(fork) => fork.child(),
-        }
-    }
-
-    pub fn created(self) -> Option<(DatabaseId, WriterEpoch)> {
-        match self {
-            Self::Created { database, writer_epoch, .. } => Some((database, writer_epoch)),
-            Self::Forked(_) => None,
-        }
-    }
-
-    /// The class this birth signs. No ledger is forked or succeeded, so a fork is always a data database.
-    pub fn class(self) -> DatabaseClass {
-        match self {
-            Self::Created { class, .. } => class,
-            Self::Forked(_) => DatabaseClass::Data,
-        }
-    }
-
-    /// The statement and the audience digest this birth signs. No later operation changes either.
-    pub fn terms(self) -> BirthTerms {
-        match self {
-            Self::Created { terms, .. } => terms,
-            Self::Forked(fork) => fork.terms(),
-        }
-    }
-
-    /// What the creator stated, which RTDB never interprets.
-    pub fn statement(self) -> BirthStatement { self.terms().statement }
-
-    /// The digest of whom the database admits ([`Audience::digest`]).
-    pub fn audience(self) -> AudienceDigest { self.terms().audience }
-
-    pub fn forked(self) -> Option<ForkedBirth> {
-        match self {
-            Self::Created { .. } => None,
-            Self::Forked(fork) => Some(fork),
-        }
-    }
-
-    pub fn filter_digest(self) -> Option<FilterDigest> {
-        self.forked().and_then(ForkedBirth::point).and_then(|point| point.filter)
-    }
-
     pub fn canonical_bytes(self) -> Vec<u8> {
         proto::Birth::from(self).encode_to_vec()
     }
@@ -452,21 +275,6 @@ impl Birth {
             return Err(invalid("Birth has a noncanonical encoding"));
         }
         Ok(birth)
-    }
-}
-
-impl ForkPoint {
-    pub fn time_micros(self) -> Option<i64> {
-        (self.cut.system_time != Timestamp::MIN).then_some(self.cut.system_time.0)
-    }
-}
-
-impl ForkOrigin {
-    pub fn point(self) -> Option<ForkPoint> {
-        match self {
-            Self::Branch { from } | Self::SucceedsLoss { start: LossStart::At(from), .. } => Some(from),
-            Self::SucceedsLoss { start: LossStart::Empty, .. } => None,
-        }
     }
 }
 
@@ -602,6 +410,14 @@ fn terms(statement: Option<Vec<u8>>, audience: Option<Vec<u8>>) -> Result<BirthT
         audience: audience.and_then(|bytes| bytes.try_into().ok()).map(AudienceDigest::new)
             .ok_or_else(|| invalid("A birth requires the 32-byte digest of its audience"))?,
     })
+}
+
+fn own_history() -> Anomaly {
+    invalid("A fork cannot continue its own history")
+}
+
+fn unfit_import() -> Anomaly {
+    invalid("An imported genesis requires its root and a nonempty predecessor cut")
 }
 
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {

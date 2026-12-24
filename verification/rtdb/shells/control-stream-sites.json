@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/frame_header.rs"
+        "rust/crates/history/src/frame_header/coordinates.rs"
       ],
       "require": {
         "Control reserves its own stream ordinal": "pub\\s+const\\s+CONTROL_ORDINAL:\\s+u32\\s+=\\s+u32::MAX;[\\s\\S]*?Self::Control\\s+=>\\s+Self::CONTROL_ORDINAL,"

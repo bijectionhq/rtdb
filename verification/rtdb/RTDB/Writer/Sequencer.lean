@@ -27,7 +27,7 @@ Source, bound step by step in `shells/funded-clock-range.json`:
   the decision context's `Frame::time`; with no grant it observes `now` (the funded receiver time and the workload and
   funded resolvers were retired with 3006f24173).
 - `tx/src/system_time.rs` `assign`, modelled by `RTDB.Core.History.Time.assign`.
-- `history/src/frame_header.rs`: `FrameCoordinates::{version, lsn, own_lsn, check_aligned}` at an aligned offset `d ≥ 0`.
+- `history/src/frame_header/coordinates.rs`: `FrameCoordinates::{version, lsn, own_lsn, check_aligned}` at an aligned offset `d ≥ 0`.
 
 Versions and log positions are `u64`s, with `checkedAdd = none` on overflow.
 The coordinate model covers nonnegative offsets of the signed Rust stream.

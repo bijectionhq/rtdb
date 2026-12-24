@@ -9660,3 +9660,25 @@ rust/crates/trust/src/rights/write_step.rs	configured_grant	verus	keep	r-w4-quer
 rust/crates/value/src/text_lookup.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
 rust/crates/value/src/text_order.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
 rust/crates/value/src/lex.rs	configured_grant	verus	keep	r-w4-query	Shared input of configured_grant	design	active
+rust/crates/history/src/frame_header/coordinates.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/history/src/frame_header/header.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/history/src/lineage/birth.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+verification/verus/signed_header/area.json	-	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+verification/verus/signed_header/area.json	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+verification/verus/signed_header/laws.rs	-	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+verification/verus/signed_header/laws.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+verification/verus/signed_header/proof.rs	-	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+verification/verus/signed_header/proof.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/history/src/certificate.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/history/src/frame_facts.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/history/src/frame_header.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/history/src/frame_header/commitment.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/history/src/frame_header/version_line.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/history/src/lineage.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/history/src/lineage/imported.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/history/src/lineage/statement.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/tx/src/log_entry.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/tx/src/replay.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/value/src/coord/cut.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/value/src/coord/line.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active
+rust/crates/value/src/timestamp.rs	signed_header	verus	keep	r-w1-core	An address names one frame, an unread extension is refused, and a fork never continues its own history (signed_header)	design	active

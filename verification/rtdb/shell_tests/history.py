@@ -2633,7 +2633,7 @@ class HistoryShellTests(ShellCase):
             ("only the imported predecessor fixes its physical start and stream alignment",
              "self.import_cut()?.placed(", "self.import_cut().unwrap().placed("),
             ("only the imported predecessor fixes its physical start and stream alignment",
-             "position, coordinates.stream == crate::frame_header::FrameStream::Home,", "1, true,"),
+             "position, matches!(coordinates.stream, FrameStream::Home),", "1, true,"),
             ("only the imported predecessor fixes its physical start and stream alignment",
              "coordinates.offset, coordinates.ordinal,", "coordinates.offset, 0,"),
             ("the decoded import uses the checked constructor",

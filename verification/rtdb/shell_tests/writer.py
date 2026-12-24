@@ -2307,7 +2307,7 @@ class WriterShellTests(ShellCase):
              "version_line::earlier_cut(publication.0, through.0, frontier.0, self.offset)",
              "version_line::earlier_cut(publication.0, publication.0, frontier.0, self.offset)"),
             ("a frame's address is its stream, its version and its ordinal, never its log position",
-             "let version = self.version(at).map_err(|_| malformed())?;", "let version = Version(at.0);"),
+             "let Ok(version) = self.version(at) else { return Err(super::malformed()); };", "let version = Version(at.0);"),
             ("the unit name is the database and the address in fixed-width fields",
              '"log-records/{}/{stream:08x}/{:016x}/{ordinal:08x}"', '"log-records/{}/{:016x}/{ordinal:08x}"'),
             ("the unit name is the database and the address in fixed-width fields",

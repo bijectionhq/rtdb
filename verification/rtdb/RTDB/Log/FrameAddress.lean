@@ -4,7 +4,7 @@ import Std
 SHARD-v1 F3: a frame's payload opens only at its version-line address (SHARD-v1 §3 step 4, §11 F3).
 
 Source, bound in `shells/frame-address.json`:
-- `history/src/frame_header.rs` and `frame_header/version_line.rs` implement checked signed translation.
+- `history/src/frame_header/{coordinates,header,version_line}.rs` implement checked signed translation.
   `FrameCoordinates::address(at)` is `FrameAddress { stream: stream.ordinal(), version, ordinal }`;
   `FrameHeader::address(at)` is its coordinates' address; `FrameHeader::coordinates` returns the coordinates either
   header kind was built with; `FrameAddress::birth(at)` is the default coordinates' address (home, offset 0,

@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/history/src/frame_header.rs"
+        "rust/crates/history/src/frame_header/coordinates.rs"
       ],
       "require": {
-        "at one shard only home's aligned nonnegative offset is accepted": "pub\\s+fn\\s+require_aligned\\(self\\)\\s*\\->\\s*Result<Self>\\s*\\{\\s*if\\s+self\\.offset\\s*>=\\s*0\\s*\\&\\&\\s*self\\s*==\\s*Self::aligned\\(self\\.offset\\)\\s*\\{\\s*return\\s+Ok\\(self\\);\\s*\\}"
+        "at one shard only home's aligned nonnegative offset is accepted": "pub\\s+fn\\s+require_aligned\\(self\\)\\s+\\->\\s+Result<Self>\\s+\\{\\s+if\\s+self\\.offset\\s+>=\\s+0\\s+\\&\\&\\s+self\\.ordinal\\s+==\\s+0\\s+\\&\\&\\s+matches!\\(self\\.stream,\\s+FrameStream::Home\\)\\s+\\{\\s+return\\s+Ok\\(self\\);\\s+\\}"
       }
     }
   ]
