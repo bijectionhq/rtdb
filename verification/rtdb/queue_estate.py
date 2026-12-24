@@ -50,6 +50,8 @@ GATES = {
     "ghost-cfg-selftest": "python3 -B verification/ghost_cfg_selftest.py",
     "vacuity": "python3 -B verification/vacuity_audit.py --check",
     "vacuity-selftest": "python3 -B verification/vacuity_audit_selftest.py",
+    "stand-ins": f"{RTDB}/stand_ins.py --check",
+    "stand-ins-selftest": f"{RTDB}/test_stand_ins.py",
     "reviewed-shells": f"{RTDB}/shell_audit.py --check",
     "reviewed-shells-selftest": f"{RTDB}/test_shell_audit.py",
     "controls-writer-selftest": "python3 -B verification/gen_controls_selftest.py",

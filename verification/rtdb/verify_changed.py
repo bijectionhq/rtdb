@@ -42,6 +42,7 @@ RUNNERS = {
     "verification/scaffold_estate.py": "verification/test_scaffold_estate.py",
     "verification/scaffold_link.py": "verification/scaffold_selftest.py",
     "verification/vacuity_audit.py": "verification/vacuity_audit_selftest.py",
+    "verification/rtdb/stand_ins.py": "verification/rtdb/test_stand_ins.py",
     "verification/verify_queue.py": "verification/verify_queue_selftest.py",
 }
 

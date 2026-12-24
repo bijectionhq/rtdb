@@ -1,0 +1,115 @@
+path	item	class	until	trusts
+verification/verus/adapter_submit_judge/proof.rs	model::F64	model	crate	The real `F64` holds one `f64` too. How it compares is not used
+verification/verus/answer_delivery/proof.rs	carried::DatabaseTarget	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/answer_delivery/proof.rs	carried::ReaderScope	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/attachment_access/proof.rs	carried::CellName	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/attachment_access/proof.rs	carried::ExplicitCeilings	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/attachment_access/proof.rs	carried::TenantMember	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/attachment_access/proof.rs	carried::TenantSelectors	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/byte_budget/proof.rs	top_k::RefillReason	model	crate	The real type has more reasons. The mounted code gives only this one
+verification/verus/contributor_page/proof.rs	filter::Column	model	crate	The real type has more columns. The mounted code builds only these two
+verification/verus/contributor_page/proof.rs	filter::Compare	model	crate	The real type has more comparisons. The mounted code builds only these two
+verification/verus/contributor_page/proof.rs	filter::Filter	model	crate	The real type has more filters. The mounted code builds only these
+verification/verus/contributor_page/proof.rs	model::Row	model	crate	The real row has more fields. The mounted code reads only `expires`
+verification/verus/contributor_page/proof.rs	model::Value	model	crate	The real type has more values. The mounted code builds only these
+verification/verus/control_family/proof.rs	OWNER	model	crate	The macro of the real constant makes the same owner name
+verification/verus/covered_drops/proof.rs	WitnessedDeadline	model	crate	The real deadline is one time and is compared as that time
+verification/verus/decision_encoding/leaf.rs	leaf::Fields	model	crate	`BTreeMap` gives its entries by name, each name once
+verification/verus/decision_encoding/leaf.rs	leaf::Single	model	law	`F32` holds one `f32`
+verification/verus/decision_encoding/leaf.rs	leaf::double	model	law	`f64::to_bits` gives the bits
+verification/verus/decision_encoding/leaf.rs	leaf::entries	model	law	`BTreeMap::iter` gives every entry once, in the order of the names
+verification/verus/decision_encoding/leaf.rs	leaf::event	model	law	`Uuid::as_bytes` gives its 16 bytes
+verification/verus/decision_encoding/leaf.rs	leaf::raised	model	law	`NonZeroU64::get` gives the number
+verification/verus/decision_encoding/leaf.rs	leaf::row_key	model	law	`Bytes` gives the bytes that it holds
+verification/verus/decision_encoding/leaf.rs	leaf::single	model	law	`f32::to_bits` gives the bits
+verification/verus/decision_encoding/leaf.rs	leaf::text	model	law	`str::as_bytes` gives the bytes of the text
+verification/verus/decision_encoding/proof.rs	fence::FenceValue	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
+verification/verus/decision_encoding/proof.rs	id::TableRef	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
+verification/verus/decision_encoding/proof.rs	model::TableName	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
+verification/verus/decision_encoding/proof.rs	row_deadline::Armed	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
+verification/verus/decision_encoding/proof.rs	submit::BoundGroup	model	crate	The real type has the same fields, with `String` for its bytes
+verification/verus/decision_encoding/proof.rs	submit::Head	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown
+verification/verus/decision_encoding/proof.rs	submit::Key	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
+verification/verus/decision_encoding/proof.rs	submit::Refusal	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown
+verification/verus/decision_encoding/proof.rs	submit::RowDeadlineAddress	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
+verification/verus/decision_encoding/proof.rs	submit::TypedValue	model	crate	The real type has the same shape, with the types of the standard library and of other crates that `leaf` stands for
+verification/verus/erase_only/proof.rs	Condition	model	crate	The real type has more conditions. The mounted code treats every other one as `Other`
+verification/verus/erase_only/proof.rs	Mutation	model	crate	The real type has more mutations. The mounted code treats every other one as `Other`
+verification/verus/exact_sum/wide.rs	wide::Wide	model	law	`BigUint` is a number without a bound
+verification/verus/exact_sum/wide.rs	wide::at_least	model	law	`>=` of `BigUint` compares the numbers
+verification/verus/exact_sum/wide.rs	wide::bits	model	law	`BigUint::bits` is the bit length
+verification/verus/exact_sum/wide.rs	wide::divided	model	law	Our body on `BigUint` gives the rounded quotient and says how the rest compares with a half; owed
+verification/verus/exact_sum/wide.rs	wide::of	model	law	`BigUint::from(u128)` is exact
+verification/verus/exact_sum/wide.rs	wide::of_limbs	model	law	Our body on `BigUint` reads the limbs with the lowest first; owed
+verification/verus/exact_sum/wide.rs	wide::shifted	model	law	`<<` of `BigUint` multiplies by the power of two
+verification/verus/filter_meaning/kernels.rs	kernels::Mask	model	law	Arrow's `BooleanBuffer` is a sequence of truth values
+verification/verus/filter_meaning/kernels.rs	kernels::Page	model	law	The real page is a batch and its table. The proof knows its rows and their cells and no more
+verification/verus/filter_meaning/kernels.rs	kernels::both	model	law	`&` of `BooleanBuffer` joins bit by bit
+verification/verus/filter_meaning/kernels.rs	kernels::compare	model	law	Our body on Arrow arrays compares each cell as the filter over one row does; owed
+verification/verus/filter_meaning/kernels.rs	kernels::contains	model	law	Our body on Arrow arrays agrees with the filter over one row; owed
+verification/verus/filter_meaning/kernels.rs	kernels::either	model	law	`|` of `BooleanBuffer` joins bit by bit
+verification/verus/filter_meaning/kernels.rs	kernels::filled	model	law	The buffer has one bit of that value for each row
+verification/verus/filter_meaning/kernels.rs	kernels::flipped	model	law	`!` of `BooleanBuffer` turns each bit
+verification/verus/filter_meaning/kernels.rs	kernels::present	model	law	Our body on Arrow arrays: a bit is set exactly where the cell is not null; owed
+verification/verus/filter_meaning/kernels.rs	kernels::settled	model	law	`count_set_bits` counts the set bits
+verification/verus/filter_meaning/kernels.rs	kernels::starts_with	model	law	Our body on Arrow arrays agrees with the filter over one row; owed
+verification/verus/filter_meaning/kernels.rs	kernels::unsupported	model	law	It only names a refusal
+verification/verus/filter_meaning/leaf.rs	leaf::Cell	model	law	`value` gives the value that the cell holds, and the same one each time
+verification/verus/filter_meaning/leaf.rs	leaf::alike	model	law	The order of two values, of which the proof knows only the name
+verification/verus/filter_meaning/leaf.rs	leaf::compare	model	law	It is the order of `compare_values`; a tie of two values is as `alike_ties` says
+verification/verus/filter_meaning/leaf.rs	leaf::contains	model	law	`any` finds exactly a value that compares equal
+verification/verus/filter_meaning/leaf.rs	leaf::position	model	law	Our body places a row against a key as the order of the page says; owed
+verification/verus/filter_meaning/leaf.rs	leaf::read	model	law	The reader gives one value for one column
+verification/verus/filter_meaning/leaf.rs	leaf::starts_with	model	law	The prefix of two values, of which the proof knows only the name
+verification/verus/filter_meaning/proof.rs	filter::Column	model	crate	A field is named by a text and here by a number. Two names are equal exactly when the numbers are
+verification/verus/filter_meaning/proof.rs	model::Value	model	crate	Texts, bytes and floats are numbers here. The mounted code only compares them through `leaf`
+verification/verus/guarded_write/proof.rs	Payload	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/plan_properties/proof.rs	read::ExactFallback	carrier	crate	The mounted code only passes the reason on
+verification/verus/ranked_answer/leaf.rs	leaf::Text	model	law	`String` is its bytes
+verification/verus/ranked_answer/leaf.rs	leaf::float	model	law	Every NaN gives the bits of `f64::NAN`, and any other number its own
+verification/verus/ranked_answer/leaf.rs	leaf::text	model	law	`str::as_bytes` gives the bytes of the text
+verification/verus/ranked_answer/proof.rs	maintained::fused_top_k::FusedTopEntry	model	crate	The real `ranks` is a type that reads as this list
+verification/verus/ranked_answer/proof.rs	model::F64	model	crate	The real `F64` holds one `f64`, and here its bits
+verification/verus/ranked_answer/proof.rs	model::Row	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown
+verification/verus/ranked_answer/proof.rs	model::TableName	model	crate	The real type has the same shape, with `String` for its bytes
+verification/verus/ranked_window/window_maps.rs	window_maps::Entries	model	law	`BTreeMap` with the order of `Ord` for its keys; its `Ord` is a strict total order
+verification/verus/ranked_window/window_maps.rs	window_maps::Places	model	law	`BTreeMap` with the order of `Ord` for its keys
+verification/verus/ranked_window/window_maps.rs	window_maps::RankedKey	model	law	The real key has the field `order` too, and one window uses one order
+verification/verus/ranked_window/window_maps.rs	window_maps::RefillReason	blank	crate	The area says nothing of this value. That the code passes on the right one is not shown
+verification/verus/ranked_window/window_maps.rs	window_maps::forget	model	law	`BTreeMap::remove` takes that key and no other
+verification/verus/ranked_window/window_maps.rs	window_maps::last	model	law	`BTreeMap::last_key_value` gives the greatest key
+verification/verus/ranked_window/window_maps.rs	window_maps::len	model	law	`BTreeMap::len` counts the entries
+verification/verus/ranked_window/window_maps.rs	window_maps::no_entries	model	law	`BTreeMap::new` is empty
+verification/verus/ranked_window/window_maps.rs	window_maps::no_places	model	law	`BTreeMap::new` is empty
+verification/verus/ranked_window/window_maps.rs	window_maps::note	model	law	`BTreeMap::insert` sets that key and no other, and a clone equals its source
+verification/verus/ranked_window/window_maps.rs	window_maps::precedes	model	law	`<` on the real key is the order of the proof
+verification/verus/ranked_window/window_maps.rs	window_maps::put	model	law	`BTreeMap::insert` of a key that is absent adds one entry
+verification/verus/ranked_window/window_maps.rs	window_maps::recall	model	law	`BTreeMap::remove` gives and takes that key and no other, and the caller passes the window's own order
+verification/verus/ranked_window/window_maps.rs	window_maps::score	model	law	`BTreeMap::get` finds the score of that key
+verification/verus/ranked_window/window_maps.rs	window_maps::take	model	law	`BTreeMap::remove` gives and takes that entry and no other
+verification/verus/ranked_window/window_maps.rs	window_maps::take_last	model	law	`BTreeMap::pop_last` gives and takes the greatest entry
+verification/verus/read_selection/proof.rs	carried::Followed	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/read_selection/proof.rs	carried::UnopenedHead	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/rebuildable/proof.rs	Db	model	crate	`Uuid` is a number of 128 bits
+verification/verus/reply_inputs/hashing.rs	hashing::Hashing	model	law	The real `Hashing` is SHA-256: `finish` is a function of the domain and the parts, in their order and in nothing else, and gives 32 bytes (X-1)
+verification/verus/retained_watch_ack/proof.rs	Payload	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/scope_verdict/proof.rs	Db	model	crate	`Uuid` is a number of 128 bits, and two are equal when the numbers are
+verification/verus/segment_boundary/proof.rs	scoped_head::RecordedCut	model	crate	The real cut has more fields. The mounted code reads only the time
+verification/verus/session_values/proof.rs	carried::ClaimReads	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/session_values/proof.rs	carried::ClientKey	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/session_values/proof.rs	carried::Duration	carrier	law	`std::time::Duration` is a number of time that only moves
+verification/verus/session_values/proof.rs	carried::HeldReadFloor	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/session_values/proof.rs	carried::LogQueryCapture	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/session_values/proof.rs	carried::OpenWrite	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/session_values/proof.rs	carried::ReadOptions	model	crate	The real options have more fields. The mounted code reads only the floor
+verification/verus/session_values/proof.rs	carried::RetainedAnomaly	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/session_values/proof.rs	carried::RetainedBasis	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/session_values/proof.rs	carried::Scope	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/session_values/proof.rs	carried::Tick	carrier	crate	Logkeeper's `Tick` is a number of time that only moves
+verification/verus/session_values/proof.rs	carried::TransactionCapture	model	crate	The real one holds its attachment weakly and a capture of the database too. The mounted code clones and passes it on
+verification/verus/session_values/proof.rs	carried::WriteBuffer	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/session_values/proof.rs	carried::WriteOptions	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/settled_values/proof.rs	time::EventHeader	model	crate	The real header has more fields. The mounted code reads only these
+verification/verus/shared_plans/proof.rs	SharedPlanKey	model	crate	The real key has more fields. The mounted code only compares two keys, and equal keys are one plan
+verification/verus/statement_choices/proof.rs	carried::RowUse	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds
+verification/verus/statement_choices/proof.rs	carried::Schema	carrier	crate	The mounted code only passes the value on. The proof says which value goes where and nothing of what it holds

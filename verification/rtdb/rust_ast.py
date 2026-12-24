@@ -324,15 +324,17 @@ class Module:
 
 # What a census build turns off. Every other predicate may hold either way.
 CFG_OFF = {"test", "verus_keep_ghost", "verus_only", "loom", "miri"}
+# What Verus turns on when it reads the same file.
+CFG_GHOST = {"verus_keep_ghost", "verus_only"}
 
 
-def cfg(c: Cursor):
-    """A `cfg` predicate as True, False or None (depends on the build)."""
+def cfg(c: Cursor, ghost: bool = False):
+    """A `cfg` predicate as True, False or None (depends on the build). `ghost` reads it as Verus does."""
     name = c.ident()
     if c.peek() == "(":
         inner, values = c.group(), []
         while not inner.done():
-            values.append(cfg(inner))
+            values.append(cfg(inner, ghost))
             inner.take(",")
         if name == "not":
             return None if values[0] is None else not values[0]
@@ -344,14 +346,16 @@ def cfg(c: Cursor):
     if c.take("="):
         c.i += 1
         return None
+    if ghost and name in CFG_GHOST:
+        return True
     return False if name in CFG_OFF else None
 
 
 class ItemReader:
     """Reads the items of one file into a Module."""
 
-    def __init__(self, text: str, file: str):
-        self.text, self.file = text, file
+    def __init__(self, text: str, file: str, ghost: bool = False):
+        self.text, self.file, self.ghost = text, file, ghost
         self.tokens = tokenize(text)
         self.pairs = brackets(self.tokens)
         self.newlines = [m.start() for m in re.finditer("\n", text)]
@@ -378,7 +382,7 @@ class ItemReader:
             while inner.take("::"):
                 name += "::" + inner.ident()
             if name == "cfg":
-                if cfg(inner.group()) is False:
+                if cfg(inner.group(), self.ghost) is False:
                     on = False
             elif name == "path" and inner.take("="):
                 path = self.tokens[inner.i][1].strip('"')
