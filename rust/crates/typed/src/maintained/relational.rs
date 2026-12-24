@@ -29,10 +29,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
-    model::{MAX_DECIMAL_PRECISION, Value},
+    model::{ColumnType, MAX_DECIMAL_PRECISION, Value},
     query::{
         Group,
-        equijoin::{JoinKey, JoinedRow, MAX_JOIN_KEYS, Mode},
+        equijoin::{JoinKey, JoinedRow, KeyEquality, KeyWithoutOrder, MAX_JOIN_KEYS, Mode, row_key},
         group_page::{GroupOrder, GroupPage, order_groups},
         join_chain::{MAX_RELATIONSHIPS, StageStep, TupleColumn, stages_for_steps},
         tuple_expr::{GroupKey, RelationValue, ScalarError, ScalarExpr},
@@ -66,6 +66,15 @@ pub enum JoinKeyMode {
     /// When `JoinStepSpec::require_present` names an unmatched outer-joined
     /// relation slot, that tuple still produces `None` and never matches.
     NullSafe,
+}
+
+impl From<JoinKeyMode> for KeyEquality {
+    fn from(mode: JoinKeyMode) -> Self {
+        match mode {
+            JoinKeyMode::Standard => Self::Standard,
+            JoinKeyMode::NullSafe => Self::Exact,
+        }
+    }
 }
 
 /// One equality key pair connecting a left scalar expression over earlier
@@ -127,6 +136,15 @@ pub struct JoinStepSpec {
     /// Bounded non-equi join (`keys` must be empty). Every present left tuple
     /// probes every right row under `on_predicate` (or cross product if `None`).
     pub non_equi: bool,
+}
+
+impl JoinStepSpec {
+    /// The key of a row on the side that `eval` reads, by the rule of a fresh read ([`row_key`]). All rows of a join without
+    /// an equality have one key.
+    fn key_of_row(&self, eval: impl Fn(&JoinKeyPair) -> Result<Value, ScalarError>) -> Result<Option<JoinKey>, Refusal> {
+        let parts = if self.non_equi { vec![Ok(Value::Bool(true))] } else { self.keys.iter().map(eval).collect() };
+        row_key(parts, self.key_mode.into()).map_err(scalar_error_to_refusal)
+    }
 }
 
 /// One grouped measure maintained over the joined tuple stream.
@@ -299,38 +317,12 @@ impl ComposedTuple {
         {
             return Ok(None);
         }
-        if step.non_equi {
-            return Ok(Some(JoinKey(vec![Value::Bool(true)])));
-        }
-        let mut values = Vec::with_capacity(step.keys.len());
-        for pair in &step.keys {
-            let value = pair
-                .left
-                .eval(&|col: &TupleColumn| self.value(col))
-                .map_err(scalar_error_to_refusal)?;
-            if step.key_mode == JoinKeyMode::Standard && value.is_null() {
-                return Ok(None);
-            }
-            values.push(value);
-        }
-        JoinKey::new(values).map(Some).map_err(|_| Refusal::InvalidPlan)
+        step.key_of_row(|pair| pair.left.eval(&|col: &TupleColumn| self.value(col)))
     }
 }
 
 fn right_key(row: &JoinedRow, step: &JoinStepSpec) -> Result<Option<JoinKey>, Refusal> {
-    if step.non_equi {
-        return Ok(Some(JoinKey(vec![Value::Bool(true)])));
-    }
-    let read = |name: &String| row.get(name).unwrap_or(&NULL);
-    let mut values = Vec::with_capacity(step.keys.len());
-    for pair in &step.keys {
-        let value = pair.right.eval(&read).map_err(scalar_error_to_refusal)?;
-        if step.key_mode == JoinKeyMode::Standard && value.is_null() {
-            return Ok(None);
-        }
-        values.push(value);
-    }
-    JoinKey::new(values).map(Some).map_err(|_| Refusal::InvalidPlan)
+    step.key_of_row(|pair| pair.right.eval(&|name: &String| row.get(name).unwrap_or(&NULL)))
 }
 
 fn composed_tuple_bytes(tuple: &ComposedTuple) -> u64 {
@@ -1025,6 +1017,98 @@ pub struct RelationNodeSpec {
     pub inputs: Vec<RelationInputSpec>,
 }
 
+/// The type of a column of a leaf source, where it is known.
+pub type SourceTypes<'a> = dyn Fn(usize, &str) -> Option<ColumnType> + 'a;
+
+/// Why a [`MaintainedTree`] is not defined.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Undefined {
+    /// A join key has a type without an order. No row that is written later could be kept up.
+    Key(KeyWithoutOrder),
+    Refused(Refusal),
+}
+
+impl From<Refusal> for Undefined {
+    fn from(refusal: Refusal) -> Self { Self::Refused(refusal) }
+}
+
+impl std::fmt::Display for Undefined {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Key(key) => key.fmt(out),
+            Self::Refused(refusal) => write!(out, "The maintained relation is refused: {refusal:?}"),
+        }
+    }
+}
+
+impl std::error::Error for Undefined {}
+
+impl RelationInputSpec {
+    /// What stands against `field` of this input as a join key.
+    fn without_order(&self, field: &str, types: &SourceTypes<'_>) -> Option<KeyWithoutOrder> {
+        match self {
+            Self::Leaf { source_id } => KeyWithoutOrder::of_column(field, &types(*source_id, field)?),
+            Self::Intermediate(inter) => inter.without_order(field, types),
+        }
+    }
+}
+
+impl IntermediateSpec {
+    fn without_order(&self, field: &str, types: &SourceTypes<'_>) -> Option<KeyWithoutOrder> {
+        match self {
+            Self::Query { node, dimension_names, measure_names, extend, .. } => {
+                let dimensions = dimension_names.iter().zip(&node.spec.group_by);
+                let extrema = measure_names.iter().zip(&node.spec.measures).filter_map(|(name, measure)| match measure {
+                    RelationMeasure::Min(expr) | RelationMeasure::Max(expr) => Some((name, expr)),
+                    _ => None,
+                });
+                let constant = extend.get(field).cloned().map(ScalarExpr::Literal);
+                dimensions.chain(extrema).find(|(name, _)| name.as_str() == field).map(|(_, expr)| expr)
+                    .or(constant.as_ref())
+                    .and_then(|expr| node.key_without_order(expr, types))
+                    .map(|key| KeyWithoutOrder { column: field.to_owned(), ..key })
+            },
+            Self::UnionAll { branches, .. } => branches.iter().find_map(|branch| branch.without_order(field, types)),
+        }
+    }
+
+    fn check_keys(&self, types: &SourceTypes<'_>, depth: usize) -> Result<(), Undefined> {
+        match self {
+            Self::Query { node, .. } => node.check_keys(types, depth),
+            Self::UnionAll { branches, .. } => {
+                let depth = depth.saturating_add(1);
+                if depth > MAX_MAINTAINED_INTERMEDIATE_DEPTH { return Err(Refusal::InvalidPlan.into()); }
+                branches.iter().try_for_each(|branch| branch.check_keys(types, depth))
+            },
+        }
+    }
+}
+
+impl RelationNodeSpec {
+    fn key_without_order(&self, expr: &ScalarExpr<TupleColumn>, types: &SourceTypes<'_>) -> Option<KeyWithoutOrder> {
+        KeyWithoutOrder::of_expr(expr, &|named: &TupleColumn| {
+            self.inputs.get(named.relation)?.without_order(&named.field, types)
+        })
+    }
+
+    /// Refuses a join key whose type has no order, here and in every intermediate, inner ones first.
+    fn check_keys(&self, types: &SourceTypes<'_>, depth: usize) -> Result<(), Undefined> {
+        let below = depth.saturating_add(1);
+        if below > MAX_MAINTAINED_INTERMEDIATE_DEPTH.saturating_add(1) { return Err(Refusal::InvalidPlan.into()); }
+        for input in &self.inputs {
+            if let RelationInputSpec::Intermediate(inter) = input { inter.check_keys(types, below)?; }
+        }
+        for (step, joined) in self.spec.steps.iter().zip(self.inputs.iter().skip(1)) {
+            for pair in &step.keys {
+                let right = |name: &String| joined.without_order(name, types);
+                let refused = self.key_without_order(&pair.left, types).or_else(|| KeyWithoutOrder::of_expr(&pair.right, &right));
+                if let Some(key) = refused { return Err(Undefined::Key(key)); }
+            }
+        }
+        Ok(())
+    }
+}
+
 enum RelationInputNode {
     Leaf { source_id: usize },
     Intermediate(IntermediateNode),
@@ -1399,31 +1483,33 @@ pub struct MaintainedTree {
 
 impl MaintainedTree {
     /// Construct and validate a [`MaintainedTree`] whose leaf inputs form the
-    /// contiguous source range `0..source_count`.
-    pub fn new(root_spec: RelationNodeSpec, max_bytes: u64) -> Result<Self, Refusal> {
+    /// contiguous source range `0..source_count`. `types` gives the type of a source's column where it is known. A join on
+    /// a column without an order is refused here, by its name, and not at the first row that holds such a value.
+    pub fn new(root_spec: RelationNodeSpec, max_bytes: u64, types: &SourceTypes<'_>) -> Result<Self, Undefined> {
+        root_spec.check_keys(types, 0)?;
         let mut seen_sources = BTreeSet::new();
         let root = RelationNode::build(root_spec, 0, &mut seen_sources)?;
         let source_count = seen_sources.len();
         if source_count == 0
             || seen_sources.iter().enumerate().any(|(expected, &actual)| expected != actual)
         {
-            return Err(Refusal::InvalidPlan);
+            return Err(Refusal::InvalidPlan.into());
         }
         let tree = Self { root, source_count, max_bytes, poisoned: false };
         if tree.checked_retained_bytes()? > max_bytes {
-            return Err(Refusal::MemoryBound);
+            return Err(Refusal::MemoryBound.into());
         }
         Ok(tree)
     }
 
     /// Wrap a single flat [`RelationSpec`] (depth 0, leaf inputs `0..=steps.len()`).
     #[cfg(test)]
-    pub fn from_flat(spec: RelationSpec) -> Result<Self, Refusal> {
+    pub fn from_flat(spec: RelationSpec) -> Result<Self, Undefined> {
         let max_bytes = spec.max_bytes;
         let inputs = (0..=spec.steps.len())
             .map(|source_id| RelationInputSpec::Leaf { source_id })
             .collect();
-        Self::new(RelationNodeSpec { spec, inputs }, max_bytes)
+        Self::new(RelationNodeSpec { spec, inputs }, max_bytes, &|_, _| None)
     }
 
     /// Declare the seeded partner scope (`Complete` or `ProbedKeys`) for the
@@ -2121,7 +2207,7 @@ mod tests {
                 RelationInputSpec::Intermediate(right_payments),
             ],
         };
-        let mut tree = MaintainedTree::new(root_spec, OPERATOR_STATE_BYTES).unwrap();
+        let mut tree = MaintainedTree::new(root_spec, OPERATOR_STATE_BYTES, &|_, _| None).unwrap();
 
         // Seed: 2 duplicate orders_a for "c1" (copies=2), 1 orders_b for "c1", 2 payments for "c1" (30+20=50).
         let mut seed = RelationBatch::new();
@@ -2196,6 +2282,103 @@ mod tests {
         b2.change(0, row(&[("k", text("long-key-exceeding-32-bytes-budget"))]), 1).unwrap();
         assert_eq!(tight_rel.apply_batch(b2), BatchAnswer::Failed(Refusal::MemoryBound));
         assert!(tight_rel.is_poisoned());
+    }
+
+    fn joined_on(left: ScalarExpr<TupleColumn>, second: &str, key_mode: JoinKeyMode) -> RelationSpec {
+        RelationSpec {
+            steps: vec![JoinStepSpec {
+                mode: Mode::Inner,
+                keys: vec![
+                    JoinKeyPair { left, right: ScalarExpr::Column("a".into()) },
+                    JoinKeyPair::column(0, second, "b"),
+                ],
+                key_mode,
+                require_present: None,
+                on_predicate: None,
+                non_equi: false,
+            }],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![],
+            measures: vec![RelationMeasure::Count],
+            empty_global: false,
+            group_limit: 16,
+            distinct_limit: MAX_MAINTAINED_DISTINCT_VALUES,
+            max_bytes: OPERATOR_STATE_BYTES,
+        }
+    }
+
+    #[test]
+    fn a_live_join_and_a_fresh_one_agree_on_a_key_that_fails() {
+        use crate::{query::{equijoin::KeyEquality, join_chain::Tuples}, workspace::Workspace};
+
+        // `n + 1` fails where `n` is the greatest integer.
+        let failing = || ScalarExpr::Apply {
+            op: ScalarOp::Add,
+            args: vec![col_expr(0, "n"), ScalarExpr::Literal(Value::Int64(1))],
+        };
+        let values = [Value::Null, Value::Int64(1), Value::Int64(i64::MAX)];
+        for (mode, equality) in [
+            (JoinKeyMode::Standard, KeyEquality::Standard),
+            (JoinKeyMode::NullSafe, KeyEquality::Exact),
+        ] {
+            for (n, m) in values.iter().flat_map(|n| values.iter().map(move |m| (n, m))) {
+                for failure_first in [true, false] {
+                    let left = row(&[("n", n.clone()), ("m", m.clone())]);
+                    let mut spec = joined_on(failing(), "m", mode);
+                    let mut exprs = [failing(), col_expr(0, "m")];
+                    if !failure_first {
+                        spec.steps[0].keys.reverse();
+                        exprs.reverse();
+                    }
+                    let mut live = MaintainedRelation::new(spec).unwrap();
+                    let mut batch = RelationBatch::new();
+                    batch.change(0, left.clone(), 1).unwrap();
+                    let live_fails = live.apply_batch(batch).is_failed();
+
+                    let budget = &mut Workspace::default();
+                    let fresh = Tuples::base(vec![left], budget).unwrap().keys_by(&exprs, equality, None, budget);
+                    assert_eq!(live_fails, fresh.is_err(), "{n:?} {m:?} {mode:?} {failure_first}");
+                    // No row stands on the other side. NULL wins under standard equality alone.
+                    let fails = *n == Value::Int64(i64::MAX) && (*m != Value::Null || mode == JoinKeyMode::NullSafe);
+                    assert_eq!(live_fails, fails, "{n:?} {m:?} {mode:?} {failure_first}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_view_on_a_key_type_without_an_order_is_refused_when_it_is_defined() {
+        let leaf = |source_id| RelationInputSpec::Leaf { source_id };
+        let types = |source: usize, name: &str| match (source, name) {
+            (0, "tags") => Some(ColumnType::List(Box::new(ColumnType::Utf8))),
+            (1, "b") => Some(ColumnType::Point),
+            _ => Some(ColumnType::Utf8),
+        };
+        let define = |spec, inputs| {
+            MaintainedTree::new(RelationNodeSpec { spec, inputs }, OPERATOR_STATE_BYTES, &types).err()
+        };
+        let on = |left: &str| joined_on(col_expr(0, left), "m", JoinKeyMode::Standard);
+        let Some(Undefined::Key(key)) = define(on("tags"), vec![leaf(0), leaf(2)]) else { panic!("a list is a key") };
+        assert_eq!((key.column.as_str(), key.kind), ("tags", "list"));
+        let Some(Undefined::Key(key)) = define(on("name"), vec![leaf(0), leaf(1)]) else { panic!("a point is a key") };
+        assert_eq!((key.column.as_str(), key.kind), ("b", "point"));
+        assert!(define(on("name"), vec![leaf(0), leaf(2)]).is_some_and(|refused| refused == Refusal::InvalidPlan.into()),
+            "the sources have a gap, and the keys stand");
+
+        // The type goes through an intermediate that groups by the column.
+        let grouped = RelationInputSpec::Intermediate(IntermediateSpec::Query {
+            node: Box::new(RelationNodeSpec {
+                spec: RelationSpec { steps: vec![], group_by: vec![col_expr(0, "tags")], ..on("name") },
+                inputs: vec![leaf(0)],
+            }),
+            dimension_names: vec!["renamed".into()],
+            measure_names: vec!["cnt".into()],
+            counted: false,
+            extend: BTreeMap::new(),
+            max_rows: 16,
+        });
+        let Some(Undefined::Key(key)) = define(on("renamed"), vec![grouped, leaf(1)]) else { panic!("a list is a key") };
+        assert_eq!((key.column.as_str(), key.kind), ("renamed", "list"));
     }
 
     #[test]
@@ -2294,6 +2477,7 @@ mod tests {
                 })],
             },
             OPERATOR_STATE_BYTES,
+            &|_, _| None,
         )
         .unwrap();
         assert_eq!(
@@ -2826,7 +3010,7 @@ mod tests {
                 max_rows: 16,
             })],
         };
-        let mut nested_tree = MaintainedTree::new(nested_root, OPERATOR_STATE_BYTES).unwrap();
+        let mut nested_tree = MaintainedTree::new(nested_root, OPERATOR_STATE_BYTES, &|_, _| None).unwrap();
         let mut ov = RelationBatch::new();
         ov.change(0, row(&[("id", text("1")), ("g", text("g1")), ("n", Value::Int64(i64::MAX))]), 1).unwrap();
         ov.change(0, row(&[("id", text("2")), ("g", text("g1")), ("n", Value::Int64(1))]), 1).unwrap();
@@ -2948,7 +3132,7 @@ mod tests {
                 max_rows: 200,
             })],
         };
-        let mut tree = MaintainedTree::new(root_spec, OPERATOR_STATE_BYTES).unwrap();
+        let mut tree = MaintainedTree::new(root_spec, OPERATOR_STATE_BYTES, &|_, _| None).unwrap();
         let a1 = row(&[("id", text("a1")), ("tag", text("red"))]);
         let a2 = row(&[("id", text("a2")), ("tag", text("red"))]);
         let b1 = row(&[("id", text("b1")), ("tag", Value::Null)]);

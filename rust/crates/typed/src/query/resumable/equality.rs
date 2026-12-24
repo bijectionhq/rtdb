@@ -498,7 +498,7 @@ mod tests {
 
     #[test]
     fn partial_index_preserves_ties_and_discards_the_entire_last_prefix() -> Result<()> {
-        let key = |x, y| JoinKey(vec![Value::Int64(x), Value::Int64(y)]);
+        let key = |x, y| JoinKey::new(vec![Value::Int64(x), Value::Int64(y)]).unwrap();
         let (a, b, c) = (key(1, 1), key(1, 2), key(2, 1));
         let probes = [&a, &b, &c];
         assert_eq!(composite_group(&probes, 1, false)?, 3);

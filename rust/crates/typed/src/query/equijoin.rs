@@ -6,15 +6,19 @@
 pub use super::join_mode::{Mode, left_alone, shows_right};
 pub(super) use super::join_mode::{alone_on_page, reads_on};
 pub use super::pair_page::{Pair, Resume, emissions};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub(crate) mod join_key;
+pub use join_key::{JoinKey, KeyEquality, MAX_JOIN_KEYS};
+use join_key::{KeyFault, has_order};
 use super::{
     Group, LiveRows, MeasureFold, NULL, admit_group,
     pair_page::{PairPage, StalePosition},
-    tuple_expr::{GroupKey, ScalarError, ScalarExpr, compare_key, compare_values},
+    tuple_expr::{GroupKey, ScalarError, ScalarExpr, ScalarOp, compare_values},
     tuple_predicate::TuplePredicate,
 };
 use crate::{
     errors::INVALID_PREDICATE,
-    model::{MAX_DECIMAL_PRECISION, Value},
+    model::{ColumnType, MAX_DECIMAL_PRECISION, Value},
     planning::{JoinMatches, JoinStrategy, Run, run_workspace},
     read::Admission,
     workspace::{checked_add_bytes, checked_fields_bytes, exhausted, with_scratch},
@@ -25,71 +29,86 @@ use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet}, ops::Range};
 /// Admitted slots per side and pairs per page in one invocation.
 pub const SIDE_LIMIT: usize = 1024;
 
-/// The most key fields one composite equality join names.
-pub const MAX_JOIN_KEYS: usize = 8;
-
-/// How an equality join compares null key components.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum KeyEquality {
-    /// Standard equality: any null or absent key component matches nothing.
-    #[default]
-    Standard,
-    /// Null-safe equality (`IS NOT DISTINCT FROM`): null equals null in every key position.
-    Exact,
-}
-
-/// A composite join key (1 to [`MAX_JOIN_KEYS`] lowered values), compared componentwise
-/// under [`compare_values`]: no string-delimited packing, so `("ab", "c") != ("a", "bc")`
-/// and `Null` never collides with `""` or `0`.
-#[derive(Clone, Debug)]
-pub struct JoinKey(pub Vec<Value>);
-
 impl JoinKey {
+    /// The key that holds `values`, NULL among them.
     pub fn new(values: Vec<Value>) -> Result<Self> {
-        if !(1..=MAX_JOIN_KEYS).contains(&values.len()) {
-            return Err(Anomaly::from_code(INVALID_PREDICATE, "A join key names 1 to 8 fields"));
-        }
-        Ok(Self(values))
-    }
-
-    pub fn values(&self) -> &[Value] {
-        &self.0
+        key_of(values, KeyEquality::Exact)?
+            .ok_or_else(|| Anomaly::from_code(INVALID_PREDICATE, "A join key holds every value it is made of"))
     }
 
     /// Bytes this key holds in memory, for [`Admission`] accounting.
     pub fn held_bytes(&self) -> usize {
-        size_of::<Self>().saturating_add(self.0.iter().fold(0usize, |bytes, value| bytes.saturating_add(value.held_bytes())))
+        size_of::<Self>().saturating_add(self.values().iter().fold(0usize, |bytes, value| bytes.saturating_add(value.held_bytes())))
     }
 }
 
-impl PartialEq for JoinKey {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other).is_eq()
-    }
-}
-
-impl Eq for JoinKey {}
-
-impl PartialOrd for JoinKey {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for JoinKey {
-    fn cmp(&self, other: &Self) -> Ordering {
-        compare_key(&self.0, &other.0)
-    }
+/// The key of a row from what its key expressions gave, by the one rule of [`join_key`]: a NULL component joins nothing under
+/// [`KeyEquality::Standard`], and otherwise the first component that failed or has no order fails the join.
+pub(crate) fn row_key(
+    parts: Vec<std::result::Result<Value, ScalarError>>, equality: KeyEquality,
+) -> std::result::Result<Option<JoinKey>, ScalarError> {
+    join_key::of_row(parts, equality).map_err(|fault| match fault {
+        KeyFault::Component(error) => error,
+        KeyFault::Unordered(at) => {
+            let component = at.saturating_add(1);
+            ScalarError::Invalid(format!("Component {component} of a join key holds a value of a kind that has no order"))
+        },
+        KeyFault::Width => ScalarError::Invalid(format!("A join key names 1 to {MAX_JOIN_KEYS} fields")),
+    })
 }
 
 /// Lower a key tuple under `equality`: under [`KeyEquality::Standard`] any null component
 /// yields `None` (matches nothing); under [`KeyEquality::Exact`] every component stays present.
 pub fn key_of(values: Vec<Value>, equality: KeyEquality) -> Result<Option<JoinKey>> {
-    let key = JoinKey::new(values)?;
-    if equality == KeyEquality::Standard && key.0.iter().any(Value::is_null) {
-        return Ok(None);
+    row_key(values.into_iter().map(Ok).collect(), equality).map_err(ScalarError::into_anomaly)
+}
+
+/// A join key whose type says that its values have no order, so no join is defined on it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct KeyWithoutOrder {
+    /// The column that gives the key its values, or what else does.
+    pub column: String,
+    pub kind: &'static str,
+}
+
+impl std::fmt::Display for KeyWithoutOrder {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(out, "The join key {} holds a {}, and a join key needs a type that has an order", self.column, self.kind)
     }
-    Ok(Some(key))
+}
+
+impl KeyWithoutOrder {
+    /// Refuses `column` as a join key where its type has no order. A kind is refused here exactly where [`has_order`] refuses
+    /// its values.
+    pub fn of_column(column: &str, ty: &ColumnType) -> Option<Self> {
+        let kind = match ty {
+            ColumnType::Bool | ColumnType::Int64 | ColumnType::Float64 | ColumnType::Utf8 | ColumnType::Binary
+            | ColumnType::Timestamp | ColumnType::Id | ColumnType::Decimal { .. } => return None,
+            ColumnType::Vector { .. } => "vector",
+            ColumnType::Point => "point",
+            ColumnType::List(_) => "list",
+            ColumnType::Struct(_) => "struct",
+            ColumnType::Geometry => "geometry",
+        };
+        Some(Self { column: column.to_owned(), kind })
+    }
+
+    /// Refuses `expr` as a join key where one of the columns or literals whose value it can give has a type without an order.
+    /// `look` answers for a column, and knows nothing of one whose type is unknown.
+    pub(crate) fn of_expr<C>(expr: &ScalarExpr<C>, look: &impl Fn(&C) -> Option<Self>) -> Option<Self> {
+        match expr {
+            ScalarExpr::Column(column) => look(column),
+            ScalarExpr::Literal(value) => {
+                (!has_order(value)).then(|| Self { column: "literal".into(), kind: "value without an order" })
+            },
+            ScalarExpr::Apply { op: ScalarOp::Coalesce, args } => args.iter().find_map(|arg| Self::of_expr(arg, look)),
+            ScalarExpr::Case { branches, otherwise } => branches.iter().map(|branch| &branch.value)
+                .chain([otherwise.as_ref()]).find_map(|value| Self::of_expr(value, look)),
+            ScalarExpr::Apply { .. } | ScalarExpr::Membership { .. } | ScalarExpr::CastDecimal { .. } => None,
+        }
+    }
+
+    pub fn into_anomaly(self) -> Anomaly { Anomaly::from_code(INVALID_PREDICATE, self.to_string()) }
 }
 
 /// What the operator did for this page. Operator telemetry only: it never
@@ -674,9 +693,10 @@ pub struct MaterializedRight {
 impl MaterializedRight {
     /// Materialize `rows` keyed by evaluating `key_exprs` under `equality`, bounded by `max_rows`.
     /// Charges both keys and rows to `budget` before sorting or holding; on refusal charges nothing.
+    /// `types` gives the type of a column where it is known, so a key without an order is refused before any row is read.
     pub fn new(
-        rows: Vec<JoinedRow>, key_exprs: &[ScalarExpr<String>], equality: KeyEquality, max_rows: usize,
-        budget: &mut impl Admission,
+        rows: Vec<JoinedRow>, key_exprs: &[ScalarExpr<String>], types: &impl Fn(&str) -> Option<ColumnType>,
+        equality: KeyEquality, max_rows: usize, budget: &mut impl Admission,
     ) -> Result<Self> {
         if !(1..=MAX_JOIN_KEYS).contains(&key_exprs.len()) {
             return Err(Anomaly::from_code(INVALID_PREDICATE, "A join key names 1 to 8 fields"));
@@ -686,22 +706,14 @@ impl MaterializedRight {
         }
         for expr in key_exprs {
             expr.check().map_err(ScalarError::into_anomaly)?;
+            let look = |name: &String| KeyWithoutOrder::of_column(name, &types(name)?);
+            if let Some(refused) = KeyWithoutOrder::of_expr(expr, &look) { return Err(refused.into_anomaly()); }
         }
         let mut entries: Vec<(Option<JoinKey>, usize, JoinedRow)> = Vec::with_capacity(rows.len());
         let mut bytes = 0u64;
         for (ordinal, row) in rows.into_iter().enumerate() {
-            let values: Vec<Value> = match key_exprs
-                .iter()
-                .map(|expr| expr.eval(&|name: &String| row.get(name).unwrap_or(&NULL)).map_err(ScalarError::into_anomaly))
-                .collect::<Result<_>>()
-            {
-                Ok(values) => values,
-                Err(error) => {
-                    budget.release(bytes);
-                    return Err(error);
-                }
-            };
-            let key = match key_of(values, equality) {
+            let parts = key_exprs.iter().map(|expr| expr.eval(&|name: &String| row.get(name).unwrap_or(&NULL))).collect();
+            let key = match row_key(parts, equality).map_err(ScalarError::into_anomaly) {
                 Ok(key) => key,
                 Err(error) => {
                     budget.release(bytes);
@@ -1011,7 +1023,7 @@ pub(super) fn entry<T>(window: &[T], at: usize) -> Result<&T> {
 
 impl JoinKey {
     fn cmp_prefix(&self, other: &Self, width: usize) -> Ordering {
-        self.0.iter().zip(&other.0).take(width)
+        self.values().iter().zip(other.values()).take(width)
             .map(|(a, b)| compare_values(a, b)).find(|c| c.is_ne()).unwrap_or(Ordering::Equal)
     }
 }
@@ -1019,12 +1031,12 @@ impl JoinKey {
 /// One range can enumerate values of its last indexed component under
 /// a common prefix. Null prefixes use a separate run seek.
 pub fn composite_group(probes: &[&JoinKey], width: usize, points: bool) -> Result<usize> {
-    if width == 0 || probes.iter().any(|k| k.0.len() < width) || !probes.is_sorted() {
+    if width == 0 || probes.iter().any(|k| k.values().len() < width) || !probes.is_sorted() {
         return Err(Anomaly::from_code(INVALID_PREDICATE, "Invalid composite probe order"));
     }
     let Some(first) = probes.first() else { return Ok(0) };
     Ok(probes.iter().take_while(|key| {
-        !key.0.iter().take(width).any(Value::is_null)
+        !key.values().iter().take(width).any(Value::is_null)
             && (points || key.cmp_prefix(first, width - 1).is_eq())
     }).count())
 }
@@ -1037,8 +1049,8 @@ pub fn composite_batch<T>(
 ) -> Result<(Vec<Option<JoinKey>>, Vec<T>, Option<JoinKey>)> {
     let bad = || Anomaly::from_code(INVALID_PREDICATE, "Invalid composite batch");
     let least = *probes.first().ok_or_else(bad)?;
-    if width == 0 || width > least.0.len() || keys.len() != rows.len() || keys.len() > SIDE_LIMIT
-        || !probes.is_sorted() || keys.iter().any(|k| k.as_ref().is_none_or(|k| k.0.len() != least.0.len()))
+    if width == 0 || width > least.values().len() || keys.len() != rows.len() || keys.len() > SIDE_LIMIT
+        || !probes.is_sorted() || keys.iter().any(|k| k.as_ref().is_none_or(|k| k.values().len() != least.values().len()))
         || !keys.is_sorted_by(|a, b| matches!((a, b), (Some(a), Some(b)) if a.cmp_prefix(b, width).is_le()))
     {
         return Err(bad());
@@ -1053,11 +1065,11 @@ pub fn composite_batch<T>(
         if below.as_ref().is_some_and(|b| key.cmp_prefix(b, width).is_ge()) { break; }
         if probes.binary_search(&&key).is_ok() {
             matched.push((Some(key), row));
-        } else if width == least.0.len() {
+        } else if width == least.values().len() {
             return Err(bad());
         }
     }
-    if width < least.0.len() { matched.sort_by(|a, b| a.0.cmp(&b.0)); }
+    if width < least.values().len() { matched.sort_by(|a, b| a.0.cmp(&b.0)); }
     let (keys, rows) = matched.into_iter().unzip();
     Ok((keys, rows, below))
 }
@@ -1067,15 +1079,15 @@ pub fn composite_run<T>(
     probe: &JoinKey, width: usize, done: bool, keys: Vec<Option<JoinKey>>, rows: Vec<T>,
 ) -> Result<(Vec<T>, bool)> {
     let bad = || Anomaly::from_code(INVALID_PREDICATE, "Invalid composite run");
-    if width == 0 || width > probe.0.len() || keys.len() != rows.len() || keys.len() > SIDE_LIMIT {
+    if width == 0 || width > probe.values().len() || keys.len() != rows.len() || keys.len() > SIDE_LIMIT {
         return Err(bad());
     }
-    let exact = width == probe.0.len() && !probe.0.iter().any(Value::is_null);
+    let exact = width == probe.values().len() && !probe.values().iter().any(Value::is_null);
     let mut kept = Vec::new();
     let mut past = false;
     for (key, row) in keys.into_iter().zip(rows) {
         let key = key.ok_or_else(bad)?;
-        if key.0.len() != probe.0.len() || (exact && &key != probe) { return Err(bad()); }
+        if key.values().len() != probe.values().len() || (exact && &key != probe) { return Err(bad()); }
         if key.cmp_prefix(probe, width).is_gt() {
             past = true;
         } else if past {
@@ -1507,6 +1519,28 @@ mod tests {
     }
 
     #[test]
+    fn a_key_type_without_an_order_is_refused_before_any_row_is_read() {
+        use super::{KeyEquality, MaterializedRight};
+        use crate::{model::ColumnType, query::tuple_expr::{ScalarExpr, ScalarOp}};
+
+        let types = |name: &str| (name == "tags").then(|| ColumnType::List(Box::new(ColumnType::Utf8)));
+        let tags = || ScalarExpr::Column("tags".to_string());
+        let either = ScalarExpr::Apply { op: ScalarOp::Coalesce, args: vec![ScalarExpr::Column("name".into()), tags()] };
+        for key in [tags(), either] {
+            let budget = &mut Workspace::default();
+            let refused = MaterializedRight::new(vec![], &[key], &types, KeyEquality::Standard, 1, budget).unwrap_err();
+            assert_eq!(refused.code(), INVALID_PREDICATE);
+            assert!(refused.to_string().contains("tags"), "{refused}");
+        }
+        let known = ScalarExpr::Apply { op: ScalarOp::IsNull, args: vec![tags()] };
+        MaterializedRight::new(vec![], &[known], &types, KeyEquality::Standard, 1, &mut Workspace::default()).unwrap();
+        // A type that nobody knows is told by the value, live and fresh by one rule.
+        let row = BTreeMap::from([("list".to_string(), Value::List(vec![]))]);
+        let key = ScalarExpr::Column("list".to_string());
+        assert!(MaterializedRight::new(vec![row], &[key], &types, KeyEquality::Exact, 1, &mut Workspace::default()).is_err());
+    }
+
+    #[test]
     fn computed_measures_and_materialized_right_charge_and_release_workspace() {
         use super::{ComputedMeasure, KeyEquality, MaterializedRight, key_of};
         use crate::query::tuple_expr::{ScalarExpr, ScalarOp};
@@ -1523,6 +1557,7 @@ mod tests {
         let right = MaterializedRight::new(
             right_rows,
             &[ScalarExpr::Column("x".into()), ScalarExpr::Column("y".into())],
+            &|_| None,
             KeyEquality::Exact,
             64,
             budget,

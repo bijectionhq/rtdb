@@ -59,7 +59,7 @@ pub use relational::{
     IntermediateSpec, JoinKeyMode, JoinKeyPair, JoinStepSpec, MAX_MAINTAINED_DISTINCT_VALUES,
     MAX_MAINTAINED_INTERMEDIATE_DEPTH, MAX_MAINTAINED_UNION_BRANCHES, MaintainedRelation,
     MaintainedTree, PartnerScope, RelationBatch, RelationInputSpec, RelationMeasure,
-    RelationNodeSpec, RelationSpec,
+    RelationNodeSpec, RelationSpec, SourceTypes, Undefined,
 };
 pub use text_top_k::{
     ExactTextStep, MaintainedExactTextTopK, TextAnalyzerKind, TextCandidate,

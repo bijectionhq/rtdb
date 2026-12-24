@@ -66,7 +66,7 @@ proof fn alike_steps_settle_alike(one: Steps, other: Steps, len: int)
     }
 }
 
-proof fn a_mirrored_position<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>)
+pub(crate) proof fn a_mirrored_position<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>)
     requires lawful(keys.ord),
     ensures between(keys, a, b) == reversed(between(keys, b, a)),
 {
@@ -74,7 +74,7 @@ proof fn a_mirrored_position<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>)
 }
 
 /// `a >= b >= c`, and `a` ties with `c` only where all three tie.
-proof fn a_chained_position<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, c: Seq<V>)
+pub(crate) proof fn a_chained_position<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, c: Seq<V>)
     requires lawful(keys.ord), between(keys, a, b) != Ordering::Less, between(keys, b, c) != Ordering::Less,
     ensures
         between(keys, a, c) != Ordering::Less,

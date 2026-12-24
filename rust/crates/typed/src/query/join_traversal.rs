@@ -14,7 +14,7 @@
 //! tuples at the final relationship.
 use super::{
     equijoin::{
-        self, Column, Fold, JoinKey, JoinReduction, JoinedRow, KeyEquality, MAX_JOIN_KEYS,
+        self, Column, Fold, JoinKey, JoinReduction, JoinedRow, KeyEquality, KeyWithoutOrder, MAX_JOIN_KEYS,
         MaterializedRight, Mode, Receipt, Resume, SIDE_LIMIT, Side, alone_on_page, emissions, entry,
         eval_on_pair, left_alone, shows_right,
     },
@@ -26,7 +26,7 @@ use super::{
 use crate::{
     algebra::Disclosure,
     errors::INVALID_PREDICATE,
-    model::Value,
+    model::{ColumnType, Value},
     planning::{
         JOIN_SCRATCH_BYTES, JoinMatches, ProbeAccess, ProbeInputs, plan_probe_access,
         run_workspace,
@@ -486,11 +486,13 @@ pub struct JoinTraversal<'a, C> {
 impl<'a, C: Clone> JoinTraversal<'a, C> {
     /// Validate `plan`, ingest `base_rows` under `account` (dropping `base_hold`
     /// only after `Tuples::base` charges the new window), apply `stages[0]` when
-    /// joins exist, and prepare the initial level.
+    /// joins exist, and prepare the initial level. `types` gives the type of a column where it is known: a left key without
+    /// an order is refused here, also where there is no row.
     pub fn open(
         base_rows: Vec<JoinedRow>,
         base_hold: Hold,
         plan: TraversalPlan<'a>,
+        types: &impl Fn(&TupleColumn) -> Option<ColumnType>,
         account: Account,
     ) -> Result<Self> {
         if plan.steps.len() > MAX_RELATIONSHIPS {
@@ -551,6 +553,8 @@ impl<'a, C: Clone> JoinTraversal<'a, C> {
 
             for expr in spec.left_exprs {
                 expr.check().map_err(ScalarError::into_anomaly)?;
+                let look = |named: &TupleColumn| KeyWithoutOrder::of_column(&named.field, &types(named)?);
+                if let Some(refused) = KeyWithoutOrder::of_expr(expr, &look) { return Err(refused.into_anomaly()); }
                 for col in expr.columns() {
                     if col.relation >= 8 || (emitted_mask & (1u8 << col.relation)) == 0 {
                         return Err(invalid(
@@ -2277,7 +2281,7 @@ mod tests {
         let mut red_adm = account.scoped_admission();
         let base_bytes: u64 = base.iter().map(|r| fields_bytes(r) as u64).sum();
         let base_hold = account.hold(base_bytes)?;
-        let traversal = JoinTraversal::open(base, base_hold, plan, account.clone())?;
+        let traversal = JoinTraversal::open(base, base_hold, plan, &|_| None, account.clone())?;
         let summary = drive(traversal, tables, account, &mut reduction, &mut red_adm, None)?;
         let groups = reduction.finish_releasing(&mut red_adm);
         drop(red_adm);
@@ -2296,7 +2300,7 @@ mod tests {
         let mut win_adm = account.scoped_admission();
         let base_bytes: u64 = base.iter().map(|r| fields_bytes(r) as u64).sum();
         let base_hold = account.hold(base_bytes)?;
-        let traversal = JoinTraversal::open(base, base_hold, plan, account.clone())?;
+        let traversal = JoinTraversal::open(base, base_hold, plan, &|_| None, account.clone())?;
         let mut consumer = WindowConsumer { window: &mut window, dim_exprs };
         let summary = drive(traversal, tables, account, &mut consumer, &mut win_adm, None)?;
         let Fold::Folded(rows) = window.finish(&mut win_adm)? else {
@@ -2403,15 +2407,15 @@ mod tests {
         ];
 
         // Step 0 (Semi): keeps k == "keep" (ids 1, 2, 4)
-        let t0 = MockTable::new(vec![(JoinKey(vec![text("keep")]), row(&[]))]);
+        let t0 = MockTable::new(vec![(JoinKey::new(vec![text("keep")]).unwrap(), row(&[]))]);
         // Step 1 (Anti): drops ban == "banned" (keeps ids 1, 2)
-        let t1 = MockTable::new(vec![(JoinKey(vec![text("banned")]), row(&[]))]);
+        let t1 = MockTable::new(vec![(JoinKey::new(vec![text("banned")]).unwrap(), row(&[]))]);
         // Step 2 (Left): matches p == "p1" (id 1 gets tag = Null, present; id 2 unmatched, absent!)
-        let t2 = MockTable::new(vec![(JoinKey(vec![text("p1")]), row(&[("tag", Value::Null)]))]);
+        let t2 = MockTable::new(vec![(JoinKey::new(vec![text("p1")]).unwrap(), row(&[("tag", Value::Null)]))]);
         // Step 3 (Left, composite Exact key (0.k, 3.tag) with require_present = Some(3)):
         // Matches id 1 ONLY (phantom Null match on unmatched id 2 is blocked by require_present!).
         let t3 = MockTable::new(vec![(
-            JoinKey(vec![text("keep"), Value::Null]),
+            JoinKey::new(vec![text("keep"), Value::Null]).unwrap(),
             row(&[("tier", text("gold"))]),
         )]);
         // Step 4 (Inner, MaterializedRight with ON predicate): multiplies surviving rows by 2
@@ -2423,6 +2427,7 @@ mod tests {
                 row(&[("k", text("keep")), ("w", Value::Int64(0))]), // rejected by ON w > 0
             ],
             &[ScalarExpr::Column("k".into())],
+            &|_| None,
             KeyEquality::Standard,
             16,
             &mut mat_adm,
@@ -2447,8 +2452,8 @@ mod tests {
         };
         // Step 6 (Inner, terminal Table): matches k == "keep" with 2 partners
         let t6 = MockTable::new(vec![
-            (JoinKey(vec![text("keep")]), row(&[("bonus", Value::Int64(1))])),
-            (JoinKey(vec![text("keep")]), row(&[("bonus", Value::Int64(2))])),
+            (JoinKey::new(vec![text("keep")]).unwrap(), row(&[("bonus", Value::Int64(1))])),
+            (JoinKey::new(vec![text("keep")]).unwrap(), row(&[("bonus", Value::Int64(2))])),
         ]);
 
         let e0 = [col_expr(0, "k")];
@@ -2522,15 +2527,15 @@ mod tests {
 
         // Same 7-step DAG into PartitionWindow: rank top-1 per (0.id) by bonus DESC, w DESC.
         let mut tables_win = vec![
-            Some(MockTable::new(vec![(JoinKey(vec![text("keep")]), row(&[]))])),
-            Some(MockTable::new(vec![(JoinKey(vec![text("banned")]), row(&[]))])),
-            Some(MockTable::new(vec![(JoinKey(vec![text("p1")]), row(&[("tag", Value::Null)]))])),
-            Some(MockTable::new(vec![(JoinKey(vec![text("keep"), Value::Null]), row(&[("tier", text("gold"))]))])),
+            Some(MockTable::new(vec![(JoinKey::new(vec![text("keep")]).unwrap(), row(&[]))])),
+            Some(MockTable::new(vec![(JoinKey::new(vec![text("banned")]).unwrap(), row(&[]))])),
+            Some(MockTable::new(vec![(JoinKey::new(vec![text("p1")]).unwrap(), row(&[("tag", Value::Null)]))])),
+            Some(MockTable::new(vec![(JoinKey::new(vec![text("keep"), Value::Null]).unwrap(), row(&[("tier", text("gold"))]))])),
             None,
             None,
             Some(MockTable::new(vec![
-                (JoinKey(vec![text("keep")]), row(&[("bonus", Value::Int64(1))])),
-                (JoinKey(vec![text("keep")]), row(&[("bonus", Value::Int64(2))])),
+                (JoinKey::new(vec![text("keep")]).unwrap(), row(&[("bonus", Value::Int64(1))])),
+                (JoinKey::new(vec![text("keep")]).unwrap(), row(&[("bonus", Value::Int64(2))])),
             ])),
         ];
         let dim_exprs = [
@@ -2575,16 +2580,16 @@ mod tests {
         let hot_count = SIDE_LIMIT * 2 + 452; // 2,500 partners > SIDE_LIMIT
         let mut entries = Vec::with_capacity(hot_count + 7);
         for i in 0..2i64 {
-            entries.push((JoinKey(vec![text("k1")]), row(&[("v", Value::Int64(i + 1)), ("pad", text(&"x".repeat(64)))])));
+            entries.push((JoinKey::new(vec![text("k1")]).unwrap(), row(&[("v", Value::Int64(i + 1)), ("pad", text(&"x".repeat(64)))])));
         }
         for _ in 0..hot_count {
-            entries.push((JoinKey(vec![text("k2")]), row(&[("v", Value::Int64(1)), ("pad", text(&"p".repeat(64)))])));
+            entries.push((JoinKey::new(vec![text("k2")]).unwrap(), row(&[("v", Value::Int64(1)), ("pad", text(&"p".repeat(64)))])));
         }
         for i in 0..3i64 {
-            entries.push((JoinKey(vec![text("k3")]), row(&[("v", Value::Int64(10 + i)), ("pad", text(&"y".repeat(64)))])));
+            entries.push((JoinKey::new(vec![text("k3")]).unwrap(), row(&[("v", Value::Int64(10 + i)), ("pad", text(&"y".repeat(64)))])));
         }
         for i in 0..2i64 {
-            entries.push((JoinKey(vec![text("k4")]), row(&[("v", Value::Int64(20 + i)), ("pad", text(&"z".repeat(64)))])));
+            entries.push((JoinKey::new(vec![text("k4")]).unwrap(), row(&[("v", Value::Int64(20 + i)), ("pad", text(&"z".repeat(64)))])));
         }
 
         let base = vec![
@@ -2669,9 +2674,9 @@ mod tests {
     fn intermediate_filtered_hot_key_anchors_mid_run_without_spurious_left_null() {
         let total_right = SIDE_LIMIT + 150;
         let entries0: Vec<(JoinKey, JoinedRow)> = (0..total_right as i64)
-            .map(|i| (JoinKey(vec![text("hot")]), row(&[("keep", Value::Bool(i % 2 == 0)), ("n", Value::Int64(i))])))
+            .map(|i| (JoinKey::new(vec![text("hot")]).unwrap(), row(&[("keep", Value::Bool(i % 2 == 0)), ("n", Value::Int64(i))])))
             .collect();
-        let entries1 = vec![(JoinKey(vec![text("hot")]), row(&[("mult", Value::Int64(1))]))];
+        let entries1 = vec![(JoinKey::new(vec![text("hot")]).unwrap(), row(&[("mult", Value::Int64(1))]))];
 
         // Two left rows probing "hot" produce 2 * (total_right / 2) > SIDE_LIMIT pairs on step 0.
         let base = vec![
@@ -2728,9 +2733,9 @@ mod tests {
     #[test]
     fn partial_indexed_semi_and_anti_terminal_runs_accept_multi_row_pages() {
         let entries = vec![
-            (JoinKey(vec![text("hot"), Value::Int64(1)]), row(&[])),
-            (JoinKey(vec![text("hot"), Value::Int64(1)]), row(&[])),
-            (JoinKey(vec![text("hot"), Value::Int64(1)]), row(&[])),
+            (JoinKey::new(vec![text("hot"), Value::Int64(1)]).unwrap(), row(&[])),
+            (JoinKey::new(vec![text("hot"), Value::Int64(1)]).unwrap(), row(&[])),
+            (JoinKey::new(vec![text("hot"), Value::Int64(1)]).unwrap(), row(&[])),
         ];
         let base = vec![
             row(&[("a", text("hot")), ("b", Value::Int64(1))]),
@@ -2769,7 +2774,7 @@ mod tests {
     #[test]
     fn overflow_counterexample_agrees_across_orders_and_consumers() {
         let orders = vec![row(&[("cid", text("c1")), ("sku", text("s1"))])];
-        let customers = vec![(JoinKey(vec![text("c1")]), row(&[("points", Value::Int64(i64::MAX))]))];
+        let customers = vec![(JoinKey::new(vec![text("c1")]).unwrap(), row(&[("points", Value::Int64(i64::MAX))]))];
         let overflow_pred = TuplePredicate::Expr(ScalarExpr::Apply {
             op: ScalarOp::Gt,
             args: vec![
@@ -2802,7 +2807,7 @@ mod tests {
         let account = Account::new(4 << 20);
         for has_item in [false, true] {
             let items = if has_item {
-                vec![(JoinKey(vec![text("s1")]), row(&[("qty", Value::Int64(1))]))]
+                vec![(JoinKey::new(vec![text("s1")]).unwrap(), row(&[("qty", Value::Int64(1))]))]
             } else {
                 vec![]
             };
@@ -2872,6 +2877,7 @@ mod tests {
             base.clone(),
             account.empty_hold(),
             TraversalPlan { steps: bad_steps, stages: &stages3 },
+            &|_| None,
             account.clone(),
         )
         .is_err());
@@ -2895,6 +2901,7 @@ mod tests {
             base.clone(),
             account.empty_hold(),
             TraversalPlan { steps: vec![], stages: &stages1 },
+            &|_| None,
             account.clone(),
         )
         .unwrap();
@@ -2908,10 +2915,17 @@ mod tests {
             require_present: None, on_predicate: None, partner: StepPartner::Table(table_partner(true, 1)),
         }];
         let stages2 = vec![TuplePredicate::All(vec![]); 2];
+        // A left key whose type has no order refuses, also where there is no row.
+        let listed = |_: &TupleColumn| Some(ColumnType::List(Box::new(ColumnType::Utf8)));
+        let refused = JoinTraversal::<usize>::open(
+            vec![], account.empty_hold(), TraversalPlan { steps: good_step.clone(), stages: &stages2 }, &listed, account.clone(),
+        ).err().expect("a list is no join key");
+        assert!(refused.to_string().contains('k'), "{refused}");
         let mut trav = JoinTraversal::<usize>::open(
             base.clone(),
             account.empty_hold(),
             TraversalPlan { steps: good_step.clone(), stages: &stages2 },
+            &|_| None,
             account.clone(),
         )
         .unwrap();
@@ -2920,7 +2934,7 @@ mod tests {
         let act = trav.advance(&mut red, &mut adm).unwrap();
         assert!(matches!(act, TraversalAction::ReadBatch { .. }));
         let bad_reply = BatchReply {
-            keys: vec![Some(JoinKey(vec![text("unrequested")]))],
+            keys: vec![Some(JoinKey::new(vec![text("unrequested")]).unwrap())],
             rows: vec![row(&[])],
             below: None,
             hold: account.empty_hold(),
@@ -2937,6 +2951,7 @@ mod tests {
             wide_base,
             tight.empty_hold(),
             TraversalPlan { steps: vec![], stages: &stages1 },
+            &|_| None,
             tight.clone(),
         )
         .err()
@@ -2949,7 +2964,7 @@ mod tests {
             row(&[("k", text("a")), ("g", text("g1"))]),
             row(&[("k", text("a")), ("g", text("g2"))]),
         ];
-        let mut tables = vec![Some(MockTable::new(vec![(JoinKey(vec![text("a")]), row(&[]))]))];
+        let mut tables = vec![Some(MockTable::new(vec![(JoinKey::new(vec![text("a")]).unwrap(), row(&[]))]))];
         let (_, ob_summary) = run_agg(
             two_base.clone(),
             TraversalPlan { steps: good_step.clone(), stages: &stages2 },
@@ -2965,7 +2980,7 @@ mod tests {
 
         // 6. Early stop mid-hot-key fanout drops traversal and releases 100% of bytes.
         let hot_entries: Vec<(JoinKey, JoinedRow)> = (0..500)
-            .map(|i| (JoinKey(vec![text("a")]), row(&[("i", Value::Int64(i))])))
+            .map(|i| (JoinKey::new(vec![text("a")]).unwrap(), row(&[("i", Value::Int64(i))])))
             .collect();
         let mut tables = vec![Some(MockTable::new(hot_entries).with_limits(50, 50))];
         let mut red = JoinReduction::new_expr(Mode::Inner, vec![], vec![ComputedMeasure::Count], 8).unwrap();
@@ -2974,6 +2989,7 @@ mod tests {
             base,
             account.empty_hold(),
             TraversalPlan { steps: good_step, stages: &stages2 },
+            &|_| None,
             account.clone(),
         )
         .unwrap();

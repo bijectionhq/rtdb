@@ -23,7 +23,7 @@ use crate::{
     query::{
         MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, Nearness, Projection, Query, Rank, RankedCursor,
         RankedPage, Shape, SpatialArea, SpatialRowScorer, Staged, VectorServed,
-        equijoin::{Mode, SIDE_LIMIT, shows_right},
+        equijoin::{KeyWithoutOrder, Mode, SIDE_LIMIT, shows_right},
     },
     read::{AdapterOrigin, AdapterRow, Described},
     request_limit::ranked_window,
@@ -2663,6 +2663,12 @@ fn ingest_describe_inner(
     if partner.left_key_columns.values().any(|column| *column == JoinKeyColumn::Utf8Id)
         && let Some(name) = partner.right_key_column.declared_field()
         && !described.def.column(name).is_some_and(|field| field.ty == crate::model::ColumnType::Utf8)
+    {
+        return Err(RefillReason::InvalidJoinKey);
+    }
+    // A type whose values have no order is no join key. Told here, no row that is written later can end the view.
+    if partner.right_key_column.declared_field().and_then(|name| described.def.column(name))
+        .is_some_and(|field| KeyWithoutOrder::of_column(&field.name, &field.ty).is_some())
     {
         return Err(RefillReason::InvalidJoinKey);
     }
@@ -5902,6 +5908,9 @@ mod tests {
         let mut binary = seller_description("products");
         binary.def.columns[0].ty = ColumnType::Binary;
         assert_eq!(wrong_schema.ingest_describe(1, &binary), Err(RefillReason::InvalidJoinKey));
+        let mut listed = seller_description("products");
+        listed.def.columns[0].ty = ColumnType::List(Box::new(ColumnType::Utf8));
+        assert_eq!(seed(row().id, None).ingest_describe(1, &listed), Err(RefillReason::InvalidJoinKey));
         let mut bad = seed(vec![0xff], None);
         let description = seller_description("products");
         assert_eq!(bad.ingest_describe(1, &description), Err(RefillReason::InvalidJoinKey));

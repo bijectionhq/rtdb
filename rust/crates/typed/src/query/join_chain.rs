@@ -13,7 +13,7 @@ mod stage;
 
 use super::{
     NULL,
-    equijoin::{JoinKey, JoinedRow, KeyEquality, MAX_JOIN_KEYS, Mode, SIDE_LIMIT, entry, key_of},
+    equijoin::{JoinKey, JoinedRow, KeyEquality, MAX_JOIN_KEYS, Mode, SIDE_LIMIT, entry, row_key},
     tuple_expr::{ScalarError, ScalarExpr},
     tuple_predicate::TuplePredicate,
 };
@@ -367,18 +367,8 @@ impl Tuples {
                 keys.push(None);
                 continue;
             }
-            let values: Vec<Value> = match mapped
-                .iter()
-                .map(|expr| expr.eval(&|name: &String| row.get(name).unwrap_or(&NULL)).map_err(ScalarError::into_anomaly))
-                .collect::<Result<_>>()
-            {
-                Ok(values) => values,
-                Err(error) => {
-                    budget.release(bytes);
-                    return Err(error);
-                }
-            };
-            let key = match key_of(values, equality) {
+            let parts = mapped.iter().map(|expr| expr.eval(&|name: &String| row.get(name).unwrap_or(&NULL))).collect();
+            let key = match row_key(parts, equality).map_err(ScalarError::into_anomaly) {
                 Ok(key) => key,
                 Err(error) => {
                     budget.release(bytes);
@@ -811,13 +801,13 @@ mod tests {
         assert_eq!(
             unguarded,
             [
-                Some(JoinKey(vec![Value::Int64(1), Value::Null])),
-                Some(JoinKey(vec![Value::Int64(2), Value::Null])),
+                Some(JoinKey::new(vec![Value::Int64(1), Value::Null]).unwrap()),
+                Some(JoinKey::new(vec![Value::Int64(2), Value::Null]).unwrap()),
             ]
         );
         // Presence-guarded exact keys yield None when relation 1 was absent, preventing phantom null matches.
         let guarded = extended.keys_by(&exprs, KeyEquality::Exact, Some(1), budget).unwrap();
-        assert_eq!(guarded, [Some(JoinKey(vec![Value::Int64(1), Value::Null])), None]);
+        assert_eq!(guarded, [Some(JoinKey::new(vec![Value::Int64(1), Value::Null]).unwrap()), None]);
 
         // retain_checked propagates checked overflow and releases the window's bytes on error.
         let overflow = TuplePredicate::Expr(ScalarExpr::Apply {

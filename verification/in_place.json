@@ -2910,6 +2910,7 @@
         "rust/crates/typed/src/ordered_merge/observed.rs",
         "rust/crates/typed/src/ordered_merge/page.rs",
         "rust/crates/typed/src/ordered_merge/position.rs",
+        "rust/crates/typed/src/query/equijoin/join_key.rs",
         "rust/crates/typed/src/query/tuple_expr/alike.rs",
         "rust/crates/typed/src/query/tuple_expr/value_order.rs",
         "rust/crates/typed/src/reservation/book.rs",

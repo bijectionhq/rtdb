@@ -10560,3 +10560,43 @@ verification/verus/staged_over/laws.rs	-	verus	keep	r-w1-core	A publication is c
 verification/verus/staged_over/laws.rs	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
 verification/verus/staged_over/proof.rs	-	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
 verification/verus/staged_over/proof.rs	staged_over	verus	keep	r-w1-core	A publication is compared with the version of the head that it was staged over (staged_over)	design	active
+rust/crates/value/src/truth.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/float_bits.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/scalar_order.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/decimal_order.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/lex.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/byte_order_keys.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/lex_native.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/big_endian.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/index_key/ordered.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/index_key/field.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/index_key/order.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/index_key/value.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/index_key/bound.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/model/index_value.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/seek/term.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/query/tuple_expr/alike.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/query/tuple_expr/value_order.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+verification/verus/decimal_order/laws.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+verification/verus/typed_value_order/laws.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/algebra/cut.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/algebra/heap.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/rows.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/ordered_merge/selection.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/ordered_merge/page.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/ordered_merge/position.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/ordered_merge/keyset.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/query/equijoin/join_key.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/planning/join_runs.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+verification/verus/join_runs/laws.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/query/equijoin.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	inferred	active
+rust/crates/typed/src/query/join_chain.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	inferred	active
+rust/crates/typed/src/maintained/relational.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	inferred	active
+rust/crates/typed/src/query/tuple_expr.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	inferred	active
+verification/verus/join_key/area.json	-	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+verification/verus/join_key/area.json	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+verification/verus/join_key/laws.rs	-	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+verification/verus/join_key/laws.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+verification/verus/join_key/proof.rs	-	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+verification/verus/join_key/proof.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+verification/verus/typed_value_order/outside.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active

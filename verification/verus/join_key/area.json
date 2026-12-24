@@ -1,0 +1,246 @@
+{
+  "summary": "The key by which an equality join of the typed profile finds the partners of a row. One function computes it for a fresh read and for a live join. Under standard equality a NULL component joins nothing wherever it stands, and a key without NULL whose component fails, or has no order, fails the join. Under exact equality every failure does. The order of keys is total, transitive and one with their equality, so the contracts of the four ways to join hold for the keys of a query without a premise.",
+  "caller_sources": [
+    "rust/crates/typed/src/query/equijoin.rs",
+    "rust/crates/typed/src/query/join_chain.rs",
+    "rust/crates/typed/src/maintained/relational.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "join_key",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::join_key::held_values_compare_alike": "rust/crates/typed/src/query/equijoin/join_key.rs",
+    "proof::join_key::has_order": "rust/crates/typed/src/query/equijoin/join_key.rs",
+    "proof::join_key::of_row": "rust/crates/typed/src/query/equijoin/join_key.rs",
+    "proof::join_key::JoinKey::values": "rust/crates/typed/src/query/equijoin/join_key.rs",
+    "proof::join_key::JoinKey::eq": "rust/crates/typed/src/query/equijoin/join_key.rs",
+    "proof::join_key::JoinKey::partial_cmp": "rust/crates/typed/src/query/equijoin/join_key.rs",
+    "proof::join_key::JoinKey::cmp": "rust/crates/typed/src/query/equijoin/join_key.rs",
+    "proof::laws::the_first_fault_is_found": "verification/verus/join_key/laws.rs",
+    "proof::laws::null_wins_wherever_it_stands": "verification/verus/join_key/laws.rs",
+    "proof::laws::a_live_key_is_a_fresh_key": "verification/verus/join_key/laws.rs",
+    "proof::laws::kinds_come_first": "verification/verus/join_key/laws.rs",
+    "proof::laws::two_values": "verification/verus/join_key/laws.rs",
+    "proof::laws::three_values": "verification/verus/join_key/laws.rs",
+    "proof::laws::values_are_ordered": "verification/verus/join_key/laws.rs",
+    "proof::laws::two_keys": "verification/verus/join_key/laws.rs",
+    "proof::laws::three_keys": "verification/verus/join_key/laws.rs",
+    "proof::laws::keys_are_ordered": "verification/verus/join_key/laws.rs",
+    "proof::laws::every_way_joins_by_keys": "verification/verus/join_key/laws.rs"
+  },
+  "controls": {
+    "a_failure_before_null_wins": {
+      "defect": "A component that fails before a NULL ends the row, so a fresh read fails where a live join answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "                if fault.is_none() { fault = Some(KeyFault::Component(error)); }\n",
+          "replace": "                return Err(KeyFault::Component(error));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "of_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_behind_null_wins": {
+      "defect": "A NULL is passed over, so a component that fails behind it ends the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "                    return Ok(None);\n",
+          "replace": "                    at += 1;\n                    continue;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "of_row",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "null_joins_nothing_under_exact": {
+      "defect": "A NULL joins nothing also where NULL equals NULL.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "matches!(equality, KeyEquality::Exact)",
+          "replace": "false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "of_row",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_last_failure_is_told": {
+      "defect": "The failure that is told is the last one, so it depends on what stands behind the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "                if fault.is_none() { fault = Some(KeyFault::Component(error)); }\n",
+          "replace": "                fault = Some(KeyFault::Component(error));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "of_row",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_fault_gives_a_key": {
+      "defect": "A row that failed gets a key of the components that did not.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "match fault { Some(fault) => Err(fault), None =>",
+          "replace": "match fault { Some(_) => Ok(None), None =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "of_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_has_an_order": {
+      "defect": "A list counts as a value with an order, and a key holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "    match value {\n        Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_) | Value::Binary(_)\n        | Value::Timestamp(_) | Value::Id(_) | Value::Decimal { .. } => true,\n        Value::Vector(_) | Value::Point { .. } | Value::List(_) | Value::Struct(_) | Value::Geometry(_) => false,\n    }\n}\n\n/// The key of a row, from",
+          "replace": "    match value {\n        Value::Null | Value::Bool(_) | Value::Int64(_) | Value::Float64(_) | Value::Utf8(_) | Value::Binary(_)\n        | Value::Timestamp(_) | Value::Id(_) | Value::Decimal { .. } | Value::List(_) => true,\n        Value::Vector(_) | Value::Point { .. } | Value::Struct(_) | Value::Geometry(_) => false,\n    }\n}\n\n/// The key of a row, from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "has_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_shows_no_component": {
+      "defect": "The components that an index is asked for are left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "{ self.0.as_slice() }",
+          "replace": "{ &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "values",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_keys_are_never_equal": {
+      "defect": "No key equals another, so a map holds one key twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "{ matches!(self.cmp(other), Ordering::Equal) }",
+          "replace": "{ matches!(self.cmp(other), Ordering::Less) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_keys_have_no_order": {
+      "defect": "Two keys are told to have no order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "{ Some(self.cmp(other)) }",
+          "replace": "{ None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_keys_change_sides": {
+      "defect": "The order of two keys is told the wrong way round.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "find": "keyset::componentwise(self.0.as_slice(), other.0.as_slice(), compare_values)",
+          "replace": "keyset::componentwise(other.0.as_slice(), self.0.as_slice(), compare_values)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/join_key.rs",
+          "function": "cmp",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_live_join_has_its_own_mode": {
+      "defect": "The live join reads the row under exact equality and the fresh one as written.",
+      "mutate": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "find": "(of_row(live, equality), of_row(fresh, equality))",
+          "replace": "(of_row(live, KeyEquality::Exact), of_row(fresh, equality))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "function": "a_live_key_is_a_fresh_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_right_side_is_joined_with_itself": {
+      "defect": "The join reads the right side twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "find": "every_way_gives_the_join(left, right, wanted, reached)\n",
+          "replace": "every_way_gives_the_join(right, right, wanted, reached)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "function": "every_way_joins_by_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

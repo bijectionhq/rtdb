@@ -1853,6 +1853,15 @@ pub fn plan_join_order_at(
     request: &rtdb_typed::planning::JoinOrderPlanRequest,
     scope: &ReaderScope,
 ) -> Result<rtdb_typed::planning::PlanChoice<Vec<usize>>> {
+    if let Some(definitions) = definitions {
+        // The refusal names a column and its kind, so it speaks only of a table that this scope reads.
+        request.check_key_types(&|table| {
+            let (name, newest) = (table.table_ref(), head.cut().basis);
+            let governed = [Basis::new(newest.database_id(), cut), newest].into_iter()
+                .any(|basis| visibility_at_cut(head, &name, basis).is_some());
+            (scope.for_table(governed) != RowAccess::Hidden).then(|| definitions.get(table))?.map(|held| &held.def)
+        })?;
+    }
     let access = request.stats_access(scope);
     let source = DurableSnapshotStats { head, cut, definitions, scope };
     let choice = rtdb_typed::planning::plan_join_order_from_source(&source, request, access)?;
@@ -7137,6 +7146,12 @@ mod covering_scan_tests {
                 RejectionReason::StatisticsStale,
             )]
         );
+
+        // A key whose type has no order is refused by the name of its column.
+        let mut listed_defs = defs.clone();
+        listed_defs.get_mut(&t_small).unwrap().def.columns[0].ty = ColumnType::List(Box::new(ColumnType::Utf8));
+        let refused = plan_join_order_at(&head, 5, Some(&listed_defs), &req, &ReaderScope::PublicOnly).unwrap_err();
+        assert!(refused.to_string().contains(&format!("{t_small}.k")), "{refused}");
 
         // 5. Valid-time table definition fails closed with `ValidTimeIncompatible`.
         let mut temporal_defs = defs.clone();

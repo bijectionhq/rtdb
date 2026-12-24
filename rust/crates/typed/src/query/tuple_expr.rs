@@ -32,6 +32,7 @@ use crate::{
     filter::Compare,
     model::{F64, MAX_DECIMAL_PRECISION, MAX_FILTER_TERMS, Value},
     ordered_merge::keyset::componentwise,
+    query::equijoin::join_key::has_order,
 };
 use rtdb_value::{decimal_order, division, error::Anomaly, truth};
 use std::cmp::Ordering;
@@ -386,20 +387,7 @@ fn fits_decimal(unscaled: i128, precision: u8) -> bool {
 
 /// Whether `value` belongs to an ordered scalar domain admissible in relation-IR
 /// comparisons and membership tests. `Null` is admissible and leaves them unknown; vector, spatial, list, and struct values are not.
-pub fn is_comparable_scalar(value: &Value) -> bool {
-    matches!(
-        value,
-        Value::Null
-            | Value::Bool(_)
-            | Value::Int64(_)
-            | Value::Float64(_)
-            | Value::Utf8(_)
-            | Value::Binary(_)
-            | Value::Timestamp(_)
-            | Value::Id(_)
-            | Value::Decimal { .. }
-    )
-}
+pub fn is_comparable_scalar(value: &Value) -> bool { has_order(value) }
 
 /// Whether two values share one relation-IR comparison domain.
 /// `Null` is compatible with every comparable scalar domain; exact numerics (`Int64`

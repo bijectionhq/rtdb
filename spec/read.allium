@@ -2861,7 +2861,9 @@ entity ReadWithEpoch {
 -- Missing images, a missing interval or a replacement outside the admitted scope require a new baseline.
 -- A delta probes the opposite arrangement before updating the next side, counting simultaneous changes once.
 -- Unkeyed (null) rows track multiplicity per side so invalid retractions refuse without emitting output.
--- Standard join keys never match null or absent components; null-safe keys match present nulls and honor require_present so absent outer-joined partners never fabricate matches when flattened.
+-- Standard join keys never match null or absent components, also where another component fails; a key without null whose component fails, or holds a vector, point, list, struct or geometry, fails the query, also where the other side has no row; null-safe keys match present nulls and honor require_present so absent outer-joined partners never fabricate matches when flattened.
+-- A join key fails by its own row here and by pairs of rows in SQL, because a live join keeps its answer up without a look at the other side.
+-- Where the type of a column is known, a join on a type without an order is refused when it is planned or maintained, by the name of the column, and never at a row that is written later.
 -- Only first and last matches switch outer padding and semi or anti membership.
 -- Multiway maintained relations compose up to seven join steps over bidirectional componentwise JoinKey indexes (1 to 8 keys, plain or computed left expressions), staging post-join tuple predicates through the shared join-chain staging rule so fallible predicates run only on net non-zero surviving tuples after all joins and consolidation.
 -- Maintained group dimensions and measures support computed scalar expressions, exact integer/floating sums via LinearSum, exact uniform-scale decimal sums with arbitrary signed retractions, and relation-order extrema.

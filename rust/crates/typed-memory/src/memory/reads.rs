@@ -41,6 +41,11 @@ impl MemoryDatabase {
             report.observe_cover(family.mask_cover(id)?)?;
             family.closed_units(id)
         };
+        // The refusal names a column and its kind, so it speaks only of a table that this scope reads.
+        request.check_key_types(&|table| {
+            let governed = state.tables.get(table).is_some_and(|held| held.visibility.is_some());
+            (scope.for_table(governed) != RowAccess::Hidden).then(|| state.definitions.get(table))?.map(|held| &held.def)
+        })?;
         let access = request.stats_access(scope);
         let source = stats::MemorySnapshotStats { cut, state, scope, erased: &erased };
         // Per-table governance (`table.visibility`) and `scope.for_table(...)` are enforced

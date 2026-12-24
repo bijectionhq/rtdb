@@ -17,10 +17,10 @@ use rtdb_value::{
 use crate::{
     algebra::{Disclosure, FastPathRefusal, MaintainedAdmissionEvidence, Properties, ValidTime},
     errors::INVALID_PREDICATE,
-    model::TableName,
+    model::{TableDef, TableName},
     optimizer::{Choice, Reason},
     query::{
-        equijoin::{MAX_JOIN_KEYS, Mode},
+        equijoin::{KeyWithoutOrder, MAX_JOIN_KEYS, Mode},
         join_chain::{self, DagRelationship, MAX_RELATIONSHIPS},
         resumable::{SeekInputs, SeekPlan, plan_group_seek_with_receipt},
     },
@@ -1390,6 +1390,25 @@ pub struct JoinOrderPlanRequest {
     pub allow_cost_alternatives: bool,
     /// `1..=MAX_RELATIONSHIPS` (`7`) steps in declared order.
     pub steps: Vec<JoinOrderStepSpec>,
+}
+
+impl JoinOrderPlanRequest {
+    /// Refuses a join on a column whose type has no order, by the name of the column. A table that `definition` does not know
+    /// passes here, and its values are judged row by row.
+    pub fn check_key_types<'a>(&self, definition: &impl Fn(&TableName) -> Option<&'a TableDef>) -> Result<()> {
+        let check = |table: &TableName, name: &str| {
+            let refused = definition(table).and_then(|def| def.column(name))
+                .and_then(|column| KeyWithoutOrder::of_column(&format!("{table}.{name}"), &column.ty));
+            refused.map_or(Ok(()), |key| Err(key.into_anomaly()))
+        };
+        for step in &self.steps {
+            if let (Some(table), Some(name)) = (&self.base_table, &step.base_key_column) { check(table, name)?; }
+            if let JoinOrderTarget::Table { table, key_columns, .. } = &step.target {
+                for name in key_columns { check(table, name)?; }
+            }
+        }
+        Ok(())
+    }
 }
 
 /// A structural decision grants no read authority and certifies no cut.

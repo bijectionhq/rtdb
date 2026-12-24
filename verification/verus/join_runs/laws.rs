@@ -87,7 +87,7 @@ proof fn the_join_is_the_pairs_that_meet<K: Ord>(left: Seq<Option<K>>, right: Se
 }
 
 /// JOIN-RUNS-2. Each way gives the join, from whatever place a merge looks. So the planner's choice decides no answer.
-fn every_way_gives_the_join<K: Ord>(
+pub fn every_way_gives_the_join<K: Ord>(
     left: &Vec<Option<K>>, right: &Vec<Option<K>>, wanted: JoinStrategy, reached: usize,
 ) -> (out: Vec<(usize, usize)>)
     requires obeys_cmp::<K>(),
