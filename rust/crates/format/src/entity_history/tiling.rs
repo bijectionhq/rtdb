@@ -76,6 +76,12 @@ impl Tiling {
                 && after == spans.last().first_row + spans.last().rows,
         }
     }
+
+    pub proof fn accepted(self, spans: Seq<Span>, limit: int)
+        requires self.holds(spans, limit),
+        ensures tiles(spans, limit),
+    {
+    }
 }
 
 proof fn tiles_grow(spans: Seq<Span>, span: Span, limit: int)

@@ -1,0 +1,219 @@
+{
+  "summary": "The root of an entity history reads back from its bytes, and only a root whose directory ends its object is read. A directory is accepted only where its magic, owner and count fit and its ranges, each within its limits, tile the object.",
+  "caller_sources": [
+    "rust/crates/format/src/entity_history.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::directory::field_at": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::an_entry_moves": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::a_laid_range_stands": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::a_laid_root_stands": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::HistoryRoot::encode": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::HistoryRoot::read": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::HistoryRoot::range": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::HistoryRange::put": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::HistoryRange::take": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::HistoryRange::at": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::HistoryRange::span": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::HistoryRange::range": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::same": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::directory::check": "rust/crates/format/src/entity_history/directory.rs",
+    "proof::laws::bytes_name_one_range": "verification/verus/history_directory/laws.rs",
+    "proof::laws::a_root_reads_back": "verification/verus/history_directory/laws.rs",
+    "proof::laws::a_range_reads_back": "verification/verus/history_directory/laws.rs",
+    "proof::laws::a_range_ends_before": "verification/verus/history_directory/laws.rs",
+    "proof::laws::a_range_of_a_checked_directory_lies_in_its_object": "verification/verus/history_directory/laws.rs"
+  },
+  "controls": {
+    "a_root_past_its_object_is_read": {
+      "defect": "A root whose directory does not end the object is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "            || size as u64 - offset != length as u64\n",
+          "replace": "            || size as u64 - offset < length as u64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_is_written_without_its_first_row": {
+      "defect": "The writer stores the page in the place of the first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "        field::put_u32(out, self.first_row);",
+          "replace": "        field::put_u32(out, self.page);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "put",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_foreign_directory_is_accepted": {
+      "defect": "The owner that a directory states is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "if !same(&stated, owner) { return Err(Unsound::Foreign); }",
+          "replace": "{}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "check",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_short_directory_is_accepted": {
+      "defect": "A directory whose ranges end before the object does is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "    if !tiling.reaches(limit) { return Err(Unsound::Short); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_header_is_read_as_an_entry": {
+      "defect": "The entries are counted from the first byte of the directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": ".checked_mul(ENTRY_BYTES)?.checked_add(HEADER_BYTES)?;",
+          "replace": ".checked_mul(ENTRY_BYTES)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_is_written_without_its_length": {
+      "defect": "The root states no length.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "        field::put_u32(&mut out, self.length);\n        field::put(&mut out",
+          "replace": "        field::put_u32(&mut out, 0);\n        field::put(&mut out"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_directory_is_sought_at_the_start": {
+      "defect": "A root's directory is sought from the first byte of the object.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "requires self.offset + self.length <= u64::MAX,\n        ensures out.start == self.offset, out.end == self.offset + self.length,\n    ))]\n    pub fn range(self) -> Range<u64> { self.offset..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl HistoryRange",
+          "replace": "requires self.offset + self.length <= u64::MAX,\n        ensures out.start == self.offset, out.end == self.offset + self.length,\n    ))]\n    pub fn range(self) -> Range<u64> { 0..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nimpl HistoryRange"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_ends_with_its_rows": {
+      "defect": "The bytes of a range end after as many bytes as it has rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "    pub fn range(self) -> Range<u64> { self.offset..self.offset + self.length as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a@ == b@)))]",
+          "replace": "    pub fn range(self) -> Range<u64> { self.offset..self.offset + self.rows as u64 }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a@ == b@)))]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_names_its_rows_as_its_page": {
+      "defect": "The place of a range names its rows as its page.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "        Span { page: self.page, first_row",
+          "replace": "        Span { page: self.rows, first_row"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_id_is_read_as_the_first": {
+      "defect": "The two ids of an entry change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "Some(Self { first, last, page",
+          "replace": "Some(Self { first: last, last: first, page"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_byte_is_not_compared": {
+      "defect": "Two magics or owners are told apart by their first byte alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "find": "        if a[at] != b[at] { return false; }",
+          "replace": "        if a[0] != b[0] { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/entity_history/directory.rs",
+          "function": "same",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}
