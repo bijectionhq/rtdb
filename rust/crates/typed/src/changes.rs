@@ -13,40 +13,54 @@ mod transition;
 pub use transition::{ChangeTransition, transition_binding, transition_columns, transition_image};
 mod hash_range;
 pub use hash_range::KeyedSelection;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lane_birth;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod writer_cursor;
 pub use writer_cursor::WriterChangeCursor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod after_erase;
 mod prior_slices;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window_step;
 pub use window_step::{EdgeSide, WindowEdge};
 pub mod envelope;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_notice;
 pub use erase_notice::{EraseNotice, ErasedRow, Reader, Remains, erase_notice, reaches_table, read_erased};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod feed_end;
 pub use feed_end::{FeedEnd, WhyEnded, feed_end, holds_nothing_of};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_marks;
 pub use erase_marks::{EraseMarks, EraseSpan, MAX_ERASE_SPANS};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod past_restore;
 pub use past_restore::{IntervalErase, IntervalErases, PastRestore};
 mod declared_key;
 pub use declared_key::DeclaredReactionKey;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod coverage;
 pub use coverage::{Coverage, Interval, Reach};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scoped_number;
 pub use scoped_number::scoped_number;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod delivery;
 pub use delivery::{Keep, examined, expired, expired_by_version, floor_after, keep, owed, within};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replaced;
 pub use replaced::{PutOrigin, Replaced};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod told;
 pub use told::{EditKeeps, EditSeen, RemovalSeen, edit_keeps, names_series};
 use prior_slices::PriorSlices;
 use told::{PutSeen, PutTold, told_of_end, told_of_put};
 pub mod events;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod feed_hold_step;
 pub mod lanes;
 

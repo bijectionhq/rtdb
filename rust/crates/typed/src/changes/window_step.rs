@@ -200,7 +200,8 @@ proof fn a_bound_ends_the_slice(history: Seq<(i64, i64)>, kept: Seq<usize>, p: u
 }
 
 /// Which edge of the window a slice crosses.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EdgeSide {
     /// The slice extends before the window: the newer version with the latest end in `[from, to)` bounds it.
     Before,
@@ -210,7 +211,8 @@ pub enum EdgeSide {
 
 /// A slice of the version at `position` that crosses an edge of the window, and the range where a newer version
 /// would bound it.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct WindowEdge {
     pub position: usize,
     pub side: EdgeSide,

@@ -13,7 +13,8 @@
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EraseNotice {
     /// The feed delivers the erase.
     Show,
@@ -26,7 +27,8 @@ pub enum EraseNotice {
 
 /// What a store knows about one reader and one erased row. The erase left no label of the row itself.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ErasedRow {
     /// The reader reads every row of the table, or a slice or an address of this row it can still be shown to read.
     pub reads: bool,
@@ -41,7 +43,8 @@ pub struct ErasedRow {
 
 /// The rows of a table that a reader reads.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Reader {
     Every,
     Nothing,
@@ -51,7 +54,8 @@ pub enum Reader {
 
 /// What the store still says of the label that an erased row carried.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Remains {
     /// The label is the place of the row. The reader reads that label or not.
     Place(bool),

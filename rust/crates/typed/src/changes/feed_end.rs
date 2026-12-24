@@ -19,7 +19,8 @@ use super::delivery::floor_after;
 /// How a feed ended. Each position is a whole commit at or after the cursor ([`floor_after`]), at which the reader can read
 /// again and from which it can follow that read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FeedEnd {
     /// The history no longer holds every version after the cursor. From `floor` on it does. A version below `floor` can still
     /// be read where a cut or a pin keeps it, but no feed tells of all of them. `floor` can also stand for an erase whose rows
@@ -39,7 +40,8 @@ pub enum FeedEnd {
 
 /// What a feed found that lets no page follow its cursor.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum WhyEnded {
     /// The history is whole from `readable` on, and not after the cursor.
     Unread { readable: u64 },

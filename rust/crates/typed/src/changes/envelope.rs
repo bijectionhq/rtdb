@@ -6,19 +6,19 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::window_step::meets;
 use super::window_step::within;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub trait Versions {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<T: ?Sized> Versions for T {}
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// The versions of a row, oldest first, and the envelope that is kept beside each.
@@ -56,23 +56,23 @@ proof fn a_block_is_not_empty(end: u64)
 }
 
 /// A row's versions as a store keeps them.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub trait Enveloped: Versions {
     /// The valid time of the version, and the envelope beside it.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires at < self.spans().len(), at < self.envelopes().len(),
         ensures out.0 == self.spans()[at as int], out.1 == self.envelopes()[at as int],
     ))]
     fn block(&self, at: usize) -> ((i64, i64), (i64, i64));
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires 0 < end,
     ensures out == block_start(end as int), out < end,
 ))]
 fn before_block(end: usize) -> usize {
     let bits = end as u64;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         a_block_is_not_empty(bits);
         assert(bits - 1 == sub(bits, 1));
@@ -81,7 +81,7 @@ fn before_block(end: usize) -> usize {
 }
 
 /// The envelope of a version that is appended to the `count` older ones.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
         count == older.spans().len(), count < usize::MAX,
         enveloped(older.spans(), older.envelopes()),
@@ -91,7 +91,7 @@ pub fn appended(older: &impl Enveloped, count: usize, span: (i64, i64)) -> (i64,
     let start = before_block(count + 1);
     let mut envelope = span;
     let mut end = count;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             count == older.spans().len(), end <= count, start == block_start(count + 1),
             enveloped(older.spans(), older.envelopes()),
@@ -102,7 +102,7 @@ pub fn appended(older: &impl Enveloped, count: usize, span: (i64, i64)) -> (i64,
     while end > start {
         let (_, block) = older.block(end - 1);
         let below = before_block(end);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|i: int| below <= i < end implies covers(block, #[trigger] older.spans()[i]) by {
                 assert(covers(older.envelopes()[end as int - 1], older.spans()[i]));
@@ -112,7 +112,7 @@ pub fn appended(older: &impl Enveloped, count: usize, span: (i64, i64)) -> (i64,
         if envelope.1 < block.1 { envelope.1 = block.1; }
         end = below;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         let spans = older.spans().push(span);
         let envelopes = older.envelopes().push(envelope);
@@ -130,7 +130,7 @@ pub fn appended(older: &impl Enveloped, count: usize, span: (i64, i64)) -> (i64,
 }
 
 /// The newest version from `from` on and before `below` that meets `[lo, hi)`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
         below <= history.spans().len(),
         enveloped(history.spans(), history.envelopes()),
@@ -142,7 +142,7 @@ pub fn appended(older: &impl Enveloped, count: usize, span: (i64, i64)) -> (i64,
 ))]
 pub fn newest_meeting(history: &impl Enveloped, from: usize, below: usize, lo: i64, hi: i64) -> Option<usize> {
     let mut end = below;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             end <= below, below <= history.spans().len(),
             enveloped(history.spans(), history.envelopes()),
@@ -153,7 +153,7 @@ pub fn newest_meeting(history: &impl Enveloped, from: usize, below: usize, lo: i
         let (span, envelope) = history.block(end - 1);
         if !within(envelope, lo, hi) {
             let start = before_block(end);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|i: int| start <= i < end implies
                     !meets(#[trigger] history.spans()[i], lo as int, hi as int) by {

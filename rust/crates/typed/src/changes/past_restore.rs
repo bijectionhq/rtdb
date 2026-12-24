@@ -17,7 +17,8 @@ use super::erase_notice::{EraseNotice, ErasedRow, erase_notice};
 /// A restore that the reader may pass: from the cap without a rebuild, and from inside the interval after a rebuild from
 /// the cap.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PastRestore {
     cap: u64,
     at: u64,
