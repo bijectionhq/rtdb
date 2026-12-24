@@ -8187,3 +8187,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the build with the new direct dependency `tonic-prost` in `Cargo.lock`; `cargo test --locked -p rtdb-flight-sql --lib`, `-p rtdb-grpc --lib`, `-p rtdb-host --test flight`.
 - **A root is published by one plan (writer, 2026-12-24, by reading).** `pipeline/flush/root_run.rs` orders the drops, the root's object, the second read of the ledgers, the append, the erase jobs, the coverage record and the register, for a flush cut, a prepared cut and the root of a maintenance job. The steps, their order, the attempts and the codes are the same.
   Owes the Verus area `root_run` with four controls; the shell laws `registered-retained-roots` and `root-sketches` with their controls; the build of `rtdb-writer`; and its flush, park and erasure tests.
+- **A descent below a lost segment needs the head registers (log, 2026-12-24, by reading).** `uncovered_extent` in `log/src/unread.rs` refuses a handle without them, whose record of segments is always empty. The host sets them on every handle.
+  Owes the build of `rtdb-log`, its tier tests and the shell law `disposal-tombstone`.
