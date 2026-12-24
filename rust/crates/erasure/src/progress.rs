@@ -25,6 +25,9 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 mod reader_lease;
+mod work;
+
+pub use work::RewriteWork;
 
 /// A closed, subject-free progress fact recorded by the erase or audit pass.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -207,27 +210,6 @@ pub struct SwapIntent {
     pub rings: BTreeSet<KeyringId>,
 }
 
-/// The work one pass recorded for an erase.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct RewriteWork {
-    pub patched: u64,
-    pub punctured: u64,
-    pub sketch_pages: u64,
-    pub index_sections: u64,
-    /// At least one reached page lacked a readable replacement.
-    pub lost: bool,
-}
-
-impl RewriteWork {
-    pub(crate) fn add(self, other: Self) -> Self {
-        Self {
-            patched: self.patched.saturating_add(other.patched), punctured: self.punctured.saturating_add(other.punctured),
-            sketch_pages: self.sketch_pages.saturating_add(other.sketch_pages), index_sections: self.index_sections.saturating_add(other.index_sections),
-            lost: self.lost || other.lost,
-        }
-    }
-}
-
 /// Bring this claim and the previous (possibly abandoned) claim's slots
 /// to the front of a fresh sorted inventory. Across wrap both residues can
 /// coincide. In that case the second item is still distinct.
@@ -281,7 +263,7 @@ impl EraseEvidence {
     fn writers(&self) -> BTreeSet<[u8; 16]> {
         self.attempts.values().map(|intent| intent.pass)
             .chain(self.swept_by_pass.iter()
-                .filter(|(_, work)| work.patched > 0 || work.punctured > 0 || work.sketch_pages > 0 || work.index_sections > 0)
+                .filter(|(_, work)| work.wrote())
                 .map(|(pass, _)| *pass))
             .collect()
     }

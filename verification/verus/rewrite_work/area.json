@@ -1,0 +1,50 @@
+{
+  "summary": "The work that the passes of an erase recorded: their sum, and whether a pass wrote. A pass that wrote owes an audit. Which passes count for an erase stays with the caller.",
+  "caller_sources": [
+    "rust/crates/erasure/src/progress.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::work::RewriteWork::add": "rust/crates/erasure/src/progress/work.rs",
+    "proof::work::RewriteWork::wrote": "rust/crates/erasure/src/progress/work.rs",
+    "proof::laws::a_sum_hides_no_write_and_no_loss": "verification/verus/rewrite_work/laws.rs"
+  },
+  "controls": {
+    "a_loss_is_forgotten": {
+      "defect": "The sum is without loss because one part is.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/work.rs",
+          "find": "lost: self.lost || other.lost,\n        }",
+          "replace": "lost: self.lost && other.lost,\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/work.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_punctured_key_is_no_write": {
+      "defect": "A pass that only punctured keys owes no audit.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/work.rs",
+          "find": "pub(super) fn wrote(self) -> bool {\n        self.patched > 0 || self.punctured > 0",
+          "replace": "pub(super) fn wrote(self) -> bool {\n        self.patched > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/work.rs",
+          "function": "wrote",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
