@@ -43,9 +43,9 @@ verus! {
     }
 
     proof fn compare()
-        requires obeys_cmp::<String>(),
-        ensures obeys_cmp_deep_eq::<String>(),
+        ensures obeys_cmp::<String>(), obeys_cmp_deep_eq::<String>(),
     {
+        rtdb_value::text_order::texts_are_ordered();
         reveal(vstd::laws_cmp::obeys_cmp_partial_ord);
         reveal(vstd::laws_cmp::obeys_cmp_ord);
         reveal(obeys_cmp_deep_eq);
@@ -68,7 +68,7 @@ impl Default for ListingCursors {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ListingCursors {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires old(self).valid(), obeys_cmp::<String>(),
+        requires old(self).valid(),
         ensures
             final(self).valid(),
             out == (next matches Some(token) ==> token.text().len() > 0 && !old(self).tokens().contains(token.text())),

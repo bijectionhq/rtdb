@@ -12,6 +12,10 @@ pub mod fixed;
 extern crate self as rtdb_value;
 #[path = "../../../rust/crates/value/src/comparison.rs"]
 pub mod comparison;
+#[path = "../../../rust/crates/value/src/lex.rs"]
+mod lex;
+#[path = "../../../rust/crates/value/src/text_order.rs"]
+pub mod text_order;
 pub mod ordered_hex { pub use crate::fixed; }
 #[path = "../../../rust/crates/fold-persisted/src/catalog/pages/address.rs"]
 mod address;
