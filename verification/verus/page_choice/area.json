@@ -176,8 +176,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_choice.rs",
-          "find": "overlap(recorded, first, last) { return true; }\n                at += 1;\n    }\n    false\n",
-          "replace": "overlap(recorded, first, last) { return true; }\n                at = windows.len();\n    }\n    false\n"
+          "find": "overlap(recorded, first, last) { return true; }\n        at += 1;\n    }\n    false\n",
+          "replace": "overlap(recorded, first, last) { return true; }\n        at = windows.len();\n    }\n    false\n"
         }
       ],
       "expect": [

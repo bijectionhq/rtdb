@@ -282,8 +282,8 @@ pub(crate) fn joined_until(here: Option<i64>, there: Option<i64>) -> Option<i64>
 /// Whether a page may hold a put with a key in one of `ranges`. `bounds` are the ends of its keys, or None where they are
 /// not known. An empty second end leaves a range unbounded.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    !out ==> bounds matches Some(ends) && forall|key: Seq<u8>| #[trigger] key_bound::encloses((ends.0@, ends.1@), key)
-        ==> !asked(ranges@, ranges@.len() as int, key),
+    !out ==> (bounds matches Some(ends) && forall|key: Seq<u8>| #[trigger] key_bound::encloses((ends.0@, ends.1@), key)
+        ==> !asked(ranges@, ranges@.len() as int, key)),
 ))]
 pub(crate) fn keys_meet(bounds: Option<(&[u8], &[u8])>, ranges: &[(&[u8], &[u8])]) -> bool {
     let Some(ends) = bounds else { return true; };

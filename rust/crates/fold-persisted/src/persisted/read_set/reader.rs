@@ -1,5 +1,5 @@
 use super::*;
-use crate::persisted::{last_below::LastBelow, page_choice::{self, Looks, Rows, Standing}, page_reader::{KeyedPage, PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
+use crate::persisted::{last_below::LastBelow, page_choice::{self, Looks, Rows, Standing}, page_fetch::{self, Arrival, OnPage, Sending, SentPages}, page_reader::{KeyedPage, PrefetchConfig, memory_left, next_prefetched, number}, read_ahead::ReadAhead};
 use futures::stream::FuturesOrdered;
 use rtdb_catalog::rebuild_account::RebuildReason;
 use rtdb_format::{metadata::iid_path::{path_contains, path_range}, page_ids, page_walk::{Bounds, Selection}};
@@ -849,7 +849,7 @@ impl<'a> Reader<'a> {
             let mut counted = 0usize;
             let mut found = Vec::new();
             if use_prefetch {
-                let mut prefetch_next = 0usize;
+                let mut sent = SentPages::new();
                 // The one row of the last page that was sent for, where it holds one row.
                 let mut sent_row = None;
                 let mut in_flight = FuturesOrdered::new();
@@ -869,17 +869,19 @@ impl<'a> Reader<'a> {
                             } else {
                                 lookahead
                             };
-                            prefetch_next = prefetch_next.max(walk.at());
+                            sent.follow(walk.at());
                             loop {
-                                let Some(next) = walk.pages().get(prefetch_next) else { break };
-                                if walk.is_named(next) { prefetch_next += 1; continue; }
-                                // The page in flight will name the row of this one, unless it holds no version for this read.
-                                if next.row.is_some() && next.row == sent_row && !in_flight.is_empty() { break; }
-                                let (at, ptrie, ppage, row) = (prefetch_next, next.trie, next.page, next.row);
+                                let Some(next) = walk.pages().get(sent.next()) else { break };
+                                match sent.step(walk.is_named(next), next.row.is_some() && next.row == sent_row, !in_flight.is_empty()) {
+                                    Sending::Pass => continue,
+                                    Sending::Wait => break,
+                                    Sending::Send => {}
+                                }
+                                let (ptrie, ppage, row) = (next.trie, next.page, next.row);
                                 let trie_ref = numbered(&keyed, ptrie, miss)?;
                                 let bytes = trie_ref.estimated_page_bytes(ppage);
                                 let Some(place) = ahead.start(window, memory_left(&self.memory), bytes) else { break };
-                                prefetch_next += 1;
+                                let at = sent.sent();
                                 sent_row = row;
                                 let memory_ref = &self.memory;
                                 let id_cols = identity.as_slice();
@@ -894,7 +896,11 @@ impl<'a> Reader<'a> {
                             let (at, trie, page, place, events_res) =
                                 next_prefetched(&self.cancellation, &mut in_flight).await?.ok_or_else(miss)?;
                             ahead.end(place);
-                            if at < walk.at() { continue; }
+                            match sent.arrived(at, walk.at()) {
+                                Arrival::Passed => continue,
+                                Arrival::Read => {}
+                                Arrival::Astray => return Err(miss()),
+                            }
                             if let Some(s) = stats.as_deref_mut() {
                                 s.record_decoded();
                             }
@@ -1027,10 +1033,7 @@ impl<'a> Reader<'a> {
                 *delete = Some(header);
                 Ok(false)
             }
-            EventOp::Put => Ok(delete.is_some_and(|delete| {
-                delete.iid == header.iid && delete.precedence() > header.precedence()
-                    && delete.valid_time.lower() <= header.valid_time.lower() && header.valid_time.upper() <= delete.valid_time.upper()
-            })),
+            EventOp::Put => Ok(delete.is_some_and(|delete| on_page(delete).hides(&on_page(header)))),
             EventOp::Erase | EventOp::Redacted => Ok(false),
         }
     }
@@ -1888,12 +1891,15 @@ pub(super) fn collect_matching_page_rows(
 pub(super) fn needs_history_page(
     iids: &[Iid], histories: &[VisibleHistory<impl HistoryEvent>], bounds: Option<(Iid, Iid)>, newest: Option<Timestamp>,
 ) -> bool {
-    let (start, end) = page_ids::selected_on(iids, bounds);
-    // A page whose bounds name no range of the selection is read, and its rows are judged there.
-    histories.get(start..end).is_none_or(|histories| histories.iter().any(|history| {
+    page_fetch::any_takes(histories, page_ids::selected_on(iids, bounds), |history| {
         !history.in_closure()
             && visible::page_may_add(history.settled_system_from().map(|settled| settled.0), newest.map(|newest| newest.0))
-    }))
+    })
+}
+
+fn on_page(header: EventHeader) -> OnPage {
+    let (at, place) = header.precedence();
+    OnPage { row: number(header.iid), order: (at.0, place), from: header.valid_time.lower().0, to: header.valid_time.upper().0 }
 }
 
 /// Keeps `event`, charged to `charge`, where `history` wants it.

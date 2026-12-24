@@ -186,7 +186,7 @@
         "rust/crates/fold-persisted/src/persisted/page_reader.rs"
       ],
       "require": {
-        "a feed drops a page by its keys only when each of its leaves rules it out": "(?s)async fn retain_feed_keys\\((?:(?!\\n    \\}).)*?let possible = stats\\.root_column\\(\"_id\"\\)\\.and_then\\(\\|column\\| column\\.byte_bounds\\(\\)\\)\\s*\\.is_none_or\\(\\|bounds\\| keys\\.iter\\(\\)\\.any\\(\\|&\\(lo, hi\\)\\| rtdb_format::metadata::byte_bounds_meet\\(bounds, lo, hi\\)\\)\\);\\s*\\*admitted\\.entry\\(\\*data_page_index\\)\\.or_insert\\(false\\) \\|= possible;\\s*\\}\\s*self\\.pages\\.retain\\(\\|page, _\\| admitted\\.get\\(page\\)\\.copied\\(\\)\\.unwrap_or\\(true\\)\\);"
+        "a feed drops a page by its keys only when each of its leaves rules it out": "(?s)async fn retain_feed_keys\\((?:(?!\\n    \\}).)*?let possible = page_choice::keys_meet\\(stats\\.root_column\\(\"_id\"\\)\\.and_then\\(\\|column\\| column\\.byte_bounds\\(\\)\\), keys\\);\\s*\\*admitted\\.entry\\(\\*data_page_index\\)\\.or_insert\\(false\\) \\|= possible;\\s*\\}\\s*self\\.pages\\.retain\\(\\|page, _\\| admitted\\.get\\(page\\)\\.copied\\(\\)\\.unwrap_or\\(true\\)\\);"
       }
     },
     {

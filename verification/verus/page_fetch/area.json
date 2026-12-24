@@ -1,0 +1,408 @@
+{
+  "summary": "In which order a read sends for its pages and which one it takes. A walk passes over a page of one row that is named already, sends for the others in its order, and reads each page that arrives in the place of its first unread one. No page is lost between sending and reading, whichever rows become named meanwhile. A page of a history is left out only where no selected row that its bounds admit still takes a version of it. A put names no key only where a newer delete of its row hides it at every instant. A read that does not fit its memory goes on over two halves that have each id once. That the rows of a page are asked for their keys, and that a key is given out in its order, is shown in primary_walk.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/scan.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "page_fetch",
+    "--verify-module",
+    "laws",
+    "--rlimit",
+    "40"
+  ],
+  "required_functions": {
+    "proof::page_fetch::SentPages::new": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+    "proof::page_fetch::SentPages::next": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+    "proof::page_fetch::SentPages::follow": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+    "proof::page_fetch::SentPages::step": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+    "proof::page_fetch::SentPages::sent": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+    "proof::page_fetch::SentPages::arrived": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+    "proof::page_fetch::any_takes": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+    "proof::page_fetch::OnPage::hides": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+    "proof::page_fetch::halves": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+    "proof::laws::a_page_that_lands_leaves_the_rest_covered": "verification/verus/page_fetch/laws.rs",
+    "proof::laws::a_row_named_since_keeps_the_walk_covered": "verification/verus/page_fetch/laws.rs",
+    "proof::laws::a_walk_with_nothing_on_the_way_stands_at_its_unread_page": "verification/verus/page_fetch/laws.rs",
+    "proof::laws::no_page_lands_astray": "verification/verus/page_fetch/laws.rs",
+    "proof::laws::a_history_page_left_out_adds_nothing": "verification/verus/page_fetch/laws.rs"
+  },
+  "controls": {
+    "a_walk_starts_after_its_first_page": {
+      "defect": "The first page of a walk is never sent for.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "Self { next: 0 }",
+          "replace": "Self { next: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_page_after_the_next_one_is_sent_for": {
+      "defect": "A walk looks at the page after the one that it has to send for.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "-> usize { self.next }",
+          "replace": "-> usize { self.next.wrapping_add(1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_that_falls_behind_stays_behind": {
+      "defect": "Sending goes on from its old place after the walk passed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "if self.next < unread { self.next = unread; }",
+          "replace": "let _ = unread;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_passed_over_is_not_counted": {
+      "defect": "A page that names nothing new is met again and again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "            self.next += 1;\n            return Sending::Pass;",
+          "replace": "            return Sending::Pass;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_of_the_same_row_is_passed_over": {
+      "defect": "A page of the row of the page on the way is passed over, though that one may hold no version for this read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "if repeats && in_flight { return Sending::Wait; }",
+          "replace": "if repeats && in_flight { self.next += 1; return Sending::Pass; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_walk_waits_with_nothing_on_the_way": {
+      "defect": "A walk waits for a page that nobody sent for, and ends early.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "if repeats && in_flight { return",
+          "replace": "if repeats { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_sent_for_is_counted_twice": {
+      "defect": "The page after the one sent for is never sent for.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "        let at = self.next;\n        self.next += 1;",
+          "replace": "        let at = self.next;\n        self.next = self.next.saturating_add(2);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "sent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_passed_meanwhile_is_read": {
+      "defect": "A page that the walk passed is read in the place of the first unread one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "if at < unread { return Arrival::Passed; }",
+          "replace": "if at < unread { return Arrival::Read; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "arrived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_unread_page_counts_as_passed": {
+      "defect": "The page that the walk needs is dropped when it arrives, and its keys are missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "if at == unread { return Arrival::Read; }",
+          "replace": "if at == unread { return Arrival::Passed; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "arrived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_page_is_read_in_its_place": {
+      "defect": "A page of a later place is read, and the unread one before it is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "        Arrival::Astray\n    }",
+          "replace": "        Arrival::Read\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "arrived",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_first_row_is_asked": {
+      "defect": "A page is left out because the first row on it takes no more versions.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "    while at < span.1 {\n        if takes(&rows[at]) { return true; }\n        at += 1;",
+          "replace": "    while at < span.1 {\n        if takes(&rows[at]) { return true; }\n        at = span.1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "any_takes",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_span_past_the_rows_leaves_the_page_out": {
+      "defect": "A page whose bounds name no range of the rows is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "if span.0 > span.1 || span.1 > rows.len() { return true; }",
+          "replace": "if span.0 > span.1 || span.1 > rows.len() { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "any_takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_delete_of_a_part_hides_the_whole": {
+      "defect": "A put loses its key though it still shows after the delete ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "self.from <= put.from && put.to <= self.to",
+          "replace": "self.from <= put.from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "hides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_delete_hides_a_put": {
+      "defect": "A row that was put again after its delete names no key.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "newer && self.row == put.row",
+          "replace": "(newer || a.0 == b.0) && self.row == put.row"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "hides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_delete_hides_the_put_of_another_row": {
+      "defect": "A delete takes the key of another row on its page.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "newer && self.row == put.row",
+          "replace": "newer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "hides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_middle_id_is_in_no_half": {
+      "defect": "A read in two halves leaves out the first id of the second half.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "((lower, middle), (middle + 1, upper))",
+          "replace": "((lower, middle), (if middle + 1 < upper { middle + 2 } else { middle + 1 }, upper))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "halves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_middle_id_is_in_both_halves": {
+      "defect": "A read in two halves counts the row in the middle twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "find": "((lower, middle), (middle + 1, upper))",
+          "replace": "((lower, middle), (middle, upper))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "halves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_page_may_land": {
+      "defect": "The page that lands stands after the first unread one, and the walk goes on as if it had read that one.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_fetch/laws.rs",
+          "find": "flight.len() > 0, flight[0] <= unread,",
+          "replace": "flight.len() > 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_fetch/laws.rs",
+          "function": "a_page_that_lands_leaves_the_rest_covered",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_name_can_be_forgotten": {
+      "defect": "A row that was named is not named any more, and its page was passed over.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_fetch/laws.rs",
+          "find": "        forall|page: int| #[trigger] before(page) ==> after(page),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_fetch/laws.rs",
+          "function": "a_row_named_since_keeps_the_walk_covered",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_unread_page_is_named": {
+      "defect": "The first unread page names nothing new, and the walk still waits for it.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_fetch/laws.rs",
+          "find": "requires sent.covers(unread, Seq::empty(), named), !named(unread),",
+          "replace": "requires sent.covers(unread, Seq::empty(), named),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_fetch/laws.rs",
+          "function": "a_walk_with_nothing_on_the_way_stands_at_its_unread_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_lands_out_of_turn": {
+      "defect": "The page that lands is not the oldest one on the way.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_fetch/laws.rs",
+          "find": "flight@[0] == at, !named@",
+          "replace": "flight@.contains(at as int), !named@"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_fetch/laws.rs",
+          "function": "no_page_lands_astray",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_history_page_is_judged_by_its_first_rows": {
+      "defect": "The rows after the first one of the page are not asked.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_fetch/laws.rs",
+          "find": "any_takes(takes, span, judged)",
+          "replace": "any_takes(takes, (span.0, if span.0 < span.1 { span.0 + 1 } else { span.1 }), judged)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_fetch/laws.rs",
+          "function": "a_history_page_left_out_adds_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

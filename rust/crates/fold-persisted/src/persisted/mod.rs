@@ -6,6 +6,8 @@ mod open_basis;
 pub mod history;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod page_choice;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod page_fetch;
 mod page_reader;
 mod page_times;
 pub(crate) mod point_routes;

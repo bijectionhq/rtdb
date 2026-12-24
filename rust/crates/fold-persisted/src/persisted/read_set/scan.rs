@@ -1,7 +1,7 @@
 #![allow(clippy::disallowed_types, reason = "The live versions are a membership test and are never walked.")]
 
 use super::*;
-use crate::persisted::page_choice::Rows;
+use crate::persisted::{page_choice::Rows, page_fetch::halves};
 use rtdb_catalog::rebuild_account::{RebuildReason, RebuildScope};
 use rtdb_fold_core::erasure::Slot;
 use rtdb_history::row_deadline::{ended_slot::{Slice, has_ended}, removal::ShownRow, restored_wake::may_have_consumed};
@@ -136,8 +136,8 @@ pub async fn rebuild_census(
                 Ok(())
             }).await;
             if visited.as_ref().is_err_and(|error| error.is_memory_exhausted()) && lower < upper {
-                let middle = lower + (upper - lower) / 2;
-                spans.extend([(middle + 1, upper), (lower, middle)]);
+                let (low, high) = halves(lower, upper);
+                spans.extend([high, low]);
                 continue;
             }
             visited?;
@@ -202,8 +202,8 @@ pub async fn folded_row_deadlines(
             grow(&mut scratch, newest.bytes.saturating_add(4096))
         }).await;
         if visited.as_ref().is_err_and(|error| error.is_memory_exhausted()) && lower < upper {
-            let middle = lower + (upper - lower) / 2;
-            spans.extend([(middle + 1, upper), (lower, middle)]);
+            let (low, high) = halves(lower, upper);
+            spans.extend([high, low]);
             continue;
         }
         visited?;
@@ -603,9 +603,9 @@ pub fn file_row_groups<'a>(
                 Ok(rows) if rows.events.is_empty() => {}
                 Ok(rows) => return Ok(Some((rows, (reader, pending)))),
                 Err(error) if error.is_memory_exhausted() && lo < hi => {
-                    let mid = lo + (hi - lo) / 2;
-                    pending.push((mid + 1, hi));
-                    pending.push((lo, mid));
+                    let (low, high) = halves(lo, hi);
+                    pending.push(high);
+                    pending.push(low);
                 }
                 Err(error) if error.is_memory_exhausted() => {
                     return Err(Anomaly::from_code(crate::errors::SECTION_ROW_BUDGET,
