@@ -58,6 +58,24 @@ impl Rewrite {
     pub fn beneath(query: &Arc<Relation>, mut rewrite: impl FnMut(&Arc<Relation>) -> Result<Self>) -> Result<Self> {
         Ok(Self::to(query, with_children(query, |input| rewrite(input)?.of(input))?))
     }
+
+    /// The one walk that rewrites a plan. `step` rewrites each node once its inputs are rewritten, so it is one local
+    /// rewrite and never a recursion of its own. `below` gives what an input is told of the nodes above it, or none for an
+    /// input that stays as it is.
+    ///
+    /// The step owes a `Rewrite` of the node it was given, and the walk puts them together with `beneath` and `then`. So the
+    /// plan answers the query whichever steps the walk makes (Lean `Plan.rewrites_refine`).
+    pub fn from_the_leaves<C: Copy>(
+        query: &Arc<Relation>, told: C, below: &impl Fn(&Arc<Relation>, &Arc<Relation>, C) -> Option<C>,
+        step: &impl Fn(&Arc<Relation>, C) -> Result<Self>,
+    ) -> Result<Self> {
+        stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
+            Self::beneath(query, |input| match below(query, input, told) {
+                Some(told) => Self::from_the_leaves(input, told, below, step),
+                None => Ok(Self::same(input)),
+            })?.then(|query| step(query, told))
+        })
+    }
 }
 
 /// The input and predicate of a selection that may move. A volatile predicate runs once for each row where it stands.
