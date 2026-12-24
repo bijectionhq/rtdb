@@ -170,11 +170,11 @@ fn fused(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
 }
 
 /// The row counts of the tables a plan scans, and the distinct values of their columns, which order its joins.
-pub fn prepare_with_statistics(
-    relation: Arc<Relation>, decorrelates: bool, statistics: &mut dyn TableStatistics,
-    scan_path: impl Fn(&Scan) -> ScanPath,
+/// `prepared` is a plan of [`prepare`].
+pub fn order_with_statistics(
+    prepared: Arc<Relation>, statistics: &mut dyn TableStatistics, scan_path: impl Fn(&Scan) -> ScanPath,
 ) -> Result<Arc<PhysicalNode>> {
-    order_joins(prepare(relation, decorrelates)?, statistics, &scan_path, true)
+    order_joins(prepared, statistics, &scan_path, true)
 }
 
 pub trait TableStatistics {
@@ -582,7 +582,7 @@ mod tests {
     }
 
     fn prepare_with_statistics(relation: Arc<Relation>, statistics: &mut dyn TableStatistics) -> Result<Arc<PhysicalNode>> {
-        super::prepare_with_statistics(relation, true, statistics, |scan| ScanPath::planned(&scan.access))
+        order_with_statistics(prepare(relation)?, statistics, |scan| ScanPath::planned(&scan.access))
     }
 
     fn physical_join(mut node: &PhysicalNode) -> &PhysicalNode {

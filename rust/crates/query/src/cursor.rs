@@ -22,7 +22,22 @@ use rtdb_query_operators::{EmittedRelation, RuntimeSchema, declared_field_types,
 
 #[derive(Clone)]
 pub struct PreparedQuery { physical: Arc<PhysicalNode>, settings: Arc<rtdb_plan::QuerySettings>, output: QueryOutput, required_parameter_count: usize, _plan_reservation: Option<Arc<MemoryReservation>>,
-    compiled: Arc<CompiledQuery>, join_statistics: Option<Arc<JoinStatistics>> }
+    compiled: Arc<CompiledQuery>, join_statistics: Option<Arc<JoinStatistics>>, assumed: Option<Arc<Assumed>> }
+
+/// The constants that a plan assumes to have a value, and the query as it was written.
+struct Assumed {
+    constants: Vec<Expr>,
+    written: Arc<Relation>,
+    /// The plan for the executions in which a constant has none. It holds no parameter's value, and no other execution
+    /// uses it.
+    unassuming: std::sync::OnceLock<PreparedQuery>,
+}
+
+impl Assumed {
+    fn over(constants: Vec<Expr>, written: Arc<Relation>) -> Option<Arc<Self>> {
+        (!constants.is_empty()).then(|| Arc::new(Self { constants, written, unassuming: std::sync::OnceLock::new() }))
+    }
+}
 #[derive(Clone)]
 enum QueryOutput { Rows, Plan(Arc<rtdb_plan::ExplainPlan>), Analyze(Schema) }
 
@@ -68,9 +83,11 @@ impl PreparedQuery {
 
     pub fn with_settings(relation: Arc<Relation>, settings: rtdb_plan::QuerySettings) -> Result<Self> {
         relation.validate()?;
-        let relation = rtdb_plan::prepare(relation, decorrelates())?;
+        let rtdb_plan::Assuming { plan, constants } = rtdb_plan::prepare_assuming_constants(Arc::clone(&relation), decorrelates())?;
+        let assumed = Assumed::over(constants, relation);
+        let relation = plan;
         let required_parameter_count = relation.parameter_count().max(settings.parameter_count());
-        Ok(Self { physical: PhysicalNode::lower(relation), settings: Arc::new(settings), output: QueryOutput::Rows, required_parameter_count, _plan_reservation: None, compiled: Arc::new(CompiledQuery::new()), join_statistics: None })
+        Ok(Self { physical: PhysicalNode::lower(relation), settings: Arc::new(settings), output: QueryOutput::Rows, required_parameter_count, _plan_reservation: None, compiled: Arc::new(CompiledQuery::new()), join_statistics: None, assumed })
     }
     /// Retains query metadata as well as the relation; SQL callers should use this constructor.
     pub fn from_prepared(prepared: rtdb_plan::PreparedStatement, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -89,6 +106,8 @@ impl PreparedQuery {
         };
         let mut plan_reservation = reserve_plan(&relation, &prepared.settings, memory)?;
         let mut join_statistics = JoinStatistics::default();
+        let rtdb_plan::Assuming { plan, constants } = rtdb_plan::prepare_assuming_constants(Arc::clone(&relation), decorrelates())?;
+        let assumed = Assumed::over(constants, relation);
         let physical = match catalog {
             Some(catalog) => {
                 let reservation = crate::owned_charge(&mut plan_reservation)?;
@@ -99,10 +118,10 @@ impl PreparedQuery {
                         rtdb_plan::ScanPath::planned(&scan.access)
                     }
                 };
-                rtdb_plan::prepare_with_statistics(relation, decorrelates(),
+                rtdb_plan::order_with_statistics(plan,
                     &mut RecordStatistics { catalog, counts: &mut join_statistics, reservation }, path)?
             }
-            None => PhysicalNode::lower(rtdb_plan::prepare(relation, decorrelates())?),
+            None => PhysicalNode::lower(plan),
         };
         let relation = physical.logical();
         let output = match mode {
@@ -114,7 +133,24 @@ impl PreparedQuery {
         let required_parameter_count = lexical_parameters.max(relation.parameter_count()).max(prepared.settings.parameter_count());
         let compiled = Arc::new(CompiledQuery::new());
         Ok(Self { physical, settings: Arc::new(prepared.settings), output, required_parameter_count, _plan_reservation: Some(plan_reservation), compiled,
-            join_statistics: join_statistics.into_recorded() })
+            join_statistics: join_statistics.into_recorded(), assumed })
+    }
+
+    /// The plan for an execution that waits for `parameters`: another one where a constant that this plan assumes to have a
+    /// value fails, so that the constant fails the query only if a row asks for it.
+    fn for_execution(&self, context: &QueryContext, parameters: rtdb_eval::Parameters<'_>) -> Result<&Self> {
+        let Some(assumed) = &self.assumed else { return Ok(self) };
+        if matches!(self.output, QueryOutput::Plan(_))
+            || rtdb_query_operators::expression_execution::constants_have_values(context, parameters, &assumed.constants)?
+        {
+            return Ok(self);
+        }
+        if let Some(query) = assumed.unassuming.get() { return Ok(query); }
+        let physical = PhysicalNode::lower(rtdb_plan::prepare(Arc::clone(&assumed.written), decorrelates())?);
+        let _plan_reservation = self._plan_reservation.as_ref()
+            .map(|reservation| reserve_plan(physical.logical(), &self.settings, reservation.budget())).transpose()?;
+        let query = Self { physical, _plan_reservation, compiled: Arc::new(CompiledQuery::new()), join_statistics: None, assumed: None, ..self.clone() };
+        Ok(assumed.unassuming.get_or_init(|| query))
     }
     pub fn schema(&self) -> &Schema { match &self.output { QueryOutput::Rows => self.physical.schema(), QueryOutput::Plan(plan) => &plan.schema, QueryOutput::Analyze(schema) => schema } }
     pub fn relation(&self) -> &Arc<Relation> { self.physical.logical() }
@@ -148,6 +184,14 @@ impl PreparedQuery {
     }
 
     fn scan_claim_footprint(&self, context: &QueryContext, arguments: rtdb_eval::Parameters<'_>, track_catalog: bool) -> ClaimFootprint {
+        // The claim is of the plan that the execution runs. Where that is not known, it covers everything.
+        match self.for_execution(context, arguments) {
+            Ok(query) => query.claimed(context, arguments, track_catalog),
+            Err(_) => ClaimFootprint::default(),
+        }
+    }
+
+    fn claimed(&self, context: &QueryContext, arguments: rtdb_eval::Parameters<'_>, track_catalog: bool) -> ClaimFootprint {
         let mut pending = vec![self.relation()];
         while let Some(relation) = pending.pop() {
             if matches!(relation.node(), RelationNode::Apply { .. } | RelationNode::Mark { .. })
@@ -403,6 +447,11 @@ impl PreparedQuery {
             return Ok(cursor);
         }
         let parameters = Arc::new(bind(&context.memory)?);
+        self.for_execution(&context, parameters.as_parameters())?.run(context, schema, fill_row_batches, parameters, query_span).await
+    }
+
+    async fn run(&self, context: Arc<QueryContext>, schema: Arc<RuntimeSchema>, fill_row_batches: bool,
+        parameters: Arc<BoundParameters>, query_span: Option<crate::trace::QueryTrace>) -> Result<QueryCursor> {
         let runtime_schema = if !context.side_indexes().is_empty() {
             let declarations = collect_index_declarations(&context.catalog);
             let providers = context.side_indexes().claim_providers();

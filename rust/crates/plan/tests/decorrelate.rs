@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_plan::{
     AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, ColumnId, Expr, Field, Ids, JoinKind,
     NamedExpr, QualifiedTable, Relation, RelationNode, Schema, TableStatistics, UnaryOp,
-    decorrelate, prepare_with_statistics,
+    decorrelate, order_with_statistics,
 };
 use rtdb_value::{logical::{LogicalType, ScalarType}, error::Result, value::Value};
 
@@ -447,7 +447,8 @@ fn relations_without_estimates_keep_the_written_order() {
     };
     let crossed = Arc::new(Relation::join(Arc::new(Relation::join(scan(&a), scan(&b), JoinKind::Cross, None).unwrap()), scan(&c), JoinKind::Cross, None).unwrap());
     let relation = select(crossed, Expr::binary(BinaryOp::And, equals(a.expression(), b.expression()), equals(b.expression(), c.expression())));
-    assert_eq!(prepare_with_statistics(Arc::clone(&relation), true, &mut Unknown, |scan| rtdb_plan::ScanPath::planned(&scan.access)).unwrap().logical(), &prepare(relation).unwrap());
+    let prepared = prepare(relation).unwrap();
+    assert_eq!(order_with_statistics(Arc::clone(&prepared), &mut Unknown, |scan| rtdb_plan::ScanPath::planned(&scan.access)).unwrap().logical(), &prepared);
 }
 
 #[test]

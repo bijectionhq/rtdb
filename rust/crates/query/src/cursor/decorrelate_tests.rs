@@ -1322,3 +1322,34 @@ fn a_query_prepared_from_a_relation_is_optimised_as_a_prepared_statement_is() {
     let RelationNode::Scan(scan) = query.relation().node() else { panic!("Expected a scan") };
     assert_eq!(scan.predicates, [predicate]);
 }
+
+/// `SELECT * FROM a JOIN b ON a.id = b.customer AND b.amount = $1 WHERE a.id = $0::bigint`, one plan for every parameter.
+#[tokio::test]
+async fn a_constant_that_fails_fails_only_the_execution_whose_rows_ask_for_it() {
+    let right = values(vec![order_customer(), order_amount()], &[&[Some(1), Some(10)], &[Some(2), Some(20)]]);
+    let on = Expr::binary(BinaryOp::And, equals(customer_id().expression(), order_customer().expression()),
+        equals(order_amount().expression(), parameter(1, &order_amount())));
+    let wanted = Expr::cast(Expr::Parameter { index: 0, data_type: LogicalType::Scalar(ScalarType::Utf8) }, rtdb_plan::CastTarget::fixed(int())).unwrap();
+    let joined = Arc::new(Relation::join(customers(), right, JoinKind::Inner, Some(on)).unwrap());
+    let query = PreparedQuery::new(select(joined, equals(customer_id().expression(), wanted))).unwrap();
+    assert!(matches!(query.relation().node(), RelationNode::Join { .. }), "the selection runs beneath the join: {:?}", query.relation());
+    let rows = async |text: &str, amount: i64| {
+        let mut cursor = query.execute(context(), vec![Value::Utf8(text.into()), Value::I64(amount)]).await?;
+        let mut rows = 0;
+        while let Some(batch) = cursor.next_batch().await? { rows += batch.as_record_batch().num_rows(); }
+        Ok::<_, rtdb_value::error::Anomaly>(rows)
+    };
+    let shared = query.clone();
+    for _ in 0..2 {
+        assert_eq!(rows("1", 10).await.unwrap(), 1);
+        assert_eq!(rows("none", 99).await.unwrap(), 0, "no pair asks for the constant");
+        assert!(rows("none", 10).await.is_err());
+        assert_eq!(rows("2", 20).await.unwrap(), 2);
+        // The plan that the failing constant called for serves nobody else.
+        assert!(Arc::ptr_eq(shared.relation(), query.relation()));
+        let assumed = shared.assumed.as_ref().unwrap();
+        assert!(!Arc::ptr_eq(assumed.unassuming.get().unwrap().relation(), shared.relation()));
+        let good = [Value::Utf8("1".into()), Value::I64(10)];
+        assert!(std::ptr::eq(shared.for_execution(&context(), rtdb_eval::Parameters::Values(&good)).unwrap(), &shared));
+    }
+}

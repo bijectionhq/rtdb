@@ -58,6 +58,48 @@ impl rtdb_lang::Cancellation for TokenCancellation<'_> {
     }
 }
 
+fn eval_context<'a>(
+    context: &'a dyn ExpressionContext,
+    scope: &'a rtdb_budget::allocation::AllocationScope,
+    cancellation: &'a TokenCancellation<'a>,
+    names: &'a CatalogNamesAdapter<'a>,
+) -> LangEvalContext<'a> {
+    let mut ctx = context.session_env().eval_context(
+        context.statement_instant(),
+        context.memory(),
+        scope,
+        cancellation,
+        names,
+        context.entropy(),
+    );
+    ctx.text_scores = context.text_scores();
+    ctx.snapshot_token = context.snapshot_token();
+    ctx
+}
+
+/// Whether each of `constants`, which read no row, has a value in this execution. Fails only where the query is cancelled.
+pub fn constants_have_values(
+    context: &dyn ExpressionContext, parameters: rtdb_eval::Parameters<'_>, constants: &[Expr],
+) -> Result<bool> {
+    let schema = Schema::default();
+    for constant in constants {
+        context.check_cancelled()?;
+        let value = (|| {
+            let scope = rtdb_budget::allocation::AllocationScope::new(context.memory())?;
+            let cancellation = TokenCancellation { query: context.cancellation(), owner: context.owner_cancellation() };
+            let names = CatalogNamesAdapter { catalog: context.catalog(), scope: &scope };
+            let ctx = eval_context(context, &scope, &cancellation, &names);
+            let program = Program::bind_builtin(constant, &schema)?;
+            ProgramRun::new(&program, context.functions(), &parameters).eval_row(ExpressionRow::Values(&[]), &ctx)
+        })();
+        if value.is_err() {
+            context.check_cancelled()?;
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 impl ExpressionExecution {
     pub fn lang_eval_context<'a>(
         &'a self,
@@ -65,17 +107,7 @@ impl ExpressionExecution {
         cancellation: &'a TokenCancellation<'a>,
         names: &'a CatalogNamesAdapter<'a>,
     ) -> LangEvalContext<'a> {
-        let mut ctx = self.context.session_env().eval_context(
-            self.context.statement_instant(),
-            self.context.memory(),
-            scope,
-            cancellation,
-            names,
-            self.context.entropy(),
-        );
-        ctx.text_scores = self.context.text_scores();
-        ctx.snapshot_token = self.context.snapshot_token();
-        ctx
+        eval_context(self.context.as_ref(), scope, cancellation, names)
     }
 
     pub fn eval_program_selection(

@@ -47,6 +47,7 @@ pub use side_index::{AccessClaim, ClaimContext, ClaimProvider, ClaimShape, attac
 pub use explain::{ExplainMode, ExplainPlan, explain_analyze_schema};
 
 mod apply_push;
+mod constants;
 mod decorrelate;
 mod equal_columns;
 mod group_filter;
@@ -63,5 +64,6 @@ pub mod errors;
 
 pub use join_push::{condition_moves, extends_side};
 pub use decorrelate::{decorrelate, filtered_left_unnest_source};
-pub use optimize::{TableStatistics, prepare, prepare_with_statistics};
+pub use constants::{Assuming, prepare_assuming_constants};
+pub use optimize::{TableStatistics, order_with_statistics, prepare};
 pub use rewrite::{Ids, with_children};
