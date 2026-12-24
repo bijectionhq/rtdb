@@ -38,6 +38,17 @@ pub enum Below {
     Unresolved(Span),
 }
 
+/// What the search for a segment's description found.
+#[derive(Clone, Copy)]
+pub enum Description {
+    /// The description of this very segment.
+    Own,
+    /// Whoever was asked answered, and nobody describes this segment. Its key may be destroyed since it was asked for.
+    Absent,
+    /// Nobody answered, or the answer can't be trusted. This says nothing about the segment.
+    Unread,
+}
+
 /// One row of the journal of the drops.
 #[derive(Clone, Copy)]
 pub struct Row {
@@ -69,7 +80,7 @@ pub enum Ask {
     Describe(Span, JournalledDrop),
     /// Drop the segment that was described last.
     Send(Span),
-    /// Follow a key that may be destroyed already. This sends no drop.
+    /// Follow a key that a home destroyed already, or that nobody describes any more. This sends no drop.
     Follow(Span),
     /// Drop the older segments of the writer's own tail.
     Tail,
@@ -85,8 +96,7 @@ pub enum Told<E> {
     Rows(Vec<Row>),
     /// `walked`, `parked` and `in_checkpoint` say who knows the segment, as [`journalled_drop`] takes them.
     Key { key: JournalledKey, walked: bool, parked: bool, in_checkpoint: bool },
-    /// Whether the description that was found is the one of this segment.
-    Described(bool),
+    Described(Description),
     /// Whether the segment's key is destroyed in every home.
     Went(bool),
     Failed(E),
@@ -151,6 +161,10 @@ pub uninterp spec fn listed(rows: Seq<Row>) -> bool;
 pub uninterp spec fn live(segment: u128) -> bool;
 /// The description that the writer holds is the one of this segment.
 pub uninterp spec fn described(span: Span) -> bool;
+/// A home no longer held the segment's key when it was asked.
+pub uninterp spec fn going(segment: u128) -> bool;
+/// Whoever was asked answered, and nobody describes the segment.
+pub uninterp spec fn undescribed(span: Span) -> bool;
 /// The head, the archive and the root allowed that every older key below the segment goes.
 pub uninterp spec fn cleared(barrier: Span) -> bool;
 
@@ -190,8 +204,10 @@ pub open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
         (Ask::Tiled(_), Told::Tiled(_)) => true,
         (Ask::Clear(barrier), Told::Cleared(yes)) => yes ==> cleared(barrier),
         (Ask::List, Told::Rows(rows)) => listed(rows@),
-        (Ask::Key(span), Told::Key { key, .. }) => key is Live ==> live(span.segment),
-        (Ask::Describe(span, _), Told::Described(fits)) => fits ==> described(span),
+        (Ask::Key(span), Told::Key { key, .. }) =>
+            (key is Live ==> live(span.segment)) && (key is Destroyed ==> going(span.segment)),
+        (Ask::Describe(span, _), Told::Described(found)) =>
+            (found is Own ==> described(span)) && (found is Absent ==> undescribed(span)),
         (Ask::Send(span), Told::Went(yes)) => yes ==> gone(span.segment),
         (Ask::Follow(span), Told::Went(yes)) => yes ==> gone(span.segment),
         (Ask::Tail, Told::Done) => true,
@@ -218,7 +234,7 @@ impl SegmentSweep {
             (Stage::Sending { rows, at }, Ask::Send(span)) =>
                 turn(rows@, at as int, self.limit) && span == rows@[at as int].span && live(span.segment) && described(span),
             (Stage::Following { rows, at }, Ask::Follow(span)) =>
-                turn(rows@, at as int, self.limit) && span == rows@[at as int].span,
+                turn(rows@, at as int, self.limit) && span == rows@[at as int].span && (going(span.segment) || undescribed(span)),
             (Stage::Ending { rows }, Ask::Tail) =>
                 self.tail && listed(rows@) && went(rows@, rows@.len() as int, self.limit),
             _ => false,
@@ -295,6 +311,14 @@ pub proof fn an_older_segment_goes_first(run: SegmentSweep, span: Span)
         }
         _ => {}
     }
+}
+
+/// A key is followed only where a home had destroyed it, or where nobody describes the segment. A search that got no
+/// answer is neither, and ends the pass.
+pub proof fn a_failed_read_is_not_an_absence(run: SegmentSweep, span: Span)
+    requires run.asks(Ask::Follow(span)),
+    ensures going(span.segment) || undescribed(span),
+{
 }
 
 /// The writer's own tail, which is newer than every segment of the journal outside it, goes last.
@@ -427,13 +451,16 @@ impl<E> Plan<Ask, Told<E>, Result<Pass, Refusal<E>>> for SegmentSweep {
                     how => Next::Ask(Ask::Describe(span, how), SegmentSweep { limit, tail, stage: Stage::Describing { rows, at } }),
                 }
             }
-            (Stage::Describing { rows, at }, Told::Described(fits)) => {
+            (Stage::Describing { rows, at }, Told::Described(found)) => {
                 if at >= rows.len() { return Next::Done(Err(Refusal::Stray)); }
                 let span = rows[at].span;
-                if fits {
-                    Next::Ask(Ask::Send(span), SegmentSweep { limit, tail, stage: Stage::Sending { rows, at } })
-                } else {
-                    Next::Ask(Ask::Follow(span), SegmentSweep { limit, tail, stage: Stage::Following { rows, at } })
+                match found {
+                    Description::Own =>
+                        Next::Ask(Ask::Send(span), SegmentSweep { limit, tail, stage: Stage::Sending { rows, at } }),
+                    Description::Absent =>
+                        Next::Ask(Ask::Follow(span), SegmentSweep { limit, tail, stage: Stage::Following { rows, at } }),
+                    // The segment stays, and a later pass asks again.
+                    Description::Unread => over,
                 }
             }
             (Stage::Sending { rows, at } | Stage::Following { rows, at }, Told::Went(yes)) => {
@@ -489,8 +516,9 @@ pub fn describes(span: Span, segment: u128, same_database: bool, base: u64) -> b
 mod tests {
     use super::*;
 
-    /// Runs a pass over `rows`, whose keys all live, and answers what was sent, in order. `stuck` does not go.
-    fn sent(rows: Vec<Row>, tail: bool, stuck: Option<u128>) -> (Vec<Option<u128>>, Pass) {
+    /// Runs a pass over `rows`, whose keys all live, and answers what was sent, in order. `stuck` does not go, and nobody
+    /// answers for the description of `unread`.
+    fn sent(rows: Vec<Row>, tail: bool, stuck: Option<u128>, unread: Option<u128>) -> (Vec<Option<u128>>, Pass) {
         let mut sent = Vec::new();
         let mut next: Step<()> = begin(20, false, tail);
         loop {
@@ -501,7 +529,8 @@ mod tests {
             next = run.step(match ask {
                 Ask::List => Told::Rows(rows.clone()),
                 Ask::Key(_) => Told::Key { key: JournalledKey::Live, walked: false, parked: false, in_checkpoint: false },
-                Ask::Describe(..) => Told::Described(true),
+                Ask::Describe(span, _) =>
+                    Told::Described(if Some(span.segment) == unread { Description::Unread } else { Description::Own }),
                 Ask::Send(span) => { sent.push(Some(span.segment)); Told::Went(Some(span.segment) != stuck) }
                 Ask::Tail => { sent.push(None); Told::Done }
                 _ => Told::Failed(()),
@@ -513,8 +542,9 @@ mod tests {
     fn a_segment_that_stays_holds_back_every_newer_one() {
         let row = |segment: u128, base, end| Row { span: Span { segment, base, end }, settled: false, in_tail: false };
         let rows = vec![row(1, 1, 5), row(2, 6, 10), row(3, 11, 30)];
-        assert_eq!(sent(rows.clone(), true, None), (vec![Some(1), Some(2), None], Pass::Over { whole: true }));
-        assert_eq!(sent(rows, true, Some(1)), (vec![Some(1)], Pass::Over { whole: false }));
+        assert_eq!(sent(rows.clone(), true, None, None), (vec![Some(1), Some(2), None], Pass::Over { whole: true }));
+        assert_eq!(sent(rows.clone(), true, Some(1), None), (vec![Some(1)], Pass::Over { whole: false }));
+        assert_eq!(sent(rows, true, None, Some(2)), (vec![Some(1)], Pass::Over { whole: false }), "a failed read is no absence");
     }
 
     #[test]

@@ -23,6 +23,7 @@
     "proof::segment_sweep::goes_on": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
     "proof::segment_sweep::describes": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
     "proof::segment_sweep::an_older_segment_goes_first": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+    "proof::segment_sweep::a_failed_read_is_not_an_absence": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
     "proof::segment_sweep::the_tail_goes_last": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
     "proof::segment_sweep::the_walk_forgets_no_segment": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
     "proof::segment_sweep::only_a_purged_segment_clears_what_is_below": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
@@ -70,8 +71,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
-          "find": "                if fits {\n",
-          "replace": "                if true {\n"
+          "find": "                    Description::Absent =>\n                        Next::Ask(Ask::Follow(span), SegmentSweep { limit, tail, stage: Stage::Following { rows, at } }),",
+          "replace": "                    Description::Absent =>\n                        Next::Ask(Ask::Send(span), SegmentSweep { limit, tail, stage: Stage::Sending { rows, at } }),"
         }
       ],
       "expect": [
@@ -456,6 +457,40 @@
           "file": "verification/verus/segment_sweep/laws.rs",
           "function": "an_unregistered_root_lets_nothing_go",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_failed_read_is_told_as_an_absence": {
+      "defect": "A segment is followed as if nobody described it, although nobody answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "                    Description::Unread => over,",
+          "replace": "                    Description::Unread =>\n                        Next::Ask(Ask::Follow(span), SegmentSweep { limit, tail, stage: Stage::Following { rows, at } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_is_followed_for_no_reason": {
+      "defect": "A key may be followed although it lives and nobody said that the segment has no description.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "find": "span == rows@[at as int].span && (going(span.segment) || undescribed(span)),",
+          "replace": "span == rows@[at as int].span,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/segment_sweep.rs",
+          "function": "a_failed_read_is_not_an_absence",
+          "category": "postcondition not satisfied"
         }
       ]
     }

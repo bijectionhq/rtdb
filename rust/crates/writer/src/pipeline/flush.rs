@@ -2431,7 +2431,8 @@ type SweepAnswer = std::result::Result<
 impl SweepPort<'_> {
     async fn answer(&mut self, ask: segment_sweep::Ask) -> SweepAnswer {
         use rtdb_log::segment_log::{DropCoveredError, DropDisposition};
-        use segment_sweep::{Ask, Told};
+        use logkeeper_contract::Refusal;
+        use segment_sweep::{Ask, Description, Told};
         let (database, log, records) = (self.database, self.log, self.records);
         let uuid = |segment: u128| uuid::Uuid::from_u128(segment);
         Ok(match ask {
@@ -2476,11 +2477,20 @@ impl SweepPort<'_> {
                     JournalledDrop::Recorded => self.descriptions.recorded(log, id, Lsn(span.base), Lsn(span.end)).await,
                     JournalledDrop::Walked | JournalledDrop::Follow | JournalledDrop::Stop => Ok(self.described.take()),
                 };
-                // Where nobody describes the segment, its key may be destroyed already, and the run follows it.
-                self.described = described.ok().flatten();
-                Told::Described(self.described.as_ref().is_some_and(|described| {
+                // Only an answer says that nobody describes the segment. Its key may be destroyed since, and the run follows it.
+                self.described = match described {
+                    Ok(described) => described,
+                    Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => None,
+                    Err(error) => {
+                        tracing::warn!(database = %log.database(), segment = %span.segment, code = %rtdb_log::log_error(error).code.name,
+                            "The description of an older segment could not be read; the segment stays, and a later pass asks again");
+                        return Ok(Told::Described(Description::Unread));
+                    }
+                };
+                let own = self.described.as_ref().is_some_and(|described| {
                     describes(span, described.id.0, described.db().same_database(&log.db), described.genesis.base.0)
-                }))
+                });
+                Told::Described(if own { Description::Own } else { Description::Absent })
             }
             Ask::Send(span) => Told::Went(self.send(span).await? == DropDisposition::Dropped),
             Ask::Follow(span) => {
