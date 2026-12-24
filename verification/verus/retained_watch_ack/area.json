@@ -2497,6 +2497,10 @@
         "file": "rust/crates/writer/src/speculation/applied.rs",
         "find": "!same_tx_basis(parent, predecessor)",
         "replace": "false"
+      }, {
+        "file": "rust/crates/writer/src/speculation/applied.rs",
+        "find": "#[cfg_attr(verus_keep_ghost, verifier::rlimit(30))]",
+        "replace": "#[cfg_attr(verus_keep_ghost, verifier::rlimit(3))]"
       }],
       "expect": [{
         "file": "rust/crates/writer/src/speculation/applied.rs",
