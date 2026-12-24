@@ -1,0 +1,177 @@
+{
+  "summary": "What the writer binds to an admitted request, and what the effects of a request do. Each binding changes its own part of the typed submission and leaves every other part of the request as it was; a request without a typed submission takes none. A request only validates where it has no submission and neither branch has an effect. A branch erases exactly where one of its row effects is an erase, of a placed table too, and writes where it has any other effect.",
+  "caller_sources": [
+    "rust/crates/tx/src/model.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::effects::RowEffect::table": "rust/crates/tx/src/model/effects.rs",
+    "proof::effects::RowEffect::does": "rust/crates/tx/src/model/effects.rs",
+    "proof::effects::RowEffect::is_erase": "rust/crates/tx/src/model/effects.rs",
+    "proof::effects::CatalogEffect::table": "rust/crates/tx/src/model/effects.rs",
+    "proof::effects::Effects::rows": "rust/crates/tx/src/model/effects.rs",
+    "proof::effects::Effects::catalog": "rust/crates/tx/src/model/effects.rs",
+    "proof::effects::Effects::is_empty": "rust/crates/tx/src/model/effects.rs",
+    "proof::effects::Effects::used": "rust/crates/tx/src/model/effects.rs",
+    "proof::submission::GuardedWrite::with_client_admission_tag": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_decision": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_generation_lease": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::has_generation_lease": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::fence_premises": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::adapter_submit": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_span": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::publication_live_until": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_binding_retirement": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_closed_ancestors": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::custody_edep": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::held_copies": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::plans_held_copies": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_submit_work": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_append_mark": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_turn": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::validates_only": "rust/crates/tx/src/model/submission.rs",
+    "proof::laws::a_request_without_a_submission_takes_nothing": "verification/verus/guarded_write/laws.rs",
+    "proof::laws::a_request_that_only_validates_changes_nothing": "verification/verus/guarded_write/laws.rs",
+    "proof::laws::an_erase_is_told_wherever_it_stands": "verification/verus/guarded_write/laws.rs"
+  },
+  "controls": {
+    "a_placed_erase_is_told_as_a_write": {
+      "defect": "An erase of a placed table asks for the right to write.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "Self::Erase { .. } | Self::ErasePlaced { .. } => Does::Erases,\n            Self::Put",
+          "replace": "Self::Erase { .. } => Does::Erases,\n            Self::ErasePlaced { .. } | Self::Put"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "function": "does",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_row_effect_is_told_as_a_write": {
+      "defect": "A branch that erases asks for no right to erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "used.with(self.rows[read].does())",
+          "replace": "used.with(Does::Writes)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "function": "used",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_turn_is_dropped": {
+      "defect": "The decision is ordered without the turn that its caller holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(held) => Some(AdapterSubmission { turn, ..held }),",
+          "replace": "Some(held) => Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "written_copies_are_told_as_planned": {
+      "defect": "Copies that stand already are taken for a plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "matches!(&self.adapter, Some(AdapterSubmission { held_copies: Some(HeldCopiesAhead::Planned), .. }))",
+          "replace": "matches!(&self.adapter, Some(AdapterSubmission { held_copies: Some(_), .. }))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "plans_held_copies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_failure_branch_is_not_read": {
+      "defect": "A request whose failure branch writes is answered as a validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "self.adapter.is_none() && self.otherwise.is_empty() && self.then.is_empty()",
+          "replace": "self.adapter.is_none() && self.then.is_empty()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "validates_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_binding_may_add_a_submission": {
+      "defect": "The contract lets a request without a submission leave with one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "out == self.submitting(match self.adapter { Some(held) => Some(held.orphaned()), None => None }),",
+          "replace": "out == self.submitting(match self.adapter { Some(held) => Some(held.orphaned()), None => out.adapter }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/guarded_write/laws.rs",
+          "function": "a_request_without_a_submission_takes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_of_a_validation_leaves_out_the_failure_branch": {
+      "defect": "The contract of a validation says nothing of the branch for a failed guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "out == (self.adapter is None && self.then.applies_nothing() && self.otherwise.applies_nothing()),",
+          "replace": "out ==> self.adapter is None && self.then.applies_nothing(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/guarded_write/laws.rs",
+          "function": "a_request_that_only_validates_changes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_of_a_branch_lets_an_erase_go_untold": {
+      "defect": "The contract lets a branch that erases be told as one that does not.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/effects.rs",
+          "find": "        out.erases == (exists|i: int| 0 <= i < self.rows@.len()",
+          "replace": "        out.erases ==> (exists|i: int| 0 <= i < self.rows@.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/guarded_write/laws.rs",
+          "function": "an_erase_is_told_wherever_it_stands",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,369 @@
+//! A guarded write with what the writer binds to its typed submission.
+//!
+//! Each binding changes one part of the submission and leaves every other as it was. A request without a typed submission
+//! takes none, so it stays the request that was admitted.
+//!
+//! `verification/verus/guarded_write` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+use std::sync::Arc;
+
+use rtdb_value::{
+    admission::ClientAdmissionTag, error::Result, id::Place, labels::DecisionVisibility, retry_identity::RetryIdentity,
+    timestamp::Timestamp,
+};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+use crate::model::{
+    AnswerFloor, BindingRetirement, FenceAdmission, FenceGate, FencePremises, Guard, OpenedWitness, Window, effects::Effects,
+};
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+pub(crate) enum Span {
+    Requested,
+    Admitted(u64),
+}
+
+/// An `rtdb.data.v1` typed-table submission carried as its own typed arm on [`GuardedWrite`],
+/// separate from ordinary row/catalog operations.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+pub struct AdapterSubmission {
+    pub principal: [u8; 32],
+    pub(crate) span: Option<Span>,
+    pub submit: rtdb_typed::submit::Submit,
+    pub(crate) custody_edep: Option<u64>,
+    /// What the commitment this submission's recorded decision signs binds besides the outcome. The writer draws its salt and
+    /// the request digest covers the wire request, so the canonical bytes and every comparison of two requests leave it out.
+    pub(crate) decision: Option<rtdb_typed::submit::decision::Binding>,
+    /// Request-local authority for generation key wrapping at the ordered moment.
+    pub(crate) generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
+    pub(crate) fences: FencePremises,
+    /// Ordered enrollment evidence supplied by an owner of a placed database.
+    pub(crate) fence_gate: Option<FenceGate>,
+    pub(crate) fence_admission: Option<FenceAdmission>,
+    pub(crate) fence_read_count: Option<u64>,
+    /// The authenticated stable actor whose lineage `submit.fence_lineage` names, present exactly with that name.
+    /// It travels in the canonical request beside the name, never in the submitted message.
+    pub(crate) fence_actor: Option<rtdb_typed::fence::FenceActor>,
+    pub(crate) work: Option<rtdb_typed::submit::SubmitWork>,
+    pub(crate) append: crate::adapter::AppendMark,
+    /// The exact ordered parts of a publication, when it is this submission's source.
+    pub(crate) publication_manifest: Option<[u8; 32]>,
+    /// The caller's exact terminal operation, comparable after the staged bytes are released.
+    pub(crate) publication_intent: Option<[u8; 32]>,
+    /// Ordered storage transition prepared by the writer for publication. Its acknowledged value is transaction metadata.
+    pub(crate) publication_settlement: Option<rtdb_fold_persisted::history::StagingRootEdit>,
+    /// Earliest authenticated deadline of the staged legs, separate from the caller's history window.
+    pub(crate) publication_live_until: Option<Timestamp>,
+    /// Validated prefixes opened from the manifest's authenticated staged-part leaves.
+    pub(crate) staged_unchanged: std::collections::BTreeMap<(rtdb_typed::filter::Predicate, u64), (u64, [u8; 32])>,
+    pub(crate) staged_absent: std::collections::BTreeMap<rtdb_typed::filter::Predicate, (u64, [u8; 32])>,
+    /// Request-local authority, excluded from its canonical bytes.
+    pub(crate) visibility: DecisionVisibility,
+    /// Opened by the writer's token key port. Canonical request bytes contain
+    /// the received seals and exclude this request-local evidence.
+    pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<OpenedWitness>>,
+    pub(crate) answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
+    pub(crate) answer_floor: AnswerFloor,
+    /// The caller's optional attempt and standing at the ordering authority.
+    /// This request-local admission is outside the canonical transaction bytes. The default denotes a public writer.
+    pub(crate) turn: rtdb_typed::reservation::Turn,
+    /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
+    pub(crate) closed_ancestors: bool,
+    /// The configured and durable policy extrema read by the deciding database, outside canonical request bytes.
+    pub(crate) binding_retirement: Option<BindingRetirement>,
+    pub(crate) binding_adoption: Option<Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
+    /// A complete family hold cut, prepared by the ordered writer and excluded from canonical bytes.
+    pub(crate) hold_family: Option<Arc<[rtdb_typed::submit::FamilyHoldVersion]>>,
+    /// The held copies that go ahead of this erase, `None` where its own record writes them all.
+    pub(crate) held_copies: Option<HeldCopiesAhead>,
+}
+
+/// The held copies that lie ahead of the record of their erase.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum HeldCopiesAhead {
+    /// None is written yet. The writer judges the closing record as if they stood, to learn whether it would be refused and
+    /// what it adds to the ledger. That judgement is never appended.
+    Planned,
+    /// They stand, each with the unit that has this digest, and the record of the erase keeps them.
+    Written([u8; 32]),
+}
+
+/// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
+/// and the `otherwise` [`Effects`] when they do not, under the request's key, window and requirements.
+/// Its canonical bytes are the tx outcome family's `rtdb.tx.GuardedWrite` message, key first.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+pub struct GuardedWrite {
+    pub key: RetryIdentity,
+    /// Its canonical bytes carry these ascending and distinct.
+    pub require: Vec<String>,
+    pub window: Window,
+    pub guards: Vec<Guard>,
+    /// What the write applies when every guard holds.
+    pub then: Effects,
+    /// What the write applies when a guard fails.
+    pub otherwise: Effects,
+    pub requires: Vec<Guard>,
+    pub adapter: Option<AdapterSubmission>,
+    /// The fingerprint a session write is decided under, which its canonical bytes leave out.
+    pub request_digest: Option<[u8; 32]>,
+    /// What admitting it reserved, which its canonical bytes leave out.
+    pub request_memory: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
+    /// A client-owned payload that enters the canonical intent and itself grants no authority.
+    pub client_admission_tag: Option<ClientAdmission>,
+    /// The admitting Permit's provenance with this request's client tag, as the writer commits it with each application
+    /// event ([`Self::with_permit_provenance`]). The canonical bytes leave it out: a retry never regenerates it.
+    pub write_admission: Option<rtdb_format::event::EventAdmission>,
+    /// The place the request's receipt is anchored at (SHARD-v1 §11 F8), `Home` unless it names one. Its canonical
+    /// encoding carries an anchor place ahead of the payload, so a home request keeps its bytes.
+    pub anchor: Place,
+}
+
+/// A live client payload, or the commitment available from historical canonical bytes.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+pub enum ClientAdmission {
+    Payload(ClientAdmissionTag),
+    Commitment([u8; 32]),
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl AdapterSubmission {
+    /// What its caller submitted.
+    pub closed spec fn asked(self) -> rtdb_typed::submit::Submit { self.submit }
+
+    /// The principal that submitted it.
+    pub closed spec fn owner(self) -> [u8; 32] { self.principal }
+
+    pub closed spec fn deciding(self, decision: Option<rtdb_typed::submit::decision::Binding>) -> Self { Self { decision, ..self } }
+
+    pub closed spec fn leasing(self, lease: Option<rtdb_typed::generation_floor::GenerationLease>) -> Self {
+        Self { generation_lease: lease, ..self }
+    }
+
+    pub closed spec fn spanning(self, span: bool) -> Self {
+        Self { span: if span { Some(Span::Requested) } else { None }, ..self }
+    }
+
+    pub closed spec fn retiring(self, retirement: Option<BindingRetirement>) -> Self {
+        Self { binding_retirement: retirement, ..self }
+    }
+
+    /// Every ancestor of the database has ended or is disposed of.
+    pub closed spec fn orphaned(self) -> Self { Self { closed_ancestors: true, ..self } }
+
+    pub closed spec fn worked(self, work: Option<rtdb_typed::submit::SubmitWork>) -> Self { Self { work, ..self } }
+
+    pub closed spec fn marked(self, append: crate::adapter::AppendMark) -> Self { Self { append, ..self } }
+
+    pub closed spec fn turned(self, turn: rtdb_typed::reservation::Turn) -> Self { Self { turn, ..self } }
+
+    pub closed spec fn leased(self) -> bool { self.generation_lease is Some }
+
+    pub closed spec fn premises(self) -> FencePremises { self.fences }
+
+    pub closed spec fn live_until(self) -> Option<Timestamp> { self.publication_live_until }
+
+    pub closed spec fn cover(self) -> Option<u64> { self.custody_edep }
+
+    /// The unit of the copies that are written already.
+    pub closed spec fn copied(self) -> Option<[u8; 32]> {
+        match self.held_copies { Some(HeldCopiesAhead::Written(unit)) => Some(unit), _ => None }
+    }
+
+    pub closed spec fn plans(self) -> bool { self.held_copies == Some(HeldCopiesAhead::Planned) }
+}
+
+impl GuardedWrite {
+    /// This request with `adapter` as its typed submission, and every other part as it is.
+    pub open spec fn submitting(self, adapter: Option<AdapterSubmission>) -> Self { GuardedWrite { adapter, ..self } }
+}
+
+}
+
+#[allow(clippy::manual_map)] // The contracts need the explicit match.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl GuardedWrite {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (GuardedWrite {
+            client_admission_tag: match tag { Some(tag) => Some(ClientAdmission::Payload(tag)), None => None }, ..self
+        }),
+    ))]
+    pub fn with_client_admission_tag(mut self, tag: Option<ClientAdmissionTag>) -> Self {
+        self.client_admission_tag = match tag {
+            Some(tag) => Some(ClientAdmission::Payload(tag)),
+            None => None,
+        };
+        self
+    }
+
+    /// Binds the commitment of this submission's recorded decision ([`AdapterSubmission::decision`]).
+    /// A caller that names no wire request gets no commitment, so its decision answers without evidence.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.submitting(match self.adapter { Some(held) => Some(held.deciding(decision)), None => None }),
+    ))]
+    pub fn with_decision(mut self, decision: Option<rtdb_typed::submit::decision::Binding>) -> Self {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { decision, ..held }),
+            None => None,
+        };
+        self
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.submitting(match self.adapter { Some(held) => Some(held.leasing(lease)), None => None }),
+    ))]
+    pub fn with_generation_lease(mut self, lease: Option<rtdb_typed::generation_floor::GenerationLease>) -> Self {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { generation_lease: lease, ..held }),
+            None => None,
+        };
+        self
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.adapter matches Some(held) && held.leased())))]
+    pub fn has_generation_lease(&self) -> bool {
+        match &self.adapter {
+            Some(adapter) => adapter.generation_lease.is_some(),
+            None => false,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match self.adapter { Some(held) => Some(&held.premises()), None => None }))]
+    pub fn fence_premises(&self) -> Option<&FencePremises> {
+        match &self.adapter {
+            Some(adapter) => Some(&adapter.fences),
+            None => None,
+        }
+    }
+
+    /// The principal and submission of an adapter transaction.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out matches Some((principal, submit)) ==>
+            self.adapter matches Some(held) && *principal == held.owner() && *submit == held.asked(),
+        out is None ==> self.adapter is None,
+    ))]
+    pub fn adapter_submit(&self) -> Option<(&[u8; 32], &rtdb_typed::submit::Submit)> {
+        match &self.adapter {
+            Some(submission) => Some((&submission.principal, &submission.submit)),
+            None => None,
+        }
+    }
+
+    /// Carries the trusted adapter's authorization to request a SPAN turn.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.submitting(match self.adapter { Some(held) => Some(held.spanning(span)), None => None }),
+    ))]
+    pub fn with_span(mut self, span: bool) -> Self {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { span: if span { Some(Span::Requested) } else { None }, ..held }),
+            None => None,
+        };
+        self
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match self.adapter { Some(held) => held.live_until(), None => None }))]
+    pub fn publication_live_until(&self) -> Option<Timestamp> {
+        match &self.adapter {
+            Some(adapter) => adapter.publication_live_until,
+            None => None,
+        }
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.submitting(match self.adapter { Some(held) => Some(held.retiring(retirement)), None => None }),
+    ))]
+    pub fn with_binding_retirement(mut self, retirement: Option<BindingRetirement>) -> Self {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { binding_retirement: retirement, ..held }),
+            None => None,
+        };
+        self
+    }
+
+    /// Admit erasure by a fork after the writer observes the end or disposal of every ancestor.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.submitting(match self.adapter { Some(held) => Some(held.orphaned()), None => None }),
+    ))]
+    pub fn with_closed_ancestors(mut self) -> Self {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { closed_ancestors: true, ..held }),
+            None => None,
+        };
+        self
+    }
+
+    /// The custody dependency that the request names for what it writes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == match self.adapter { Some(held) => held.cover(), None => None }))]
+    pub fn custody_edep(&self) -> Option<u64> {
+        match &self.adapter {
+            Some(adapter) => adapter.custody_edep,
+            None => None,
+        }
+    }
+
+    /// The digest of the unit of the copies that stand ahead of this erase.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == match self.adapter { Some(held) => held.copied(), None => None },
+    ))]
+    pub fn held_copies(&self) -> Option<[u8; 32]> {
+        match &self.adapter {
+            Some(AdapterSubmission { held_copies: Some(HeldCopiesAhead::Written(unit)), .. }) => Some(*unit),
+            _ => None,
+        }
+    }
+
+    /// Whether this is the judgement of a closing record before its copies are written ([`HeldCopiesAhead::Planned`]).
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.adapter matches Some(held) && held.plans())))]
+    pub fn plans_held_copies(&self) -> bool {
+        matches!(&self.adapter, Some(AdapterSubmission { held_copies: Some(HeldCopiesAhead::Planned), .. }))
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.submitting(match self.adapter { Some(held) => Some(held.worked(work)), None => None }),
+    ))]
+    pub fn with_submit_work(mut self, work: Option<rtdb_typed::submit::SubmitWork>) -> Self {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { work, ..held }),
+            None => None,
+        };
+        self
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.submitting(match self.adapter { Some(held) => Some(held.marked(append)), None => None }),
+    ))]
+    pub fn with_append_mark(mut self, append: crate::adapter::AppendMark) -> Self {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { append, ..held }),
+            None => None,
+        };
+        self
+    }
+
+    /// Records the caller's reservation turn (SHARD-v2 R40): its attempt and standing.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.submitting(match self.adapter { Some(held) => Some(held.turned(turn)), None => None }),
+    ))]
+    pub fn with_turn(mut self, turn: rtdb_typed::reservation::Turn) -> Self {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { turn, ..held }),
+            None => None,
+        };
+        self
+    }
+
+    /// Whether the request only validates: no adapter submission and no effects in either branch.
+    /// It answers at the acquired basis and publishes no record.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == (self.adapter is None && self.then.applies_nothing() && self.otherwise.applies_nothing()),
+    ))]
+    pub fn validates_only(&self) -> bool {
+        self.adapter.is_none() && self.otherwise.is_empty() && self.then.is_empty()
+    }
+}

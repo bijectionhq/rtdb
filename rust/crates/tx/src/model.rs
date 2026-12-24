@@ -17,15 +17,13 @@ use rtdb_typed::{
     summary_witness::SummaryWitness,
 };
 use rtdb_value::{
-    admission::ClientAdmissionTag,
     coord::{Cut as Basis, DatabaseId, TimedCut as Cut, Version as LogVersion},
     error::{Anomaly, Result},
     hash::Digest,
-    id::{EntityId, Place, TableRef},
-    labels::{DecisionVisibility, Visibility},
+    id::{EntityId, TableRef},
+    labels::Visibility,
     logical::{LogicalType, TimeUnit},
     ordered::StructFields,
-    retry_identity::RetryIdentity,
     timestamp::Timestamp,
     value::Value,
 };
@@ -40,6 +38,12 @@ pub(crate) mod reaction_layout;
 
 pub use reaction_layout::{LayoutRead, seal_layout_read};
 pub(crate) use reaction_layout::{LayoutWitness, open_layout_witness};
+
+mod effects;
+pub use effects::{CatalogEffect, Effects, RowEffect};
+
+mod submission;
+pub use submission::{AdapterSubmission, ClientAdmission, GuardedWrite, HeldCopiesAhead};
 
 mod effect_use;
 pub use effect_use::{Does, EffectUse};
@@ -180,12 +184,6 @@ pub struct Window {
     pub before: Option<Timestamp>,
 }
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum Span {
-    Requested,
-    Admitted(u64),
-}
-
 /// Guard evidence an ordered reader may open in one round.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum GuardRound {
@@ -225,71 +223,6 @@ impl AnswerFloor {
 pub(crate) enum OpenedWitness {
     Derived(rtdb_index_witness::witness::WitnessEvidence<WitnessSelection, SummaryWitness>),
     ReactionLayout(LayoutWitness),
-}
-
-/// An `rtdb.data.v1` typed-table submission carried as its own typed arm on [`GuardedWrite`],
-/// separate from ordinary row/catalog operations.
-#[derive(Clone, Debug)]
-pub struct AdapterSubmission {
-    pub principal: [u8; 32],
-    pub(crate) span: Option<Span>,
-    pub submit: rtdb_typed::submit::Submit,
-    pub(crate) custody_edep: Option<u64>,
-    /// What the commitment this submission's recorded decision signs binds besides the outcome. The writer draws its salt and
-    /// the request digest covers the wire request, so the canonical bytes and every comparison of two requests leave it out.
-    pub(crate) decision: Option<rtdb_typed::submit::decision::Binding>,
-    /// Request-local authority for generation key wrapping at the ordered moment.
-    pub(crate) generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
-    pub(crate) fences: FencePremises,
-    /// Ordered enrollment evidence supplied by an owner of a placed database.
-    pub(crate) fence_gate: Option<FenceGate>,
-    pub(crate) fence_admission: Option<FenceAdmission>,
-    pub(crate) fence_read_count: Option<u64>,
-    /// The authenticated stable actor whose lineage `submit.fence_lineage` names, present exactly with that name.
-    /// It travels in the canonical request beside the name, never in the submitted message.
-    pub(crate) fence_actor: Option<rtdb_typed::fence::FenceActor>,
-    pub(crate) work: Option<rtdb_typed::submit::SubmitWork>,
-    pub(crate) append: crate::adapter::AppendMark,
-    /// The exact ordered parts of a publication, when it is this submission's source.
-    pub(crate) publication_manifest: Option<[u8; 32]>,
-    /// The caller's exact terminal operation, comparable after the staged bytes are released.
-    pub(crate) publication_intent: Option<[u8; 32]>,
-    /// Ordered storage transition prepared by the writer for publication. Its acknowledged value is transaction metadata.
-    pub(crate) publication_settlement: Option<rtdb_fold_persisted::history::StagingRootEdit>,
-    /// Earliest authenticated deadline of the staged legs, separate from the caller's history window.
-    pub(crate) publication_live_until: Option<Timestamp>,
-    /// Validated prefixes opened from the manifest's authenticated staged-part leaves.
-    pub(crate) staged_unchanged: std::collections::BTreeMap<(rtdb_typed::filter::Predicate, u64), (u64, [u8; 32])>,
-    pub(crate) staged_absent: std::collections::BTreeMap<rtdb_typed::filter::Predicate, (u64, [u8; 32])>,
-    /// Request-local authority, excluded from its canonical bytes.
-    pub(crate) visibility: DecisionVisibility,
-    /// Opened by the writer's token key port. Canonical request bytes contain
-    /// the received seals and exclude this request-local evidence.
-    pub(crate) witnesses: std::collections::BTreeMap<Vec<u8>, Result<OpenedWitness>>,
-    pub(crate) answers: std::collections::BTreeMap<(Vec<u8>, [u8; 32]), Result<rtdb_typed::recorded_answer::RecordedAnswer>>,
-    pub(crate) answer_floor: AnswerFloor,
-    /// The caller's optional attempt and standing at the ordering authority.
-    /// This request-local admission is outside the canonical transaction bytes. The default denotes a public writer.
-    pub(crate) turn: rtdb_typed::reservation::Turn,
-    /// Monotone lifecycle evidence observed by the writer, excluded from canonical request bytes.
-    pub(crate) closed_ancestors: bool,
-    /// The configured and durable policy extrema read by the deciding database, outside canonical request bytes.
-    pub(crate) binding_retirement: Option<BindingRetirement>,
-    pub(crate) binding_adoption: Option<Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
-    /// A complete family hold cut, prepared by the ordered writer and excluded from canonical bytes.
-    pub(crate) hold_family: Option<Arc<[rtdb_typed::submit::FamilyHoldVersion]>>,
-    /// The held copies that go ahead of this erase, `None` where its own record writes them all.
-    pub(crate) held_copies: Option<HeldCopiesAhead>,
-}
-
-/// The held copies that lie ahead of the record of their erase.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HeldCopiesAhead {
-    /// None is written yet. The writer judges the closing record as if they stood, to learn whether it would be refused and
-    /// what it adds to the ledger. That judgement is never appended.
-    Planned,
-    /// They stand, each with the unit that has this digest, and the record of the erase keeps them.
-    Written([u8; 32]),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -364,43 +297,6 @@ pub fn reservation_deferred(until: Timestamp) -> Anomaly {
         .with_context("until-micros", until.0.into())
 }
 
-/// The kernel's guarded write (pass E): guards judged at the order point, then the `then` [`Effects`] when they hold
-/// and the `otherwise` [`Effects`] when they do not, under the request's key, window and requirements.
-/// Its canonical bytes are the tx outcome family's `rtdb.tx.GuardedWrite` message, key first.
-#[derive(Clone, Debug)]
-pub struct GuardedWrite {
-    pub key: RetryIdentity,
-    /// Its canonical bytes carry these ascending and distinct.
-    pub require: Vec<String>,
-    pub window: Window,
-    pub guards: Vec<Guard>,
-    /// What the write applies when every guard holds.
-    pub then: Effects,
-    /// What the write applies when a guard fails.
-    pub otherwise: Effects,
-    pub requires: Vec<Guard>,
-    pub adapter: Option<AdapterSubmission>,
-    /// The fingerprint a session write is decided under, which its canonical bytes leave out.
-    pub request_digest: Option<[u8; 32]>,
-    /// What admitting it reserved, which its canonical bytes leave out.
-    pub request_memory: Option<Arc<rtdb_budget::memory::MemoryReservation>>,
-    /// A client-owned payload that enters the canonical intent and itself grants no authority.
-    pub client_admission_tag: Option<ClientAdmission>,
-    /// The admitting Permit's provenance with this request's client tag, as the writer commits it with each application
-    /// event ([`Self::with_permit_provenance`]). The canonical bytes leave it out: a retry never regenerates it.
-    pub write_admission: Option<rtdb_format::event::EventAdmission>,
-    /// The place the request's receipt is anchored at (SHARD-v1 §11 F8), `Home` unless it names one. Its canonical
-    /// encoding carries an anchor place ahead of the payload, so a home request keeps its bytes.
-    pub anchor: Place,
-}
-
-/// A live client payload, or the commitment available from historical canonical bytes.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ClientAdmission {
-    Payload(ClientAdmissionTag),
-    Commitment([u8; 32]),
-}
-
 impl ClientAdmission {
     pub(crate) fn digest(&self) -> [u8; 32] {
         match self {
@@ -444,11 +340,6 @@ pub fn firing_sources_retired() -> Anomaly {
 }
 
 impl GuardedWrite {
-    pub fn with_client_admission_tag(mut self, tag: Option<ClientAdmissionTag>) -> Self {
-        self.client_admission_tag = tag.map(ClientAdmission::Payload);
-        self
-    }
-
     /// Records the admitting Permit's provenance, with this request's client tag, as the evidence the writer commits
     /// with each application event. A client tag is never committed without the provenance of the Permit that
     /// admitted its write.
@@ -464,24 +355,6 @@ impl GuardedWrite {
             None => None,
         };
         Ok(self)
-    }
-
-    /// Binds the commitment of this submission's recorded decision ([`AdapterSubmission::decision`]).
-    /// A caller that names no wire request gets no commitment, so its decision answers without evidence.
-    pub fn with_decision(mut self, decision: Option<rtdb_typed::submit::decision::Binding>) -> Self {
-        if let Some(adapter) = &mut self.adapter { adapter.decision = decision; }
-        self
-    }
-
-    pub fn with_generation_lease(mut self, lease: Option<rtdb_typed::generation_floor::GenerationLease>) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.generation_lease = lease;
-        }
-        self
-    }
-
-    pub fn has_generation_lease(&self) -> bool {
-        self.adapter.as_ref().is_some_and(|adapter| adapter.generation_lease.is_some())
     }
 
     pub(crate) fn require_reaction_admission(&self) -> Result<()> {
@@ -539,15 +412,6 @@ impl GuardedWrite {
         adapter.submit.fence_namespace(adapter.fence_actor?)
     }
 
-    pub fn fence_premises(&self) -> Option<&FencePremises> {
-        self.adapter.as_ref().map(|adapter| &adapter.fences)
-    }
-
-    /// The principal and submission of an adapter transaction.
-    pub fn adapter_submit(&self) -> Option<(&[u8; 32], &rtdb_typed::submit::Submit)> {
-        self.adapter.as_ref().map(|submission| (&submission.principal, &submission.submit))
-    }
-
     /// Whether deciding this request can record an erasure: an erase in either branch, or a typed submission that erases
     /// units. Such a request is decided only at a keeper-witnessed grant, where its time is stamped at the witness
     /// ceiling ([`crate::time_window::erase_stamp`]).
@@ -557,14 +421,6 @@ impl GuardedWrite {
 
     /// What the effects of both branches do. A typed submission names its own.
     pub fn effect_use(&self) -> EffectUse { self.then.used().and(self.otherwise.used()) }
-
-    /// Carries the trusted adapter's authorization to request a SPAN turn.
-    pub fn with_span(mut self, span: bool) -> Self {
-        if let Some(submission) = &mut self.adapter {
-            submission.span = span.then_some(Span::Requested);
-        }
-        self
-    }
 
     pub fn settle_publication(mut self, edit: rtdb_fold_persisted::history::StagingRootEdit) -> Result<Self> {
         let submission = self.adapter.as_mut().filter(|submission| submission.publication_manifest.is_some())
@@ -581,17 +437,6 @@ impl GuardedWrite {
         Ok(self)
     }
 
-    pub fn publication_live_until(&self) -> Option<Timestamp> {
-        self.adapter.as_ref()?.publication_live_until
-    }
-
-    pub fn with_binding_retirement(mut self, retirement: Option<BindingRetirement>) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.binding_retirement = retirement;
-        }
-        self
-    }
-
     pub fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> {
         self.adapter.as_ref()?.binding_adoption.as_deref()
     }
@@ -599,14 +444,6 @@ impl GuardedWrite {
     pub fn with_binding_adoption(mut self, evidence: rtdb_typed::erase::binding::AdoptionEvidence) -> Self {
         if let Some(adapter) = &mut self.adapter {
             adapter.binding_adoption = Some(Arc::new(evidence));
-        }
-        self
-    }
-
-    /// Admit erasure by a fork after the writer observes the end or disposal of every ancestor.
-    pub fn with_closed_ancestors(mut self) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.closed_ancestors = true;
         }
         self
     }
@@ -645,22 +482,6 @@ impl GuardedWrite {
             })
     }
 
-    /// The custody dependency that the request names for what it writes.
-    pub fn custody_edep(&self) -> Option<u64> { self.adapter.as_ref()?.custody_edep }
-
-    /// The digest of the unit of the copies that stand ahead of this erase.
-    pub fn held_copies(&self) -> Option<[u8; 32]> {
-        match self.adapter.as_ref()?.held_copies? {
-            HeldCopiesAhead::Written(unit) => Some(unit),
-            HeldCopiesAhead::Planned => None,
-        }
-    }
-
-    /// Whether this is the judgement of a closing record before its copies are written ([`HeldCopiesAhead::Planned`]).
-    pub fn plans_held_copies(&self) -> bool {
-        self.adapter.as_ref().is_some_and(|adapter| adapter.held_copies == Some(HeldCopiesAhead::Planned))
-    }
-
     pub fn hold_family(&self) -> Option<&[rtdb_typed::submit::FamilyHoldVersion]> {
         self.adapter.as_ref()?.hold_family.as_deref()
     }
@@ -673,20 +494,6 @@ impl GuardedWrite {
         }).peekable();
         holds.peek()?;
         Some(holds.flatten().cloned().collect())
-    }
-
-    pub fn with_submit_work(mut self, work: Option<rtdb_typed::submit::SubmitWork>) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.work = work;
-        }
-        self
-    }
-
-    pub fn with_append_mark(mut self, append: crate::adapter::AppendMark) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.append = append;
-        }
-        self
     }
 
     /// Marks the exchange that carries this request: an append candidate of its write exists.
@@ -704,14 +511,6 @@ impl GuardedWrite {
     /// The reader scope the request's decision reads under, `None` for a request with no adapter submission.
     pub fn read_scope(&self) -> Option<&rtdb_value::labels::ReaderScope> {
         self.adapter.as_ref().map(|adapter| adapter.visibility.read_scope())
-    }
-
-    /// Records the caller's reservation turn (SHARD-v2 R40): its attempt and standing.
-    pub fn with_turn(mut self, turn: rtdb_typed::reservation::Turn) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.turn = turn;
-        }
-        self
     }
 
     /// The reservation turn the decision is ordered by, `None` for a request without a typed submission.
@@ -736,12 +535,6 @@ impl GuardedWrite {
                 || adapter.submit.all_ops().any(|op| matches!(op, rtdb_typed::submit::Mutation::RequireUnique(_))))
             || [&self.then, &self.otherwise].into_iter().flat_map(|branch| &branch.rows)
                 .any(|effect| matches!(effect, RowEffect::Put { if_absent: true, .. }))
-    }
-
-    /// Whether the request only validates: no adapter submission and no effects in either branch.
-    /// It answers at the acquired basis and publishes no record.
-    pub fn validates_only(&self) -> bool {
-        self.adapter.is_none() && self.otherwise.is_empty() && self.then.is_empty()
     }
 
     pub fn client_admission_digest(&self) -> Option<[u8; 32]> {
@@ -815,77 +608,10 @@ pub struct Row {
     pub cells: StructFields<Cell>,
 }
 
-/// A typed row effect of a guarded write, keyed by `(table, _id)` (Pass E §2, §3.6).
-#[derive(Clone, Debug)]
-pub enum RowEffect {
-    Put { table: TableRef, rows: Vec<Row>, if_absent: bool },
-    Delete { table: TableRef, ids: Vec<EntityId>, valid: Option<ValidTime> },
-    DeletePlaced { table: TableRef, rows: Vec<PlacedEntity>, valid: Option<ValidTime> },
-    /// `permit_digest` is the adapter erase's permit, kept in the erase record for audit and never judged.
-    Erase { table: TableRef, ids: Vec<EntityId>, permit_digest: Option<[u8; 32]> },
-    ErasePlaced { table: TableRef, rows: Vec<PlacedEntity>, permit_digest: Option<[u8; 32]> },
-}
-
-/// A typed catalog effect of a guarded write (Pass E §2, §3.6).
-#[derive(Clone, Debug)]
-pub enum CatalogEffect {
-    Declare { table: TableRef, change: Declaration },
-}
-
-impl RowEffect {
-    /// The table whose rows the effect writes.
-    pub fn table(&self) -> &TableRef {
-        match self {
-            Self::Put { table, .. } | Self::Delete { table, .. } | Self::DeletePlaced { table, .. }
-            | Self::Erase { table, .. } | Self::ErasePlaced { table, .. } => table,
-        }
-    }
-
-    /// What the effect does, as far as the rights of its write depend on it.
-    pub fn does(&self) -> Does {
-        match self {
-            Self::Erase { .. } | Self::ErasePlaced { .. } => Does::Erases,
-            Self::Put { .. } | Self::Delete { .. } | Self::DeletePlaced { .. } => Does::Writes,
-        }
-    }
-
-    pub fn is_erase(&self) -> bool { matches!(self.does(), Does::Erases) }
-}
-
-impl CatalogEffect {
-    /// The table the effect declares.
-    pub fn table(&self) -> &TableRef {
-        match self {
-            Self::Declare { table, .. } => table,
-        }
-    }
-}
-
-/// The effects one branch of a guarded write applies: its catalog effects, then its row effects (Pass E §2, §3.2).
-#[derive(Clone, Debug, Default)]
-pub struct Effects {
-    pub catalog: Vec<CatalogEffect>,
-    pub rows: Vec<RowEffect>,
-}
-
 impl Effects {
-    /// A branch of row effects alone.
-    pub fn rows(rows: Vec<RowEffect>) -> Self { Self { catalog: Vec::new(), rows } }
-
-    /// A branch of catalog effects alone.
-    pub fn catalog(catalog: Vec<CatalogEffect>) -> Self { Self { catalog, rows: Vec::new() } }
-
-    pub fn is_empty(&self) -> bool { self.catalog.is_empty() && self.rows.is_empty() }
-
     /// The tables the branch declares or writes rows into, catalog effects' first.
     pub fn tables(&self) -> impl Iterator<Item = &TableRef> {
         self.catalog.iter().map(CatalogEffect::table).chain(self.rows.iter().map(RowEffect::table))
-    }
-
-    /// What the effects of the branch do. Each catalog effect writes.
-    pub fn used(&self) -> EffectUse {
-        let catalog = EffectUse { erases: false, writes: !self.catalog.is_empty() };
-        self.rows.iter().fold(catalog, |used, effect| used.with(effect.does()))
     }
 }
 
