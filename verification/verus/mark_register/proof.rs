@@ -12,7 +12,7 @@ pub mod register {
 #[path = "../../../rust/crates/value/src/algebra/join.rs"]
 mod join;
 pub mod algebra {
-    pub use crate::join;
+    pub(crate) use crate::join;
 }
 #[path = "../../../rust/crates/value/src/timestamp.rs"]
 mod timestamp;
