@@ -1,0 +1,536 @@
+import RTDB.Query.Plan
+
+set_option autoImplicit false
+
+/-!
+# A rewrite of a query that can fail
+
+`Plan.Rule` speaks of the rows of a plan whose predicates have a truth value for every row. In production a predicate,
+the condition of a join and an output column can fail for a row: a division, a cast, an overflow.
+
+* `Fallible` is a plan of such predicates (`Plan.Test`). `settled` is the plan of `Plan` that it is where nothing fails.
+* `Fails q` says that the query as written can fail: an expression has no value for a row that some allowed run of the
+  plan beneath gives it. The conjuncts of one WHERE are one predicate that fails where any of them does (`both`), because
+  they may be tested in any order. A selection above another one asks only the rows that this one passes (`andThen`).
+* `Faithful new old` is the law of a rewrite: each answer of `new` is an allowed answer of `old`, and `new` fails only if
+  `old` could.
+* `Step` lists the rules with what production asks of a predicate that can fail (`can_fail::infallible`,
+  `selection_step::moves_below`), and `step_faithful` proves each. `Steps` makes them anywhere and in any number.
+
+That each rule of `rules.rs` builds the plan of its `Step` is by reading and by test.
+-/
+
+namespace RTDB.Query.Failures
+
+open RTDB.Query.Relational
+open RTDB.Query.OuterJoin (JoinKind)
+open RTDB.Query.Semantics
+open RTDB.Query.Plan
+
+variable {Row : Type} [DecidableEq Row]
+
+/-! ## Two predicates as one -/
+
+/-- What is read of an expression: a failure has no truth value, so it admits no row. -/
+def value (t : Option Truth) : Truth := t.getD none
+
+/-- Two conjuncts of one WHERE. They may be tested in any order, so either can fail. -/
+def both (a b : Option Truth) : Option Truth := a.bind fun s => b.map (conj s)
+
+/-- `b` is tested only where `a` admits the row (Rust `can_fail::tested_in_order`). -/
+def andThen (a b : Option Truth) : Option Truth := a.bind fun s =>
+  match admits s with
+  | true => b
+  | false => some (some false)
+
+theorem admits_both (a b : Option Truth) : admits (value (both a b)) = admits (conj (value a) (value b)) := by
+  rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rfl
+
+theorem admits_andThen (a b : Option Truth) : admits (value (andThen a b)) = admits (conj (value a) (value b)) := by
+  rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rfl
+
+theorem both_fails_left {a : Option Truth} (b : Option Truth) (h : a = none) : both a b = none := by
+  subst h
+  rfl
+
+theorem both_fails_right (a : Option Truth) {b : Option Truth} (h : b = none) : both a b = none := by
+  subst h
+  cases a <;> rfl
+
+theorem both_fails {a b : Option Truth} (h : both a b = none) : a = none ∨ b = none := by
+  cases a with
+  | none => exact Or.inl rfl
+  | some s =>
+    cases b with
+    | none => exact Or.inr rfl
+    | some t =>
+      change some (conj s t) = none at h
+      exact nomatch h
+
+theorem andThen_fails {a b : Option Truth} (h : andThen a b = none) :
+    a = none ∨ (admits (value a) = true ∧ b = none) := by
+  rcases a with _ | (_ | (_ | _))
+  · exact Or.inl rfl
+  · change some (some false) = none at h
+    exact nomatch h
+  · change some (some false) = none at h
+    exact nomatch h
+  · exact Or.inr ⟨rfl, h⟩
+
+/-! ## Plans that can fail -/
+
+/-- The operators of `Plan.Logical`, where a selection, a condition and a projection can fail. `ok r` says that a
+projection has a value for each of its columns. -/
+inductive Fallible (Row : Type) where
+  | rows (stored : List Row)
+  | select (p : Test Row) (input : Fallible Row)
+  | project (f : Row → Row) (ok : Row → Bool) (input : Fallible Row)
+  | expand (source : Row → List Row) (input : Fallible Row)
+  | join (kind : JoinKind) (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row)
+      (left right : Fallible Row)
+  | append (left right : Fallible Row)
+  | set (op : SetOperator) (left right : Fallible Row)
+  | distinct (input : Fallible Row)
+  | group (g : Grouping Row) (input : Fallible Row)
+  | total (t : Total Row) (input : Fallible Row)
+  | sort (le : Row → Row → Bool) (input : Fallible Row)
+  | slice (offset : Nat) (fetch : Option Nat) (input : Fallible Row)
+
+/-- The plan where nothing fails. -/
+def Fallible.settled : Fallible Row → Logical Row
+  | .rows stored => .rows stored
+  | .select p q => .select (fun r => value (p r)) q.settled
+  | .project f _ q => .project f q.settled
+  | .expand source q => .expand source q.settled
+  | .join kind on make l r => .join ⟨kind, fun a b => value (on a b), make⟩ l.settled r.settled
+  | .append l r => .append l.settled r.settled
+  | .set op l r => .set op l.settled r.settled
+  | .distinct q => .distinct q.settled
+  | .group g q => .group g q.settled
+  | .total t q => .total t q.settled
+  | .sort le q => .sort le q.settled
+  | .slice offset fetch q => .slice offset fetch q.settled
+
+/-- Whether the query as written can fail. The condition of a join is asked for each pair of rows. -/
+def Fallible.Fails : Fallible Row → Prop
+  | .rows _ => False
+  | .select p q => q.Fails ∨ ∃ x r, Allows q.settled x ∧ r ∈ x ∧ p r = none
+  | .project _ ok q => q.Fails ∨ ∃ x r, Allows q.settled x ∧ r ∈ x ∧ ok r = false
+  | .join _ on _ l r => (l.Fails ∨ r.Fails) ∨
+      ∃ x y a b, Allows l.settled x ∧ Allows r.settled y ∧ a ∈ x ∧ b ∈ y ∧ on a b = none
+  | .append l r | .set _ l r => l.Fails ∨ r.Fails
+  | .expand _ q | .distinct q | .group _ q | .total _ q | .sort _ q | .slice _ _ q => q.Fails
+
+/-- The law of a rewrite. -/
+structure Faithful (new old : Fallible Row) : Prop where
+  rows : Refines new.settled old.settled
+  failures : new.Fails → old.Fails
+
+theorem Faithful.refl (q : Fallible Row) : Faithful q q := ⟨Refines.refl _, id⟩
+
+theorem Faithful.trans {a b c : Fallible Row} (h : Faithful a b) (k : Faithful b c) : Faithful a c :=
+  ⟨h.rows.trans k.rows, fun f => k.failures (h.failures f)⟩
+
+/-! ## A step may be made anywhere -/
+
+theorem faithful_select (p : Test Row) {a b : Fallible Row} (h : Faithful a b) :
+    Faithful (.select p a) (.select p b) := by
+  refine ⟨refines_select _ h.rows, ?_⟩
+  rintro (f | ⟨x, r, hx, m, e⟩)
+  · exact Or.inl (h.failures f)
+  · exact Or.inr ⟨x, r, h.rows x hx, m, e⟩
+
+theorem faithful_project (f : Row → Row) (ok : Row → Bool) {a b : Fallible Row} (h : Faithful a b) :
+    Faithful (.project f ok a) (.project f ok b) := by
+  refine ⟨refines_project f h.rows, ?_⟩
+  rintro (g | ⟨x, r, hx, m, e⟩)
+  · exact Or.inl (h.failures g)
+  · exact Or.inr ⟨x, r, h.rows x hx, m, e⟩
+
+theorem faithful_join (kind : JoinKind) (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row)
+    {a a' b b' : Fallible Row} (h : Faithful a a') (k : Faithful b b') :
+    Faithful (.join kind on make a b) (.join kind on make a' b') := by
+  refine ⟨refines_join _ h.rows k.rows, ?_⟩
+  rintro ((f | f) | ⟨x, y, u, v, hx, hy, mu, mv, e⟩)
+  · exact Or.inl (Or.inl (h.failures f))
+  · exact Or.inl (Or.inr (k.failures f))
+  · exact Or.inr ⟨x, y, u, v, h.rows x hx, k.rows y hy, mu, mv, e⟩
+
+theorem faithful_expand (source : Row → List Row) {a b : Fallible Row} (h : Faithful a b) :
+    Faithful (.expand source a) (.expand source b) := ⟨refines_expand source h.rows, h.failures⟩
+
+theorem faithful_append {a a' b b' : Fallible Row} (h : Faithful a a') (k : Faithful b b') :
+    Faithful (.append a b) (.append a' b') := ⟨refines_append h.rows k.rows, Or.imp h.failures k.failures⟩
+
+theorem faithful_set (op : SetOperator) {a a' b b' : Fallible Row} (h : Faithful a a') (k : Faithful b b') :
+    Faithful (.set op a b) (.set op a' b') := ⟨refines_set op h.rows k.rows, Or.imp h.failures k.failures⟩
+
+theorem faithful_distinct {a b : Fallible Row} (h : Faithful a b) : Faithful (.distinct a) (.distinct b) :=
+  ⟨refines_distinct h.rows, h.failures⟩
+
+theorem faithful_group (g : Grouping Row) {a b : Fallible Row} (h : Faithful a b) : Faithful (.group g a) (.group g b) :=
+  ⟨refines_group g h.rows, h.failures⟩
+
+theorem faithful_total (t : Total Row) {a b : Fallible Row} (h : Faithful a b) : Faithful (.total t a) (.total t b) :=
+  ⟨refines_total t h.rows, h.failures⟩
+
+theorem faithful_sort (le : Row → Row → Bool) {a b : Fallible Row} (h : Faithful a b) :
+    Faithful (.sort le a) (.sort le b) := ⟨refines_sort le h.rows, h.failures⟩
+
+theorem faithful_slice (offset : Nat) (fetch : Option Nat) {a b : Fallible Row} (h : Faithful a b) :
+    Faithful (.slice offset fetch a) (.slice offset fetch b) := ⟨refines_slice offset fetch h.rows, h.failures⟩
+
+/-! ## The steps -/
+
+/-- Production's `infallible`: a truth value for each row. -/
+def Never (p : Test Row) : Prop := ∀ r, p r ≠ none
+
+/-- `Step new old` puts `new` in the place of `old`. The names are those of `Plan.Rule`. -/
+inductive Step : Fallible Row → Fallible Row → Prop where
+  /-- The projection then computes fewer rows. -/
+  | selectBelowProject (p : Test Row) (f : Row → Row) (ok : Row → Bool) (q : Fallible Row) :
+      Step (.project f ok (.select (fun r => p (f r)) q)) (.select p (.project f ok q))
+  /-- The upper predicate stays behind the lower one. -/
+  | mergeSelections (p p' : Test Row) (q : Fallible Row) :
+      Step (.select (fun r => andThen (p' r) (p r)) q) (.select p (.select p' q))
+  /-- The conjuncts of one WHERE, in any order. -/
+  | splitSelection (p p' : Test Row) (q : Fallible Row) :
+      Step (.select p (.select p' q)) (.select (fun r => both (p r) (p' r)) q)
+  /-- The upper predicate then meets the rows that the lower one leaves out. -/
+  | swapSelections (p p' : Test Row) (never : Never p') (q : Fallible Row) :
+      Step (.select p (.select p' q)) (.select p' (.select p q))
+  | restateSelection (p p' : Test Row) (same : ∀ r, admits (value (p r)) = admits (value (p' r)))
+      (failing : ∀ r, p' r = none → p r = none) (q : Fallible Row) : Step (.select p' q) (.select p q)
+  | selectAll (p : Test Row) (all : ∀ r, admits (value (p r)) = true) (q : Fallible Row) : Step q (.select p q)
+  | selectNone (p : Test Row) (none' : ∀ r, admits (value (p r)) = false) (rows : List Row) :
+      Step (.rows []) (.select p (.rows rows))
+  | restrictBelowProject (p weaker : Test Row) (never : Never weaker) (f : Row → Row) (ok : Row → Bool)
+      (kept : ∀ r, admits (value (p (f r))) = true → admits (value (weaker r)) = true) (q : Fallible Row) :
+      Step (.select p (.project f ok (.select weaker q))) (.select p (.project f ok q))
+  /-- The join leaves out the rows that no row of the other side matches. -/
+  | selectBelowJoinLeft (kind : JoinKind) (allowed : kind.selectionMoves true = true) (on : Row → Row → Option Truth)
+      (make : Option Row × Option Row → Row) (p : Test Row) (never : Never p) (own : Option Row → Option Truth)
+      (reads : ∀ x, p (make x) = own x.1) (l r : Fallible Row) :
+      Step (.join kind on make (.select (fun a => own (some a)) l) r) (.select p (.join kind on make l r))
+  | selectBelowJoinRight (kind : JoinKind) (notSemi : kind ≠ .semi) (notAnti : kind ≠ .anti)
+      (allowed : kind.selectionMoves false = true) (on : Row → Row → Option Truth)
+      (make : Option Row × Option Row → Row) (p : Test Row) (never : Never p) (own : Option Row → Option Truth)
+      (reads : ∀ x, p (make x) = own x.2) (l r : Fallible Row) :
+      Step (.join kind on make l (.select (fun b => own (some b)) r)) (.select p (.join kind on make l r))
+  /-- A left join leaves out no left row, so a predicate that can fail meets the rows that it met before. The right side
+  must have an answer, as every plan of production has. -/
+  | selectBelowKept (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row) (p : Test Row)
+      (own : Option Row → Option Truth) (reads : ∀ x, p (make x) = own x.1) (l r : Fallible Row)
+      (answers : ∃ y, Allows r.settled y) :
+      Step (.join .left on make (.select (fun a => own (some a)) l) r) (.select p (.join .left on make l r))
+  /-- The other side can have no row, and then no pair asks the condition. -/
+  | conditionIntoLeft (kind : JoinKind) (allowed : kind.conditionMoves true = true) (on : Row → Row → Option Truth)
+      (p : Test Row) (never : Never p) (make : Option Row × Option Row → Row) (l r : Fallible Row) :
+      Step (.join kind on make (.select p l) r) (.join kind (fun a b => both (on a b) (p a)) make l r)
+  | conditionIntoRight (kind : JoinKind) (allowed : kind.conditionMoves false = true) (on : Row → Row → Option Truth)
+      (p : Test Row) (never : Never p) (make : Option Row × Option Row → Row) (l r : Fallible Row) :
+      Step (.join kind on make l (.select p r)) (.join kind (fun a b => both (on a b) (p b)) make l r)
+  /-- A predicate that can fail joins no condition that leaves out a pair. -/
+  | selectIntoCondition (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row) (p : Test Row)
+      (own : Row → Row → Option Truth) (reads : ∀ a b, p (make (some a, some b)) = own a b)
+      (asked : ∀ a b, own a b = none → admits (value (on a b)) = true) (l r : Fallible Row) :
+      Step (.join .inner (fun a b => both (own a b) (on a b)) make l r) (.select p (.join .inner on make l r))
+  | restateCondition (kind : JoinKind) (on on' : Row → Row → Option Truth)
+      (same : ∀ a b, admits (value (on a b)) = admits (value (on' a b))) (failing : ∀ a b, on' a b = none → on a b = none)
+      (make : Option Row × Option Row → Row) (l r : Fallible Row) :
+      Step (.join kind on' make l r) (.join kind on make l r)
+  | selectBelowExpand (source : Row → List Row) (p own : Test Row) (never : Never own)
+      (reads : ∀ a, ∀ b ∈ source a, p b = own a) (q : Fallible Row) :
+      Step (.expand source (.select own q)) (.select p (.expand source q))
+  | selectBelowSort (le : Row → Row → Bool) (trans : ∀ a b c, le a b = true → le b c = true → le a c = true)
+      (total : ∀ a b, (le a b || le b a) = true) (p : Test Row) (never : Never p) (q : Fallible Row) :
+      Step (.sort le (.select p q)) (.select p (.sort le q))
+  /-- The projection then computes only the page. -/
+  | sliceBelowProject (offset : Nat) (fetch : Option Nat) (f : Row → Row) (ok : Row → Bool) (q : Fallible Row) :
+      Step (.project f ok (.slice offset fetch q)) (.slice offset fetch (.project f ok q))
+  | fuseSlices (outer inner fetch count : Option Nat)
+      (allowed : boundsFuse outer.isSome inner.isSome count.isSome = true) (q : Fallible Row) :
+      Step (.slice ((outer.or inner).getD 0) fetch q) (.slice (outer.getD 0) fetch (.slice (inner.getD 0) count q))
+  | joinComm (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row) (l r : Fallible Row) :
+      Step (.join .inner (fun b a => on a b) (fun x => make (x.2, x.1)) r l) (.join .inner on make l r)
+  /-- The other order asks its conditions for pairs that the first one never forms. -/
+  | joinAssoc (first second first' second' : Row → Row → Option Truth) (never : ∀ a b, first' a b ≠ none)
+      (never' : ∀ a b, second' a b ≠ none) (make outer make' outer' : Option Row × Option Row → Row)
+      (accepts : ∀ a b c, (admits (value (first a b)) && admits (value (second (make (some a, some b)) c))) =
+        (admits (value (first' b c)) && admits (value (second' a (make' (some b, some c))))))
+      (builds : ∀ a b c, outer' (some a, some (make' (some b, some c))) = outer (some (make (some a, some b)), some c))
+      (l m r : Fallible Row) :
+      Step (.join .inner second' outer' l (.join .inner first' make' m r))
+        (.join .inner second outer (.join .inner first make l m) r)
+  | fuseProjects (f g : Row → Row) (ok ok' : Row → Bool) (q : Fallible Row) :
+      Step (.project (fun r => f (g r)) (fun r => ok' r && ok (g r)) q) (.project f ok (.project g ok' q))
+
+/-- Every step keeps the rows, and its plan fails only if the query could. -/
+theorem step_faithful {new old : Fallible Row} (step : Step new old) : Faithful new old := by
+  cases step with
+  | selectBelowProject p f ok q =>
+    refine ⟨rule_refines (.selectBelowProject (fun r => value (p r)) f q.settled), ?_⟩
+    rintro ((h | ⟨x, r, hx, m, e⟩) | ⟨_, r, ⟨x, hx, rfl⟩, m, e⟩)
+    · exact Or.inl (Or.inl h)
+    · exact Or.inr ⟨x.map f, f r, ⟨x, hx, rfl⟩, List.mem_map.mpr ⟨r, m, rfl⟩, e⟩
+    · exact Or.inl (Or.inr ⟨x, r, hx, (List.mem_filter.mp m).1, e⟩)
+  | mergeSelections p p' q =>
+    constructor
+    · exact (rule_refines (.restateSelection (fun r => conj (value (p r)) (value (p' r)))
+        (fun r => value (andThen (p' r) (p r))) (fun r => (congrArg admits (conj_comm _ _)).trans
+          (admits_andThen (p' r) (p r)).symm) q.settled)).trans
+          (rule_refines (.mergeSelections (fun r => value (p r)) (fun r => value (p' r)) q.settled))
+    · rintro (h | ⟨x, r, hx, m, e⟩)
+      · exact Or.inl (Or.inl h)
+      · rcases andThen_fails e with below | ⟨passes, above⟩
+        · exact Or.inl (Or.inr ⟨x, r, hx, m, below⟩)
+        · exact Or.inr ⟨_, r, ⟨x, hx, rfl⟩, List.mem_filter.mpr ⟨m, passes⟩, above⟩
+  | splitSelection p p' q =>
+    constructor
+    · exact (rule_refines (.splitSelection (fun r => value (p r)) (fun r => value (p' r)) q.settled)).trans
+        (rule_refines (.restateSelection (fun r => value (both (p r) (p' r)))
+          (fun r => conj (value (p r)) (value (p' r))) (fun r => admits_both (p r) (p' r)) q.settled))
+    · rintro ((h | ⟨x, r, hx, m, e⟩) | ⟨_, r, ⟨x, hx, rfl⟩, m, e⟩)
+      · exact Or.inl h
+      · exact Or.inr ⟨x, r, hx, m, both_fails_right (p r) e⟩
+      · exact Or.inr ⟨x, r, hx, (List.mem_filter.mp m).1, both_fails_left (p' r) e⟩
+  | swapSelections p p' never q =>
+    refine ⟨rule_refines (.swapSelections (fun r => value (p r)) (fun r => value (p' r)) q.settled), ?_⟩
+    rintro ((h | ⟨_, r, _, _, e⟩) | ⟨_, r, ⟨x, hx, rfl⟩, m, e⟩)
+    · exact Or.inl (Or.inl h)
+    · exact absurd e (never r)
+    · exact Or.inl (Or.inr ⟨x, r, hx, (List.mem_filter.mp m).1, e⟩)
+  | restateSelection p p' same failing q =>
+    refine ⟨rule_refines (.restateSelection (fun r => value (p r)) (fun r => value (p' r)) same q.settled), ?_⟩
+    rintro (h | ⟨x, r, hx, m, e⟩)
+    · exact Or.inl h
+    · exact Or.inr ⟨x, r, hx, m, failing r e⟩
+  | selectAll p all q => exact ⟨rule_refines (.selectAll (fun r => value (p r)) all _), fun h => Or.inl h⟩
+  | selectNone p none' rows =>
+    exact ⟨rule_refines (.selectNone (fun r => value (p r)) none' rows), fun h => False.elim h⟩
+  | restrictBelowProject p weaker never f ok kept q =>
+    refine ⟨rule_refines (.restrictBelowProject (fun r => value (p r)) (fun r => value (weaker r)) f kept q.settled), ?_⟩
+    rintro (((h | ⟨_, r, _, _, e⟩) | ⟨_, r, ⟨x, hx, rfl⟩, m, e⟩) | ⟨_, r, ⟨_, ⟨x, hx, rfl⟩, rfl⟩, m, e⟩)
+    · exact Or.inl (Or.inl h)
+    · exact absurd e (never r)
+    · exact Or.inl (Or.inr ⟨x, r, hx, (List.mem_filter.mp m).1, e⟩)
+    · obtain ⟨s, ms, rfl⟩ := List.mem_map.mp m
+      exact Or.inr ⟨x.map f, f s, ⟨x, hx, rfl⟩, List.mem_map.mpr ⟨s, (List.mem_filter.mp ms).1, rfl⟩, e⟩
+  | selectBelowJoinLeft kind allowed on make p never own reads l r =>
+    constructor
+    · exact rule_refines (.selectBelowJoinLeft ⟨kind, fun a b => value (on a b), make⟩ allowed (fun r => value (p r))
+        (fun o => value (own o)) (fun x => congrArg value (reads x)) l.settled r.settled)
+    · rintro (((h | ⟨_, a, _, _, e⟩) | h) | ⟨_, y, a, b, ⟨x, hx, rfl⟩, hy, ma, mb, e⟩)
+      · exact Or.inl (Or.inl (Or.inl h))
+      · exact absurd ((reads (some a, none)).trans e) (never _)
+      · exact Or.inl (Or.inl (Or.inr h))
+      · exact Or.inl (Or.inr ⟨x, y, a, b, hx, hy, (List.mem_filter.mp ma).1, mb, e⟩)
+  | selectBelowJoinRight kind notSemi notAnti allowed on make p never own reads l r =>
+    constructor
+    · exact rule_refines (.selectBelowJoinRight ⟨kind, fun a b => value (on a b), make⟩ notSemi notAnti allowed
+        (fun r => value (p r)) (fun o => value (own o)) (fun x => congrArg value (reads x)) l.settled r.settled)
+    · rintro ((h | (h | ⟨_, b, _, _, e⟩)) | ⟨x, _, a, b, hx, ⟨y, hy, rfl⟩, ma, mb, e⟩)
+      · exact Or.inl (Or.inl (Or.inl h))
+      · exact Or.inl (Or.inl (Or.inr h))
+      · exact absurd ((reads (none, some b)).trans e) (never _)
+      · exact Or.inl (Or.inr ⟨x, y, a, b, hx, hy, ma, (List.mem_filter.mp mb).1, e⟩)
+  | selectBelowKept on make p own reads l r answers =>
+    constructor
+    · exact rule_refines (.selectBelowJoinLeft ⟨.left, fun a b => value (on a b), make⟩ rfl (fun r => value (p r))
+        (fun o => value (own o)) (fun x => congrArg value (reads x)) l.settled r.settled)
+    · rintro (((h | ⟨x, a, hx, ma, e⟩) | h) | ⟨_, y, a, b, ⟨x, hx, rfl⟩, hy, ma, mb, e⟩)
+      · exact Or.inl (Or.inl (Or.inl h))
+      · obtain ⟨y, hy⟩ := answers
+        obtain ⟨o, found⟩ :=
+          RTDB.Query.OuterJoin.left_join_keeps_every_left_row (fun a b => value (on a b)) x y a ma
+        have emitted : (some a, o) ∈ joined .left (fun a b => value (on a b)) x y := by
+          show (some a, o) ∈ (RTDB.Query.OuterJoin.leftJoin (fun a b => value (on a b)) x y).map fun z => (some z.1, z.2)
+          exact List.mem_map.mpr ⟨(a, o), found, rfl⟩
+        exact Or.inr ⟨_, make (some a, o), ⟨x, y, hx, hy, List.Perm.refl _⟩, List.mem_map.mpr ⟨_, emitted, rfl⟩,
+          (reads (some a, o)).trans e⟩
+      · exact Or.inl (Or.inl (Or.inr h))
+      · exact Or.inl (Or.inr ⟨x, y, a, b, hx, hy, (List.mem_filter.mp ma).1, mb, e⟩)
+  | conditionIntoLeft kind allowed on p never make l r =>
+    constructor
+    · exact (rule_refines (.conditionIntoLeft kind allowed (fun a b => value (on a b)) (fun a => value (p a)) make
+        l.settled r.settled)).trans (rule_refines (.restateCondition kind (fun a b => value (both (on a b) (p a)))
+          (fun a b => conj (value (on a b)) (value (p a))) (fun a b => admits_both (on a b) (p a)) make
+            l.settled r.settled))
+    · rintro (((h | ⟨_, a, _, _, e⟩) | h) | ⟨_, y, a, b, ⟨x, hx, rfl⟩, hy, ma, mb, e⟩)
+      · exact Or.inl (Or.inl h)
+      · exact absurd e (never a)
+      · exact Or.inl (Or.inr h)
+      · exact Or.inr ⟨x, y, a, b, hx, hy, (List.mem_filter.mp ma).1, mb, both_fails_left (p a) e⟩
+  | conditionIntoRight kind allowed on p never make l r =>
+    constructor
+    · exact (rule_refines (.conditionIntoRight kind allowed (fun a b => value (on a b)) (fun b => value (p b)) make
+        l.settled r.settled)).trans (rule_refines (.restateCondition kind (fun a b => value (both (on a b) (p b)))
+          (fun a b => conj (value (on a b)) (value (p b))) (fun a b => admits_both (on a b) (p b)) make
+            l.settled r.settled))
+    · rintro ((h | (h | ⟨_, b, _, _, e⟩)) | ⟨x, _, a, b, hx, ⟨y, hy, rfl⟩, ma, mb, e⟩)
+      · exact Or.inl (Or.inl h)
+      · exact Or.inl (Or.inr h)
+      · exact absurd e (never b)
+      · exact Or.inr ⟨x, y, a, b, hx, hy, ma, (List.mem_filter.mp mb).1, both_fails_left (p b) e⟩
+  | selectIntoCondition on make p own reads asked l r =>
+    constructor
+    · exact (rule_refines (.restateCondition .inner (fun a b => conj (value (own a b)) (value (on a b)))
+        (fun a b => value (both (own a b) (on a b))) (fun a b => (admits_both (own a b) (on a b)).symm) make
+          l.settled r.settled)).trans (rule_refines (.selectIntoCondition (fun a b => value (on a b)) make
+            (fun r => value (p r)) (fun a b => value (own a b)) (fun a b => congrArg value (reads a b))
+              l.settled r.settled))
+    · rintro (h | ⟨x, y, a, b, hx, hy, ma, mb, e⟩)
+      · exact Or.inl (Or.inl h)
+      · rcases both_fails e with mine | under
+        · have emitted : make (some a, some b) ∈ (joined .inner (fun a b => value (on a b)) x y).map make := by
+            rw [inner_rows]
+            exact List.mem_flatMap.mpr
+              ⟨a, ma, List.mem_map.mpr ⟨b, List.mem_filter.mpr ⟨mb, asked a b mine⟩, rfl⟩⟩
+          exact Or.inr ⟨_, _, ⟨x, y, hx, hy, List.Perm.refl _⟩, emitted, (reads a b).trans mine⟩
+        · exact Or.inl (Or.inr ⟨x, y, a, b, hx, hy, ma, mb, under⟩)
+  | restateCondition kind on on' same failing make l r =>
+    refine ⟨rule_refines (.restateCondition kind (fun a b => value (on a b)) (fun a b => value (on' a b)) same make
+      l.settled r.settled), ?_⟩
+    rintro (h | ⟨x, y, a, b, hx, hy, ma, mb, e⟩)
+    · exact Or.inl h
+    · exact Or.inr ⟨x, y, a, b, hx, hy, ma, mb, failing a b e⟩
+  | selectBelowExpand source p own never reads q =>
+    refine ⟨rule_refines (.selectBelowExpand source (fun r => value (p r)) (fun r => value (own r))
+      (fun a b m => congrArg value (reads a b m)) q.settled), ?_⟩
+    rintro (h | ⟨_, r, _, _, e⟩)
+    · exact Or.inl h
+    · exact absurd e (never r)
+  | selectBelowSort le trans total p never q =>
+    refine ⟨rule_refines (.selectBelowSort le trans total (fun r => value (p r)) q.settled), ?_⟩
+    rintro (h | ⟨_, r, _, _, e⟩)
+    · exact Or.inl h
+    · exact absurd e (never r)
+  | sliceBelowProject offset fetch f ok q =>
+    refine ⟨rule_refines (.sliceBelowProject offset fetch f q.settled), ?_⟩
+    rintro (h | ⟨_, r, ⟨x, hx, rfl⟩, m, e⟩)
+    · exact Or.inl h
+    · refine Or.inr ⟨x, r, hx, ?_, e⟩
+      cases fetch with
+      | none => exact List.mem_of_mem_drop m
+      | some count => exact List.mem_of_mem_drop (List.mem_of_mem_take m)
+  | fuseSlices outer inner fetch count allowed q =>
+    exact ⟨rule_refines (.fuseSlices outer inner fetch count allowed q.settled), fun h => h⟩
+  | joinComm on make l r =>
+    refine ⟨rule_refines (.joinComm (fun a b => value (on a b)) make l.settled r.settled), ?_⟩
+    rintro ((h | h) | ⟨y, x, b, a, hy, hx, mb, ma, e⟩)
+    · exact Or.inl (Or.inr h)
+    · exact Or.inl (Or.inl h)
+    · exact Or.inr ⟨x, y, a, b, hx, hy, ma, mb, e⟩
+  | joinAssoc first second first' second' never never' make outer make' outer' accepts builds l m r =>
+    refine ⟨rule_refines (.joinAssoc (fun a b => value (first a b)) (fun a b => value (second a b))
+      (fun a b => value (first' a b)) (fun a b => value (second' a b)) make outer make' outer' accepts builds
+        l.settled m.settled r.settled), ?_⟩
+    rintro ((h | ((h | h) | ⟨_, _, a, b, _, _, _, _, e⟩)) | ⟨_, _, a, b, _, _, _, _, e⟩)
+    · exact Or.inl (Or.inl (Or.inl (Or.inl h)))
+    · exact Or.inl (Or.inl (Or.inl (Or.inr h)))
+    · exact Or.inl (Or.inr h)
+    · exact absurd e (never a b)
+    · exact absurd e (never' a b)
+  | fuseProjects f g ok ok' q =>
+    refine ⟨rule_refines (.fuseProjects f g q.settled), ?_⟩
+    rintro (h | ⟨x, r, hx, m, e⟩)
+    · exact Or.inl (Or.inl h)
+    · cases first : ok' r with
+      | false => exact Or.inl (Or.inr ⟨x, r, hx, m, first⟩)
+      | true =>
+        have second : ok (g r) = false := by
+          have e : (ok' r && ok (g r)) = false := e
+          rwa [first, Bool.true_and] at e
+        exact Or.inr ⟨x.map g, g r, ⟨x, hx, rfl⟩, List.mem_map.mpr ⟨r, m, rfl⟩, second⟩
+
+/-- Steps made one after the other, each anywhere in the plan (Rust `Rewrite::then`, `Rewrite::beneath`). -/
+inductive Steps : Fallible Row → Fallible Row → Prop where
+  | refl (q : Fallible Row) : Steps q q
+  | trans {a b c : Fallible Row} : Steps a b → Steps b c → Steps a c
+  | step {new old : Fallible Row} : Step new old → Steps new old
+  | select (p : Test Row) {a b : Fallible Row} : Steps a b → Steps (.select p a) (.select p b)
+  | project (f : Row → Row) (ok : Row → Bool) {a b : Fallible Row} : Steps a b →
+      Steps (.project f ok a) (.project f ok b)
+  | expand (source : Row → List Row) {a b : Fallible Row} : Steps a b → Steps (.expand source a) (.expand source b)
+  | join (kind : JoinKind) (on : Row → Row → Option Truth) (make : Option Row × Option Row → Row)
+      {a a' b b' : Fallible Row} : Steps a a' → Steps b b' → Steps (.join kind on make a b) (.join kind on make a' b')
+  | append {a a' b b' : Fallible Row} : Steps a a' → Steps b b' → Steps (.append a b) (.append a' b')
+  | set (op : SetOperator) {a a' b b' : Fallible Row} : Steps a a' → Steps b b' → Steps (.set op a b) (.set op a' b')
+  | distinct {a b : Fallible Row} : Steps a b → Steps (.distinct a) (.distinct b)
+  | group (g : Grouping Row) {a b : Fallible Row} : Steps a b → Steps (.group g a) (.group g b)
+  | total (t : Total Row) {a b : Fallible Row} : Steps a b → Steps (.total t a) (.total t b)
+  | sort (le : Row → Row → Bool) {a b : Fallible Row} : Steps a b → Steps (.sort le a) (.sort le b)
+  | slice (offset : Nat) (fetch : Option Nat) {a b : Fallible Row} : Steps a b →
+      Steps (.slice offset fetch a) (.slice offset fetch b)
+
+theorem steps_faithful {new old : Fallible Row} (h : Steps new old) : Faithful new old := by
+  induction h with
+  | refl q => exact Faithful.refl q
+  | trans _ _ first second => exact first.trans second
+  | step s => exact step_faithful s
+  | select p _ ih => exact faithful_select p ih
+  | project f ok _ ih => exact faithful_project f ok ih
+  | expand source _ ih => exact faithful_expand source ih
+  | join kind on make _ _ left right => exact faithful_join kind on make left right
+  | append _ _ left right => exact faithful_append left right
+  | set op _ _ left right => exact faithful_set op left right
+  | distinct _ ih => exact faithful_distinct ih
+  | group g _ ih => exact faithful_group g ih
+  | total t _ ih => exact faithful_total t ih
+  | sort le _ ih => exact faithful_sort le ih
+  | slice offset fetch _ ih => exact faithful_slice offset fetch ih
+
+/-- A query that cannot fail as it is written does not fail after the optimizer rewrote it, and the rows that the executor
+emits are one of its answers. -/
+theorem a_query_with_an_answer_keeps_it (query plan : Fallible Row) (rewritten : Steps plan query)
+    (answers : ¬ query.Fails) (run : Physical Row) (implements : run.logical = plan.settled) (sound : run.Sound) :
+    ¬ plan.Fails ∧ Allows query.settled run.run := by
+  have law := steps_faithful rewritten
+  exact ⟨fun f => answers (law.failures f), law.rows _ (by rw [← implements]; exact run_is_allowed run sound)⟩
+
+/-! ## Controls -/
+
+/-- `1 / n`, where zero has no value. -/
+private def divides : Test Nat := fun n => if n = 0 then none else some (some true)
+
+/-- `n <> 0`, which has a value for every row. -/
+private def positive : Test Nat := fun n => some (some (n != 0))
+
+/-- Without `Never`, `swapSelections` is no step: the query passes the row 0 to no division, and the plan divides by it. -/
+theorem a_failing_selection_does_not_move_below_another :
+    ¬ Faithful (.select positive (.select divides (.rows [0]))) (.select divides (.select positive (.rows [0]))) := by
+  intro law
+  have fails : (Fallible.select positive (.select divides (.rows [0]))).Fails :=
+    Or.inl (Or.inr ⟨[0], 0, List.Perm.refl _, List.mem_singleton.mpr rfl, rfl⟩)
+  rcases law.failures fails with (h | ⟨_, r, _, _, e⟩) | ⟨_, r, ⟨_, _, rfl⟩, m, e⟩
+  · exact h
+  · exact absurd e (by simp [positive])
+  · have kept : (r != 0) = true := (List.mem_filter.mp m).2
+    have zero : r = 0 := by
+      cases r with
+      | zero => rfl
+      | succ n => simp [divides] at e
+    subst zero
+    exact absurd kept (by decide)
+
+/-- A condition that can fail does not run below a join whose other side has no row. -/
+theorem a_failing_condition_does_not_move_below_a_join_without_pairs (make : Option Nat × Option Nat → Nat) :
+    ¬ Faithful (.join .inner (fun _ _ => some (some true)) make (.select divides (.rows [0])) (.rows []))
+      (.join .inner (fun a _ => both (some (some true)) (divides a)) make (.rows [0]) (.rows [])) := by
+  intro law
+  have fails : (Fallible.join .inner (fun _ _ => some (some true)) make (.select divides (.rows [0])) (.rows [])).Fails :=
+    Or.inl (Or.inl (Or.inr ⟨[0], 0, List.Perm.refl _, List.mem_singleton.mpr rfl, rfl⟩))
+  rcases law.failures fails with (h | h) | ⟨_, y, _, b, _, hy, _, mb, _⟩
+  · exact h
+  · exact h
+  · have empty : y = [] := List.Perm.eq_nil hy
+    subst empty
+    exact nomatch mb
+
+#print axioms step_faithful
+#print axioms steps_faithful
+#print axioms a_query_with_an_answer_keeps_it
+#print axioms a_failing_selection_does_not_move_below_another
+#print axioms a_failing_condition_does_not_move_below_a_join_without_pairs
+
+end RTDB.Query.Failures

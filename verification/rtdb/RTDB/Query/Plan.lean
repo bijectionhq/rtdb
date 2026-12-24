@@ -19,8 +19,9 @@ any of them. So a plan denotes the set of its allowed answers, `Allows q out`, a
 * `the_executed_plan_answers_the_query` joins the two.
 
 The rows are of one type and each operator reads whole rows, so `Join.make` builds an output row from the two sides, where
-an absent side is NULL. `Allows` takes scalar evaluation as total, as in `Semantics`. The section on predicates that can
-fail says when a predicate may move beneath an operator that leaves out rows: a query with an answer does not fail for it.
+an absent side is NULL. `Allows` takes scalar evaluation as total, as in `Semantics`. `Failures.Step` has the same rules
+over predicates, conditions and projections that can fail, with what each asks of them, and `Failures.step_faithful` proves
+that a rewritten plan fails only if its query could. The section on predicates that can fail has the reason for one move.
 Verus area `selection_step` proves the same of the Rust decision, `selection_step::moves_below`. That each rule of
 `rules.rs` asks it is by reading and by test.
 -/
