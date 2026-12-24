@@ -9,6 +9,8 @@
 /// The schema of every message here except `rtdb.history`, for a check of a request's bytes before Prost drops a field.
 pub const DESCRIPTOR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/core-descriptor.bin"));
 
+include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
+
 pub mod error {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/rtdb.error.v1.rs"));

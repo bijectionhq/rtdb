@@ -8,6 +8,7 @@ use std::marker::PhantomData;
 use bytes::{Buf, Bytes};
 use prost::{Message, Name};
 use rtdb_adapter_api::evidence::retired_wire::check_request_fields;
+use rtdb_grpc::request_body::DecodeMemory;
 use rtdb_value::error::Anomaly;
 use rtdb_wire::v1 as proto;
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
@@ -26,10 +27,11 @@ impl CheckedRequest for proto::TransactRequest {
     fn refusal(error: Anomaly) -> Anomaly { error.with_prior_use_unknown() }
 }
 
-pub(super) struct RequestCodec<W, R>(ProstCodec<W, R>);
+pub(super) struct RequestCodec<W, R>(ProstCodec<W, R>, DecodeMemory);
 
-impl<W, R> Default for RequestCodec<W, R> {
-    fn default() -> Self { Self(ProstCodec::new()) }
+impl<W, R> RequestCodec<W, R> {
+    /// The codec of the call that `request` opens, which charges the message to the memory of the call.
+    pub(super) fn of<B>(request: &http::Request<B>) -> Self { Self(ProstCodec::new(), DecodeMemory::of(request.extensions())) }
 }
 
 impl<W: Message + Send + 'static, R: CheckedRequest> Codec for RequestCodec<W, R> {
@@ -40,22 +42,23 @@ impl<W: Message + Send + 'static, R: CheckedRequest> Codec for RequestCodec<W, R
 
     fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
 
-    fn decoder(&mut self) -> Self::Decoder { RequestDecoder(PhantomData) }
+    fn decoder(&mut self) -> Self::Decoder { RequestDecoder(PhantomData, self.1.clone()) }
 }
 
-pub(super) struct RequestDecoder<R>(PhantomData<R>);
+pub(super) struct RequestDecoder<R>(PhantomData<R>, DecodeMemory);
 
 impl<R: CheckedRequest> Decoder for RequestDecoder<R> {
     type Item = R;
     type Error = Status;
 
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> Result<Option<R>, Status> {
-        checked(frame.copy_to_bytes(frame.remaining())).map(Some)
+        checked(frame.copy_to_bytes(frame.remaining()), &self.1).map(Some)
     }
 }
 
-fn checked<R: CheckedRequest>(frame: Bytes) -> Result<R, Status> {
-    check_request_fields::<R>(&frame).map_err(|status| refused::<R>(status.message()))?;
+fn checked<R: CheckedRequest>(frame: Bytes, memory: &DecodeMemory) -> Result<R, Status> {
+    let walked = check_request_fields::<R>(&frame).map_err(|status| refused::<R>(status.message()))?;
+    let _charged = memory.charge(walked.memory).map_err(|error| rtdb_wire::grpc::anomaly(R::refusal(error)))?;
     R::decode(frame).map_err(|error| refused::<R>(&format!("Malformed request: {error}")))
 }
 
@@ -75,7 +78,7 @@ mod tests {
     }
 
     fn assert_refused<R: CheckedRequest + std::fmt::Debug>(frame: Bytes, prior_use_unknown: bool) {
-        let status = checked::<R>(frame).unwrap_err();
+        let status = checked::<R>(frame, &DecodeMemory::alone()).unwrap_err();
         assert_eq!(status.code(), tonic::Code::InvalidArgument);
         assert_eq!(rtdb_wire::grpc::decode_status_anomaly(&status).unwrap().prior_use_unknown(), prior_use_unknown);
     }
@@ -83,7 +86,7 @@ mod tests {
     #[test]
     fn a_write_with_a_retired_field_is_refused_and_leaves_its_key_unsettled() {
         let request = proto::TransactRequest { database: "orders".into(), ..Default::default() };
-        assert_eq!(checked::<proto::TransactRequest>(request.encode_to_vec().into()).unwrap(), request);
+        assert_eq!(checked::<proto::TransactRequest>(request.encode_to_vec().into(), &DecodeMemory::alone()).unwrap(), request);
         assert_refused::<proto::TransactRequest>(with(&request, |frame| sint64::encode(11, &7, frame)), true);
         assert_refused::<proto::TransactRequest>(vec![0xff].into(), true);
     }
@@ -104,7 +107,7 @@ mod tests {
     #[test]
     fn a_status_request_with_a_retired_key_is_refused() {
         let status = proto::TxStatusRequest { database: "orders".into(), ..Default::default() };
-        assert_eq!(checked::<proto::TxStatusRequest>(status.encode_to_vec().into()).unwrap(), status);
+        assert_eq!(checked::<proto::TxStatusRequest>(status.encode_to_vec().into(), &DecodeMemory::alone()).unwrap(), status);
         assert_refused::<proto::TxStatusRequest>(with(&status, |frame| bytes::encode(1, &b"key".to_vec(), frame)), false);
     }
 
@@ -112,9 +115,9 @@ mod tests {
     fn a_read_that_asks_for_retired_evidence_beside_its_rows_answers_the_rows() {
         let query = proto::QueryRequest { database: "orders".into(), ..Default::default() };
         for tag in [6, 7] {
-            assert_eq!(checked::<proto::QueryRequest>(with(&query, |frame| encoding::bool::encode(tag, &true, frame))).unwrap(), query);
+            assert_eq!(checked::<proto::QueryRequest>(with(&query, |frame| encoding::bool::encode(tag, &true, frame)), &DecodeMemory::alone()).unwrap(), query);
         }
         let changes = proto::ChangesRequest { database: "orders".into(), ..Default::default() };
-        assert_eq!(checked::<proto::ChangesRequest>(with(&changes, |frame| encoding::bool::encode(11, &true, frame))).unwrap(), changes);
+        assert_eq!(checked::<proto::ChangesRequest>(with(&changes, |frame| encoding::bool::encode(11, &true, frame)), &DecodeMemory::alone()).unwrap(), changes);
     }
 }

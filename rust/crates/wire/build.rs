@@ -1,3 +1,5 @@
+mod message_sizes;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = "../../proto";
     let include = [
@@ -26,7 +28,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     core_config.skip_source_info();
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?);
     core_config.file_descriptor_set_path(out.join("core-descriptor.bin"));
-    core_config.compile_protos(&core_protos, &include)?;
+    let files = core_config.load_fds(&core_protos, &include)?;
+    message_sizes::write(&files, &out, |package| match package {
+        "google.protobuf" => "::prost_types".to_owned(),
+        "rtdb.peer.v1" => "crate::idle_owner::v1".to_owned(),
+        package => format!("crate::{}", package.trim_start_matches("rtdb.").replace('.', "::")),
+    })?;
+    core_config.compile_fds(files)?;
 
     let birth_proto = "../history/proto/birth.proto";
     println!("cargo:rerun-if-changed={birth_proto}");

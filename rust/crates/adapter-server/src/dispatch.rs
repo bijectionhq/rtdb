@@ -3,11 +3,13 @@
 use std::{convert::Infallible, future::Future};
 
 use futures::{Stream, future::BoxFuture};
+use rtdb_grpc::request_body::DecodeMemory;
 use tonic::{
     Request, Response, Status, Streaming,
     codec::Codec,
     server::{Grpc, ServerStreamingService, StreamingService, UnaryService},
 };
+use tonic_prost::ProstCodec;
 
 pub(crate) type HttpReply = BoxFuture<'static, Result<http::Response<tonic::body::Body>, Infallible>>;
 
@@ -20,6 +22,29 @@ pub(crate) fn grpc<C: Codec>(codec: C, decode: Option<usize>, encode: Option<usi
         grpc = grpc.max_encoding_message_size(limit);
     }
     grpc
+}
+
+/// A codec that charges each request before it decodes it. A codec by itself has a budget of its own.
+pub(crate) trait Charging: Sized {
+    fn charging(self, memory: DecodeMemory) -> Self;
+}
+
+/// The administrative calls that Prost decodes unchecked take at most 1 MiB.
+impl<Reply, Request> Charging for ProstCodec<Reply, Request> {
+    fn charging(self, _: DecodeMemory) -> Self { self }
+}
+
+/// Where the requests of a call are charged, by the shape of the call.
+pub(crate) mod memory {
+    use rtdb_grpc::request_body::DecodeMemory;
+
+    /// The handler has the one request for as long as it runs.
+    pub(crate) fn unary(call: &http::Extensions) -> DecodeMemory { DecodeMemory::of(call) }
+
+    pub(crate) fn server_streaming(call: &http::Extensions) -> DecodeMemory { DecodeMemory::of(call) }
+
+    /// The handler charges what it keeps of each request.
+    pub(crate) fn streaming(call: &http::Extensions) -> DecodeMemory { DecodeMemory::of(call).passing() }
 }
 
 pub(crate) struct Handler<F>(Option<F>);
@@ -83,7 +108,8 @@ macro_rules! streaming_route {
         let method = $crate::dispatch::Handler::new($call);
         let request = $request;
         Box::pin(async move {
-            let mut grpc = $crate::dispatch::grpc($codec, $decode, $encode);
+            let codec = $crate::dispatch::Charging::charging($codec, $crate::dispatch::memory::$shape(request.extensions()));
+            let mut grpc = $crate::dispatch::grpc(codec, $decode, $encode);
             Ok(grpc.$shape(method, request).await)
         })
     }};

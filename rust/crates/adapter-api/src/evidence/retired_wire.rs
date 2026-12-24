@@ -1,6 +1,7 @@
 //! Admit the declared protobuf shape before decoding can discard retired fields, or a choice that this build does not know.
+//! The same walk sums what Prost may allocate for a request, so that its codec charges the memory before it decodes.
 
-use std::{collections::{BTreeMap, HashMap}, marker::PhantomData, sync::LazyLock};
+use std::{collections::{BTreeMap, HashMap, HashSet}, marker::PhantomData, sync::LazyLock};
 
 use bytes::Buf;
 use prost::{
@@ -8,12 +9,16 @@ use prost::{
     encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_field},
 };
 use prost_types::{
-    DescriptorProto, FileDescriptorSet, descriptor_proto::ReservedRange, field_descriptor_proto::Type,
+    DescriptorProto, FieldDescriptorProto, FileDescriptorSet, descriptor_proto::ReservedRange, field_descriptor_proto::{Label, Type},
 };
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 
+use rtdb_typed::model::MAX_QUERIES;
+
 use crate::data::v1 as data;
+
+include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
 
 type AdmitReply = fn(&[u8]) -> Result<(), Status>;
 
@@ -35,6 +40,56 @@ struct FieldSchema {
     child: Option<usize>,
     /// The bit of the oneof that the field is an arm of, or zero.
     choice: u64,
+    memory: FieldMemory,
+    /// Whether the field holds the queries of a read, of which there are at most [`MAX_QUERIES`].
+    queries: bool,
+}
+
+/// What Prost may allocate for one occurrence of a field, beside what the messages in it take themselves.
+#[derive(Clone, Copy, Default)]
+struct FieldMemory {
+    each: usize,
+    /// For each byte of a body that is no message: the copy of a string, or the numbers of a packed list.
+    per_byte: usize,
+}
+
+/// A list grows by doubling, and holds its former part while it moves. Its first entry makes room for up to four. So the list
+/// takes at most four times its entries.
+const GROWTH: usize = 4;
+/// A map also keeps places free and a byte for each place, which this covers in every entry.
+const MAP_ENTRY_BYTES: usize = 24;
+/// What the allocation of a string or of bytes takes beside them.
+const TEXT_BYTES: usize = 64;
+
+impl FieldMemory {
+    /// `size` is that of the message in the field, or zero.
+    fn of(field: &FieldDescriptorProto, size: usize, map: bool) -> Self {
+        let listed = |size: usize| if field.label() == Label::Repeated { GROWTH * size } else { 0 };
+        let text = |size| Self { each: listed(size) + TEXT_BYTES, per_byte: 2 };
+        let number = |size: usize, wire: usize| Self { each: listed(size.max(2)), per_byte: listed(size).div_ceil(wire) };
+        match field.r#type() {
+            Type::Message if map => Self { each: listed(size + MAP_ENTRY_BYTES), per_byte: 0 },
+            // A message that leads back to its own type is boxed.
+            Type::Message => Self { each: listed(size).max(size), per_byte: 0 },
+            Type::String => text(size_of::<String>()),
+            Type::Bytes => text(size_of::<bytes::Bytes>()),
+            Type::Double | Type::Fixed64 | Type::Sfixed64 => number(8, 8),
+            Type::Float | Type::Fixed32 | Type::Sfixed32 => number(4, 4),
+            Type::Int64 | Type::Uint64 | Type::Sint64 => number(8, 1),
+            Type::Int32 | Type::Uint32 | Type::Sint32 | Type::Enum => number(4, 1),
+            Type::Bool => number(1, 1),
+            Type::Group => Self::default(),
+        }
+    }
+}
+
+/// What the walk through a request found.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Walked {
+    /// At least what Prost allocates for the message, its own size and its bytes included.
+    pub memory: usize,
+    /// Whether a read in it names more than [`MAX_QUERIES`] queries.
+    pub too_many_queries: bool,
 }
 
 macro_rules! reply_admission {
@@ -73,8 +128,13 @@ static SCHEMAS: LazyLock<Schemas> = LazyLock::new(|| {
             collect(&mut messages, &package, message);
         }
     }
+    let sizes: HashMap<&str, usize> = MESSAGE_SIZES.iter().chain(rtdb_wire::MESSAGE_SIZES).copied().collect();
     let places: HashMap<String, usize> = messages.keys().cloned().zip(0..).collect();
-    let messages = messages.into_iter().map(|(name, message)| MessageSchema::of(&name, message, &places, &admission)).collect();
+    let maps: HashSet<String> = messages.iter()
+        .filter(|(_, message)| message.options.as_ref().is_some_and(|options| options.map_entry()))
+        .map(|(name, _)| name.clone()).collect();
+    let children = Children { places: &places, sizes: &sizes, maps: &maps };
+    let messages = messages.into_iter().map(|(name, message)| MessageSchema::of(&name, message, &children, &admission)).collect();
     Schemas { messages, places }
 });
 
@@ -92,17 +152,27 @@ fn collect(messages: &mut BTreeMap<String, DescriptorProto>, parent: &str, mut m
     messages.insert(name, message);
 }
 
+/// What the schema of a message says of the messages in its fields, by their type names.
+struct Children<'a> {
+    places: &'a HashMap<String, usize>,
+    sizes: &'a HashMap<&'a str, usize>,
+    maps: &'a HashSet<String>,
+}
+
 impl MessageSchema {
-    #[allow(clippy::expect_used, reason = "protoc declares the type of every message field in the embedded descriptors.")]
+    #[allow(clippy::expect_used, reason = "protoc declares the type of every message field in the embedded descriptors, and the build writes the size of each.")]
     fn of(
-        name: &str, message: DescriptorProto, places: &HashMap<String, usize>, admission: &HashMap<String, AdmitReply>,
+        name: &str, message: DescriptorProto, children: &Children<'_>, admission: &HashMap<String, AdmitReply>,
     ) -> Self {
         let fields: HashMap<u32, FieldSchema> = message.field.into_iter().map(|field| {
             // protoc declares an optional scalar as a oneof of its own, whose absence is no choice.
             let choice = field.oneof_index.filter(|_| !field.proto3_optional()).map_or(0, |index| 1 << index);
             let child = (field.r#type() == Type::Message)
-                .then(|| *places.get(field.type_name()).expect("a message field has a declared type"));
-            (field.number() as u32, FieldSchema { child, choice })
+                .then(|| *children.places.get(field.type_name()).expect("a message field has a declared type"));
+            let size = child.map_or(0, |_| *children.sizes.get(field.type_name()).expect("a declared message has a size"));
+            let memory = FieldMemory::of(&field, size, children.maps.contains(field.type_name()));
+            let queries = matches!(name, ".rtdb.data.v1.ReadRequest" | ".rtdb.data.v1.SealedReadRequest") && field.name() == "queries";
+            (field.number() as u32, FieldSchema { child, choice, memory, queries })
         }).collect();
         let choices = fields.values().fold(0, |choices, field| choices | field.choice);
         let critical = match name {
@@ -168,9 +238,10 @@ fn malformed_reply(error: prost::DecodeError) -> Status {
     Status::invalid_argument(error.to_string())
 }
 
-fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Result<(), Status> {
+fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Result<Walked, Status> {
     let mut fields = bytes;
     let (mut chosen, mut unknown) = (0, false);
+    let (mut walked, mut queries) = (Walked::default(), 0);
     while !fields.is_empty() {
         let (tag, wire) = decode_key(&mut fields).map_err(malformed_reply)?;
         if schema.critical.contains(&tag) {
@@ -183,6 +254,12 @@ fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Res
         let field = schema.fields.get(&tag);
         chosen |= field.map_or(0, |field| field.choice);
         unknown |= field.is_none() && !retired;
+        let memory = field.map_or(FieldMemory::default(), |field| field.memory);
+        walked.memory = walked.memory.saturating_add(memory.each);
+        if field.is_some_and(|field| field.queries) {
+            queries += 1;
+            walked.too_many_queries |= queries > MAX_QUERIES;
+        }
         if wire == WireType::LengthDelimited
             && let Some(nested) = field.and_then(|field| field.child)
         {
@@ -192,10 +269,16 @@ fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Res
                 .map_err(|_| Status::invalid_argument("Protobuf message is too large"))?;
             let (body, rest) = fields.split_at_checked(length)
                 .ok_or_else(|| Status::invalid_argument("Protobuf message is truncated"))?;
-            check(body, &SCHEMAS.messages[nested], mode, remaining)?;
+            let inner = check(body, &SCHEMAS.messages[nested], mode, remaining)?;
+            walked.memory = walked.memory.saturating_add(inner.memory);
+            walked.too_many_queries |= inner.too_many_queries;
             fields = rest;
         } else {
+            let before = fields.len();
             skip_field(wire, tag, &mut fields, DecodeContext::default()).map_err(malformed_reply)?;
+            if wire == WireType::LengthDelimited {
+                walked.memory = walked.memory.saturating_add(memory.per_byte.saturating_mul(before - fields.len()));
+            }
         }
     }
     if mode.refuses_unknown_choice() && unknown && chosen != schema.choices {
@@ -204,18 +287,25 @@ fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Res
     if let (Check::Reply, Some(admit)) = (mode, schema.admit) {
         admit(bytes)?;
     }
-    Ok(())
+    Ok(walked)
+}
+
+fn check_request<M: Name>(bytes: &[u8], mode: Check) -> Result<Walked, Status> {
+    let walked = check(bytes, schema::<M>()?, mode, PROTO_RECURSION_LIMIT)?;
+    // The bytes of a request may stay with the message, whose fields point into them.
+    let own = bytes.len().saturating_add(size_of::<M>() + TEXT_BYTES);
+    Ok(Walked { memory: walked.memory.saturating_add(own), ..walked })
 }
 
 /// Rejects reserved numbers, except the advisory ones, and unknown choices in a request and its declared message fields before Prost decodes it.
-pub fn check_request_fields<M: Name>(bytes: &[u8]) -> Result<(), Status> {
-    check(bytes, schema::<M>()?, Check::Request, PROTO_RECURSION_LIMIT)
+pub fn check_request_fields<M: Name>(bytes: &[u8]) -> Result<Walked, Status> {
+    check_request::<M>(bytes, Check::Request)
 }
 
 /// Rejects a request, or a message in it, that leaves a oneof without an arm and carries a field unknown to this build. Prost
 /// drops the field, so a new arm would pass for the absent choice: a read at a cut that a later build can name would answer the head.
-pub fn check_request_choices<M: Name>(bytes: &[u8]) -> Result<(), Status> {
-    check(bytes, schema::<M>()?, Check::Choices, PROTO_RECURSION_LIMIT)
+pub fn check_request_choices<M: Name>(bytes: &[u8]) -> Result<Walked, Status> {
+    check_request::<M>(bytes, Check::Choices)
 }
 
 /// Decodes the wire shape for status relays. Client code uses `crate::status::decode_refusal`.
@@ -275,7 +365,7 @@ mod tests {
     use prost::encoding::bytes::encode;
 
     fn check_reply<R: Name>(reply: R) -> Result<(), Status> {
-        check(&reply.encode_to_vec(), schema::<R>()?, Check::Reply, PROTO_RECURSION_LIMIT)
+        check(&reply.encode_to_vec(), schema::<R>()?, Check::Reply, PROTO_RECURSION_LIMIT).map(drop)
     }
 
     fn assert_unsupported_cut(status: Status) {

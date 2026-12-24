@@ -1,3 +1,6 @@
+#[path = "../wire/message_sizes.rs"]
+mod message_sizes;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = std::path::Path::new("../../proto");
     let include = [root.to_path_buf(), protoc_bin_vendored::include_path()?];
@@ -18,6 +21,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     config.skip_source_info();
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?);
     config.file_descriptor_set_path(out.join("adapter-descriptor.bin"));
-    config.compile_protos(&protos, &include)?;
+    let files = config.load_fds(&protos, &include)?;
+    message_sizes::write(&files, &out, |package| match package {
+        "rtdb.admission.v1" => "::rtdb_wire::admission::v1".to_owned(),
+        package => format!("crate::{}", package.trim_start_matches("rtdb.").replace('.', "::")),
+    })?;
+    config.compile_fds(files)?;
     Ok(())
 }

@@ -132,7 +132,7 @@
         "rust/crates/adapter-server/src/protocol/decode/data.rs"
       ],
       "require": {
-        "write frames reject retired fields before Prost discards them": "(?s)fn decode_checked_request[^\\n]*\\n\\s*check_request_fields::<M>\\(&frame\\).*?\\?;\\s*M::decode\\(frame\\)"
+        "write frames reject retired fields before Prost discards them": "(?s)fn decode_checked_request[^\\n]*\\n\\s*let walked = check_request_fields::<M>\\(&frame\\)\\.map_err\\(\\|status\\| invalid_request_status\\(status\\.message\\(\\)\\)\\)\\?;\\s*let _charged = charge_walked\\(walked, memory\\)\\?;\\s*M::decode\\(frame\\)"
       }
     },
     {

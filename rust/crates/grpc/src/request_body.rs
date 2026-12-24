@@ -6,10 +6,11 @@
 //! then charges what it decodes. A message that stops arriving is refused, and so is a call whose first message never starts:
 //! it holds a place among the concurrent calls. A stream may be silent for as long as it likes after a message.
 
-use std::{pin::Pin, sync::Arc, task::{Context, Poll}, time::Duration};
+use std::{pin::Pin, sync::{Arc, Mutex, PoisonError}, task::{Context, Poll}, time::Duration};
 
 use http_body::{Body as _, Frame, SizeHint};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_value::error::Anomaly;
 use rtdb_wire::grpc::anomaly;
 use tokio::time::Sleep;
 use tonic::{Status, body::Body, codegen::Bytes};
@@ -50,6 +51,40 @@ impl RequestMemory {
     pub(crate) fn meter(&self, request: http::Request<Body>, may_open_silent: bool) -> http::Request<Body> {
         let memory = self.clone();
         request.map(|inner| Body::new(MeteredBody { inner, memory, framing: Framing::default(), charge: None, stall: None, begun: may_open_silent }))
+    }
+}
+
+/// Where a codec charges a message before it decodes it, for the memory that the decoded message may take.
+#[derive(Clone)]
+pub struct DecodeMemory {
+    memory: Arc<MemoryBudget>,
+    /// What the last message took, for as long as the call lives. Absent where the charge ends with the decoding.
+    held: Option<Arc<Mutex<Option<Arc<MemoryReservation>>>>>,
+}
+
+/// What the messages of one call may take that no admission gave a budget.
+const ALONE_BYTES: usize = 256 * 1024 * 1024;
+
+impl DecodeMemory {
+    pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Self {
+        Self { memory: Arc::clone(memory), held: Some(Arc::default()) }
+    }
+
+    /// A budget of its own, for a call that no admission let in: an operator's, or one that a cell ingress forwards.
+    pub fn alone() -> Self { Self::new(&MemoryBudget::new(ALONE_BYTES)) }
+
+    /// For a stream of messages, whose handler charges what it keeps of each as soon as it has it. A call that waits for its
+    /// next message then holds nothing for the last one.
+    pub fn passing(self) -> Self { Self { held: None, ..self } }
+
+    /// Charges `bytes` for the next message, in place of the one before. The codec holds the answer while it decodes.
+    pub fn charge(&self, bytes: usize) -> Result<Arc<MemoryReservation>, Anomaly> {
+        let Some(held) = &self.held else { return self.memory.reserve(bytes) };
+        let mut held = held.lock().unwrap_or_else(PoisonError::into_inner);
+        *held = None;
+        let charge = self.memory.reserve(bytes)?;
+        *held = Some(Arc::clone(&charge));
+        Ok(charge)
     }
 }
 
@@ -174,6 +209,26 @@ mod tests {
     use std::collections::VecDeque;
 
     use super::*;
+
+    #[test]
+    fn a_decoded_message_is_charged_until_the_next_one_or_the_end_of_the_call() {
+        let node = MemoryBudget::new(1000);
+        let call = DecodeMemory::new(&node);
+        drop(call.charge(600).unwrap());
+        assert_eq!(node.used_bytes(), 600);
+        drop(call.clone().charge(700).unwrap());
+        assert_eq!(node.used_bytes(), 700, "the second message replaces the first");
+        assert!(call.charge(1001).is_err());
+        drop(call.charge(500).unwrap());
+        drop(call);
+        assert_eq!(node.used_bytes(), 0);
+
+        let stream = DecodeMemory::new(&node).passing();
+        let charge = stream.charge(600).unwrap();
+        assert!(stream.charge(600).is_err());
+        drop(charge);
+        assert_eq!(node.used_bytes(), 0);
+    }
 
     /// Yields its frames, then waits forever.
     struct Unfinished(VecDeque<Bytes>);

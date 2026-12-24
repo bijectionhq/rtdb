@@ -27,7 +27,7 @@ use super::{
     deadline,
     login::{self, Credentials, LoginPlaces},
     origin::{GATEWAY_RELAY_WITNESS_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin, routed_origin_refused},
-    request_body::RequestMemory,
+    request_body::{DecodeMemory, RequestMemory},
     status::stopped,
 };
 
@@ -90,6 +90,7 @@ pub struct Admitted {
     origin: RequestOrigin,
     routed_delivery: bool,
     memory: Arc<MemoryBudget>,
+    decoded: DecodeMemory,
     scope: Arc<CallScope>,
     /// When the call ends, and what ends it.
     end: Option<deadline::CallEnd>,
@@ -156,6 +157,7 @@ impl Admitted {
 #[derive(Clone)]
 pub struct PublicCall {
     memory: Arc<MemoryBudget>,
+    decoded: DecodeMemory,
     scope: Arc<CallScope>,
 }
 
@@ -172,6 +174,15 @@ impl PublicCall {
     /// Cancelled when the listener stops or the last holder of the call's admission drops.
     pub fn cancellation(&self) -> &CancellationToken {
         &self.scope.cancellation
+    }
+}
+
+impl DecodeMemory {
+    /// Where the messages of the call with these `extensions` are charged: the memory that admitted it, until its handler ends.
+    pub fn of(extensions: &http::Extensions) -> Self {
+        extensions.get::<Admitted>().map(|call| &call.decoded)
+            .or_else(|| extensions.get::<PublicCall>().map(|call| &call.decoded))
+            .cloned().unwrap_or_else(Self::alone)
     }
 }
 
@@ -323,7 +334,7 @@ impl AdmissionLayer {
             _nameless: nameless,
         });
         if public {
-            return Ok(Entered::Public(PublicCall { memory: Arc::clone(memory), scope: scope(permit) }));
+            return Ok(Entered::Public(PublicCall { memory: Arc::clone(memory), decoded: DecodeMemory::new(memory), scope: scope(permit) }));
         }
         let credentials = Credentials::parse(headers)?;
         let chain = login::capability_chain(headers)?;
@@ -355,7 +366,7 @@ impl AdmissionLayer {
         };
         let scope = scope(permit);
         let routed_delivery = delivery_route.is_some_and(|value| value == "forward" || value == ISOLATED_WATCH_FORWARD);
-        Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), scope, end: None, _share: share }))
+        Ok(Entered::Caller(Admitted { principal, origin, routed_delivery, memory: Arc::clone(memory), decoded: DecodeMemory::new(memory), scope, end: None, _share: share }))
     }
 }
 

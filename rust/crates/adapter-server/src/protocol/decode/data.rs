@@ -1,15 +1,17 @@
 //! Parse-don't-validate `TryFrom<proto>` decoders for `rtdb.data.v1` requests (I09-54).
 
-use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, sync::LazyLock, time::Duration};
+use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, sync::{Arc, LazyLock}, time::Duration};
 
 use bytes::{Buf, Bytes};
 use prost::{Message, Name};
-use rtdb_adapter_api::evidence::retired_wire::{check_request_choices, check_request_fields};
+use rtdb_adapter_api::evidence::retired_wire::{Walked, check_request_choices, check_request_fields};
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedPinRequest;
 use rtdb_history::row_deadline::{FiredKey, MAX_ROW_DEADLINE_KEY_BYTES, RowAddress};
+use rtdb_budget::memory::MemoryReservation;
 use rtdb_database::read_tokens::MAX_FAMILY_SUBJECT_CURSOR_BYTES;
+use rtdb_grpc::request_body::DecodeMemory;
 use rtdb_index::read_token::{READ_ENVELOPE_BYTES, SectionCursorToken, TokenPayload};
 use rtdb_typed::changes::ChangeLimits;
 use rtdb_typed::read::AnswerWitness;
@@ -17,11 +19,12 @@ use rtdb_value::{coord::{DatabaseId, Version, WriterEpoch}, id::TableRef, timest
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 
+use crate::dispatch::Charging;
 use crate::protocol::fields::{Bound, MAX_HEADS, admit_page_limit, require, require_at_most, require_pair, require_token, table};
 use crate::protocol::interests::SealedInterests;
 use crate::protocol::read_step::{ReadAsks, ReadCut, ReadFault, judge};
 use crate::protocol::Verb;
-use crate::protocol::status::{RefusalEffect, RefusalVerbExt as _, internal_status, status_from_external, unappended_write_status, unsupported_status};
+use crate::protocol::status::{RefusalEffect, RefusalVerbExt as _, internal_status, limit_exceeded_status, status_from_anomaly, status_from_external, unappended_write_status, unsupported_status};
 use rtdb_adapter_api::data::v1 as proto;
 
 /// Borrowed only for synchronous codec work. Never retain a large frame.
@@ -45,10 +48,14 @@ pub fn require_read_request_budget(bytes: usize) -> std::result::Result<(), Stat
 }
 
 /// A framed read checks its receive ceiling before decoding and charges the original size, including discarded bytes.
-pub struct ReadCodec<Reply, Request>(ProstCodec<Reply, Request>);
+pub struct ReadCodec<Reply, Request>(ProstCodec<Reply, Request>, DecodeMemory);
 
 impl<Reply, Request> Default for ReadCodec<Reply, Request> {
-    fn default() -> Self { Self(ProstCodec::new()) }
+    fn default() -> Self { Self(ProstCodec::new(), DecodeMemory::alone()) }
+}
+
+impl<Reply, Request> Charging for ReadCodec<Reply, Request> {
+    fn charging(self, memory: DecodeMemory) -> Self { Self(self.0, memory) }
 }
 
 impl<Reply: Message + Send + 'static, Request: ReadFrame + Send + 'static> Codec for ReadCodec<Reply, Request> {
@@ -59,37 +66,51 @@ impl<Reply: Message + Send + 'static, Request: ReadFrame + Send + 'static> Codec
 
     fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
 
-    fn decoder(&mut self) -> Self::Decoder { ReadDecoder(PhantomData) }
+    fn decoder(&mut self) -> Self::Decoder { ReadDecoder(PhantomData, self.1.clone()) }
 }
 
-pub struct ReadDecoder<Request>(PhantomData<Request>);
+pub struct ReadDecoder<Request>(PhantomData<Request>, DecodeMemory);
 
 impl<Request: ReadFrame> Decoder for ReadDecoder<Request> {
     type Item = Request;
     type Error = Status;
 
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
-        decode_read_frame(frame).map(Some)
+        decode_read_frame(frame, &self.1).map(Some)
     }
 }
 
-fn decode_read_frame<M: ReadFrame>(mut frame: impl Buf) -> std::result::Result<M, Status> {
+fn decode_read_frame<M: ReadFrame>(mut frame: impl Buf, memory: &DecodeMemory) -> std::result::Result<M, Status> {
     let bytes = frame.remaining();
     M::check_frame_budget(bytes)?;
-    let validate = |data: &[u8]| M::check_fields(data).map_err(|status| invalid_request_status(status.message()));
-    let request = if frame.chunk().len() == bytes {
-        validate(frame.chunk())?;
-        M::decode(frame)
+    let validate = |data: &[u8]| {
+        let walked = M::check_fields(data).map_err(|status| invalid_request_status(status.message()))?;
+        charge_walked(walked, memory)
+    };
+    let (_charged, request) = if frame.chunk().len() == bytes {
+        let charged = validate(frame.chunk())?;
+        (charged, M::decode(frame))
     } else {
         with_scratch(|scratch| {
             scratch.resize(bytes, 0);
             frame.copy_to_slice(scratch);
-            validate(scratch)?;
-            Ok::<_, Status>(M::decode(scratch.as_slice()))
+            let charged = validate(scratch)?;
+            Ok::<_, Status>((charged, M::decode(scratch.as_slice())))
         })?
-    }.map_err(|error| internal_status(error.to_string(), RefusalEffect::NotApplied))?;
+    };
+    let request = request.map_err(|error| internal_status(error.to_string(), RefusalEffect::NotApplied))?;
     request.check_bytes(bytes)?;
     Ok(request)
+}
+
+/// Charges what a checked request may take once it is decoded, or refuses it before that. The codec holds the charge while it
+/// decodes, and `memory` for as long as the call needs it.
+fn charge_walked(walked: Walked, memory: &DecodeMemory) -> std::result::Result<Arc<MemoryReservation>, Status> {
+    if walked.too_many_queries {
+        let most = rtdb_typed::model::MAX_QUERIES as u64;
+        return Err(limit_exceeded_status(proto::refusal::LimitKind::BatchSize, Some(most), "a read names at most 64 queries"));
+    }
+    memory.charge(walked.memory).map_err(|error| status_from_anomaly(error, RefusalEffect::NotApplied))
 }
 
 fn require_read_frame_budget(bytes: usize, resume_budget: usize) -> std::result::Result<(), Status> {
@@ -98,7 +119,7 @@ fn require_read_frame_budget(bytes: usize, resume_budget: usize) -> std::result:
 }
 
 pub trait ReadFrame: Name + Default {
-    fn check_fields(frame: &[u8]) -> std::result::Result<(), Status> { check_request_choices::<Self>(frame) }
+    fn check_fields(frame: &[u8]) -> std::result::Result<Walked, Status> { check_request_choices::<Self>(frame) }
 
     /// The bytes that a request may carry above the envelope for its continuations: none, unless its type says otherwise.
     fn resume_budget() -> usize { 0 }
@@ -178,11 +199,11 @@ impl ReadFrame for proto::SealedReadRequest {
 }
 
 impl ReadFrame for proto::SealedChangesRequest {
-    fn check_fields(frame: &[u8]) -> std::result::Result<(), Status> { check_request_fields::<Self>(frame) }
+    fn check_fields(frame: &[u8]) -> std::result::Result<Walked, Status> { check_request_fields::<Self>(frame) }
 }
 
 impl ReadFrame for proto::PlanJoinOrderRequest {
-    fn check_fields(frame: &[u8]) -> std::result::Result<(), Status> { check_request_fields::<Self>(frame) }
+    fn check_fields(frame: &[u8]) -> std::result::Result<Walked, Status> { check_request_fields::<Self>(frame) }
 
     fn check_frame_budget(bytes: usize) -> std::result::Result<(), Status> {
         let limit = typed_wire::planning::PLAN_JOIN_ORDER_MAX_BYTES;
@@ -195,10 +216,14 @@ impl ReadFrame for proto::PlanJoinOrderRequest {
 }
 
 /// Inspect requests before Prost can discard retired fields.
-pub struct CheckedRequestCodec<Reply, Request>(ProstCodec<Reply, Request>);
+pub struct CheckedRequestCodec<Reply, Request>(ProstCodec<Reply, Request>, DecodeMemory);
 
 impl<Reply, Request> Default for CheckedRequestCodec<Reply, Request> {
-    fn default() -> Self { Self(ProstCodec::new()) }
+    fn default() -> Self { Self(ProstCodec::new(), DecodeMemory::alone()) }
+}
+
+impl<Reply, Request> Charging for CheckedRequestCodec<Reply, Request> {
+    fn charging(self, memory: DecodeMemory) -> Self { Self(self.0, memory) }
 }
 
 impl<Reply: Message + Send + 'static, Request: Name + Default + Send + 'static> Codec for CheckedRequestCodec<Reply, Request> {
@@ -209,25 +234,29 @@ impl<Reply: Message + Send + 'static, Request: Name + Default + Send + 'static> 
 
     fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
 
-    fn decoder(&mut self) -> Self::Decoder { CheckedRequestDecoder(PhantomData) }
+    fn decoder(&mut self) -> Self::Decoder { CheckedRequestDecoder(PhantomData, self.1.clone()) }
 }
 
-pub struct CheckedRequestDecoder<Request>(PhantomData<Request>);
+pub struct CheckedRequestDecoder<Request>(PhantomData<Request>, DecodeMemory);
 
 impl<Request: Name + Default> Decoder for CheckedRequestDecoder<Request> {
     type Item = Request;
     type Error = Status;
 
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
-        decode_checked_request(frame.copy_to_bytes(frame.remaining())).map(Some)
+        decode_checked_request(frame.copy_to_bytes(frame.remaining()), &self.1).map(Some)
     }
 }
 
 /// The codec of every other request: a retired field is ignored, and a choice that this build does not know is refused.
-pub struct RequestCodec<Reply, Request>(ProstCodec<Reply, Request>);
+pub struct RequestCodec<Reply, Request>(ProstCodec<Reply, Request>, DecodeMemory);
 
 impl<Reply, Request> Default for RequestCodec<Reply, Request> {
-    fn default() -> Self { Self(ProstCodec::new()) }
+    fn default() -> Self { Self(ProstCodec::new(), DecodeMemory::alone()) }
+}
+
+impl<Reply, Request> Charging for RequestCodec<Reply, Request> {
+    fn charging(self, memory: DecodeMemory) -> Self { Self(self.0, memory) }
 }
 
 impl<Reply: Message + Send + 'static, Request: Name + Default + Send + 'static> Codec for RequestCodec<Reply, Request> {
@@ -238,10 +267,10 @@ impl<Reply: Message + Send + 'static, Request: Name + Default + Send + 'static> 
 
     fn encoder(&mut self) -> Self::Encoder { self.0.encoder() }
 
-    fn decoder(&mut self) -> Self::Decoder { RequestDecoder(PhantomData) }
+    fn decoder(&mut self) -> Self::Decoder { RequestDecoder(PhantomData, self.1.clone()) }
 }
 
-pub struct RequestDecoder<Request>(PhantomData<Request>);
+pub struct RequestDecoder<Request>(PhantomData<Request>, DecodeMemory);
 
 impl<Request: Name + Default> Decoder for RequestDecoder<Request> {
     type Item = Request;
@@ -249,7 +278,8 @@ impl<Request: Name + Default> Decoder for RequestDecoder<Request> {
 
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> std::result::Result<Option<Request>, Status> {
         let frame = frame.copy_to_bytes(frame.remaining());
-        check_request_choices::<Request>(&frame).map_err(|status| invalid_request_status(status.message()))?;
+        let walked = check_request_choices::<Request>(&frame).map_err(|status| invalid_request_status(status.message()))?;
+        let _charged = charge_walked(walked, &self.1)?;
         Request::decode(frame).map(Some).map_err(malformed_request_frame)
     }
 }
@@ -260,6 +290,10 @@ pub struct KeyedRequestCodec<Reply, Request>(CheckedRequestCodec<Reply, Request>
 
 impl<Reply, Request> Default for KeyedRequestCodec<Reply, Request> {
     fn default() -> Self { Self(CheckedRequestCodec::default()) }
+}
+
+impl<Reply, Request> Charging for KeyedRequestCodec<Reply, Request> {
+    fn charging(self, memory: DecodeMemory) -> Self { Self(self.0.charging(memory)) }
 }
 
 impl<Reply: Message + Send + 'static, Request: Name + Default + Send + 'static> Codec for KeyedRequestCodec<Reply, Request> {
@@ -284,8 +318,9 @@ impl<Request: Name + Default> Decoder for KeyedRequestDecoder<Request> {
     }
 }
 
-fn decode_checked_request<M: Name + Default>(frame: Bytes) -> std::result::Result<M, Status> {
-    check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;
+fn decode_checked_request<M: Name + Default>(frame: Bytes, memory: &DecodeMemory) -> std::result::Result<M, Status> {
+    let walked = check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;
+    let _charged = charge_walked(walked, memory)?;
     M::decode(frame).map_err(malformed_request_frame)
 }
 
@@ -1084,7 +1119,7 @@ mod tests {
         let old_field = nested_fields(&[4], &unit.encode_to_vec());
         let frame = nested_fields(tags, &old_field);
         assert!(M::decode(frame.clone()).is_ok());
-        let status = decode_checked_request::<M>(frame).err().unwrap();
+        let status = decode_checked_request::<M>(frame, &DecodeMemory::alone()).err().unwrap();
         let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
         assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
@@ -1109,7 +1144,7 @@ mod tests {
 
     fn assert_retired_frame_is_refused<M: Name + Default>(frame: Bytes) {
         assert!(M::decode(frame.clone()).is_ok());
-        let status = decode_checked_request::<M>(frame).err().unwrap();
+        let status = decode_checked_request::<M>(frame, &DecodeMemory::alone()).err().unwrap();
         let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
         assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
@@ -1165,7 +1200,7 @@ mod tests {
         assert_retired_field_is_refused::<cell::ForkRequest>(&[14, 11]);
         assert_retired_field_is_refused::<cell::RestoreRequest>(&[7]);
         let request = cell::CreateRequest { custody_edep: Some(0), ..Default::default() };
-        assert_eq!(decode_checked_request::<cell::CreateRequest>(request.encode_to_vec().into()).unwrap().custody_edep, Some(0));
+        assert_eq!(decode_checked_request::<cell::CreateRequest>(request.encode_to_vec().into(), &DecodeMemory::alone()).unwrap().custody_edep, Some(0));
     }
 
     #[test]
@@ -1184,8 +1219,8 @@ mod tests {
         assert!(proto::ChangesCommand::decode(live.clone()).is_ok());
         assert!(proto::SealedChangesRequest::decode(sealed.clone()).is_ok());
         for status in [
-            decode_checked_request::<proto::ChangesCommand>(live).unwrap_err(),
-            decode_read_frame::<proto::SealedChangesRequest>(sealed).unwrap_err(),
+            decode_checked_request::<proto::ChangesCommand>(live, &DecodeMemory::alone()).unwrap_err(),
+            decode_read_frame::<proto::SealedChangesRequest>(sealed, &DecodeMemory::alone()).unwrap_err(),
         ] {
             let refusal = crate::protocol::status::decode_status_refusal(&status).unwrap();
             assert!(matches!(refusal.reason.as_ref(), Some(proto::refusal::Reason::InvalidRequest(_))));
@@ -1200,7 +1235,7 @@ mod tests {
         let mut frame = nested_fields(&[5, 3], &put.encode_to_vec()).to_vec();
         let old_field = nested_fields(&[4], &put.generation_units[0].encode_to_vec());
         frame.extend_from_slice(&nested_fields(&[10, 2], &old_field));
-        let decoded = decode_checked_request::<proto::SubmitRequest>(frame.into()).unwrap();
+        let decoded = decode_checked_request::<proto::SubmitRequest>(frame.into(), &DecodeMemory::alone()).unwrap();
         assert_eq!(decoded.mutations[0].op.as_ref(), Some(&proto::mutation::Op::Put(put)));
         assert_eq!(decoded.rows[0].arrow_ipc, old_field);
     }
@@ -1575,6 +1610,25 @@ mod tests {
     }
 
     #[test]
+    fn a_request_that_decodes_to_more_than_its_call_may_take_is_refused_before_it_is_decoded() {
+        use crate::protocol::status::decode_status_refusal;
+
+        let refusal = |status: Status| decode_status_refusal(&status).unwrap().reason;
+        let memory = DecodeMemory::alone();
+        let expected = refusal(status_from_anomaly(memory.charge(usize::MAX).err().unwrap(), RefusalEffect::NotApplied));
+        // An empty mutation takes two bytes on the wire and some hundred in memory.
+        let mutations: Bytes = [5 << 3 | 2, 0].repeat(4 << 20).into();
+        assert_eq!(proto::SubmitRequest::decode(mutations.slice(..8)).unwrap().mutations.len(), 4);
+        assert_eq!(refusal(decode_checked_request::<proto::SubmitRequest>(mutations, &memory).unwrap_err()), expected);
+
+        let queries = |count| proto::ReadRequest { queries: vec![proto::Query::default(); count], ..Default::default() }.encode_to_vec();
+        assert!(decode_read_frame::<proto::ReadRequest>(queries(64).as_slice(), &memory).is_ok());
+        let refused = decode_read_frame::<proto::ReadRequest>(queries(65).as_slice(), &memory).unwrap_err();
+        assert!(matches!(refusal(refused), Some(proto::refusal::Reason::LimitExceeded(limit))
+            if limit.kind() == proto::refusal::LimitKind::BatchSize && limit.limit == Some(64)));
+    }
+
+    #[test]
     fn read_frames_count_bytes_that_protobuf_discards() {
         use crate::protocol::status::decode_status_refusal;
 
@@ -1584,7 +1638,7 @@ mod tests {
             payload.extend_from_slice(&encoded);
             assert!(payload.len() > READ_ENVELOPE_BYTES);
             assert!(M::decode(payload.as_slice()).unwrap().encoded_len() <= READ_ENVELOPE_BYTES);
-            let Some(status) = decode_read_frame::<M>(payload.as_slice()).err() else { panic!("oversized frame admitted") };
+            let Some(status) = decode_read_frame::<M>(payload.as_slice(), &DecodeMemory::alone()).err() else { panic!("oversized frame admitted") };
             let refusal = decode_status_refusal(&status).unwrap();
             assert!(matches!(refusal.reason, Some(proto::refusal::Reason::LimitExceeded(limit))
                 if limit.kind() == proto::refusal::LimitKind::ReadRequestBytes));
@@ -1622,7 +1676,7 @@ mod tests {
             ..Default::default()
         };
         let live = proto::ReadRequest { queries: vec![query.clone()], ..Default::default() };
-        let admitted = decode_read_frame::<proto::ReadRequest>(live.encode_to_vec().as_slice()).unwrap();
+        let admitted = decode_read_frame::<proto::ReadRequest>(live.encode_to_vec().as_slice(), &DecodeMemory::alone()).unwrap();
         assert_eq!(DecodedRead::try_from(&admitted).unwrap().at, ReadAt::Exact(17));
         let returned = admitted.queries[0].section_after.as_ref().unwrap();
         let payload = sealer.open::<SectionCursorToken>(0, &key, &returned.token).unwrap();
@@ -1631,12 +1685,12 @@ mod tests {
         let sealed = proto::SealedReadRequest {
             database_id: Bytes::copy_from_slice(&database), at: 17, queries: vec![query], ..Default::default()
         };
-        let admitted = decode_read_frame::<proto::SealedReadRequest>(sealed.encode_to_vec().as_slice()).unwrap();
+        let admitted = decode_read_frame::<proto::SealedReadRequest>(sealed.encode_to_vec().as_slice(), &DecodeMemory::alone()).unwrap();
         assert!(DecodedSealedRead::try_from(admitted).is_ok());
 
         let mut oversized = live;
         oversized.database = "x".repeat(READ_ENVELOPE_BYTES);
-        assert!(decode_read_frame::<proto::ReadRequest>(oversized.encode_to_vec().as_slice()).is_err());
+        assert!(decode_read_frame::<proto::ReadRequest>(oversized.encode_to_vec().as_slice(), &DecodeMemory::alone()).is_err());
     }
 
     #[test]
@@ -1660,9 +1714,9 @@ mod tests {
         let Some(proto::query::Shape::FamilySubjects(scan)) = &mut request.queries[0].shape else { unreachable!() };
         scan.after = Bytes::from(vec![1; MAX_FAMILY_SUBJECT_CURSOR_BYTES]);
         assert_eq!(request.encoded_len() - request.resume_bytes(), READ_ENVELOPE_BYTES);
-        assert!(decode_read_frame::<proto::ReadRequest>(request.encode_to_vec().as_slice()).is_ok());
+        assert!(decode_read_frame::<proto::ReadRequest>(request.encode_to_vec().as_slice(), &DecodeMemory::alone()).is_ok());
         request.database.push('x');
-        assert!(decode_read_frame::<proto::ReadRequest>(request.encode_to_vec().as_slice()).is_err());
+        assert!(decode_read_frame::<proto::ReadRequest>(request.encode_to_vec().as_slice(), &DecodeMemory::alone()).is_err());
     }
 
     #[test]
