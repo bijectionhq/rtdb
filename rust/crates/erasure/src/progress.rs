@@ -24,6 +24,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
+mod reader_lease;
+
 /// A closed, subject-free progress fact recorded by the erase or audit pass.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -416,8 +418,7 @@ impl EraseEvidence {
     }
 
     fn expired_for(&self, digest: [u8; 32], lower: i64) -> bool {
-        if self.keyrings.is_empty() { return self.punctured == 0; }
-        self.recovery_in_step.get(&digest).is_some_and(|until| lower >= *until)
+        reader_lease::expired(self.keyrings.len(), self.punctured, self.recovery_in_step.get(&digest).copied(), lower)
     }
 
     /// Each model named by the erase needs an issuer retirement strictly after the erase cut.
@@ -492,8 +493,7 @@ impl EraseEvidence {
     /// recovery copy of every keyring recorded so far in step. A keyring a later pass records reopens it until a pass
     /// confirms the larger set.
     pub fn recovery_settled(&self) -> bool {
-        if self.keyrings.is_empty() { return self.punctured == 0; }
-        self.recovery_in_step.contains_key(&self.keyrings_digest())
+        reader_lease::in_step(self.keyrings.len(), self.punctured, self.recovery_in_step.get(&self.keyrings_digest()).copied())
     }
 }
 

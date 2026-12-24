@@ -1,0 +1,69 @@
+{
+  "summary": "When the keys that an erase punctured can open nothing any more: both regions hold the punctured keyrings in step, and the leases of the readers from before are over. Which keyrings are recorded, and the time that is asked, stay with the caller.",
+  "caller_sources": [
+    "rust/crates/erasure/src/progress.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::reader_lease::in_step": "rust/crates/erasure/src/progress/reader_lease.rs",
+    "proof::reader_lease::expired": "rust/crates/erasure/src/progress/reader_lease.rs",
+    "proof::laws::no_lease_ends_before_both_regions_agree": "verification/verus/reader_lease/laws.rs",
+    "proof::laws::an_ended_lease_stays_ended": "verification/verus/reader_lease/laws.rs",
+    "proof::laws::a_puncture_without_its_keyring_never_settles": "verification/verus/reader_lease/laws.rs"
+  },
+  "controls": {
+    "a_lost_keyring_counts_as_settled": {
+      "defect": "A puncture whose keyring is not recorded counts as in step.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/reader_lease.rs",
+          "find": "pub(crate) fn in_step(keyrings: usize, punctured: u64, until: Option<i64>) -> bool {\n    if keyrings == 0 { return punctured == 0; }",
+          "replace": "pub(crate) fn in_step(keyrings: usize, punctured: u64, until: Option<i64>) -> bool {\n    if keyrings == 0 { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/reader_lease.rs",
+          "function": "in_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_region_that_is_behind_counts_as_settled": {
+      "defect": "Keyrings that no pass found in step count as settled.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/reader_lease.rs",
+          "find": "        Some(_) => true,\n        None => false,",
+          "replace": "        Some(_) => true,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/reader_lease.rs",
+          "function": "in_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_running_lease_counts_as_over": {
+      "defect": "A lease that runs still counts as over.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/reader_lease.rs",
+          "find": "Some(end) => lower >= end,",
+          "replace": "Some(end) => lower <= end,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/reader_lease.rs",
+          "function": "expired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
