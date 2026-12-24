@@ -26,11 +26,13 @@
 #                            the certificate's remaining and whole lifetime
 #   logkeeper_certificate_expiring  1 past 5/6 of it without a renewal
 #   logkeeper_certificate_invalid   1 outside its validity window
+#   logkeeper_identity_reload_refused  1 while the keeper refuses its files, by `kind`
 # Counters:
 #   logkeeper_connections_accepted_total       connections accepted by the keeper
 #   logkeeper_connections_refused_total        connections refused by reason
 #   logkeeper_wal_sync_failures_total          failed syncs of the segment WAL
 #   logkeeper_key_reads_total                  answers of the key buckets before a drop, by bucket and result
+#   logkeeper_empty_key_reads_total            the same answers to the questions of empty segments
 #   logkeeper_forwarding_failures_total        unsuccessful forwarding work by lane
 #   logkeeper_keeper_directory_failures_total  failed directory refreshes and proposals by reason
 # Scrape keepers as job="logkeeper" with a `zone` label (README: Monitor).
@@ -291,7 +293,17 @@ groups:
           severity: warning
         annotations:
           summary: "Keeper {{ $labels.instance }}'s certificate is past three quarters of its lifetime"
-          description: "logkeeper-renew on the keeper's host has not renewed it. Check `journalctl -u logkeeper-renew` and the cell CA. The keeper keeps serving meanwhile; do not restart it (README: Renew a certificate)."
+          description: "logkeeper-renew on the keeper's host has not renewed it, or the keeper refused the renewal. Check `journalctl -u logkeeper-renew`, the cell CA, and the keeper's log for `refused a reload`. The keeper keeps serving meanwhile; do not restart it (README: Renew a certificate)."
+
+      - alert: LogkeeperReloadRefused
+        # A renewer that writes one file after the other can cause a moment of it.
+        expr: logkeeper_identity_reload_refused{job="logkeeper"} == 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Keeper {{ $labels.instance }} refuses its identity files ({{ $labels.kind }})"
+          description: "The keeper refuses the certificate, the key, the bundle or the retired CAs on its disk and goes on with those that it has. A renewed certificate stays out too, so it stops serving when its current one ends. Its log names the reason after `refused a reload`. Do not restart it before the files are right: it would not start (operator guide: A refused reload)."
 
       - alert: LogkeeperCertificateExpiring
         expr: logkeeper_certificate_expiring{job="logkeeper"} == 1

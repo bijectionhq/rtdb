@@ -54,7 +54,7 @@ These two points are read from the source and the operator guide of Logkeeper. N
 `RtdbKeepersLostInSeveralZones` counts such hosts and keepers that answer 0 by zone. It looks back 15 minutes only, so it ends then although the keepers are still gone.
 No rule here covers a keeper whose instance stays retained after a refused termination, because Auto Scaling counts those in CloudWatch only.
 Set `keepers.retained_alarm_topic_arn` to hear that alarm and the one for a new keeper that does not serve, as link:../aws/terraform/rtdb-cell/README.adoc#_keepers[the cell module] says.
-The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.yml` at 62e76ea78. Change them there and copy them again.
+The keeper rules are a copy of Logkeeper's `deploy/prometheus/logkeeper-alerts.yml` at the revision that `Cargo.toml` pins. Change them there, and copy them again with each new pin.
 
 == Metrics of a cloud pool
 

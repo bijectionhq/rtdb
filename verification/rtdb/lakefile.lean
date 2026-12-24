@@ -9,7 +9,7 @@ package rtdb where
   restoreAllArtifacts := true
 
 require logkeeper from git "https://github.com/bijectionhq/logkeeper" @
-  "fe1122e1b10eee4d2d6a1a3ca9f445e964cea6e3" / "verification/lean"
+  "a8a2c296e3296c0a7b9ebbdf8cebb785d3b4725c" / "verification/lean"
 
 @[default_target]
 lean_lib RTDB
