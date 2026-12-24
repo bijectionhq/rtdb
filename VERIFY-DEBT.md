@@ -8840,3 +8840,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - **The rules of an event page are under contract (format, 2026-12-25, by reading).** `batch/page_rules.rs`, which the writer and the reader in `batch.rs` and the layout in `batch/layout.rs` share.
   Owes the build of `rtdb-format`; its tests under `batch`; the area `event_page_rules` with its controls; the shells `authz-event-custody`, `captured-erasure` and `erasure-removal` with their planted errors.
   Not proved: the match from a union's fields to leg kinds, the types of the other columns in `EventLayout::of`, and the copy of put columns in `batch/columns.rs` and `batch/selected.rs`, which work on Arrow arrays.
+- **A list of nullable durations or intervals can be cast (lang, 2026-12-25, by reading).** The plan took the cast, and execution refused each element that was not NULL with "Unsupported scalar cast target". No proof covers it: the conversion works on values.
+  Owes the build of `rtdb-lang` and its tests, of them new `a_nullable_element_of_a_list_is_cast_like_one_that_is_not`.

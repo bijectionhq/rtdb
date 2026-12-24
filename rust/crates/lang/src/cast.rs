@@ -568,6 +568,9 @@ fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> 
         S::Oid => cast_to_oid(value),
         S::RegClass => cast_to_regclass(value, ctx),
         S::RegProc => cast_to_regproc(value, ctx),
+        S::Duration(unit) => apply_cast_value(value, &CastTarget::Duration { unit: *unit, precision: None }, ctx),
+        // A value of an interval, a half float or a binary of one length is of its type already, and nothing else becomes one here.
+        other if value.logical_type() == LogicalType::Scalar(other.clone()) => Ok(value.clone()),
         other => Err(cast_err(format!("Unsupported scalar cast target {other:?}"))),
     }
 }
@@ -989,6 +992,22 @@ mod tests {
             &LogicalType::Scalar(ScalarType::Decimal { precision: 38, scale: 30, bit_width: 128 }), "UTC").unwrap();
         assert_eq!(crate::cast(&decimal, &real, "UTC").unwrap(), Value::F32(1.0 + f32::EPSILON));
         assert!(crate::cast(&Value::Bool(true), &real, "UTC").is_err());
+    }
+
+    #[test]
+    fn a_nullable_element_of_a_list_is_cast_like_one_that_is_not() {
+        use rtdb_value::logical::IntervalUnit;
+        let duration = |value, unit| Value::Duration { value, unit };
+        for (value, expected, element) in [
+            (duration(2, TimeUnit::Second), duration(2_000_000, TimeUnit::Microsecond), ScalarType::Duration(TimeUnit::Microsecond)),
+            (Value::IntervalYearMonth(3), Value::IntervalYearMonth(3), ScalarType::Interval(IntervalUnit::YearMonth)),
+        ] {
+            let target = LogicalType::list(LogicalType::Scalar(element).maybe());
+            let cast = crate::cast(&Value::list(vec![value, Value::Null]), &target, "UTC").unwrap();
+            assert_eq!(cast, Value::list(vec![expected, Value::Null]));
+        }
+        let months = LogicalType::list(LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth)).maybe());
+        assert!(crate::cast(&Value::list(vec![Value::I64(3)]), &months, "UTC").is_err());
     }
 
     #[test]
