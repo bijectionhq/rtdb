@@ -20,6 +20,9 @@ report of that run names every required function as verified. `require_verified_
     in_place.py CRATE --verify           prove the crate, then require each named function
     in_place.py CRATE --controls [NAME]  prove the crate, then run its controls
 
+A pass writes `in_place_verified.json`: what the run named, and the digest of the source that it read. The census counts a
+function of a whole crate by that record alone, and only while the crate still has that source.
+
 Every run works in the copy of the workspace that `verus_workspace.py` makes, with what the checkout holds, committed
 or not. A crate comes after the crates below it: only their exported contracts reach it. A control proves the module of the
 function that must fail and no other. So it does not show what else its edit breaks.
@@ -28,6 +31,7 @@ function that must fail and no other. So it does not show what else its edit bre
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -44,7 +48,9 @@ from run import require_verified_functions, rust_function_at  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY = ROOT / "verification/in_place.json"
+VERIFIED = ROOT / "verification/in_place_verified.json"
 RUST = "1.100.0"  # the release that this Verus is built with
+GATED = re.compile(r'(?<!not\()\bfeature = "verus"')  # a condition that no area meets
 TARGET = "target"  # in the copy that `verus_workspace.py` makes
 # A loop with an invariant carries a macro attribute. The areas enable this for themselves.
 HYGIENE = "#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]"
@@ -183,6 +189,94 @@ def prove(root: Path, crate: str, entry: dict) -> None:
     print(f"{crate}: {len(entry['required'])} required functions verified")
 
 
+def crate_source(root: Path, crate: str) -> str:
+    """One digest of every file of a crate, committed or not."""
+    listed = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", crate],
+                            cwd=root, text=True, capture_output=True, check=True).stdout
+    files = {file: hashlib.sha256((root / file).read_bytes()).hexdigest()
+             for file in filter(None, listed.split("\0")) if (root / file).is_file()}
+    return hashlib.sha256(json.dumps(sorted(files.items())).encode()).hexdigest()
+
+
+def keyword_line(source, function) -> int:
+    """The line of the word `fn`, by which the census knows a function."""
+    at = function.first
+    while source.word(at) == "#":
+        at = source.pairs[at + 1] + 1
+    while source.word(at) != "fn":
+        at += 1
+    return source.line(source.tokens[at].start)
+
+
+def lines_of(source, places) -> dict:
+    """The line of each function by its key in `mutants.Source`. Functions that share a key, as those of the impls of a
+    type for two traits, have none."""
+    found = {}
+    for function in source.functions():
+        found.setdefault(places(function), []).append(keyword_line(source, function))
+    return {name: lines[0] for name, lines in found.items() if name and len(lines) == 1}
+
+
+def places(root: Path, crate: str, entry: dict) -> dict[str, dict[str, str]]:
+    """The file and the line of each required function. One whose name fits several functions of its file has no line, so
+    the census keeps it open."""
+    package = manifest(root, crate)["package"]["name"].replace("-", "_")
+    whole = in_place_gates.Crate(root, crate, package, entry)
+    found: dict[str, dict[str, str]] = {}
+    for file in sorted(set(entry["required"].values()) & whole.files.keys()):
+        named = lines_of(whole.files[file], lambda function: whole.name(
+            file, function.key.rpartition("::")[0], function.key.rpartition("::")[2]))
+        kept = {str(line): name for name, line in sorted(named.items(), key=lambda row: row[1])
+                if entry["required"].get(name) == file}
+        if kept:
+            found[file] = kept
+    return found
+
+
+def record(root: Path, crate: str, entry: dict, source: str, path: Path = VERIFIED) -> None:
+    """Keep what a passing run named. `source` is the digest of the crate when its copy was made. A crate that changed
+    since gets no record: its lines may have moved, and the census would not count it."""
+    if crate_source(root, crate) != source:
+        print(f"{crate} changed during the run, so nothing is recorded")
+        return
+    kept = json.loads(path.read_text()) if path.is_file() else {
+        "$comment": "Written by in_place.py after a run whose report named each of these functions. Never edit it.",
+        "crates": {}}
+    kept["crates"][crate] = {"source": source, "functions": places(root, crate, entry)}
+    kept["crates"] = dict(sorted(kept["crates"].items()))
+    path.write_text(json.dumps(kept, indent=2) + "\n")
+
+
+def recorded(root: Path, path: Path) -> dict[str, tuple[frozenset[tuple[str, int]], int]]:
+    """Per crate: the (file, line) of each function that its run named, and how many of them no longer count because a file
+    of the crate changed since. The census asks this."""
+    if not path.is_file():
+        return {}
+    found = {}
+    for crate, run in json.loads(path.read_text())["crates"].items():
+        named = frozenset((file, int(line)) for file, lines in run["functions"].items() for line in lines)
+        found[crate] = (named, 0) if run["source"] == crate_source(root, crate) else (frozenset(), len(named))
+    return found
+
+
+def hidden_from_areas(root: Path) -> frozenset[tuple[str, int]]:
+    """The (file, line) of each contract behind the feature `verus`. An area mounts a file without that feature, so it never
+    sees such a contract. The census asks this."""
+    listed = subprocess.run(["git", "grep", "-lzF", 'feature = "verus"', "--", "*.rs"], cwd=root, text=True,
+                            capture_output=True, check=False).stdout
+    found = set()
+    for file in filter(None, listed.split("\0")):
+        if not (root / file).is_file():
+            continue
+        source = mutants.Source(file, (root / file).read_text())
+        for function in source.functions():
+            head = source.render(function.first, function.opening)
+            before = [part.rpartition("#")[2] for part in head.split("verus_spec(")[:-1]]
+            if before and all(GATED.search(gate) for gate in before):
+                found.add((file, keyword_line(source, function)))
+    return frozenset(found)
+
+
 def judged(output: str, root: Path, function: str, file: str) -> bool:
     """Whether the postcondition of `function` in `file` failed. No other error counts."""
     answer = mutants.answered(output, root)
@@ -238,13 +332,17 @@ def main() -> int:
     if args.controls is not None and not selected:
         raise SystemExit(f"{args.crate} registers no controls")
     require_one_commit()
+    before = crate_source(ROOT, args.crate)
     with verus_workspace.workspace(ROOT, RUST) as tree:
+        copied = crate_source(ROOT, args.crate)
         if args.names:
             status, output = execute(tree, args.crate, entry, "--no-verify")
             print(output, end="")
             print("names: " + ("accepted, nothing proved" if status == 0 else "REFUSED; what Verus did not reach is unchecked"))
             return status
         prove(tree, args.crate, entry)
+        if before == copied:
+            record(ROOT, args.crate, entry, copied)
         # A control edits the copy, never the checkout.
         return 0 if args.verify or all([control(tree, args.crate, entry, name) for name in selected]) else 1
 

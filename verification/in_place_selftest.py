@@ -57,6 +57,35 @@ class InPlace(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "rtdb_small::rule::small"):
             self.prove(report("rtdb_small::rule::other"))
 
+    def test_a_pass_is_recorded_and_counts_while_the_crate_keeps_its_source(self):
+        kept = self.root / "verified.json"
+        in_place.record(self.root, CRATE, self.entry, in_place.crate_source(self.root, CRATE), kept)
+        self.assertEqual(in_place.recorded(self.root, kept), {CRATE: (frozenset({(FILE, 3)}), 0)})
+        (self.root / CRATE / "src/lib.rs").write_text("mod rule;\n")
+        self.assertEqual(in_place.recorded(self.root, kept), {CRATE: (frozenset(), 1)})
+
+    def test_a_crate_that_changed_during_its_run_gets_no_record(self):
+        kept = self.root / "verified.json"
+        before = in_place.crate_source(self.root, CRATE)
+        (self.root / FILE).write_text(SOURCE + "\npub fn third() {}\n")
+        in_place.record(self.root, CRATE, self.entry, before, kept)
+        self.assertEqual(in_place.recorded(self.root, kept), {})
+
+    def test_a_name_of_two_functions_records_neither(self):
+        (self.root / FILE).write_text("""
+pub struct Pair(u8);
+impl From<u8> for Pair { #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures true))] fn from(n: u8) -> Self { Pair(n) } }
+impl From<u16> for Pair { fn from(n: u16) -> Self { Pair(n as u8) } }
+""")
+        self.assertEqual(in_place.places(self.root, CRATE, {"required": {"rtdb_small::rule::Pair::from": FILE}}), {})
+
+    def test_a_contract_behind_the_feature_is_hidden_from_areas(self):
+        (self.root / FILE).write_text(SOURCE.replace("verus_keep_ghost,", 'all(verus_keep_ghost, feature = "verus"),', 1))
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        self.assertEqual(in_place.hidden_from_areas(self.root), {(FILE, 3)})
+        (self.root / FILE).write_text(SOURCE.replace("verus_keep_ghost,", 'all(verus_keep_ghost, not(feature = "verus")),', 1))
+        self.assertEqual(in_place.hidden_from_areas(self.root), frozenset())
+
     def test_a_run_without_a_report_fails(self):
         with self.assertRaisesRegex(SystemExit, "no report"):
             self.prove("Finished\n")
