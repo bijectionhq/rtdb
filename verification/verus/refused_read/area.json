@@ -1,0 +1,158 @@
+{
+  "summary": "What the refusal of a read says of one position of a log. A position is told as not committed only past the end of its segment (read_refused, beyond), as released only under a drop that covers its segment or under a trim (extent), and as lost with the range that is lost (lost_through). So a committed record is never told as one that is not there, and never as released when its keepers forgot it or their lease ended (a_committed_record_is_never_told_as_absent). The law of Logkeeper reads the trim itself (trimmed_read).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/database_scope.rs"
+  ],
+  "required_functions": {
+    "proof::history_step::extent": "rust/crates/log/src/database_scope/history_step.rs",
+    "proof::history_step::lost_through": "rust/crates/log/src/database_scope/history_step.rs",
+    "proof::history_step::read_refused": "rust/crates/log/src/database_scope/history_step.rs",
+    "proof::history_step::beyond": "rust/crates/log/src/database_scope/history_step.rs",
+    "proof::laws::a_committed_record_is_never_told_as_absent": "verification/verus/refused_read/laws.rs"
+  },
+  "controls": {
+    "a_lapsed_segment_is_told_as_released": {
+      "defect": "A segment whose lease ended counts as released.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "find": "} else if dropped {\n        Extent::Released(end)",
+          "replace": "} else if true {\n        Extent::Released(end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "function": "extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_below_the_base_is_read": {
+      "defect": "A segment that ends below its base is read as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "find": "if base == 0 || base - 1 > end {",
+          "replace": "if base == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "function": "extent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_loss_ends_before_it_begins": {
+      "defect": "A loss past the end of the segment ends before it begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "find": "-> u64 {\n    if at > end { at } else { end }\n}\n\n/// What a read",
+          "replace": "-> u64 {\n    end\n}\n\n/// What a read"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "function": "lost_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_forgotten_record_is_not_there_yet": {
+      "defect": "A record that the keepers forgot is told as not committed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "find": "(Gone::Missing, Some(end)) => if at > end { Read::Uncommitted }",
+          "replace": "(Gone::Missing, Some(end)) => if at >= end { Read::Uncommitted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "function": "read_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_drop_covers_the_open_segment": {
+      "defect": "The key of the open segment counts as covered by a drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "find": "(Gone::Dropped | Gone::Lapsed, None) => Read::Refused,",
+          "replace": "(Gone::Dropped | Gone::Lapsed, None) => Read::Uncommitted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "function": "read_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_trim_hides_a_sealed_record": {
+      "defect": "A trim at or below a sealed record makes it uncommitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "find": "if base <= at && at > end { Read::Uncommitted }",
+          "replace": "if base <= at { Read::Uncommitted }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "function": "read_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_record_is_past_the_end": {
+      "defect": "The last committed record counts as past the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "find": "Some(end) => at > end,\n        None => false,",
+          "replace": "Some(end) => at >= end,\n        None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/history_step.rs",
+          "function": "beyond",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_answer_counts_as_no_record": {
+      "defect": "A segment that no quorum knows is told as holding nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/refused_read/laws.rs",
+          "find": "if beyond(at, answer) { Told::Uncommitted } else { Told::Lost }",
+          "replace": "if beyond(at, answer) { Told::Uncommitted } else { Told::Released }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/refused_read/laws.rs",
+          "function": "a_committed_record_is_never_told_as_absent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

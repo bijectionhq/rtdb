@@ -10891,3 +10891,19 @@ verification/verus/batch_fragment/laws.rs	-	verus	keep	r-w1-core	the frames of a
 verification/verus/batch_fragment/laws.rs	batch_fragment	verus	keep	r-w1-core	the frames of a stored batch and their lengths	design	active
 verification/verus/batch_fragment/proof.rs	-	verus	keep	r-w1-core	the frames of a stored batch and their lengths	design	active
 verification/verus/batch_fragment/proof.rs	batch_fragment	verus	keep	r-w1-core	the frames of a stored batch and their lengths	design	active
+rust/crates/log/src/database_scope/history_step.rs	refused_read	verus	keep	r-w1-core	What a refused read says of a position	design	active
+rust/crates/log/src/database_scope.rs	refused_read	verus	keep	r-w1-core	What a refused read says of a position	design	active
+verification/verus/refused_read/area.json	-	verus	keep	r-w1-core	What a refused read says of a position	design	active
+verification/verus/refused_read/area.json	refused_read	verus	keep	r-w1-core	What a refused read says of a position	design	active
+verification/verus/refused_read/laws.rs	-	verus	keep	r-w1-core	What a refused read says of a position	design	active
+verification/verus/refused_read/laws.rs	refused_read	verus	keep	r-w1-core	What a refused read says of a position	design	active
+verification/verus/refused_read/proof.rs	-	verus	keep	r-w1-core	What a refused read says of a position	design	active
+verification/verus/refused_read/proof.rs	refused_read	verus	keep	r-w1-core	What a refused read says of a position	design	active
+rust/crates/log/src/database_scope/change_step.rs	moved_head	verus	keep	r-w1-core	What may follow a head that moved	design	active
+rust/crates/log/src/database_scope.rs	moved_head	verus	keep	r-w1-core	What may follow a head that moved	design	active
+verification/verus/moved_head/area.json	-	verus	keep	r-w1-core	What may follow a head that moved	design	active
+verification/verus/moved_head/area.json	moved_head	verus	keep	r-w1-core	What may follow a head that moved	design	active
+verification/verus/moved_head/laws.rs	-	verus	keep	r-w1-core	What may follow a head that moved	design	active
+verification/verus/moved_head/laws.rs	moved_head	verus	keep	r-w1-core	What may follow a head that moved	design	active
+verification/verus/moved_head/proof.rs	-	verus	keep	r-w1-core	What may follow a head that moved	design	active
+verification/verus/moved_head/proof.rs	moved_head	verus	keep	r-w1-core	What may follow a head that moved	design	active

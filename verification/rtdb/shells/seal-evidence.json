@@ -555,7 +555,7 @@
         "rust/crates/log/src/database_scope.rs"
       ],
       "require": {
-        "a lost seal CAS only reprepares over a checked annex move on the same logical seal": "(?s)async fn refresh_seal_predecessor\\(.*?current\\.version <= previous\\.head\\.version \\|\\| current\\.pool != previous\\.head\\.pool\\s*\\|\\| !current\\.differs_only_by_annex\\(&previous\\.head\\).*?let observed = self\\.observe_head\\(\\)\\.await\\?;\\s*if observed\\.last_seal != previous\\.last_seal \\|\\| observed\\.head\\.version < current\\.version\\s*\\|\\| observed\\.head\\.pool != current\\.pool \\|\\| !observed\\.head\\.differs_only_by_annex\\(&previous\\.head\\).*?Ok\\(observed\\)"
+        "a lost seal CAS only reprepares over a checked annex move on the same logical seal": "async\\s*fn\\s*refresh_seal_predecessor\\(\\s*&self,\\s*previous:\\s*HeadObservation,\\s*current:\\s*Box<Versioned<Head>>,\\s*\\)\\s*->\\s*ReadResult<HeadObservation>\\s*\\{\\s*let\\s*found\\s*=\\s*\\|head:\\s*&Versioned<Head>\\|\\s*change_step::Found\\s*\\{\\s*version:\\s*head\\.version\\.0,\\s*same_pool:\\s*head\\.pool\\s*==\\s*previous\\.head\\.pool,\\s*annex_only:\\s*head\\.differs_only_by_annex\\(&previous\\.head\\),\\s*\\};\\s*if\\s*!change_step::annex_moved\\(previous\\.head\\.version\\.0,\\s*found\\(&\\*current\\)\\)\\s*\\{\\s*return\\s*Err\\(Refusal::HeadMoved\\s*\\{\\s*current\\s*\\}\\);\\s*\\}\\s*let\\s*observed\\s*=\\s*self\\.observe_head\\(\\)\\.await\\?;\\s*if\\s*!change_step::prepares_again\\(\\s*current\\.version\\.0,\\s*previous\\.last_seal\\.0,\\s*observed\\.last_seal\\.0,\\s*found\\(&observed\\.head\\),\\s*\\)\\s*\\{\\s*return\\s*Err\\(Refusal::HeadMoved\\s*\\{\\s*current:\\s*Box::new\\(observed\\.head\\)\\s*\\}\\);\\s*\\}\\s*Ok\\(observed\\)"
       }
     },
     {

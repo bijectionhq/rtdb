@@ -719,8 +719,8 @@ class ProtocolsShellTests(ShellCase):
              "records.get(envelope.expected(), envelope.digest())",
              "records.get(envelope.expected(), control.digest)"),
             ("a lost seal CAS only reprepares over a checked annex move on the same logical seal",
-             "if observed.last_seal != previous.last_seal || observed.head.version < current.version",
-             "if observed.head.version < current.version"),
+             "previous.last_seal.0, observed.last_seal.0,",
+             "observed.last_seal.0, observed.last_seal.0,"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (mutant,))
 

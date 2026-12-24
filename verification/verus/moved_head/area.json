@@ -1,0 +1,177 @@
+{
+  "summary": "What may follow a head that moved while a seal or a deletion of keys was prepared over it. A seal is prepared again only over a later annex of the same head with no seal between (annex_moved, prepares_again, a_seal_prepared_again_follows_the_same_seal). A key goes only while the very head stands over which its deletion was authorized (authority), and a database is told as swept only after a pass over the whole list that saw no key in either region (swept, a_swept_database_has_no_key_left).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/database_scope.rs"
+  ],
+  "required_functions": {
+    "proof::change_step::same_seal": "rust/crates/log/src/database_scope/change_step.rs",
+    "proof::change_step::annex_moved": "rust/crates/log/src/database_scope/change_step.rs",
+    "proof::change_step::prepares_again": "rust/crates/log/src/database_scope/change_step.rs",
+    "proof::change_step::authority": "rust/crates/log/src/database_scope/change_step.rs",
+    "proof::change_step::swept": "rust/crates/log/src/database_scope/change_step.rs",
+    "proof::laws::a_seal_prepared_again_follows_the_same_seal": "verification/verus/moved_head/laws.rs",
+    "proof::laws::a_swept_database_has_no_key_left": "verification/verus/moved_head/laws.rs"
+  },
+  "controls": {
+    "a_seal_follows_a_later_one": {
+      "defect": "A head that was sealed since counts as the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "find": "last_seal <= expected && expected <= version\n}",
+          "replace": "expected <= version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "function": "same_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_head_refuses_the_seal": {
+      "defect": "The refusal may name the head that the seal was prepared over.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "find": "found.version > prepared && found.same_pool && found.annex_only\n}",
+          "replace": "found.version >= prepared && found.same_pool && found.annex_only\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "function": "annex_moved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_goes_over_another_seal": {
+      "defect": "A seal is prepared again over the seal of another writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "find": "sealed_at == prepared_seal && found.version",
+          "replace": "found.version"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "function": "prepares_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_goes_over_a_later_head": {
+      "defect": "A key is deleted though the head moved on.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "find": "if lost || !same_version || !same_segment {",
+          "replace": "if lost || !same_segment {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "function": "authority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_goes_over_another_annex": {
+      "defect": "A key is deleted though the head holds something new.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "find": "} else if !same_object {\n        Authority::Changed",
+          "replace": "} else if !same_object {\n        Authority::Stands"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "function": "authority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_region_tells_the_database_swept": {
+      "defect": "A list of one region counts as whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "find": "if !pass.both_regions || pass.follows {",
+          "replace": "if pass.follows {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "function": "swept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seen_key_counts_as_gone": {
+      "defect": "A page with keys counts as empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "find": "} else if pass.key_seen {\n        Swept::Look",
+          "replace": "} else if pass.key_seen {\n        Swept::Done"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/change_step.rs",
+          "function": "swept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_refusal_is_judged": {
+      "defect": "A seal is prepared again over a head that nobody compared.",
+      "mutate": [
+        {
+          "file": "verification/verus/moved_head/laws.rs",
+          "find": "if !annex_moved(prepared.1, refused) || !prepares_again(refused.version, prepared.0, sealed_at, read) {",
+          "replace": "if !annex_moved(prepared.1, refused) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/moved_head/laws.rs",
+          "function": "a_seal_prepared_again_follows_the_same_seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_look_is_taken_as_read": {
+      "defect": "A page with keys is taken as swept without a second look.",
+      "mutate": [
+        {
+          "file": "verification/verus/moved_head/laws.rs",
+          "find": "Swept::Look => matches!(swept(second), Swept::Done),",
+          "replace": "Swept::Look => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/moved_head/laws.rs",
+          "function": "a_swept_database_has_no_key_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

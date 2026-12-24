@@ -27,8 +27,10 @@ use crate::served::ClaimKeeper;
 /// Compare-and-set attempts an annex change makes over the heads competing annex writes leave before answering Busy.
 pub(crate) const MAX_ANNEX_RETRY: usize = 16;
 
+mod change_step;
 mod dead_keys;
 mod head_acts;
+mod history_step;
 pub use head_acts::HeadActs;
 use head_acts::Route;
 pub(crate) mod keeper_release;
@@ -311,6 +313,14 @@ pub struct TerminalKeySweepPage {
     /// True ONLY when a two-region reconciliation port verified this page (`false` whenever
     /// `segment_key_reconciliation` is `None`).
     pub reconciliation_complete: bool,
+}
+
+impl TerminalKeySweepPage {
+    fn pass(&self) -> change_step::Pass {
+        change_step::Pass {
+            both_regions: self.reconciliation_complete, key_seen: self.saw_work, follows: self.next_after.is_some(),
+        }
+    }
 }
 
 /// Verified barrier segment behind which strictly pre-barrier keys may be retired.
@@ -1379,16 +1389,15 @@ impl DatabaseLog {
                 MAX_TERMINAL_KEY_DELETES_PER_PASS,
             )
             .await?;
-        if !first.reconciliation_complete || first.next_after.is_some() {
-            return Ok(false);
-        }
-        if !first.saw_work {
-            return Ok(true);
+        match change_step::swept(first.pass()) {
+            change_step::Swept::Left => return Ok(false),
+            change_step::Swept::Done => return Ok(true),
+            change_step::Swept::Look => {}
         }
         let verify = self
             .retire_remaining_keys_page(ended, &mut None, MAX_KEY_DISCOVERY_PAGE, 0)
             .await?;
-        Ok(verify.reconciliation_complete && !verify.saw_work && verify.next_after.is_none())
+        Ok(matches!(change_step::swept(verify.pass()), change_step::Swept::Done))
     }
 
     /// Authorizes one bounded live pre-barrier key-retirement pass, constructing the sealed
@@ -1648,21 +1657,19 @@ impl DatabaseLog {
     async fn check_retirement_head(&self, auth: &PreBarrierAuthorization) -> Result<()> {
         self.require_public_head().map_err(crate::log_error)?;
         let fresh = self.observe_head().await.map_err(crate::log_error)?;
-        let still_authorized = !crate::lost_end::LostEnd::is_lost(&fresh.head.value)
-            && fresh.head.version == auth.reachability.head_version
-            && matches!(
-                &fresh.head.value,
-                Head::Hot { genesis, .. } if genesis.id() == auth.reachability.head_segment
-            );
-        if !still_authorized {
-            return Err(crate::no_writer());
+        let same_segment = matches!(
+            &fresh.head.value, Head::Hot { genesis, .. } if genesis.id() == auth.reachability.head_segment
+        );
+        match change_step::authority(
+            crate::lost_end::LostEnd::is_lost(&fresh.head.value),
+            fresh.head.version == auth.reachability.head_version, same_segment, fresh == auth.observed,
+        ) {
+            change_step::Authority::Stands => Ok(()),
+            change_step::Authority::Gone => Err(crate::no_writer()),
+            // Annex writes can change the register tag and held references
+            // without changing the installed hot segment.
+            change_step::Authority::Changed => Err(crate::log_error(Refusal::Busy)),
         }
-        // Annex writes can change the register tag and held references
-        // without changing the installed hot segment.
-        if fresh != auth.observed {
-            return Err(crate::log_error(Refusal::Busy));
-        }
-        Ok(())
     }
 
     /// Whether this node can use the keys that a roll or a takeover of the hot head on `segment` needs, just now
@@ -2250,7 +2257,7 @@ impl DatabaseLog {
     }
 
     fn require_same_seal(observed: &HeadObservation, expected: HeadVersion) -> ReadResult<()> {
-        if expected >= observed.last_seal && expected <= observed.head.version {
+        if change_step::same_seal(expected.0, observed.last_seal.0, observed.head.version.0) {
             return check_seal_predecessor(&observed.head, observed.head.version);
         }
         check_seal_predecessor(&observed.head, expected)
@@ -2279,15 +2286,17 @@ impl DatabaseLog {
     async fn refresh_seal_predecessor(
         &self, previous: HeadObservation, current: Box<Versioned<Head>>,
     ) -> ReadResult<HeadObservation> {
-        if current.version <= previous.head.version || current.pool != previous.head.pool
-            || !current.differs_only_by_annex(&previous.head)
-        {
+        let found = |head: &Versioned<Head>| change_step::Found {
+            version: head.version.0, same_pool: head.pool == previous.head.pool,
+            annex_only: head.differs_only_by_annex(&previous.head),
+        };
+        if !change_step::annex_moved(previous.head.version.0, found(&*current)) {
             return Err(Refusal::HeadMoved { current });
         }
         let observed = self.observe_head().await?;
-        if observed.last_seal != previous.last_seal || observed.head.version < current.version
-            || observed.head.pool != current.pool || !observed.head.differs_only_by_annex(&previous.head)
-        {
+        if !change_step::prepares_again(
+            current.version.0, previous.last_seal.0, observed.last_seal.0, found(&observed.head),
+        ) {
             return Err(Refusal::HeadMoved { current: Box::new(observed.head) });
         }
         Ok(observed)
@@ -2719,7 +2728,7 @@ impl DatabaseLog {
             }
             Err(Refusal::NotFound) => Ok(HistoryRead::Lost(HistoryLoss {
                 from: at,
-                to: checkpoint.through.max(at),
+                to: lost_through(at, checkpoint.through),
                 evidence: HistoryLossEvidence::QuorumMissing { segment: header.id() },
             })),
             Err(refusal) => Err(refusal),
@@ -2753,7 +2762,7 @@ impl DatabaseLog {
             }
             Err(Refusal::NotFound) => Ok(HistoryHolding::Lost(HistoryLoss {
                 from: *base,
-                to: (*end).max(*base),
+                to: lost_through(*base, *end),
                 evidence: HistoryLossEvidence::QuorumMissing { segment: *id },
             })),
             Err(refusal) => Err(refusal),
@@ -2923,7 +2932,7 @@ pub(crate) async fn resolve_history_holding(
                 Err(Refusal::NotFound) => {
                     return Ok(HistoryHolding::Lost(HistoryLoss {
                         from: at,
-                        to: checkpoint.through.max(at),
+                        to: lost_through(at, checkpoint.through),
                         evidence: HistoryLossEvidence::QuorumMissing { segment: header.id() },
                     }));
                 }
@@ -2960,7 +2969,7 @@ pub(crate) async fn resolve_history_holding(
             Err(Refusal::NotFound) => {
                 return Ok(HistoryHolding::Lost(HistoryLoss {
                     from: at,
-                    to: pred_end.max(at),
+                    to: lost_through(at, pred_end),
                     evidence: HistoryLossEvidence::QuorumMissing { segment: pred_id },
                 }));
             }
@@ -3015,19 +3024,24 @@ fn trimmed_release(at: Lsn, base: Lsn) -> ReadResult<HistoryRelease> {
 fn tombstoned_extent(
     refusal: &Refusal, segment: SegmentId, base: Lsn, end: Lsn, at: Lsn,
 ) -> ReadResult<TombstonedExtent> {
-    if Stretch::new(base.0, end.0).is_none() {
-        return Err(Refusal::Corrupted);
-    }
-    match refusal {
-        Refusal::Punctured => Ok(TombstonedExtent::Released(HistoryRelease::Dropped { segment, through: end })),
-        Refusal::Lapsed => Ok(TombstonedExtent::Lost(HistoryLoss {
+    let dropped = match refusal {
+        Refusal::Punctured => true,
+        Refusal::Lapsed => false,
+        other => return Err(other.clone()),
+    };
+    match history_step::extent(dropped, base.0, end.0, at.0) {
+        history_step::Extent::Released(through) =>
+            Ok(TombstonedExtent::Released(HistoryRelease::Dropped { segment, through: Lsn(through) })),
+        history_step::Extent::Lost(to) => Ok(TombstonedExtent::Lost(HistoryLoss {
             from: at,
-            to: end.max(at),
+            to: Lsn(to),
             evidence: HistoryLossEvidence::Lapsed { segment },
         })),
-        other => Err(other.clone()),
+        history_step::Extent::Unsound => Err(Refusal::Corrupted),
     }
 }
+
+fn lost_through(at: Lsn, end: Lsn) -> Lsn { Lsn(history_step::lost_through(at.0, end.0)) }
 
 pub(crate) async fn classify_read_refusal<T>(
     segments: &dyn SegmentReads,
@@ -3036,40 +3050,31 @@ pub(crate) async fn classify_read_refusal<T>(
     segment_end: Option<Lsn>,
     refusal: Refusal,
 ) -> ReadResult<HistoryRead<T>> {
-    match refusal {
-        // Past the end the trim names (`law::TrimmedRead::PastEnd`): an unfenced segment has not committed `at` yet.
-        Refusal::Trimmed { base } if base <= at && segment_end.is_none_or(|end| at > end) => Ok(HistoryRead::Uncommitted),
-        Refusal::Trimmed { base } => trimmed_release(at, base).map(HistoryRead::Released),
-        refusal @ (Refusal::Punctured | Refusal::Lapsed) => {
-            let Some(end) = segment_end else {
-                // An active hot segment's tombstone is never a covered release.
-                return Err(refusal);
+    let (gone, trim) = match &refusal {
+        Refusal::Trimmed { base } => (history_step::Gone::Trimmed(base.0), Some(*base)),
+        Refusal::Punctured => (history_step::Gone::Dropped, None),
+        Refusal::Lapsed => (history_step::Gone::Lapsed, None),
+        Refusal::NotFound => (history_step::Gone::Missing, None),
+        _ => return Err(refusal),
+    };
+    let missing = |to: Lsn| HistoryRead::Lost(HistoryLoss {
+        from: at, to, evidence: HistoryLossEvidence::QuorumMissing { segment: segment.id },
+    });
+    match (history_step::read_refused(gone, segment_end.map(|end| end.0), at.0), trim) {
+        (history_step::Read::Uncommitted, _) => Ok(HistoryRead::Uncommitted),
+        (history_step::Read::Trim, Some(base)) => trimmed_release(at, base).map(HistoryRead::Released),
+        (history_step::Read::Extent(end), _) =>
+            tombstoned_extent(&refusal, segment.id, segment.genesis.base, Lsn(end), at).map(TombstonedExtent::into_history_read),
+        (history_step::Read::Lost(to), _) => Ok(missing(Lsn(to))),
+        (history_step::Read::AskEnd, _) => {
+            let commit = match segments.query(segment).await {
+                Ok(query) => Some(query.commit.0),
+                Err(Refusal::NotFound) => None,
+                Err(error) => return Err(error),
             };
-            tombstoned_extent(&refusal, segment.id, segment.genesis.base, end, at).map(TombstonedExtent::into_history_read)
+            Ok(if history_step::beyond(at.0, commit) { HistoryRead::Uncommitted } else { missing(at) })
         }
-        Refusal::NotFound => {
-            if let Some(end) = segment_end {
-                if at > end {
-                    return Ok(HistoryRead::Uncommitted);
-                }
-                return Ok(HistoryRead::Lost(HistoryLoss {
-                    from: at,
-                    to: end,
-                    evidence: HistoryLossEvidence::QuorumMissing { segment: segment.id },
-                }));
-            }
-            // Active segment: distinguish `at > committed` (not yet committed) from wiped/missing keepers.
-            match segments.query(segment).await {
-                Ok(query) if at > query.commit => Ok(HistoryRead::Uncommitted),
-                Ok(_) | Err(Refusal::NotFound) => Ok(HistoryRead::Lost(HistoryLoss {
-                    from: at,
-                    to: at,
-                    evidence: HistoryLossEvidence::QuorumMissing { segment: segment.id },
-                })),
-                Err(error) => Err(error),
-            }
-        }
-        error => Err(error),
+        (history_step::Read::Trim | history_step::Read::Refused, _) => Err(refusal),
     }
 }
 
