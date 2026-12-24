@@ -500,6 +500,7 @@ class CaseRecord:
 
 
 def _tar_dir(src_dir: Path, archive: Path) -> bool:
+    """Pack a directory under its own name. A worktree can hold it as a link, so the link is followed."""
     if not src_dir.is_dir():
         return False
     tar_bin = shutil.which("tar")
@@ -507,7 +508,7 @@ def _tar_dir(src_dir: Path, archive: Path) -> bool:
         try:
             env = {**os.environ, "GZIP": "-1", "COPYFILE_DISABLE": "1"}
             res = subprocess.run(
-                [tar_bin, "-C", str(src_dir.parent), "-czf", str(archive), src_dir.name],
+                [tar_bin, "-C", str(src_dir.parent), "-czf", str(archive), f"{src_dir.name}/."],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 env=env,
@@ -520,7 +521,7 @@ def _tar_dir(src_dir: Path, archive: Path) -> bool:
             pass
     try:
         with tarfile.open(archive, "w:gz", compresslevel=1) as tf:
-            tf.add(src_dir, arcname=src_dir.name)
+            tf.add(src_dir.resolve(), arcname=src_dir.name)
         return archive.is_file()
     except OSError:
         return False
@@ -690,9 +691,9 @@ def store_lean_build(
 
 def clone_tree(source: Path, target: Path) -> bool:
     """Copy a directory, sharing its blocks where the file system can."""
-    source = source.resolve()
     if not source.is_dir() or target.exists():
         return False
+    source = source.resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     flags = ["-cR"] if sys.platform == "darwin" else ["-R", "--reflink=auto"]
     if subprocess.run(["cp", *flags, str(source), str(target)], capture_output=True, check=False).returncode == 0:
