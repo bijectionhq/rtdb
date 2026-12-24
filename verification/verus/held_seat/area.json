@@ -13,6 +13,23 @@
     "proof::laws::an_answer_is_final": "verification/verus/held_seat/laws.rs"
   },
   "controls": {
+    "an_answer_is_not_settled": {
+      "defect": "A seat that has its answer goes on asking.",
+      "mutate": [
+        {
+          "file": "verification/verus/held_seat/laws.rs",
+          "find": ".turn(AskingNews::Settled).turn(news)",
+          "replace": ".turn(news)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/held_seat/laws.rs",
+          "function": "an_answer_is_final",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unchecked_seat_accepts": {
       "defect": "A seat accepts a request though its head was not checked.",
       "mutate": [

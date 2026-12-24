@@ -22,6 +22,23 @@
     "proof::laws::a_directory_has_one_stored_form": "verification/verus/dod_directory/laws.rs"
   },
   "controls": {
+    "a_stream_with_a_wrong_page_is_accepted": {
+      "defect": "A stream with a page that doesn't stand is accepted.",
+      "mutate": [
+        {
+          "file": "verification/verus/dod_directory/laws.rs",
+          "find": "        if !entry.stands(rows, entry.offset, ordered, before) { return false; }",
+          "replace": "        if !entry.stands(rows, entry.offset, ordered, before) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/dod_directory/laws.rs",
+          "function": "an_accepted_stream_has_every_row_in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_may_start_before_the_end_of_the_one_before": {
       "defect": "Two pages overlap in time, so a search by time misses rows.",
       "mutate": [

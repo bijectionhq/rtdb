@@ -15,6 +15,23 @@
     "proof::laws::no_sweep_works_on_the_queue": "verification/verus/due_tenure/laws.rs"
   },
   "controls": {
+    "a_tenure_loses_its_invariant": {
+      "defect": "A tenure is promised not to hold its invariant after a run.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_tenure/laws.rs",
+          "find": "ensures out.holds()",
+          "replace": "ensures !out.holds()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_tenure/laws.rs",
+          "function": "no_sweep_works_on_the_queue",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_changed_listing_drops_what_is_cached": {
       "defect": "A listing under which something changed drops the invitations that it did not show.",
       "mutate": [

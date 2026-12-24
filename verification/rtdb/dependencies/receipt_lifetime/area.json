@@ -320,6 +320,91 @@
     "proof::deadline::before_reserve": "rust/crates/value/src/lapse/deadline.rs"
   },
   "controls": {
+    "both_masks_are_the_earlier_one": {
+      "defect": "The answer under the later mask is read under the earlier one.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "    (first, next)\n",
+          "replace": "    { let _ = next; (first, retry_after_reopen(scope, key, floor, span, earlier, rows, valid, system, intent)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "exact_mask_observation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_chain_is_told_for_the_old_one": {
+      "defect": "The two answers around a refused restore are told in the wrong order.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "return (first, refused);",
+          "replace": "return (refused, first);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "additional_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_invalid_restore_is_admitted": {
+      "defect": "A restore with an end past its marker counts as admitted.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "find": "{ return false; }",
+          "replace": "{ return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/proof.rs",
+          "function": "checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_written_receipt_has_no_bytes": {
+      "defect": "A receipt that was written is said to have no bytes.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
+          "find": "Some(raw.len())",
+          "replace": "{ let _ = raw.len(); Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
+          "function": "round_trip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_is_not_reopened": {
+      "defect": "A restore whose chain ends at a birth is not reopened.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
+          "find": "Some((fields, None))",
+          "replace": "{ let _ = fields; None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/receipt_lifetime/opening.rs",
+          "function": "reopen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "replacement_forgets_floor": {
       "defect": "A replacement head keeps its own weaker floor, so a compacted key is decided again.",
       "mutate": [

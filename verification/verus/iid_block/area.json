@@ -46,6 +46,23 @@
     "proof::laws::a_selection_skips_no_fenced_range": "verification/verus/iid_block/laws.rs"
   },
   "controls": {
+    "a_written_block_hides_its_row": {
+      "defect": "A row that a block holds is told as absent.",
+      "mutate": [
+        {
+          "file": "verification/verus/iid_block/laws.rs",
+          "find": "Some(contains(keys.as_slice(), &page[row]))",
+          "replace": "Some(!contains(keys.as_slice(), &page[row]))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/iid_block/laws.rs",
+          "function": "a_written_block_hides_no_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_descent_is_accepted": {
       "defect": "A block whose second key is below its first is accepted.",
       "mutate": [

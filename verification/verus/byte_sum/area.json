@@ -44,6 +44,40 @@
     "proof::laws::a_refusal_is_the_callers": "verification/verus/byte_sum/laws.rs"
   },
   "controls": {
+    "a_reservation_forgets_its_rest": {
+      "defect": "A reservation leaves out what comes on top of the rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_sum/laws.rs",
+          "find": "rows_bytes.plus(extra).get()",
+          "replace": "{ let _ = extra; rows_bytes.get() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_sum/laws.rs",
+          "function": "a_reservation_is_the_whole_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_product_is_refused": {
+      "defect": "A product that fits is refused too.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_sum/laws.rs",
+          "find": "    product.bytes_or(refuse)\n",
+          "replace": "    { let _ = product; Err(refuse()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_sum/laws.rs",
+          "function": "a_refusal_is_the_callers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_part_over_memory_counts_as_nothing": {
       "defect": "A part that exceeds addressable memory is left out of the sum.",
       "mutate": [

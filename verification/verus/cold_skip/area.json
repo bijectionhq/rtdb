@@ -32,6 +32,74 @@
     "proof::cold_input::enters": "rust/crates/fold-persisted/src/head/cold_input.rs"
   },
   "controls": {
+    "a_summary_is_settled_for_every_erase": {
+      "defect": "A summary counts as settled for every erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_skip/laws.rs",
+          "find": "(erase <= all.settled, all.through < written)",
+          "replace": "({ let _ = erase; true }, all.through < written)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_skip/laws.rs",
+          "function": "a_summary_speaks_for_each_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_summary_lies_above_the_floor": {
+      "defect": "Every summary counts as lying above a floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_skip/laws.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_skip/laws.rs",
+          "function": "a_summary_above_a_floor_owes_it_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_summary_is_skipped": {
+      "defect": "Every summary is passed over.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_skip/laws.rs",
+          "find": "                assert(recorded(version, all.least_from, all.recency));\n            }\n        }\n    }\n    opened\n}",
+          "replace": "                assert(recorded(version, all.least_from, all.recency));\n            }\n        }\n    }\n    { let _ = opened; false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_skip/laws.rs",
+          "function": "a_skipped_summary_hides_no_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_manifest_is_skipped": {
+      "defect": "Every manifest is passed over.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_skip/laws.rs",
+          "find": "                }\n            }\n        }\n    }\n    opened\n}",
+          "replace": "                }\n            }\n        }\n    }\n    { let _ = opened; false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_skip/laws.rs",
+          "function": "a_skipped_manifest_shows_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_cap_does_not_lower_the_floor": {
       "defect": "A manifest under a cap is skipped by the floor of the read, although the cap hides what closed its versions.",
       "mutate": [

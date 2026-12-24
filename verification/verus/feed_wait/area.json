@@ -20,6 +20,57 @@
     "proof::laws::an_uncertain_version_goes_back_to_the_page": "verification/verus/feed_wait/laws.rs"
   },
   "controls": {
+    "no_new_version_is_looked_at": {
+      "defect": "The windows that were looked at are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_wait/laws.rs",
+          "find": "    Ghost(windows)\n",
+          "replace": "    Ghost(Seq::empty())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_wait/laws.rs",
+          "function": "every_new_version_is_looked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncertain_version_is_passed_over": {
+      "defect": "A version that a gap may hide is passed over.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_wait/laws.rs",
+          "find": "    gaps.look(window.after, window.through)\n",
+          "replace": "    { let _ = gaps.look(window.after, window.through); Look::Nothing }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_wait/laws.rs",
+          "function": "an_uncertain_version_goes_back_to_the_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_registration_stands": {
+      "defect": "The registrations that stand are counted as 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_wait/laws.rs",
+          "find": "    Some(count)\n",
+          "replace": "    { let _ = count; Some(0) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_wait/laws.rs",
+          "function": "a_posting_stands_while_a_registration_does",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_wait_skips_the_witness_cursor": {
       "defect": "A wait starts at the row cursor when a witness is behind it.",
       "mutate": [

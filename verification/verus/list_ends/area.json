@@ -20,6 +20,23 @@
     "proof::laws::before_count": "verification/verus/list_ends/laws.rs"
   },
   "controls": {
+    "a_list_of_ends_is_counted_as_none": {
+      "defect": "The ends of a list are counted as 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/list_ends/laws.rs",
+          "find": "    at\n}",
+          "replace": "    { let _ = at; 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/list_ends/laws.rs",
+          "function": "before_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_offset_passes_its_field": {
       "defect": "An offset past the 32 bits wraps to a negative one.",
       "mutate": [

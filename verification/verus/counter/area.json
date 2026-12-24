@@ -28,6 +28,40 @@
     "proof::counter::count": "rust/crates/value/src/counter.rs"
   },
   "controls": {
+    "a_number_is_given_twice": {
+      "defect": "The same number is given a second time.",
+      "mutate": [
+        {
+          "file": "verification/verus/counter/laws.rs",
+          "find": "    ensures out matches Ok((one, other))",
+          "replace": "    ensures out matches { let _ = other; Ok((one, one)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/counter/laws.rs",
+          "function": "no_number_is_given_twice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_line_stays_where_it_is": {
+      "defect": "The next number of a line is the number that it has.",
+      "mutate": [
+        {
+          "file": "verification/verus/counter/laws.rs",
+          "find": "    next_u64(version, refuse)\n",
+          "replace": "    { let _ = next_u64(version, refuse); Ok(version) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/counter/laws.rs",
+          "function": "a_line_with_room_goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_version_stays_where_it_was": {
       "defect": "A version is given again.",
       "mutate": [

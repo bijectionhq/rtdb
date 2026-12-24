@@ -14,6 +14,23 @@
     "proof::laws::a_close_out_of_time_ends": "verification/verus/metric_stepping/laws.rs"
   },
   "controls": {
+    "a_close_waits_past_its_deadline": {
+      "defect": "The deadline of a close is not told to the exporter.",
+      "mutate": [
+        {
+          "file": "verification/verus/metric_stepping/laws.rs",
+          "find": "    closing.turn(SteppingEvent::Deadline)\n",
+          "replace": "    closing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/metric_stepping/laws.rs",
+          "function": "a_close_out_of_time_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_close_skips_the_step": {
       "defect": "A close publishes the partial step before the step before it has ended.",
       "mutate": [

@@ -15,6 +15,23 @@
     "proof::laws::an_absent_key_pairs_with_nothing_and_has_one_group": "verification/verus/key_purpose/laws.rs"
   },
   "controls": {
+    "equal_keys_do_not_meet": {
+      "defect": "Two equal keys are told not to meet.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_purpose/laws.rs",
+          "find": "None => equal,",
+          "replace": "None => !equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_purpose/laws.rs",
+          "function": "rows_meet_as_their_purpose_says",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_join_pairs_two_missing_keys": {
       "defect": "A join pairs two rows that both lack the key.",
       "mutate": [

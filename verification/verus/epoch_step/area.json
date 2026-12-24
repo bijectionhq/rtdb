@@ -32,6 +32,23 @@
     "proof::laws::a_restore_moves_every_bucket": "verification/verus/epoch_step/laws.rs"
   },
   "controls": {
+    "a_restore_moves_no_bucket": {
+      "defect": "A restore moves the epoch of no bucket.",
+      "mutate": [
+        {
+          "file": "verification/verus/epoch_step/laws.rs",
+          "find": "every(true)",
+          "replace": "every(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/epoch_step/laws.rs",
+          "function": "a_restore_moves_every_bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_moved_entry_is_passed_over": {
       "defect": "An entry that does not hold is skipped, so an expectation passes on its other entries.",
       "mutate": [

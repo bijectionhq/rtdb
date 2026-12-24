@@ -13,6 +13,40 @@
     "proof::laws::a_version_ends_when_nothing_is_left": "verification/verus/ended_slices/laws.rs"
   },
   "controls": {
+    "an_edit_takes_nothing": {
+      "defect": "An edit that covers a slice is told to take nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_slices/laws.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_slices/laws.rs",
+          "function": "an_edit_takes_exactly_what_it_covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_version_ends_whole": {
+      "defect": "A version counts as ended where a part of it is left.",
+      "mutate": [
+        {
+          "file": "verification/verus/ended_slices/laws.rs",
+          "find": "    whole\n}",
+          "replace": "    { let _ = whole; true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/ended_slices/laws.rs",
+          "function": "a_version_ends_when_nothing_is_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_part_before_an_edit_reaches_past_it": {
       "defect": "Assert the part before an edit up to the end of the edit.",
       "mutate": [

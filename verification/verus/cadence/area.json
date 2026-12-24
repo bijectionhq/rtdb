@@ -13,6 +13,23 @@
     "proof::laws::a_stop_is_final": "verification/verus/cadence/laws.rs"
   },
   "controls": {
+    "a_cadence_is_never_stopped": {
+      "defect": "A stop is not told to the cadence.",
+      "mutate": [
+        {
+          "file": "verification/verus/cadence/laws.rs",
+          "find": "state.turn(CadenceNews::Stop).turn(news)",
+          "replace": "state.turn(news)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cadence/laws.rs",
+          "function": "a_stop_is_final",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_stop_waits_for_the_pass": {
       "defect": "A stop during a pass is not heard.",
       "mutate": [

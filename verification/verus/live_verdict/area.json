@@ -15,6 +15,57 @@
     "proof::laws::a_stable_witness_saw_no_change": "verification/verus/live_verdict/laws.rs"
   },
   "controls": {
+    "an_invalidation_names_the_last_cut": {
+      "defect": "An invalidation names the last version there can be.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_verdict/laws.rs",
+          "find": "    ensures out matches Verdict::Invalidated(at) ==> at <= through,\n{\n    judged(seen, now, through)\n",
+          "replace": "    ensures out matches Verdict::Invalidated(at) ==> at <= through,\n{\n    { let _ = judged(seen, now, through); Verdict::Invalidated(u64::MAX) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_verdict/laws.rs",
+          "function": "an_invalidation_names_no_later_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_conflict_is_named_first": {
+      "defect": "A conflict is named although a change came before it.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_verdict/laws.rs",
+          "find": "    judged(Observed { conflict: Some(conflict), change: Some(change), lapsed: false, expiry: None, due: None }, now, through)\n",
+          "replace": "    { let _ = judged(Observed { conflict: Some(conflict), change: Some(change), lapsed: false, expiry: None, due: None }, now, through); Verdict::Invalidated(conflict) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_verdict/laws.rs",
+          "function": "an_earlier_change_is_named_before_a_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_witness_is_stable": {
+      "defect": "A witness that saw a change counts as stable.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_verdict/laws.rs",
+          "find": "    },\n{\n    judged(seen, now, through)\n",
+          "replace": "    },\n{\n    { let _ = judged(seen, now, through); Verdict::Stable(None) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_verdict/laws.rs",
+          "function": "a_stable_witness_saw_no_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_conflict_names_the_last_change": {
       "defect": "A conflict names a later change than the one that caused it.",
       "mutate": [

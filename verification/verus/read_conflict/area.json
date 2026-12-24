@@ -20,6 +20,57 @@
     "proof::laws::a_table_without_a_new_write_has_no_changed_range": "verification/verus/read_conflict/laws.rs"
   },
   "controls": {
+    "a_table_counts_only_its_unordered_writes": {
+      "defect": "a table is told as changed only by writes without a key order",
+      "mutate": [
+        {
+          "file": "verification/verus/read_conflict/laws.rs",
+          "find": "table.keys())",
+          "replace": "table.unordered)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_conflict/laws.rs",
+          "function": "a_table_without_a_new_write_has_no_changed_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_record_is_dropped": {
+      "defect": "a record is dropped also where a snapshot is compared with it",
+      "mutate": [
+        {
+          "file": "verification/verus/read_conflict/laws.rs",
+          "find": "    row.kept_from(oldest)\n",
+          "replace": "    false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_conflict/laws.rs",
+          "function": "a_dropped_record_lies_at_or_below_every_snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_of_everything_leaves_the_ranges": {
+      "defect": "a write that may have changed everything counts for rows only",
+      "mutate": [
+        {
+          "file": "verification/verus/read_conflict/laws.rs",
+          "find": "every || marks.any.after(snapshot))",
+          "replace": "marks.any.after(snapshot))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/read_conflict/laws.rs",
+          "function": "no_write_above_a_snapshot_is_missed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_older_write_hides_a_newer_one": {
       "defect": "The last recorded write replaces a newer one.",
       "mutate": [

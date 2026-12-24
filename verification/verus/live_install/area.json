@@ -48,6 +48,23 @@
     "proof::install::install": "rust/crates/fold-persisted/src/live/install.rs"
   },
   "controls": {
+    "a_live_row_is_not_found": {
+      "defect": "A row of a live table is told as not found.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_install/laws.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_install/laws.rs",
+          "function": "a_row_is_found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "skipped-write": {
       "defect": "A later write to a table that is already grouped is dropped.",
       "mutate": [

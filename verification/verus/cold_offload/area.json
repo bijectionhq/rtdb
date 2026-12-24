@@ -12,6 +12,40 @@
     "proof::laws::a_run_that_nothing_owes_leaves": "verification/verus/cold_offload/laws.rs"
   },
   "controls": {
+    "an_owed_run_leaves": {
+      "defect": "A run may leave although a rewrite is owed.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_offload/laws.rs",
+          "find": "{\n    offload_step::may_leave(run)\n",
+          "replace": "{\n    !offload_step::may_leave(run)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_offload/laws.rs",
+          "function": "no_owed_rewrite_leaves_the_plans",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_that_nothing_owes_stays": {
+      "defect": "A historical run that nothing owes may not leave.",
+      "mutate": [
+        {
+          "file": "verification/verus/cold_offload/laws.rs",
+          "find": "    }\n    offload_step::may_leave(run)\n",
+          "replace": "    }\n    !offload_step::may_leave(run)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cold_offload/laws.rs",
+          "function": "a_run_that_nothing_owes_leaves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_run_from_below_the_floor_leaves": {
       "defect": "An ordered end of old history is never certified, because an archived run keeps the old versions.",
       "mutate": [

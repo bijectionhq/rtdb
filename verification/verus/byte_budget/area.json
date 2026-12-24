@@ -35,6 +35,40 @@
     "proof::laws::one_overdraft_at_a_time_goes_beyond": "verification/verus/byte_budget/laws.rs"
   },
   "controls": {
+    "the_parent_keeps_what_was_paid": {
+      "defect": "What was paid back is still told as owed.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "beyond - paid)",
+          "replace": "beyond)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "the_parent_gets_back_what_it_gave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_turn_goes_to_the_other": {
+      "defect": "The turn of an overdraft is told the wrong way round.",
+      "mutate": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "find": "keeps_turn(left, waited)",
+          "replace": "!keeps_turn(left, waited)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/byte_budget/laws.rs",
+          "function": "one_overdraft_at_a_time_goes_beyond",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_charge_passes_the_limit": {
       "defect": "A charge that ends one byte past the limit fits.",
       "mutate": [

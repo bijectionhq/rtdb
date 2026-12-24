@@ -14,6 +14,23 @@
     "proof::laws::the_entry_of_a_block_is_sound": "verification/verus/block_entry/laws.rs"
   },
   "controls": {
+    "a_block_in_the_window_is_passed": {
+      "defect": "A block with a sample in the window is promised to be passed over.",
+      "mutate": [
+        {
+          "file": "verification/verus/block_entry/laws.rs",
+          "find": "ensures out is None",
+          "replace": "ensures out is Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/block_entry/laws.rs",
+          "function": "a_block_with_a_sample_in_the_window_is_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_empty_flag_hides_rows": {
       "defect": "An entry that calls a block with rows empty is taken, and every read passes over it.",
       "mutate": [

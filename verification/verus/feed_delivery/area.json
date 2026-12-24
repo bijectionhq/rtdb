@@ -117,6 +117,125 @@
     "proof::delivery::expired_by_version": "rust/crates/typed/src/changes/delivery.rs"
   },
   "controls": {
+    "a_scan_reads_past_its_page": {
+      "defect": "A scan counts what lies past the end of its page.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "find": "    assert(is_within(at, start.after, through, start.inside) == (first <= at && at <= through",
+          "replace": "    assert(is_within(at, start.after, through, start.inside) == (first <= at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "function": "the_scan_starts_where_the_page_does",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_numbers_around_a_restore_are_swapped": {
+      "defect": "The numbers before and after a restore are told in the wrong order.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "find": "    (scoped_number(first, early_seen), scoped_number(record, late_seen))\n",
+          "replace": "    (scoped_number(record, late_seen), scoped_number(first, early_seen))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "function": "a_restore_gives_no_number_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_stays_at_the_start": {
+      "defect": "A page with a version in reach is told to end at 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "find": "        assert(is_within(out, start.after, out, start.inside));\n    }\n    out\n}",
+          "replace": "        assert(is_within(out, start.after, out, start.inside));\n    }\n    { let _ = out; 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "function": "a_page_with_a_version_in_reach_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_never_adds": {
+      "defect": "A page leaves out every new row.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "find": "            assert(!held.remove(last).contains(new));\n        }\n    }\n    out\n}",
+          "replace": "            assert(!held.remove(last).contains(new));\n        }\n    }\n    { let _ = out; Keep::Stop }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "function": "a_page_keeps_the_least",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_held_back_counts_as_whole": {
+      "defect": "A page that ends before the asked end is promised to be whole.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "find": "!(page.reach_spec() is Whole)",
+          "replace": "page.reach_spec() is Whole"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "function": "a_page_held_back_is_not_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_named_floor_counts_as_expired": {
+      "defect": "A cursor at the floor that was named counts as expired.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "find": "(out, expired(",
+          "replace": "(out, !expired("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "function": "a_feed_without_a_time_floor_goes_on_from_the_floor_that_it_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_goes_on_from_the_start": {
+      "defect": "A feed goes on from version 0 in place of the floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "find": "            no_batch_up_to_it_is_later(line, named, time);\n        }\n    }\n    out\n}",
+          "replace": "            no_batch_up_to_it_is_later(line, named, time);\n        }\n    }\n    { let _ = out; 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_delivery/laws.rs",
+          "function": "a_feed_goes_on_from_the_floor_that_it_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_repeated_put_reads_as_new": {
       "defect": "A put that an erase repeats says that it replaced nothing.",
       "mutate": [

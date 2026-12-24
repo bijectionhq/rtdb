@@ -46,6 +46,91 @@
     "proof::row_history::sought_rows": "rust/crates/typed/src/judge/row_history.rs"
   },
   "controls": {
+    "the_changed_slices_are_told_as_none": {
+      "defect": "The slices of a row that changed are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/change_images/laws.rs",
+          "find": "    changed_slices(stored, clock, since, superseded)\n",
+          "replace": "    { let _ = changed_slices(stored, clock, since, superseded); Some(Vec::new()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/change_images/laws.rs",
+          "function": "the_slices_handed_over_are_all_that_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_slice_has_no_image": {
+      "defect": "The slices that an edit moved are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/change_images/laws.rs",
+          "find": "                assert(slice == basis_slice(basis@, i));\n            }\n        }\n    }\n    out\n}",
+          "replace": "                assert(slice == basis_slice(basis@, i));\n            }\n        }\n    }\n    { let _ = out; Vec::new() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/change_images/laws.rs",
+          "function": "every_moved_slice_is_an_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_stands_at_the_basis": {
+      "defect": "One more image stands at the position of the basis itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/change_images/laws.rs",
+          "find": "        j += 1;\n    }\n    out\n}",
+          "replace": "        j += 1;\n    }\n    out.push(since);\n    out\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/change_images/laws.rs",
+          "function": "an_image_has_its_edits_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rows_history_has_no_image": {
+      "defect": "The images of a changed row are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/change_images/laws.rs",
+          "find": "    row_changes(history, basis, positions, erased, since)\n",
+          "replace": "    { let _ = row_changes(history, basis, positions, erased, since); Some(Vec::new()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/change_images/laws.rs",
+          "function": "a_rows_images_are_all_that_its_history_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filter_sees_no_image": {
+      "defect": "A changed row hands no image to its filter.",
+      "mutate": [
+        {
+          "file": "verification/verus/change_images/laws.rs",
+          "find": "                an_unmet_slice_stays(basis@, edits@, i);\n            }\n        }\n    }\n    out\n}",
+          "replace": "                an_unmet_slice_stays(basis@, edits@, i);\n            }\n        }\n    }\n    { let _ = out; Vec::new() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/change_images/laws.rs",
+          "function": "a_filter_that_selects_no_image_did_not_change",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_mask_that_is_read_hides_nothing": {
       "defect": "A mask is read as if the whole row were visible now.",
       "mutate": [

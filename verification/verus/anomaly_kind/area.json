@@ -16,6 +16,23 @@
     "proof::laws::the_fate_of_a_kind": "verification/verus/anomaly_kind/laws.rs"
   },
   "controls": {
+    "every_kind_is_transient": {
+      "defect": "Every kind of error counts as one that passes.",
+      "mutate": [
+        {
+          "file": "verification/verus/anomaly_kind/laws.rs",
+          "find": "    classify(kind.effect(), kind.retry(), false, false)\n",
+          "replace": "    { let _ = classify(kind.effect(), kind.retry(), false, false); Fate::Transient }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/anomaly_kind/laws.rs",
+          "function": "the_fate_of_a_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lost_completion_is_retried": {
       "defect": "A request whose completion is unknown is retried without its receipt.",
       "mutate": [

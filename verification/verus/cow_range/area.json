@@ -16,6 +16,40 @@
     "proof::laws::a_key_has_one_child": "verification/verus/cow_range/laws.rs"
   },
   "controls": {
+    "a_range_starts_at_the_first_row": {
+      "defect": "A range of a leaf starts at its first row.",
+      "mutate": [
+        {
+          "file": "verification/verus/cow_range/laws.rs",
+          "find": "    Some(rows)\n",
+          "replace": "    Some((0, rows.1))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cow_range/laws.rs",
+          "function": "a_range_read_of_a_leaf_is_exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_child_with_the_key_is_passed_over": {
+      "defect": "A child that holds the key is passed over.",
+      "mutate": [
+        {
+          "file": "verification/verus/cow_range/laws.rs",
+          "find": "    reaches(first, last, start, end)\n",
+          "replace": "    !reaches(first, last, start, end)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cow_range/laws.rs",
+          "function": "a_child_passed_over_holds_no_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_child_that_ends_at_the_start_is_passed_over": {
       "defect": "A child whose last key is the start of the range is not read.",
       "mutate": [

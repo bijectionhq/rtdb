@@ -11,6 +11,23 @@
     "proof::laws::the_joined_type_holds_both": "verification/verus/decimal_join/laws.rs"
   },
   "controls": {
+    "a_joined_type_is_the_left_one": {
+      "defect": "Two decimal types are joined as the left one alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/decimal_join/laws.rs",
+          "find": "    joined(left, right)\n",
+          "replace": "    { let _ = joined(left, right); Some(left) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decimal_join/laws.rs",
+          "function": "the_joined_type_holds_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "integer_digits_of_one_side": {
       "defect": "The joined type drops integer digits of the longer type.",
       "mutate": [

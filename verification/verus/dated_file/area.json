@@ -30,6 +30,23 @@
     "proof::reach_step::ends_one": "rust/crates/format/src/trie/reach_step.rs"
   },
   "controls": {
+    "an_added_value_is_lost": {
+      "defect": "A value that was added is told as not found.",
+      "mutate": [
+        {
+          "file": "verification/verus/dated_file/laws.rs",
+          "find": "    all_marked(marks, added)\n",
+          "replace": "    !all_marked(marks, added)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/dated_file/laws.rs",
+          "function": "an_added_value_is_found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_probe_lies_outside_its_block": {
       "defect": "The last probe of a block lies outside the block.",
       "mutate": [

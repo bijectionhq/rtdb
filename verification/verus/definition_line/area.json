@@ -29,6 +29,57 @@
     "proof::line::shown_from": "rust/crates/fold-persisted/src/history/definitions/line.rs"
   },
   "controls": {
+    "a_rewrite_leaves_out_the_bound": {
+      "defect": "A rewrite leaves out the row at the bound itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/definition_line/laws.rs",
+          "find": "    let left_out = match dead_below(lines, horizon) {\n        Some(bound) => version < bound",
+          "replace": "    let left_out = match dead_below(lines, horizon) {\n        Some(bound) => version <= bound"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/definition_line/laws.rs",
+          "function": "a_scan_shows_no_row_that_a_rewrite_leaves_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_at_the_bound_is_left_out": {
+      "defect": "A row at the bound itself is left out too.",
+      "mutate": [
+        {
+          "file": "verification/verus/definition_line/laws.rs",
+          "find": "    match dead_below(lines, horizon) {\n        Some(bound) => version < bound",
+          "replace": "    match dead_below(lines, horizon) {\n        Some(bound) => version <= bound"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/definition_line/laws.rs",
+          "function": "a_row_left_out_is_shown_to_no_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dropped_table_shows_its_rows": {
+      "defect": "A read after a drop shows the rows before it.",
+      "mutate": [
+        {
+          "file": "verification/verus/definition_line/laws.rs",
+          "find": "            first <= version\n",
+          "replace": "            first <= version || true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/definition_line/laws.rs",
+          "function": "a_read_after_a_drop_shows_no_row_before_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_definition_at_the_floor_ends_its_predecessor": {
       "defect": "A definition set at the time of the floor counts as over, although an older version can have that time.",
       "mutate": [

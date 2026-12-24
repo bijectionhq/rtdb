@@ -17,6 +17,23 @@
     "proof::laws::no_run_scans_a_pool_twice_at_a_time": "verification/verus/attach_turns/laws.rs"
   },
   "controls": {
+    "a_run_starts_no_scan": {
+      "defect": "A run is promised to start no scan at all.",
+      "mutate": [
+        {
+          "file": "verification/verus/attach_turns/laws.rs",
+          "find": "out.1@.count(e) <= 1",
+          "replace": "out.1@.count(e) <= 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/attach_turns/laws.rs",
+          "function": "no_run_scans_a_pool_twice_at_a_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_ended_scan_leaves_its_pool_busy": {
       "defect": "The end of a scan does not free its pool, which is then never scanned again.",
       "mutate": [

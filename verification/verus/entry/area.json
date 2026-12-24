@@ -88,6 +88,125 @@
     "proof::submessage::sized": "rust/crates/value/src/submessage.rs"
   },
   "controls": {
+    "a_renamed_page_is_refused": {
+      "defect": "A page that keeps its place under another name is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "    head_pages::page(prefix.as_slice(), slot)\n",
+          "replace": "    { let _ = head_pages::page(prefix.as_slice(), slot); None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "renamed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_is_reloaded_without_its_order": {
+      "defect": "An entry is reloaded from no section at all.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "    Entry::checked(decoded).ok().unwrap()\n",
+          "replace": "    { let _ = decoded; Entry::checked(Vec::new()).ok().unwrap() }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "reload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_is_read_back_empty": {
+      "defect": "The sections that are read back are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "    decoded\n}",
+          "replace": "    { let _ = decoded; Vec::new() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "readback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_payload_is_empty": {
+      "defect": "The payload of a section is told without bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "    frame.open_as(family, schema).ok().unwrap()\n",
+          "replace": "    { let _ = frame.open_as(family, schema).ok().unwrap(); &[] }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "payload",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "installed_bytes_are_none": {
+      "defect": "The bytes of an entry that went through its pages are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "    (bytes, Ghost(cost))\n",
+          "replace": "    { let _ = bytes; (Vec::new(), Ghost(cost)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "installed_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_installed_entry_has_a_section_more": {
+      "defect": "An installed entry is promised to have one section more.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "out.frames().len() == entry.frames().len()",
+          "replace": "out.frames().len() == entry.frames().len() + 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "installed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_catalog_is_promised_empty": {
+      "defect": "A catalog is promised to answer without the bytes that went into it.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "find": "layout.schema.0, payload@))",
+          "replace": "layout.schema.0, Seq::<u8>::empty()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry/checkpoint.rs",
+          "function": "catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "substitute_family": {
       "defect": "Reverse the family and payload in the reopened body.",
       "mutate": [

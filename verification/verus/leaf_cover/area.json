@@ -35,6 +35,91 @@
     "proof::laws::a_ring_cut_to_the_envelope_misses_no_leaf": "verification/verus/leaf_cover/laws.rs"
   },
   "controls": {
+    "a_wider_ring_is_empty": {
+      "defect": "The next ring is told as empty.",
+      "mutate": [
+        {
+          "file": "verification/verus/leaf_cover/laws.rs",
+          "find": "    ring\n}",
+          "replace": "    { let _ = ring; Vec::new() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/leaf_cover/laws.rs",
+          "function": "a_wider_ring_misses_no_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_sought_leaves_are_none": {
+      "defect": "The leaves of all rings are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/leaf_cover/laws.rs",
+          "find": "    joined(rings)\n",
+          "replace": "    { let _ = joined(rings); Vec::new() }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/leaf_cover/laws.rs",
+          "function": "a_sought_leaf_was_in_a_ring",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_read_keeps_nothing": {
+      "defect": "The leaves that can change a page are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/leaf_cover/laws.rs",
+          "find": "    intersect(sought, near)\n",
+          "replace": "    { let _ = intersect(sought, near); Vec::new() }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/leaf_cover/laws.rs",
+          "function": "a_settled_read_keeps_what_can_change_its_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ring_is_not_cut": {
+      "defect": "A ring keeps the leaves outside its envelope.",
+      "mutate": [
+        {
+          "file": "verification/verus/leaf_cover/laws.rs",
+          "find": "clip(uncovered(cover, sought), Some(envelope))",
+          "replace": "{ let _ = envelope; uncovered(cover, sought) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/leaf_cover/laws.rs",
+          "function": "a_ring_cut_to_the_envelope_misses_no_leaf",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_met_shape_is_told_past_the_end": {
+      "defect": "The shape to fetch is told as one past the last.",
+      "mutate": [
+        {
+          "file": "verification/verus/leaf_cover/laws.rs",
+          "find": "{ return next; }",
+          "replace": "{ return cover.len(); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/leaf_cover/laws.rs",
+          "function": "a_met_shape_is_fetched",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "skip_the_leaves_after_a_ring": {
       "defect": "The next ring skips the leaves between an earlier one and its own last leaf, and a point there is never read.",
       "mutate": [

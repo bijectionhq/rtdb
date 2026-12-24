@@ -15,6 +15,23 @@
     "proof::laws::no_run_has_two_passes": "verification/verus/actor_passes/laws.rs"
   },
   "controls": {
+    "a_run_starts_no_pass": {
+      "defect": "A run of the actor is promised to have no pass open.",
+      "mutate": [
+        {
+          "file": "verification/verus/actor_passes/laws.rs",
+          "find": "out.1@.len() <= 1",
+          "replace": "out.1@.len() <= 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/actor_passes/laws.rs",
+          "function": "no_run_has_two_passes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_report_during_a_pass_is_lost": {
       "defect": "What falls due during a pass waits until something else falls due.",
       "mutate": [

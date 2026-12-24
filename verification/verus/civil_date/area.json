@@ -19,6 +19,23 @@
     "proof::laws::a_day_has_one_date": "verification/verus/civil_date/laws.rs"
   },
   "controls": {
+    "the_one_date_swaps_month_and_day": {
+      "defect": "The only date of a day is told with its day in place of its month.",
+      "mutate": [
+        {
+          "file": "verification/verus/civil_date/laws.rs",
+          "find": "    out\n}",
+          "replace": "    (out.0, out.2, out.1)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/civil_date/laws.rs",
+          "function": "a_day_has_one_date",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "every_century_starts_with_a_leap_year": {
       "defect": "A year that ends a century is leap.",
       "mutate": [

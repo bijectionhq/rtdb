@@ -138,6 +138,176 @@
     "proof::laws::the_floor_never_falls": "verification/verus/compaction_step/laws.rs"
   },
   "controls": {
+    "a_ceiling_goes_on_with_its_ends_swapped": {
+      "defect": "A ceiling that took a version has its ends in place of its bounds.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "find": "            }\n        }\n    }\n    (bounds, ceilings)\n",
+          "replace": "            }\n        }\n    }\n    (ceilings, bounds)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "function": "taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_shows_no_cell": {
+      "defect": "The cells of a window are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "find": "            assert(part_of(out@[found - first], bounds@, ceilings@, first + (found - first), lower, upper));\n        }\n    }\n    out\n}",
+          "replace": "            assert(part_of(out@[found - first], bounds@, ceilings@, first + (found - first), lower, upper));\n        }\n    }\n    { let _ = out; Vec::new() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "function": "shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ceiling_opens_with_its_ends_swapped": {
+      "defect": "A new ceiling has its ends in place of its bounds.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "find": "            assert(cell == 0);\n        }\n    }\n    (bounds, ceilings)\n",
+          "replace": "            assert(cell == 0);\n        }\n    }\n    (ceilings, bounds)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merge_tells_no_fate": {
+      "defect": "The fates of the merged versions are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "find": "    fates\n}",
+          "replace": "    { let _ = fates; Vec::new() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "function": "a_merge_keeps_what_a_read_can_show",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_outputs_hold_no_row": {
+      "defect": "The outputs of a merge are told as empty.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/merge_order.rs",
+          "find": "    (dealt, fates)\n",
+          "replace": "    { let _ = dealt; (Dealt::none(), fates) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/merge_order.rs",
+          "function": "the_outputs_hold_exactly_the_kept_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_that_is_left_is_told_to_stay": {
+      "defect": "A row that is left out is told as undecided.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/merge_order.rs",
+          "find": "return (next, Fate::Left(why));",
+          "replace": "{ let _ = why; return (next, Fate::Stays); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/merge_order.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rows_that_were_read_are_not_counted": {
+      "defect": "The count of the rows that were read is told as 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "find": "    tally\n}",
+          "replace": "    Tally { read: 0, ..tally }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "function": "the_counts_are_those_of_the_fates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_same_time_row_is_marked": {
+      "defect": "A row of the same time counts as marked wherever it lies.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "find": "            }\n        }\n    }\n    out\n}",
+          "replace": "            }\n        }\n    }\n    { let _ = out; Fate::Left(Reason::Marked) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "function": "a_same_time_row_goes_only_without_a_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merged_row_has_no_fate": {
+      "defect": "A merged row is told as neither kept nor left.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "find": "            assert(excuses(Reason::Marked, found) || excuses(Reason::Superseded, found) || keeps(found));\n        }\n    }\n    out\n}",
+          "replace": "            assert(excuses(Reason::Marked, found) || excuses(Reason::Superseded, found) || keeps(found));\n        }\n    }\n    { let _ = out; Fate::Stays }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "function": "a_merged_row_goes_only_where_no_read_finds_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_output_is_dated": {
+      "defect": "An output counts as holding its date whatever its rows end at.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "find": "Some(end) => Some(date_holds(days, end)),",
+          "replace": "Some(end) => { let _ = date_holds(days, end); Some(true) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/laws.rs",
+          "function": "a_dated_output_bounds_its_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unread_ledger_is_reached": {
       "defect": "A ledger that a finisher did not read counts as reached, so a finished rewind can show an erased row.",
       "mutate": [

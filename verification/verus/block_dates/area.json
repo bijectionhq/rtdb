@@ -19,6 +19,108 @@
     "proof::laws::no_cut_shows_two_samples_of_one_start": "verification/verus/block_dates/laws.rs"
   },
   "controls": {
+    "a_successor_that_overlaps_is_admitted": {
+      "defect": "A chain in which two blocks overlap counts as admitted.",
+      "mutate": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "find": "        if !succeeds(before_hidden) { return false; }",
+          "replace": "        if !succeeds(before_hidden) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "function": "no_cut_shows_two_samples_of_one_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_misfit_origin_counts_as_fitting": {
+      "defect": "Origins of which one doesn't fit count as fitting.",
+      "mutate": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "find": "        if !origin_fits(origins[next], Version(0), prior, created_at, retained_floor) { return false; }",
+          "replace": "        if !origin_fits(origins[next], Version(0), prior, created_at, retained_floor) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "function": "all_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_repeat_merges": {
+      "defect": "Every repeated mask counts as one that merges.",
+      "mutate": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; Repeat::Merges }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "function": "a_merged_repeat_hides_what_one_of_the_two_hides",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_mask_counts_as_admitted": {
+      "defect": "A mask that is refused counts as admitted.",
+      "mutate": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "find": "Some(_) => false",
+          "replace": "Some(_) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "function": "a_mask_hides_only_what_its_block_shows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chain_with_a_misfit_is_admitted": {
+      "defect": "A chain with a block that doesn't fit counts as admitted.",
+      "mutate": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "find": "        if !all_fit(&blocks[next].1, prior, created_at, retained_floor) { return false; }",
+          "replace": "        if !all_fit(&blocks[next].1, prior, created_at, retained_floor) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "function": "a_later_block_holds_only_later_samples",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_origin_fits": {
+      "defect": "Every origin counts as one that fits its block.",
+      "mutate": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "find": "    origin_fits(origin, registered_at, prior, created_at, retained_floor)\n",
+          "replace": "    origin_fits(origin, registered_at, prior, created_at, retained_floor) || true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "function": "a_block_shows_its_samples_from_the_version_that_wrote_them",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_block_above_the_floor_packs_older_samples": {
       "defect": "A read below the creation of a packed block misses samples that were written by its cut.",
       "mutate": [

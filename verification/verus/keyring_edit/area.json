@@ -17,6 +17,23 @@
     "proof::laws::a_moved_leaf_takes_nothing": "verification/verus/keyring_edit/laws.rs"
   },
   "controls": {
+    "a_new_object_goes_below_the_first": {
+      "defect": "A new key object is promised a smaller ordinal than the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyring_edit/laws.rs",
+          "find": "first->0 < #[trigger] out@[i]",
+          "replace": "first->0 > #[trigger] out@[i]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyring_edit/laws.rs",
+          "function": "each_new_object_takes_a_greater_ordinal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_new_object_shares_an_ordinal": {
       "defect": "A new object takes the greatest ordinal that has a name.",
       "mutate": [

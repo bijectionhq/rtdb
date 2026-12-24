@@ -21,6 +21,23 @@
     "proof::same_kind::one_kind_of_a_third": "rust/crates/value/src/error/same_kind.rs"
   },
   "controls": {
+    "two_kinds_have_one_code": {
+      "defect": "Two kinds of error are told to have one code.",
+      "mutate": [
+        {
+          "file": "verification/verus/error_codes/laws.rs",
+          "find": "    one\n}",
+          "replace": "    { let _ = one; true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_codes/laws.rs",
+          "function": "the_codes_of_two_kinds_stay_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_kind_is_forgotten": {
       "defect": "Two codes that share a name are taken for one although their kinds differ.",
       "mutate": [

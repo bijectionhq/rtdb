@@ -72,6 +72,23 @@
     "proof::kind::fielded": "rust/crates/typed/src/filter/kind.rs"
   },
   "controls": {
+    "two_values_are_compared_backwards": {
+      "defect": "Two values are compared in the other order.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_meaning/leaf.rs",
+          "find": "compare_values(left, right)",
+          "replace": "compare_values(right, left)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_meaning/leaf.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "terms_of_which_none_holds_are_met": {
       "defect": "Terms of which none holds count as met.",
       "mutate": [

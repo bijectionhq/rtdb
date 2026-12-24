@@ -18,6 +18,13 @@
     "rust/crates/history/src/row_deadline.rs"
   ],
   "required_functions": {
+    "proof::leaf::text": "verification/verus/decision_encoding/leaf.rs",
+    "proof::leaf::single": "verification/verus/decision_encoding/leaf.rs",
+    "proof::leaf::row_key": "verification/verus/decision_encoding/leaf.rs",
+    "proof::leaf::raised": "verification/verus/decision_encoding/leaf.rs",
+    "proof::leaf::event": "verification/verus/decision_encoding/leaf.rs",
+    "proof::leaf::entries": "verification/verus/decision_encoding/leaf.rs",
+    "proof::leaf::double": "verification/verus/decision_encoding/leaf.rs",
     "proof::framing::count_word": "rust/crates/value/src/framing.rs",
     "proof::framing::half_binds": "rust/crates/value/src/framing.rs",
     "proof::framing::framed_ends": "rust/crates/value/src/framing.rs",
@@ -58,6 +65,125 @@
     "proof::hashing::Hashing::finish": "verification/verus/reply_inputs/hashing.rs"
   },
   "controls": {
+    "a_text_is_written_empty": {
+      "defect": "A text is told without bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "find": "    value.0.as_slice()\n",
+          "replace": "    { let _ = value; &[] }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "function": "text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_single_is_written_as_zero": {
+      "defect": "The bits of a single are told as 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "find": "    ensures out == single_bits(*value),\n{\n    value.0\n",
+          "replace": "    ensures out == single_bits(*value),\n{\n    { let _ = value; 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "function": "single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_key_is_written_empty": {
+      "defect": "The key of a row is told without bytes.",
+      "mutate": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "find": "    key.0.as_slice()\n",
+          "replace": "    { let _ = key; &[] }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "function": "row_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raised_value_is_written_as_zero": {
+      "defect": "A raised value is told as 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "find": "    ensures out == raised_value(*value),\n{\n    value.0\n",
+          "replace": "    ensures out == raised_value(*value),\n{\n    { let _ = value; 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_is_written_as_zeros": {
+      "defect": "The id of an event is told as zeros.",
+      "mutate": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "find": "    &id.0\n",
+          "replace": "    { let _ = id; &[0; 16] }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "function": "event",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_has_no_field": {
+      "defect": "The fields of a record are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; Vec::new() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "function": "entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_double_is_written_as_zero": {
+      "defect": "The bits of a double are told as 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "find": "    ensures out == double_bits(*value),\n{\n    value.0\n",
+          "replace": "    ensures out == double_bits(*value),\n{\n    { let _ = value; 0 }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decision_encoding/leaf.rs",
+          "function": "double",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_values_are_followed_by_more": {
       "defect": "Two bytes more follow the values of a decision.",
       "mutate": [

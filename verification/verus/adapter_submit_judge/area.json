@@ -196,6 +196,91 @@
     "proof::window::HistoryWindow::judge": "rust/crates/typed/src/submit/window.rs"
   },
   "controls": {
+    "a_refused_record_counts_as_taken": {
+      "defect": "An operation that the history refuses counts as recorded.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "    histories.record(debits.as_slice(), refuses.as_slice(), at)\n",
+          "replace": "    { let _ = histories.record(debits.as_slice(), refuses.as_slice(), at); Some(()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "record_operation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "planned_histories_are_lost": {
+      "defect": "The histories of a plan are told as empty ones.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "    Some(histories)\n",
+          "replace": "    { let _ = histories; Some(crate::debits::Histories::<usize>::new()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "plan_operations",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_batch_counts_as_admitted": {
+      "defect": "A batch with a guard in conflict counts as admitted.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "folded.is_ok()",
+          "replace": "folded.is_err()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "an_admitted_batch_left_no_guard_in_conflict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_that_counts_is_passed_over": {
+      "defect": "A version that a cut shows is said to count nowhere.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "    (met, moved(",
+          "replace": "    (!met, moved("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "a_version_the_judge_passed_answers_the_same",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_guard_counts_as_passed": {
+      "defect": "A condition with a guard in conflict counts as met.",
+      "mutate": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "find": "Some(false)\n",
+          "replace": "Some(true)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/adapter_submit_judge/laws.rs",
+          "function": "a_condition_is_the_fold_of_its_guards",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "fit_no_denials": {
       "defect": "Accept an empty list on the alternative.",
       "mutate": [

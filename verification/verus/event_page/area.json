@@ -25,6 +25,40 @@
     "proof::laws::a_position_reads_back": "verification/verus/event_page/laws.rs"
   },
   "controls": {
+    "a_position_loses_its_ordinal": {
+      "defect": "A position is read back without its ordinal.",
+      "mutate": [
+        {
+          "file": "verification/verus/event_page/laws.rs",
+          "find": "    read\n}",
+          "replace": "    (read.0, 0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/event_page/laws.rs",
+          "function": "a_position_reads_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_names_no_operation": {
+      "defect": "The operations of a page are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/event_page/laws.rs",
+          "find": "    Ok(read)\n",
+          "replace": "    { let _ = read; Ok(Vec::new()) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/event_page/laws.rs",
+          "function": "a_page_names_each_rows_operation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_changed_object_is_admitted": {
       "defect": "An object whose bytes hash to another digest is taken for the published one.",
       "mutate": [

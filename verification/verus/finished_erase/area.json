@@ -22,6 +22,74 @@
     "proof::laws::no_puncture_is_forgotten": "verification/verus/finished_erase/laws.rs"
   },
   "controls": {
+    "all_that_was_asked_is_remembered": {
+      "defect": "What was asked is remembered as finished while an erase is owed.",
+      "mutate": [
+        {
+          "file": "verification/verus/finished_erase/laws.rs",
+          "find": "Some(settled)\n",
+          "replace": "{ let _ = settled; Some(asked) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/finished_erase/laws.rs",
+          "function": "what_is_remembered_settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_puncture_is_forgotten": {
+      "defect": "What a puncture left is told as nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/finished_erase/laws.rs",
+          "find": "    puncture_left(marked, swept, unfinished, carried)\n",
+          "replace": "    { let _ = puncture_left(marked, swept, unfinished, carried); PunctureLeft::Nothing }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/finished_erase/laws.rs",
+          "function": "no_puncture_is_forgotten",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owed_erase_counts_as_settled": {
+      "defect": "An erase that is still owed counts as settled.",
+      "mutate": [
+        {
+          "file": "verification/verus/finished_erase/laws.rs",
+          "find": "    assert(listed@[i].owes is Some);\n    out\n}",
+          "replace": "    assert(listed@[i].owes is Some);\n    { let _ = out; Through::Settled }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/finished_erase/laws.rs",
+          "function": "an_owed_erase_is_answered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_receipt_waits_for_nobody": {
+      "defect": "A receipt is given although a database hasn't finished.",
+      "mutate": [
+        {
+          "file": "verification/verus/finished_erase/laws.rs",
+          "find": "    }\n    out\n}",
+          "replace": "    }\n    { let _ = out; true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/finished_erase/laws.rs",
+          "function": "a_receipt_waits_for_every_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_short_ledger_settles_everything": {
       "defect": "A ledger that was lost, or whose newest entry is not published, says that every erase settled.",
       "mutate": [

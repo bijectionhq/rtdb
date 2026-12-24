@@ -252,6 +252,244 @@
     "proof::checkpoint::first_replayed": "rust/crates/tx/src/replay/checkpoint.rs"
   },
   "controls": {
+    "a_trim_keeps_only_what_is_below": {
+      "defect": "A trim forgets the roots at the floor and keeps those below.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/root_rotation.rs",
+          "find": "    keeps_older(applied_at, floor)\n",
+          "replace": "    !keeps_older(applied_at, floor)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/root_rotation.rs",
+          "function": "trim_forgets_only_older_roots_below_the_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_opening_publication_is_journalled": {
+      "defect": "The publication that a head opened with counts as journalled.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/root_rotation.rs",
+          "find": "    journals(through, through, head, same)\n",
+          "replace": "    !journals(through, through, head, same)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/root_rotation.rs",
+          "function": "the_opening_publication_is_not_journalled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rotation_forgets_the_older_root": {
+      "defect": "A rotation keeps the newest root alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/root_rotation.rs",
+          "find": "    rotate(held, newest, renames)\n",
+          "replace": "    { let _ = rotate(held, newest, renames); (None, newest) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/root_rotation.rs",
+          "function": "applied_publication_keeps_two_distinct_roots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_publication_is_journalled": {
+      "defect": "A publication outside the prefix counts as journalled.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/root_rotation.rs",
+          "find": "    journals(applied_at, through, head, true)\n",
+          "replace": "    journals(applied_at, through, head, true) || true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/root_rotation.rs",
+          "function": "a_journalled_publication_lies_inside_the_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_standing_is_another": {
+      "defect": "What stands is promised to differ from what was shown.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/laws.rs",
+          "find": "standing == shown.whole(),",
+          "replace": "standing != shown.whole(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/laws.rs",
+          "function": "shown_holds_every_decision_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_group_that_does_not_fit_counts_as_fitting": {
+      "defect": "A group past the budget counts as fitting.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/laws.rs",
+          "find": "            return false;\n",
+          "replace": "            return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/laws.rs",
+          "function": "replay_charges",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_page_has_a_gap": {
+      "defect": "A page that goes on is told to have a gap.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "find": "    verdict\n}",
+          "replace": "    { let _ = verdict; Extent::Gap }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "clipped_deliveries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_starts_at_zero": {
+      "defect": "What was read is told to start at 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "find": "                let extent = clip(&mut frames, floor - 1, target, Some(*at));\n                return Some((floor, frames, extent));",
+          "replace": "                let extent = clip(&mut frames, floor - 1, target, Some(*at));\n                { let _ = floor; return Some((0, frames, extent)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_pages.rs",
+          "function": "any_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seeded_chain_stands_at_zero": {
+      "defect": "A new chain stands at position 0 in place of its base.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "find": "FrameChain::anchored(seed, base)",
+          "replace": "{ let _ = base; FrameChain::anchored(seed, 0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "seeded_root_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scanned_chain_is_lost": {
+      "defect": "A chain that took the next frame is told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "find": "    next\n}",
+          "replace": "    { let _ = next; None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "scanned_root_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_resident_chain_is_lost": {
+      "defect": "A chain that covers its target is told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "find": "            next.covering(target)\n",
+          "replace": "            { let _ = next.covering(target); None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "resident_root_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replayed_chain_is_lost": {
+      "defect": "A chain that goes on is told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "find": "            next\n",
+          "replace": "            { let _ = next; None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "replayed_root_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_applied_chain_stands_at_zero": {
+      "defect": "A chain that was applied stands at position 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "find": "FrameChain::anchored(named, through)",
+          "replace": "FrameChain::anchored(named, 0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/journal_checkpoint.rs",
+          "function": "applied_root_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_visited_log_ends_at_zero": {
+      "defect": "The head of a visited log is told as 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/fold/foldable_log.rs",
+          "find": "    head\n}",
+          "replace": "    { let _ = head; 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fold/foldable_log.rs",
+          "function": "visited_checkpoint",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "page_row_is_off_by_one": {
       "defect": "A page of one row gives a row for the position after it.",
       "mutate": [

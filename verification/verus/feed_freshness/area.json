@@ -31,6 +31,108 @@
     "proof::laws::an_unread_head_proves_nothing": "verification/verus/feed_freshness/laws.rs"
   },
   "controls": {
+    "an_unread_head_proves_something": {
+      "defect": "A sweep over an unread head is promised to prove something.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "find": "final(sweeps).proved() == old(sweeps).proved()",
+          "replace": "final(sweeps).proved() is Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "function": "an_unread_head_proves_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_follower_is_not_told": {
+      "defect": "A follower that missed an advance is not told.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "find": "    told\n}",
+          "replace": "    { let _ = told; false }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "function": "an_advance_is_delivered_or_the_follower_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sweep_proves_no_page": {
+      "defect": "A sweep is promised to prove no page.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "find": "== Some((at_us, pages))\n            && forall",
+          "replace": "== Some((at_us, 0u64))\n            && forall"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "function": "a_sweep_proves_only_what_was_delivered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_head_is_not_told": {
+      "defect": "A head that stays unread is not told.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "find": "    let _first = reads.unread();\n    reads.unread()\n}",
+          "replace": "    let _first = reads.unread();\n    !reads.unread()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "function": "a_head_that_stays_unread_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_head_is_told_as_unread": {
+      "defect": "A head that was read is told as unread.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "find": "    let _ahead = reads.read(held, head);\n    reads.unread()\n}",
+          "replace": "    let _ahead = reads.read(held, head);\n    !reads.unread()\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "function": "a_head_read_in_between_is_not_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_current_follower_is_told": {
+      "defect": "A follower that reached the head is told that it is late.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "find": "    reads.overdue(after)\n",
+          "replace": "    !reads.overdue(after)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_freshness/laws.rs",
+          "function": "a_current_follower_is_not_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "head_version_ignored": {
       "defect": "A new head at the same position is not an advance.",
       "mutate": [

@@ -91,6 +91,23 @@
     "proof::read_back::a_record_is_read_back": "verification/verus/codec/read_back.rs"
   },
   "controls": {
+    "opened_sections_are_none": {
+      "defect": "The sections that were read are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/codec/read_back.rs",
+          "find": "    decoded\n}",
+          "replace": "    { let _ = decoded; Vec::new() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/codec/read_back.rs",
+          "function": "sections_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_batch_codec_that_changes_its_record": {
       "defect": "The section codec may give back other record bytes than it was given.",
       "mutate": [

@@ -99,6 +99,40 @@
     "proof::laws::changes_stand_for_the_rows": "verification/verus/exact_sum/laws.rs"
   },
   "controls": {
+    "a_state_forgets_its_changes": {
+      "defect": "The state after some changes is told as empty.",
+      "mutate": [
+        {
+          "file": "verification/verus/exact_sum/laws.rs",
+          "find": "    state\n}",
+          "replace": "    { let _ = state; LinearSum::empty() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/exact_sum/laws.rs",
+          "function": "a_state_stands_for_its_changes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merged_state_is_empty": {
+      "defect": "The state of two merged sums is told as empty.",
+      "mutate": [
+        {
+          "file": "verification/verus/exact_sum/laws.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; LinearSum::empty() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/exact_sum/laws.rs",
+          "function": "a_merge_stands_for_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "every_ratio_rounds_to_zero": {
       "defect": "Every ratio is rounded to zero.",
       "mutate": [

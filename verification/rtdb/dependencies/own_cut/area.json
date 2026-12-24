@@ -164,6 +164,40 @@
     "proof::basis::bits": "verification/rtdb/dependencies/own_cut/basis.rs"
   },
   "controls": {
+    "a_reopened_cut_is_another": {
+      "defect": "A cut that is read back is promised to be another one.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "find": "ensures out == cut",
+          "replace": "ensures out != cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "function": "reopened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_installed_head_forgets_its_cut": {
+      "defect": "A head that is installed forgets the cut that waits.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "find": "    restored.pending\n",
+          "replace": "    { let _ = restored.pending; None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "function": "installed_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "misroute": {
       "defect": "Place a named register on the top page.",
       "mutate": [

@@ -64,6 +64,40 @@
     "proof::append_claim::AppendExpectation::last": "verification/rtdb/dependencies/append_groups/append_claim.rs"
   },
   "controls": {
+    "a_sent_group_is_claimed_as_none": {
+      "defect": "A group that was sent gives no expectation.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
+          "find": "            }\n            assert(explains(segment, group@, ceiling, result.unwrap(), *leaf, *node));\n            determined(segment, group@, ceiling, *leaf, *node, result.unwrap());\n        }\n    }\n    result\n}",
+          "replace": "            }\n            assert(explains(segment, group@, ceiling, result.unwrap(), *leaf, *node));\n            determined(segment, group@, ceiling, *leaf, *node, result.unwrap());\n        }\n    }\n    { let _ = result; None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
+          "function": "sent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_received_group_is_claimed_as_none": {
+      "defect": "A group that was received gives no expectation.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
+          "find": "        if result is Some {\n            assert(explains(segment, group@, ceiling, result.unwrap(), *leaf, *node));\n            determined(segment, group@, ceiling, *leaf, *node, result.unwrap());\n        }\n    }\n    result\n}",
+          "replace": "        if result is Some {\n            assert(explains(segment, group@, ceiling, result.unwrap(), *leaf, *node));\n            determined(segment, group@, ceiling, *leaf, *node, result.unwrap());\n        }\n    }\n    { let _ = result; None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/append_groups/positioned.rs",
+          "function": "received",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "first_position": {
       "defect": "A multi-record group returns its first position as the settled end.",
       "mutate": [

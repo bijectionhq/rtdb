@@ -49,6 +49,74 @@
     "proof::liveness::judged_at": "rust/crates/typed/src/liveness.rs"
   },
   "controls": {
+    "a_page_is_charged_nothing": {
+      "defect": "The charge of a page is told as 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "find": "counted.charge()",
+          "replace": "{ let _ = counted.charge(); 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "function": "same_charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_live_row_ends": {
+      "defect": "Every live row counts as one that ends by the commit.",
+      "mutate": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "find": "row.live_at(now) && !row.live_at(commit)",
+          "replace": "{ let _ = commit; row.live_at(now) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "function": "expiry_transition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expired_row_is_visible": {
+      "defect": "A row is told as visible where it has expired.",
+      "mutate": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "find": "    (filter, visible)\n",
+          "replace": "    (filter, !visible)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "function": "expiry_agrees",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_earlier_clock_is_the_witness": {
+      "defect": "The earlier of two clocks is to show their difference.",
+      "mutate": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "find": "if a < b { b } else { a }",
+          "replace": "if a < b { a } else { b }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/contributor_page/proof.rs",
+          "function": "clock_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "expiry_closed": {
       "defect": "Keep a row visible at its exact expiry.",
       "mutate": [

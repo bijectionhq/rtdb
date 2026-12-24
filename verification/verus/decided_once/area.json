@@ -90,6 +90,295 @@
     "proof::fork_cap::ForkCap::leaves": "rust/crates/catalog/src/fork_cap.rs"
   },
   "controls": {
+    "a_head_in_place_leaves_the_state": {
+      "defect": "The state is told as it was before the head took the place.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "    proof { an_installation_remembers(s@, t, held.image().cut.basis.version.0 as nat); }\n    Some((head, Ghost(t)))\n",
+          "replace": "    proof { an_installation_remembers(s@, t, held.image().cut.basis.version.0 as nat); }\n    Some((head, s))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "takes_the_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_staged_rows_are_not_counted": {
+      "defect": "The count of the staged rows is told as the first one.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "    Some(step)\n}",
+          "replace": "    { let _ = step; Some(RowStep::at(first)) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "stages_each_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lagging_row_is_read": {
+      "defect": "A row of another cut is read as if it were of this one.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "retained::selected_row(same_cut, ",
+          "replace": "retained::selected_row({ let _ = same_cut; true }, "
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "row_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restored_head_leaves_the_state": {
+      "defect": "The state is told as it was before the restore ended.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "            }\n        }\n        assert forall|p: nat| at < p implies #[trigger] (t.decided)(p) is None by {\n            assert((s@.decided)(p) is None);\n        }\n    }\n    Some((head, Ghost(t)))\n",
+          "replace": "            }\n        }\n        assert forall|p: nat| at < p implies #[trigger] (t.decided)(p) is None by {\n            assert((s@.decided)(p) is None);\n        }\n    }\n    Some((head, s))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "restores_to_its_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replaced_head_forgets_the_floor": {
+      "defect": "A head that takes the place of another forgets its floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "    if let Some(lo) = next.owes(held) { next.witness(lo); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "replace",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reopened_head_has_no_floor": {
+      "defect": "A head that is read back has no floor.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "    assert(out.0 == held.0);\n    out\n}",
+          "replace": "    assert(out.0 == held.0);\n    { let _ = out; HeadWitness(None) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "reopen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_lookup_finds_nothing": {
+      "defect": "A lookup finds no receipt whatever the row says.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "    retained::above_floor(key.expired_horizon(held.0), read)\n",
+          "replace": "    { let _ = retained::above_floor(key.expired_horizon(held.0), read); Ok(None) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_image_forgets_the_floor": {
+      "defect": "The next image forgets the floor of the one before it.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "    if let Some(lo) = kept.witness.owes(held.witness) { kept.witness.witness(lo); }\n",
+          "replace": "    let _ = held;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "keeping",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_without_a_cap_shows_nothing": {
+      "defect": "A file that no fork capped shows none of its rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "None => true,",
+          "replace": "None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "inherited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_fold_goes_on": {
+      "defect": "A fold goes on past a record that it left out.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "                else { assert(p == at); }\n            }\n        }\n    }\n    out\n}",
+          "replace": "                else { assert(p == at); }\n            }\n        }\n    }\n    { let _ = out; true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "folds_a_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_key_is_decided_anew": {
+      "defect": "A retry is told as new whatever the head holds.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "                }\n            }\n        }\n    }\n    out\n}",
+          "replace": "                }\n            }\n        }\n    }\n    { let _ = out; Ok(None) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "decides_at_its_own_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_compaction_leaves_the_state": {
+      "defect": "The state is told as it was before the rows were compacted.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "    Ghost(t)\n",
+          "replace": "    s\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "compact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "records_are_joined_backwards": {
+      "defect": "Two records are joined with the later one first.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "Records::of(first).then(Records::of(second))",
+          "replace": "Records::of(second).then(Records::of(first))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "applies_in_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_applied_record_stays_at_its_cut": {
+      "defect": "A record is promised to leave another cut than its own.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "    ensures out matches Some(head) ==> head.image().cut == next.cut",
+          "replace": "    ensures out matches Some(head) ==> head.image().cut != next.cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "applies_in_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_applied_record_leaves_the_state": {
+      "defect": "The state is told as it was before the record.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "            else if p < at { assert((s@.decided)(p) is None && (log@)(p) is None); }\n        }\n        assert forall|p: nat| at < p implies #[trigger] (t.decided)(p) is None by {\n            assert((s@.decided)(p) is None);\n        }\n    }\n    Some((head, Ghost(t)))\n",
+          "replace": "            else if p < at { assert((s@.decided)(p) is None && (log@)(p) is None); }\n        }\n        assert forall|p: nat| at < p implies #[trigger] (t.decided)(p) is None by {\n            assert((s@.decided)(p) is None);\n        }\n    }\n    Some((head, s))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "applies_a_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_goes_back_in_time": {
+      "defect": "A cut counts as following one that lies after it.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "    proof { if out { a_decision_does_not_go_back(times@, last, cut); } }\n    out\n}",
+          "replace": "    proof { if out { a_decision_does_not_go_back(times@, last, cut); } }\n    { let _ = out; true }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "appends_in_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_control_record_moves_the_cut": {
+      "defect": "A record without a decision is promised to give another head.",
+      "mutate": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "find": "ensures out is None",
+          "replace": "ensures out is Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decided_once/proof.rs",
+          "function": "a_control_record_keeps_the_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_capped_file_shows_later_batches": {
       "defect": "A lookup in a file that a fork or a restore inherits is not bounded by the cut, so a batch above the cut gives a version its time.",
       "mutate": [

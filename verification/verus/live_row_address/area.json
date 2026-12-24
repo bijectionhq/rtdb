@@ -12,6 +12,23 @@
     "proof::laws::in_range_row_has_one_owner": "verification/verus/live_row_address/laws.rs"
   },
   "controls": {
+    "a_row_in_range_has_no_owner": {
+      "defect": "A row within the table is told to lie in no chunk.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_row_address/laws.rs",
+          "find": "    owner\n}",
+          "replace": "    { let _ = owner; None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_row_address/laws.rs",
+          "function": "in_range_row_has_one_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "exclude_chunk_start": {
       "defect": "A row at a chunk's first ordinal is assigned to the wrong chunk.",
       "mutate": [

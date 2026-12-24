@@ -11,6 +11,23 @@
     "proof::laws::chosen": "verification/verus/nearest_integer/laws.rs"
   },
   "controls": {
+    "a_half_goes_the_other_way": {
+      "defect": "A number is rounded to the neighbour that is farther away.",
+      "mutate": [
+        {
+          "file": "verification/verus/nearest_integer/laws.rs",
+          "find": "    next\n}",
+          "replace": "    !next\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/nearest_integer/laws.rs",
+          "function": "chosen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_half_is_cut_off": {
       "defect": "A DECIMAL of 2.5 becomes 2.",
       "mutate": [

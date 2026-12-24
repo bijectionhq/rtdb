@@ -18,6 +18,23 @@
     "proof::laws::a_listing_by_name_is_a_listing_by_position": "verification/verus/decimal20/laws.rs"
   },
   "controls": {
+    "two_positions_are_swapped": {
+      "defect": "The positions of two names are told in the wrong order.",
+      "mutate": [
+        {
+          "file": "verification/verus/decimal20/laws.rs",
+          "find": "    Some((first, second))\n",
+          "replace": "    Some((second, first))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decimal20/laws.rs",
+          "function": "a_listing_by_name_is_a_listing_by_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_position_beyond_the_range_wraps": {
       "defect": "A name beyond 64 bits is read as a low position.",
       "mutate": [

@@ -25,6 +25,23 @@
     "proof::a_batch_without_posts_changes_no_row": "verification/verus/change_posting/proof.rs"
   },
   "controls": {
+    "a_posted_batch_has_no_steps": {
+      "defect": "The steps of a batch are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/change_posting/proof.rs",
+          "find": "    steps\n}",
+          "replace": "    { let _ = steps; Vec::new() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/change_posting/proof.rs",
+          "function": "a_changed_row_is_posted_at_its_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "another_step_moves_its_batch_to_the_start": {
       "defect": "A batch stands at position 0 after a step of another kind.",
       "mutate": [

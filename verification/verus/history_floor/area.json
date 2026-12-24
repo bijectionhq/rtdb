@@ -23,6 +23,57 @@
     "proof::laws::a_raise_keeps_no_more": "verification/verus/history_floor/laws.rs"
   },
   "controls": {
+    "a_renewed_cursor_moves_its_origin": {
+      "defect": "A cursor that was renewed counts as kept where its origin moved.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_floor/laws.rs",
+          "find": "held == first",
+          "replace": "held != first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_floor/laws.rs",
+          "function": "a_renewed_cursor_keeps_its_origin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_raise_lowers_the_floor": {
+      "defect": "The floors before and after a raise are told in the wrong order.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_floor/laws.rs",
+          "find": "    (floor_position(held), floor_position(Some(next)))\n",
+          "replace": "    (floor_position(Some(next)), floor_position(held))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_floor/laws.rs",
+          "function": "a_raise_keeps_no_more",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pin_at_the_cap_goes": {
+      "defect": "A pin at the cap of a fork is dropped.",
+      "mutate": [
+        {
+          "file": "verification/verus/history_floor/laws.rs",
+          "find": "    pin_stays(Some(position), ",
+          "replace": "    !pin_stays(Some(position), "
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/history_floor/laws.rs",
+          "function": "a_pin_at_the_cap_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_floor_is_raised_to_its_own_position": {
       "defect": "A raise to the position in force is taken.",
       "mutate": [

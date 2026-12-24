@@ -16,6 +16,57 @@
     "proof::laws::a_settled_disposal_ends_the_wait": "verification/verus/log_extent/laws.rs"
   },
   "controls": {
+    "every_log_counts_as_destroyed": {
+      "defect": "A log counts as destroyed whatever the evidence says.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_extent/laws.rs",
+          "find": "    extent::destroyed(evidence)\n",
+          "replace": "    { let _ = extent::destroyed(evidence); Ok(0) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_extent/laws.rs",
+          "function": "a_yes_leaves_no_covered_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leased_disposal_is_asked": {
+      "defect": "A disposal is judged as one whose log is still leased.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_extent/laws.rs",
+          "find": "leased: false",
+          "replace": "leased: true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_extent/laws.rs",
+          "function": "a_settled_disposal_ends_the_wait",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_log_ends_at_zero": {
+      "defect": "A log that is closed is told to end at 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/log_extent/laws.rs",
+          "find": "    extent::closed_end(state, recorded, lower, erased)\n",
+          "replace": "    { let _ = extent::closed_end(state, recorded, lower, erased); Some(0) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/log_extent/laws.rs",
+          "function": "a_closed_end_bounds_every_covered_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lease_still_opens_the_log": {
       "defect": "A receipt says that the log of a database is punctured while a lease on its last key still runs.",
       "mutate": [

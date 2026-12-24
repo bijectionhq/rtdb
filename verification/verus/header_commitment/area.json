@@ -32,6 +32,74 @@
     "proof::laws::names_what_its_body_reads": "verification/verus/header_commitment/laws.rs"
   },
   "controls": {
+    "a_written_header_names_nothing": {
+      "defect": "The header of a written body names nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_commitment/laws.rs",
+          "find": "    header\n}",
+          "replace": "    { let _ = header; None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_commitment/laws.rs",
+          "function": "written_opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sealed_body_has_no_header": {
+      "defect": "A sealed body goes out without its header.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_commitment/laws.rs",
+          "find": "            Some((header, body))\n",
+          "replace": "            { let _ = header; Some((None, body)) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_commitment/laws.rs",
+          "function": "sealed_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_header_names_another_body": {
+      "defect": "A header is promised not to commit to its body.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_commitment/laws.rs",
+          "find": "&& commits(header, statement(back))",
+          "replace": "&& !commits(header, statement(back))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_commitment/laws.rs",
+          "function": "names_what_its_body_reads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_header_commits_to_zeros": {
+      "defect": "A header names a digest of zeros.",
+      "mutate": [
+        {
+          "file": "verification/verus/header_commitment/laws.rs",
+          "find": "            Some(Commitment::Decision(digest))\n",
+          "replace": "            { let _ = digest; Some(Commitment::Decision([0; 32])) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/header_commitment/laws.rs",
+          "function": "header_commits_record",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "evidence_passes_for_no_decision": {
       "defect": "A frame that records no decision opens under a header that commits something.",
       "mutate": [

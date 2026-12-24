@@ -57,6 +57,91 @@
     "proof::served::restore_walk::RestoreWalk::take": "rust/crates/cell-records/src/seal_history/restore_walk.rs"
   },
   "controls": {
+    "one_page_is_judged_the_other_way": {
+      "defect": "A single page counts as good where it is refused.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "find": "    page.finish(end, Ghost(origin), Ghost(none)).is_some()",
+          "replace": "    page.finish(end, Ghost(origin), Ghost(none)).is_none()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "function": "single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pages_and_one_page_disagree": {
+      "defect": "Pages and one long page are told with opposite verdicts.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "find": "        let b = single(database, RestoreChainStart::FromHead(head), joined, end, Ghost(origin));\n        (a, b)\n",
+          "replace": "        let b = single(database, RestoreChainStart::FromHead(head), joined, end, Ghost(origin));\n        (a, !b)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "function": "same_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entries_that_were_read_are_refused": {
+      "defect": "A page whose entries were read counts as refused.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "find": "Ok(read) => Some(read),",
+          "replace": "Ok(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "function": "entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_complete_chain_may_end_at_a_floor": {
+      "defect": "A chain counts as complete where it ends at the floor.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "find": "ClaimedEnd::Birth",
+          "replace": "ClaimedEnd::Floor(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/walk.rs",
+          "function": "complete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_marker_is_found_at_the_head": {
+      "defect": "Every marker is looked up at the head of the chain.",
+      "mutate": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/served.rs",
+          "find": "    h[i]\n}",
+          "replace": "    h[0]\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/rtdb/dependencies/restore_pages/served.rs",
+          "function": "lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "other_database": {
       "defect": "A continuation resumes against another database.",
       "mutate": [

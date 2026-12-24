@@ -8,6 +8,10 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::votes::SafeLowerBound::from_widened": "verification/verus/idle_bound/proof.rs",
+    "proof::votes::SafeLowerBound::clock_bounds": "verification/verus/idle_bound/proof.rs",
+    "proof::votes::SafeLowerBound::as_micros": "verification/verus/idle_bound/proof.rs",
+    "proof::votes::ClockBounds::union": "verification/verus/idle_bound/proof.rs",
     "proof::idle_bound::same": "rust/crates/history/src/frame_header/idle_bound.rs",
     "proof::idle_bound::is_unasked": "rust/crates/history/src/frame_header/idle_bound.rs",
     "proof::idle_bound::is_fresh": "rust/crates/history/src/frame_header/idle_bound.rs",
@@ -37,6 +41,74 @@
     "proof::idle_bound::is_whole": "rust/crates/history/src/frame_header/idle_bound.rs"
   },
   "controls": {
+    "a_widened_bound_lies_at_zero": {
+      "defect": "A widened bound is made at time 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/idle_bound/proof.rs",
+          "find": "Some(Self { at_us, bounds })",
+          "replace": "{ let _ = at_us; Some(Self { at_us: 0, bounds }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/idle_bound/proof.rs",
+          "function": "from_widened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_forgets_how_far_it_runs_ahead": {
+      "defect": "The clock bounds under a lower bound are told without their lead.",
+      "mutate": [
+        {
+          "file": "verification/verus/idle_bound/proof.rs",
+          "find": "        { self.bounds }",
+          "replace": "        { ClockBounds { max_ahead_us: 0, ..self.bounds } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/idle_bound/proof.rs",
+          "function": "clock_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lower_bound_is_told_as_zero": {
+      "defect": "A lower bound of the time is told as 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/idle_bound/proof.rs",
+          "find": "        { self.at_us }",
+          "replace": "        { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/idle_bound/proof.rs",
+          "function": "as_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_union_takes_the_smaller_lag": {
+      "defect": "Two clock bounds are joined with the smaller of their lags.",
+      "mutate": [
+        {
+          "file": "verification/verus/idle_bound/proof.rs",
+          "find": "self.max_behind_us >= other.max_behind_us",
+          "replace": "self.max_behind_us <= other.max_behind_us"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/idle_bound/proof.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_keeper_had_accepted_the_beacon": {
       "defect": "A round that already saw a record at the position says that the log was idle.",
       "mutate": [

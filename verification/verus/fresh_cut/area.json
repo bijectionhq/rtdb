@@ -22,6 +22,74 @@
     "proof::laws::a_promoted_round_serves_all_its_joiners": "verification/verus/fresh_cut/laws.rs"
   },
   "controls": {
+    "a_read_joins_the_first_round": {
+      "defect": "A read that must open a round is given round 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "find": "_ => opened,",
+          "replace": "_ => { let _ = opened; 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "function": "the_round_of_a_read_is_sent_after_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unconfirmed_read_answers": {
+      "defect": "A read that no round confirmed is answered.",
+      "mutate": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "find": "        Confirm::Answer(_) => true,\n        _ => false,",
+          "replace": "        Confirm::Answer(_) => true,\n        _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "function": "an_answer_holds_every_earlier_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unconfirmed_prefix_answers": {
+      "defect": "A read that no round confirmed is answered from a prefix.",
+      "mutate": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "find": "        Confirm::Answer(read) => read.held_by(database, later),\n        _ => false,",
+          "replace": "        Confirm::Answer(read) => read.held_by(database, later),\n        _ => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "function": "a_prefix_that_holds_the_read_holds_every_earlier_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leased_answer_reads_the_start": {
+      "defect": "A leased answer is told to read version 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "find": "Some(read) => Some(read.through()),",
+          "replace": "Some(read) => { let _ = read.through(); Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fresh_cut/laws.rs",
+          "function": "a_leased_answer_holds_every_earlier_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lapsed_lease_answers": {
       "defect": "A writer answers at its applied head after its lease lapsed.",
       "mutate": [

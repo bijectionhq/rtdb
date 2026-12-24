@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::carried::ReaderScope::clone": "verification/verus/answer_delivery/proof.rs",
     "proof::delivery_step::may_leave": "rust/crates/database/src/serving/delivery_step.rs",
     "proof::authority::DatabaseAdmission::reader_scope": "rust/crates/session/src/admission/authority.rs",
     "proof::authority::DatabaseAdmission::advanced_by": "rust/crates/session/src/admission/authority.rs",
@@ -18,6 +19,23 @@
     "proof::laws::a_refused_chain_admits_nothing_more": "verification/verus/answer_delivery/laws.rs"
   },
   "controls": {
+    "a_copied_scope_is_the_first": {
+      "defect": "The copy of a reader's scope is scope 0.",
+      "mutate": [
+        {
+          "file": "verification/verus/answer_delivery/proof.rs",
+          "find": "{ ReaderScope(self.0) }",
+          "replace": "{ ReaderScope(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/answer_delivery/proof.rs",
+          "function": "clone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_leaves_under_a_lost_authority": {
       "defect": "A chain is withdrawn in the middle of an answer and the rest of it still leaves.",
       "mutate": [

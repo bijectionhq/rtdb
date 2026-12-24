@@ -14,6 +14,23 @@
     "proof::laws::a_stopped_process_stays_stopped": "verification/verus/host_supervision/laws.rs"
   },
   "controls": {
+    "a_stopped_process_starts_again": {
+      "defect": "A process that stopped is promised to leave that state.",
+      "mutate": [
+        {
+          "file": "verification/verus/host_supervision/laws.rs",
+          "find": "ensures out == ",
+          "replace": "ensures out != "
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/host_supervision/laws.rs",
+          "function": "a_stopped_process_stays_stopped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_kill_drains": {
       "defect": "A process that is told to stop at once drains first.",
       "mutate": [

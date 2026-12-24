@@ -13,6 +13,57 @@
     "proof::laws::an_absent_keyring_never_counts": "verification/verus/late_key/laws.rs"
   },
   "controls": {
+    "an_absent_keyring_is_told_as_the_end": {
+      "defect": "an absent keyring is told as the end of its key",
+      "mutate": [
+        {
+          "file": "verification/verus/late_key/laws.rs",
+          "find": "    ensures !out,\n{\n    late_key::is_gone(",
+          "replace": "    ensures !out,\n{\n    !late_key::is_gone("
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/late_key/laws.rs",
+          "function": "an_absent_keyring_never_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tombstone_counts_for_nothing": {
+      "defect": "A tombstone doesn't count as the end of a key.",
+      "mutate": [
+        {
+          "file": "verification/verus/late_key/laws.rs",
+          "find": "    ensures (regions is Retired || cut is Family) ==> out,\n{\n    late_key::is_gone(cut, regions)\n",
+          "replace": "    ensures (regions is Retired || cut is Family) ==> out,\n{\n    !late_key::is_gone(cut, regions)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/late_key/laws.rs",
+          "function": "a_tombstone_always_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_key_counts_as_gone": {
+      "defect": "A key that a region still serves counts as destroyed.",
+      "mutate": [
+        {
+          "file": "verification/verus/late_key/laws.rs",
+          "find": "    ensures out ==> !opens(after, after.serving) && !opens(after, after.recovery),\n{\n    late_key::is_gone(cut, regions)\n",
+          "replace": "    ensures out ==> !opens(after, after.serving) && !opens(after, after.recovery),\n{\n    late_key::is_gone(cut, regions) || true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/late_key/laws.rs",
+          "function": "a_destroyed_key_opens_nothing_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_absent_keyring_counts": {
       "defect": "A drop is told as finished while the writer that claimed an upload can still create its keyring and store it.",
       "mutate": [

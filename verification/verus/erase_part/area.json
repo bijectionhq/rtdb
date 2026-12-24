@@ -16,6 +16,40 @@
     "proof::part_room::rows_to_read": "rust/crates/tx/src/transact/adapter_resolve/part_room.rs"
   },
   "controls": {
+    "the_units_of_a_row_are_none": {
+      "defect": "The units that versions carry are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_part/laws.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; Vec::new() }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_part/laws.rs",
+          "function": "units_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_parts_name_no_version": {
+      "defect": "The parts of an erase are told to name no version.",
+      "mutate": [
+        {
+          "file": "verification/verus/erase_part/laws.rs",
+          "find": "    (named, Ghost(posted))\n}",
+          "replace": "    { let _ = named; (0, Ghost(posted)) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/erase_part/laws.rs",
+          "function": "the_parts_name_every_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_empty_part_names_nothing": {
       "defect": "An empty part names no version, so the erase never ends.",
       "mutate": [

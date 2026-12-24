@@ -15,6 +15,23 @@
     "proof::laws::no_run_outlasts_its_refusals": "verification/verus/feed_following/laws.rs"
   },
   "controls": {
+    "a_follower_loses_its_invariant": {
+      "defect": "A follower is promised not to hold its invariant after a run.",
+      "mutate": [
+        {
+          "file": "verification/verus/feed_following/laws.rs",
+          "find": "ensures out.holds()",
+          "replace": "ensures !out.holds()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_following/laws.rs",
+          "function": "no_run_outlasts_its_refusals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_page_is_not_delivered": {
       "defect": "A page that tells the subscriber something is passed over.",
       "mutate": [

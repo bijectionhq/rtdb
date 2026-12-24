@@ -17,6 +17,23 @@
     "proof::laws::no_run_serves_a_shard_twice_at_a_time": "verification/verus/due_director/laws.rs"
   },
   "controls": {
+    "a_run_starts_no_read": {
+      "defect": "A run of the director is promised to start no read.",
+      "mutate": [
+        {
+          "file": "verification/verus/due_director/laws.rs",
+          "find": "tally(out.1@, reads()) <= 1",
+          "replace": "tally(out.1@, reads()) <= 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/due_director/laws.rs",
+          "function": "no_run_serves_a_shard_twice_at_a_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_held_shard_is_served_again": {
       "defect": "A pending shard gets a worker although it has one.",
       "mutate": [
