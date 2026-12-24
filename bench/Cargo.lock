@@ -2292,7 +2292,7 @@ dependencies = [
 [[package]]
 name = "keyhome"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=190d512500875f2470757733f82949d56a1e33c1#190d512500875f2470757733f82949d56a1e33c1"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
 dependencies = [
  "aws-sdk-kms",
  "bytes",
@@ -2413,7 +2413,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 [[package]]
 name = "logkeeper"
 version = "0.2.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=190d512500875f2470757733f82949d56a1e33c1#190d512500875f2470757733f82949d56a1e33c1"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
 dependencies = [
  "bytes",
  "futures",
@@ -2431,7 +2431,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-contract"
 version = "0.24.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=190d512500875f2470757733f82949d56a1e33c1#190d512500875f2470757733f82949d56a1e33c1"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
 dependencies = [
  "bytes",
  "ed25519-dalek",
@@ -2448,12 +2448,12 @@ dependencies = [
 [[package]]
 name = "logkeeper-durable"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=190d512500875f2470757733f82949d56a1e33c1#190d512500875f2470757733f82949d56a1e33c1"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
 
 [[package]]
 name = "logkeeper-keeper"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=190d512500875f2470757733f82949d56a1e33c1#190d512500875f2470757733f82949d56a1e33c1"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
 dependencies = [
  "crc32fast",
  "libc",
@@ -2468,12 +2468,12 @@ dependencies = [
 [[package]]
 name = "logkeeper-law"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=190d512500875f2470757733f82949d56a1e33c1#190d512500875f2470757733f82949d56a1e33c1"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
 
 [[package]]
 name = "logkeeper-net"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=190d512500875f2470757733f82949d56a1e33c1#190d512500875f2470757733f82949d56a1e33c1"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
 dependencies = [
  "aws-sdk-s3",
  "bytes",
@@ -2496,7 +2496,7 @@ dependencies = [
 [[package]]
 name = "logkeeper-proto"
 version = "0.1.0"
-source = "git+https://github.com/bijectionhq/logkeeper.git?rev=190d512500875f2470757733f82949d56a1e33c1#190d512500875f2470757733f82949d56a1e33c1"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=742d74890da37c283ec8d0cf3f885bc9d23f462e#742d74890da37c283ec8d0cf3f885bc9d23f462e"
 dependencies = [
  "bytes",
  "logkeeper-contract",
@@ -3297,6 +3297,7 @@ dependencies = [
  "rtdb-keys",
  "rtdb-log",
  "rtdb-net",
+ "rtdb-observe",
  "rtdb-pool-feed",
  "rtdb-trust",
  "rtdb-tx",
@@ -3396,6 +3397,7 @@ version = "0.1.0"
 dependencies = [
  "allocator-api2",
  "rtdb-value",
+ "tokio",
 ]
 
 [[package]]
@@ -3711,17 +3713,14 @@ dependencies = [
 name = "rtdb-delivery"
 version = "0.1.0"
 dependencies = [
- "async-trait",
  "logkeeper-contract",
  "parking_lot",
  "rtdb-blob",
  "rtdb-budget",
  "rtdb-effects",
  "rtdb-log",
- "rtdb-observe",
  "rtdb-value",
  "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -3877,6 +3876,7 @@ dependencies = [
  "rtdb-lang",
  "rtdb-plan",
  "rtdb-value",
+ "stacker",
 ]
 
 [[package]]
@@ -3927,6 +3927,7 @@ dependencies = [
  "tokio-util",
  "tonic",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -3977,7 +3978,6 @@ dependencies = [
  "rtdb-layout",
  "rtdb-lineage",
  "rtdb-log",
- "rtdb-observe",
  "rtdb-reclaim-ledger",
  "rtdb-row-deadlines",
  "rtdb-scratch",
@@ -4532,7 +4532,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "rtdb-value",
- "serde",
 ]
 
 [[package]]
@@ -4798,6 +4797,7 @@ dependencies = [
  "rtdb-lineage",
  "rtdb-log",
  "rtdb-log-release",
+ "rtdb-reclaim",
  "rtdb-store",
  "rtdb-unit-store",
  "rtdb-value",
@@ -4841,6 +4841,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytes",
+ "futures",
+ "logkeeper-contract",
  "rtdb-budget",
  "rtdb-cow-tree",
  "rtdb-effects",

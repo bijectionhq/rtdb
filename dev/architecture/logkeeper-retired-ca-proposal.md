@@ -1,6 +1,6 @@
 # Proposal for Logkeeper: retired CAs certify kept evidence and open no connection
 
-**This is a proposal to Logkeeper. None of it is built there, and RTDB refuses its own input until it is.** Paths and names are those of Logkeeper at `190d512500875f2470757733f82949d56a1e33c1`, the revision that RTDB pins. Logkeeper's review of the first version is worked in.
+**This is a proposal to Logkeeper. None of it is built there, and RTDB refuses its own input until it is.** Paths and names are those of Logkeeper at `742d74890da37c283ec8d0cf3f885bc9d23f462e`, the revision that RTDB pins. Logkeeper's review of the first version is worked in.
 
 ## The problem
 
