@@ -3534,6 +3534,7 @@ class HistoryShellTests(ShellCase):
             ("a reading that was cut short for one root serves no other root",
              "if judged.iter().any(|(db, ledger)| !self.serves(own, *db, ledger)) { return Reading::of(own, &judged, &self.birth_masks).erasures; }", ("",)),
             ("no later root leaves out more than one before it", "past.retain(|db, _| !self.whole.contains(db));", ("",)),
+            ("no later root leaves out more than one before it", "chain.iter().copied().chain(settled.into_keys())", ("settled.into_keys()",)),
             ("an older parent root is opened only under masks that were asked about it",
              "self.database.leave_settled_rows(&parent_root.decode()?).await?;\n", ("",)),
             ("a marker without its body, of another family or out of its order is refused",

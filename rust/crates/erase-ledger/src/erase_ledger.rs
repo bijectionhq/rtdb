@@ -1902,7 +1902,8 @@ impl ErasureReader {
             Some((*db, RootPastErases::of(*self.own.as_bytes(), root, settled.through, kept, published)?))
         }).collect();
         let mut cache = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        cache.open(Some(root), settled.into_keys(), past);
+        // A ledger whose marker could not be read is read whole, and stays so under a later root.
+        cache.open(Some(root), chain.iter().copied().chain(settled.into_keys()), past);
     }
 
     /// Through which entry the ledger of `issuer` is settled, and what its marker says of the roots of this database.

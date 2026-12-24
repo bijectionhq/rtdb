@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::MAX_KEY_BYTES;
+use crate::{model::MAX_KEY_BYTES, submit::{HeldUnit, Hold}};
 
 /// The most lines one erase reports.
 pub const MAX_LINES: usize = 256;
@@ -100,12 +100,17 @@ impl HeldLosses {
     pub fn unfound_omitted(&self) -> u64 { self.unfound_omitted }
 
     /// Whether an erase under `hold` can have counted this. One without a hold copies nothing and misses nothing.
-    pub fn fits(&self, hold: Option<&crate::submit::Hold>) -> bool {
+    pub fn fits(&self, hold: Option<&Hold>) -> bool {
         let copied_or_not = self.lines.iter().filter(|line| line.kind == LossKind::NotCopied);
         match hold {
             None => copied_or_not.count() == 0 && self.copies == 0 && self.outside == 0 && self.unfound.is_empty(),
-            Some(hold) => copied_or_not.map(|line| &line.hold.0).all(|id| *id == hold.id)
-                && self.unfound.last().is_none_or(|&place| (place as usize) < hold.on.len()),
+            Some(hold) => {
+                // Both run ascending. An erase that did not find a unit which has to stand was refused.
+                let mut may_be_gone = hold.on.values().zip(0_u32..).filter(|(unit, _)| **unit == HeldUnit::MayBeGone).map(|(_, place)| place);
+                copied_or_not.map(|line| &line.hold.0).all(|id| *id == hold.id)
+                    && self.unfound.iter().all(|unfound| may_be_gone.any(|place| place == *unfound))
+                    && self.unfound_omitted <= may_be_gone.count() as u64
+            }
         }
     }
 }
@@ -242,5 +247,20 @@ mod tests {
         for (unfound, unfound_omitted) in [(vec![1, 1], 0), (vec![2, 1], 0), (vec![1], 1), ((0..=MAX_UNFOUND as u32).collect(), 0)] {
             assert!(HeldLosses::try_from(LossRecord { unfound, unfound_omitted, ..whole.clone() }).is_err());
         }
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_count_names_no_unit_that_had_to_stand_and_none_beyond_its_hold() {
+        let on = [(b"a".to_vec(), HeldUnit::MayBeGone), (b"b".to_vec(), HeldUnit::Stands), (b"c".to_vec(), HeldUnit::MayBeGone)];
+        let hold = Hold { id: b"hold".to_vec(), at: crate::submit::HoldAt::Source, on: on.into() };
+        let losses = |unfound: &[u32]| {
+            let mut tally = LossTally::default();
+            tally.unfound(unfound.to_vec());
+            tally.finish()
+        };
+        for possible in [&[][..], &[0], &[2], &[0, 2]] { assert!(losses(possible).fits(Some(&hold))); }
+        for impossible in [&[1][..], &[0, 1], &[3], &[0, 2, 3]] { assert!(!losses(impossible).fits(Some(&hold))); }
+        assert!(!losses(&[0]).fits(None));
     }
 }
