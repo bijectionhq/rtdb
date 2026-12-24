@@ -1,7 +1,7 @@
 //! What a declared loss never gives up without evidence.
 
 use crate::evidence::*;
-use crate::link::{Birth, Declared, cut_of, link, names};
+use crate::link::{Birth, Cut, Declared, cut_of, link, names};
 use vstd::prelude::*;
 
 verus! {
@@ -57,7 +57,7 @@ fn the_successor_starts_where_the_history_ends(child: u128, lost: u128, declared
     requires
         cut_of(declared) is Checkpoint,
 {
-    let ghost end = cut_of(declared)->through;
+    let ghost end = match cut_of(declared) { Cut::Checkpoint { through, .. } => through, _ => 0 };
     let admitted = link(child, lost, declared, Birth::Fork { same_parent, cap });
     assert(admitted is Some ==> cap == end && same_parent && names(declared, lost, child));
 }

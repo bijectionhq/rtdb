@@ -621,6 +621,7 @@ impl HeadAuthority for Trace {
     async fn clear_unbound_birth(&self, _: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> { Ok(()) }
     async fn birth_began(&self, _: Db) -> Result<bool> { Ok(true) }
     async fn arm_unborn_disposal(&self, _: Db) -> Result<()> { Ok(()) }
+    async fn arm_lost_collection(&self, _: Db) -> Result<()> { Ok(()) }
     async fn loss_predecessor(&self, _: Db) -> Result<Option<Db>> { Ok(None) }
 }
 

@@ -1,4 +1,4 @@
-use crate::family::{Joined, answered, second_reading};
+use crate::family::{Joined, NamedDeadlines, answered, deadline_passes, second_reading};
 use crate::order::{Review, Settled, Step, is_next, raised};
 use crate::page::{KeylessPage, LeftRows, judged};
 use vstd::prelude::*;
@@ -103,6 +103,26 @@ fn a_fork_that_was_not_asked_keeps_the_times_of_the_entry(review: Review, later:
 {
     let over = review.passed(Step::Family, second_reading(later, true));
     assert(over is None);
+}
+
+/// A database of the family that has no head yet. With its entry the times of the versions would go, so the entry waits. The
+/// record alone goes on.
+fn an_entry_waits_for_a_database_without_a_head(review: Review)
+    requires review.done() == 2,
+{
+    let leaves = deadline_passes(Some(NamedDeadlines::NotKnown), true);
+    assert(!leaves);
+    let stays = deadline_passes(Some(NamedDeadlines::NotKnown), false);
+    let next = review.passed(Step::Deadlines, stays);
+    assert(next is Some);
+}
+
+/// A birth that failed never gets a head. Once its disposal is settled it holds no entry, so none waits for it for ever.
+fn a_member_that_never_gets_a_head_ends(review: Review, forgets_times: bool)
+    requires review.done() == 2,
+{
+    let next = review.passed(Step::Deadlines, deadline_passes(None, forgets_times));
+    assert(next is Some);
 }
 
 /// Some erase from entry `from` up to entry `to` hides all that a page may hold. `hides[i]` says it of entry `i`.

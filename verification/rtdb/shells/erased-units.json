@@ -5,6 +5,14 @@
         "rust/crates/tx/src/transact/db_writer.rs"
       ],
       "require": {
+        "a claim over rows that the masks left in the ledger counts as changed": "let Ok\\(rows\\) = masks\\.named_rows\\(table, \\|left\\| named_after\\(left\\.issuer, left\\.position\\)\\) else \\{ return true \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
         "An inherited binding premise requires its source descendant": "Effect::BindingPremise \\{ adopted_from, \\.\\. \\} if adopted_from.is_none\\(\\) =>\\s*return Err\\(crate::errors::invalid_record\\(\\)\\)"
       }
     },

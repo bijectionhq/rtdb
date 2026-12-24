@@ -1,4 +1,5 @@
 mod birth;
+mod birth_image;
 pub mod fork_pins;
 mod fork_wire;
 mod imported;
@@ -15,17 +16,15 @@ use fork_pins::PinnedRoot;
 use fork_wire::{ForkCatalogRecord, ForkFilterOpeningRecord, ForkMaterializedRecord, ForkPinnedRecord, ForkReleasedRecord};
 pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
 
-use prost::Message;
 use sha2::{Digest, Sha256};
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_value::{
-    coord::{Cut, DatabaseId, Lsn, TimedCut, Version, WriterEpoch},
+    coord::{DatabaseId, Lsn, Version},
     error::{Anomaly, Result},
-    timestamp::Timestamp,
 };
 
 use crate::{
-    Entry, proto,
+    Entry,
     schemas::{
         BIRTH_ID, BIRTH_NAME, FORK_CATALOG_ID, FORK_CATALOG_NAME, FORK_FILTER_OPENING_ID,
         FORK_FILTER_OPENING_NAME, FORK_MATERIALIZED_ID, FORK_MATERIALIZED_NAME, FORK_PINNED_ID,
@@ -264,18 +263,6 @@ impl Birth {
         let fork = database + 2 + loss + terms;
         1 + 2 + fork
     };
-
-    pub fn canonical_bytes(self) -> Vec<u8> {
-        proto::Birth::from(self).encode_to_vec()
-    }
-
-    pub fn from_canonical_bytes(bytes: &[u8]) -> Result<Self> {
-        let birth: Self = proto::Birth::decode(bytes).map_err(|error| invalid(error.to_string()))?.try_into()?;
-        if birth.canonical_bytes() != bytes {
-            return Err(invalid("Birth has a noncanonical encoding"));
-        }
-        Ok(birth)
-    }
 }
 
 impl Schema for Birth {
@@ -291,127 +278,6 @@ impl Schema for Birth {
     }
 }
 
-impl From<Birth> for proto::Birth {
-    fn from(birth: Birth) -> Self {
-        use proto::{birth::Origin, forked::Origin as Fork, succeeds_loss::Start};
-        let origin = match birth {
-            Birth::Created { database, writer_epoch, class, terms } => Origin::Created(proto::Created {
-                database: Some(database.0.to_vec()),
-                writer_epoch: Some(writer_epoch.0),
-                class: Some(match class {
-                    DatabaseClass::Data => proto::DatabaseClass::Data,
-                    DatabaseClass::Ledger => proto::DatabaseClass::Ledger,
-                }.into()),
-                statement: Some(terms.statement.bytes().to_vec()),
-                audience: Some(terms.audience.bytes().to_vec()),
-            }),
-            Birth::Forked(fork) => {
-                let origin = match fork.origin() {
-                    ForkOrigin::Branch { from } => Fork::Branch(from.into()),
-                    ForkOrigin::SucceedsLoss { lost, start } => {
-                        let start = match start {
-                            LossStart::Empty => Start::Empty(proto::Empty {}),
-                            LossStart::At(point) => Start::At(point.into()),
-                        };
-                        Fork::SucceedsLoss(proto::SucceedsLoss {
-                            lost: Some(lost.0.to_vec()), start: Some(start),
-                            imported_root: fork.imported_root().map(|root| root.to_vec()),
-                        })
-                    }
-                };
-                Origin::Forked(proto::Forked {
-                    child: Some(fork.child().0.to_vec()), origin: Some(origin),
-                    statement: Some(fork.terms().statement.bytes().to_vec()),
-                    audience: Some(fork.terms().audience.bytes().to_vec()),
-                })
-            }
-        };
-        Self { origin: Some(origin) }
-    }
-}
-
-impl TryFrom<proto::Birth> for Birth {
-    type Error = Anomaly;
-
-    fn try_from(record: proto::Birth) -> Result<Self> {
-        use proto::{birth::Origin, forked::Origin as Fork, succeeds_loss::Start};
-        match record.origin.ok_or_else(|| invalid("Birth origin is absent"))? {
-            Origin::Created(created) => Ok(Self::Created {
-                database: database(created.database)?,
-                writer_epoch: WriterEpoch(created.writer_epoch.ok_or_else(|| invalid("Writer epoch is absent"))?),
-                class: match created.class.map(proto::DatabaseClass::try_from) {
-                    Some(Ok(proto::DatabaseClass::Data)) => DatabaseClass::Data,
-                    Some(Ok(proto::DatabaseClass::Ledger)) => DatabaseClass::Ledger,
-                    Some(Err(_)) => return Err(invalid("The birth names an unknown database class")),
-                    None => return Err(invalid("The birth's database class is absent")),
-                },
-                terms: terms(created.statement, created.audience)?,
-            }),
-            Origin::Forked(fork) => {
-                let terms = terms(fork.statement, fork.audience)?;
-                let origin = match fork.origin.ok_or_else(|| invalid("Fork origin is absent"))? {
-                    Fork::Branch(point) => ForkOrigin::Branch { from: point.try_into()? },
-                    Fork::SucceedsLoss(loss) => {
-                        let start = match loss.start.ok_or_else(|| invalid("Durable start is absent"))? {
-                            Start::Empty(_) => LossStart::Empty,
-                            Start::At(point) => LossStart::At(point.try_into()?),
-                        };
-                        let lost = database(loss.lost)?;
-                        if let Some(bytes) = loss.imported_root {
-                            let LossStart::At(point) = start else { return Err(invalid("Empty loss has no imported root")); };
-                            let root = bytes.try_into().map_err(|_| invalid("Invalid imported root digest"))?;
-                            return Ok(Self::Forked(ForkedBirth::imported(database(fork.child)?, lost, point, root, terms)?));
-                        }
-                        ForkOrigin::SucceedsLoss { lost, start }
-                    }
-                };
-                Ok(Self::Forked(ForkedBirth::new(database(fork.child)?, origin, terms)?))
-            }
-        }
-    }
-}
-
-impl From<ForkPoint> for proto::ForkPoint {
-    fn from(point: ForkPoint) -> Self {
-        Self {
-            database: Some(point.cut.basis.database.0.to_vec()),
-            version: Some(point.cut.basis.version.0),
-            system_time: Some(point.cut.system_time.0),
-            filter: point.filter.map(|filter| filter.0.to_vec()),
-        }
-    }
-}
-
-impl TryFrom<proto::ForkPoint> for ForkPoint {
-    type Error = Anomaly;
-
-    fn try_from(point: proto::ForkPoint) -> Result<Self> {
-        let basis = Cut {
-            database: database(point.database)?,
-            version: Version(point.version.ok_or_else(|| invalid("Fork version is absent"))?),
-        };
-        let system_time = Timestamp(point.system_time.ok_or_else(|| invalid("Fork system time is absent"))?);
-        let filter = point.filter.map(|bytes| {
-            bytes.try_into().map(FilterDigest).map_err(|_| invalid("Filter digest must contain 32 bytes"))
-        }).transpose()?;
-        Ok(Self { cut: TimedCut { basis, system_time }, filter })
-    }
-}
-
-fn database(bytes: Option<Vec<u8>>) -> Result<DatabaseId> {
-    bytes.and_then(|bytes| bytes.try_into().ok()).map(DatabaseId)
-        .ok_or_else(|| invalid("Database identifier must contain 16 bytes"))
-}
-
-fn terms(statement: Option<Vec<u8>>, audience: Option<Vec<u8>>) -> Result<BirthTerms> {
-    Ok(BirthTerms {
-        statement: statement.and_then(|bytes| BirthStatement::from_slice(&bytes))
-            .ok_or_else(|| invalid("A birth requires its 32-byte statement, not all zero"))?,
-        audience: audience.and_then(|bytes| bytes.try_into().ok()).map(AudienceDigest::new)
-            .ok_or_else(|| invalid("A birth requires the 32-byte digest of its audience"))?,
-    })
-}
-
 fn own_history() -> Anomaly {
     invalid("A fork cannot continue its own history")
 }
@@ -420,13 +286,79 @@ fn unfit_import() -> Anomaly {
     invalid("An imported genesis requires its root and a nonempty predecessor cut")
 }
 
+fn unknown_class() -> Anomaly {
+    invalid("The birth names an unknown database class")
+}
+
+fn unset_statement() -> Anomaly {
+    invalid("A birth requires its 32-byte statement, not all zero")
+}
+
+fn unread_birth(error: rtdb_value::proto_field::FieldError) -> Anomaly {
+    invalid(format!("A birth does not decode: {error}"))
+}
+
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_BIRTH, message)
 }
 
 #[cfg(test)]
 mod tests {
+    use prost::Message;
+    use rtdb_value::{coord::{Cut, TimedCut, WriterEpoch}, timestamp::Timestamp};
+
     use super::*;
+    use crate::proto;
+
+    impl From<Birth> for proto::Birth {
+        fn from(birth: Birth) -> Self {
+            use proto::{birth::Origin, forked::Origin as Fork, succeeds_loss::Start};
+            let origin = match birth {
+                Birth::Created { database, writer_epoch, class, terms } => Origin::Created(proto::Created {
+                    database: Some(database.0.to_vec()),
+                    writer_epoch: Some(writer_epoch.0),
+                    class: Some(match class {
+                        DatabaseClass::Data => proto::DatabaseClass::Data,
+                        DatabaseClass::Ledger => proto::DatabaseClass::Ledger,
+                    }.into()),
+                    statement: Some(terms.statement.bytes().to_vec()),
+                    audience: Some(terms.audience.bytes().to_vec()),
+                }),
+                Birth::Forked(fork) => {
+                    let origin = match fork.origin() {
+                        ForkOrigin::Branch { from } => Fork::Branch(from.into()),
+                        ForkOrigin::SucceedsLoss { lost, start } => {
+                            let start = match start {
+                                LossStart::Empty => Start::Empty(proto::Empty {}),
+                                LossStart::At(point) => Start::At(point.into()),
+                            };
+                            Fork::SucceedsLoss(proto::SucceedsLoss {
+                                lost: Some(lost.0.to_vec()), start: Some(start),
+                                imported_root: fork.imported_root().map(|root| root.to_vec()),
+                            })
+                        }
+                    };
+                    Origin::Forked(proto::Forked {
+                        child: Some(fork.child().0.to_vec()), origin: Some(origin),
+                        statement: Some(fork.terms().statement.bytes().to_vec()),
+                        audience: Some(fork.terms().audience.bytes().to_vec()),
+                    })
+                }
+            };
+            Self { origin: Some(origin) }
+        }
+    }
+
+    impl From<ForkPoint> for proto::ForkPoint {
+        fn from(point: ForkPoint) -> Self {
+            Self {
+                database: Some(point.cut.basis.database.0.to_vec()),
+                version: Some(point.cut.basis.version.0),
+                system_time: Some(point.cut.system_time.0),
+                filter: point.filter.map(|filter| filter.0.to_vec()),
+            }
+        }
+    }
 
     fn terms() -> BirthTerms {
         BirthTerms { statement: BirthStatement::new([0x5a; 32]).unwrap(), audience: AudienceDigest::new([0x5c; 32]) }
@@ -528,7 +460,12 @@ mod tests {
         ];
         for birth in births {
             let encoded = birth.encode().unwrap();
+            assert_eq!(encoded, proto::Birth::from(birth).encode_to_vec());
             assert!(encoded.len() >= Birth::MIN_CANONICAL_BYTES);
+            for cut in 0..encoded.len() { assert!(Birth::try_decode(&encoded[..cut]).is_err(), "cut {cut}"); }
+            // Protobuf reads both as the same birth: an unknown field and a field twice.
+            assert!(Birth::try_decode(&[&encoded[..], &[120, 1]].concat()).is_err());
+            assert!(Birth::try_decode(&[&encoded[..], &encoded[..]].concat()).is_err());
             assert_eq!(Birth::try_decode(&encoded).unwrap(), birth);
         }
         for refused in [None, Some(Vec::new()), Some(vec![0; 32]), Some(vec![1; 31]), Some(vec![1; 33])] {
@@ -563,6 +500,7 @@ mod tests {
         let mut point = ForkPoint { cut: TimedCut { basis: Cut::new(lost.0, 4), system_time: Timestamp(10) }, filter: None };
         let birth = |root| Birth::Forked(ForkedBirth::imported(child, lost, point, root, terms()).unwrap());
         let bytes = birth([3; 32]).canonical_bytes();
+        assert_eq!(bytes, proto::Birth::from(birth([3; 32])).encode_to_vec());
         assert_eq!(Birth::try_decode(&bytes).unwrap(), birth([3; 32]));
         assert_ne!(bytes, birth([4; 32]).canonical_bytes());
         let signed = birth([3; 32]).forked().unwrap();

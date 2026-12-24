@@ -1,6 +1,16 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/erasure/src/passes/erasure/ended_issuer.rs"],
+      "require": {
+        "an issuer without a root is read before the relatives that can read its files": "if !self\\.ended\\(issuer\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}[\\s\\S]*?let claims_closed = is_closed\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), issuer, EndMark::Writers\\)\\.await\\?;\\s*let open_upload = self\\.images_through\\(issuer, issuer, position, now, &entry\\.units\\)\\.await\\?\\.is_err\\(\\);\\s*let roots = self\\.roots_left\\(issuer\\)\\.await\\?;\\s*if !issuer_is_over\\(true, claims_closed, open_upload, roots\\) \\{ return Ok\\(None\\); \\}[\\s\\S]*?plan\\.scope\\(erased\\.issuer\\)",
+        "the relatives are read again after the last of them was judged": "let judged = self\\.relatives_searched\\(&erased, &auditor, &mut content\\)\\.await;[\\s\\S]*?let judged = judged\\?;\\s*(?://[^\\n]*\\s*)*let again: Vec<_> = ErasePlan::over\\(&self\\.storage\\)\\.scope\\(issuer\\)\\.await\\?\\.iter\\(\\)\\.map\\(Uuid::as_u128\\)\\.collect\\(\\);\\s*Ok\\(nothing_left\\(true, issuer\\.as_u128\\(\\), &judged, &again\\)",
+        "a relative that resolved the erase counts by its own search": "if settled \\|\\| \\(self\\.ended\\(database\\)\\.await\\? && self\\.roots_left\\(database\\)\\.await\\? == 0\\) \\{\\s*Relative::Gone\\s*\\} else if let Some\\(at\\) = [^\\n]*\\.last \\{\\s*let own = [^\\n]*;\\s*let closes = erased\\.closed_units\\.iter\\(\\)\\.all\\(\\|unit\\| own\\.units\\.contains\\(unit\\)\\);\\s*by_own_entry\\(closes, records\\.evidence\\(database, at\\)\\.await\\?\\.owes_search\\(database, at, &own\\)\\)",
+        "a row that a relative still reads and no entry names ends no search": "Some\\(0\\) => Relative::Searched,\\s*Some\\(unnamed_files\\) => return Err\\(self\\.found_unnamed\\(erased, unnamed_files\\)\\),\\s*None => Relative::Unsearched,",
+        "a root counts as left while a register or a listing names it": "retained\\.cut\\.live\\.len\\(\\) \\+ retained\\.pending\\.len\\(\\) \\+ usize::from\\(retained\\.birth\\.is_some\\(\\)\\) \\+ listed"
+      }
+    },
+    {
       "paths": ["rust/crates/erasure/src/passes/erasure/plan.rs"],
       "require": {
         "a rootless issuer needs its own settled disposal past the lease": "(?s)fn unresolved_issuer\\(.*?if let Some\\(disposed\\) = CollectionRecords::new\\(store\\)\\.disposal_settled\\(issuer\\)\\.await\\?\\s*&& disposed\\.lease_deadline\\.judge\\(time\\.witness_scope\\(\\)\\.await\\?\\) == rtdb_log::DeadlineVerdict::Past\\s*\\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*if collection::disposal\\(store, issuer\\)\\.await\\? == Disposal::Disposing.*?Err\\(Anomaly::from_code\\(crate::errors::ERASE_ISSUER_UNROOTED,"
@@ -45,8 +55,24 @@
         "rust/crates/erasure/src/passes/collection/erase_retirement.rs"
       ],
       "require": {
-        "no entry retires while a database of the family has a deadline of a row that it names": "ErasedRows::of\\(self\\.storage\\.lineage_keys\\(issuer\\)\\.await\\?, versions\\);\\s*if !named\\.is_empty\\(\\) \\{\\s*let disposals = CollectionRecords::new\\(store\\);\\s*for &member in &scope \\{\\s*if disposals\\.disposal_settled\\(member\\)\\.await\\?\\.is_none\\(\\)\\s*&& self\\.storage\\.holds_deadline_of\\([^;{]*\\)\\.await\\?\\s*\\{\\s*result\\.pending \\+= 1;\\s*break 'positions;",
+        "no entry retires while a database of the family has a deadline of a row that it names": "ErasedRows::of\\(self\\.storage\\.lineage_keys\\(issuer\\)\\.await\\?, versions\\);\\s*if !named\\.is_empty\\(\\) \\{\\s*let disposals = CollectionRecords::new\\(store\\);\\s*for &member in &scope \\{\\s*let said = if disposals\\.disposal_settled\\(member\\)\\.await\\?\\.is_some\\(\\) \\{ None \\} else \\{\\s*Some\\(self\\.storage\\.holds_deadline_of\\([^;{]*\\)\\.await\\?\\)\\s*\\};\\s*if !settled::deadline_passes\\(said, retiring\\.is_some\\(\\)\\) \\{\\s*result\\.pending \\+= 1;\\s*break 'positions;",
         "time-only retirement checks resolved ancestors before advancing the frontier": "for &\\(ancestor, erase\\) in entry\\.resolves\\.iter\\(\\)\\.chain\\(&entry\\.part_of\\) \\{\\s*if retirement::at\\(store, domain, Uuid::from_bytes\\(ancestor\\), erase\\)\\.await\\?\\.is_none\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/lineage/src/lineage.rs"
+      ],
+      "require": {
+        "a filtered birth is recorded before the permanent register lists it": "pub async fn acquire_filtered_copy\\([^{]*\\{\\s*if child == parent \\{ return Err\\(parent_conflict\\(\\)\\); \\}\\s*require_birth_open\\(store, child, Some\\(parent\\)\\)\\.await\\?;\\s*super::lineage_secrets::write_birth\\(store, child, parent\\)\\.await\\?;\\s*custody::admit\\(store, parent, child, version\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-due/src/due_runner/row_deadlines.rs"
+      ],
+      "require": {
+        "a database without a head does not say that it has no deadline": "pub async fn holds_deadline_of\\([\\s\\S]*?Err\\(Refusal::NotFound \\| Refusal::RetiredUnborn \\{ \\.\\. \\}\\) => return Ok\\(NamedDeadlines::NotKnown\\),"
       }
     },
     {
@@ -72,7 +98,8 @@
         "the settled disposal of an issuer pays the roots it owes": "(?s)async fn discharge_issuer\\(.*?database_owes_a_root\\(issuer\\).*?settled_family_disposals\\(&BTreeSet::from\\(\\[issuer\\]\\)\\)\\.await\\?;.*?EraseProgress::Disposed \\{ db: \\*issuer\\.as_bytes\\(\\), end \\};.*?self\\.storage\\.record_progress\\(issuer, &facts\\)\\.await",
         "a published receipt is reviewed only after the search by unit": "(?s)async fn settle_archived\\(.*?if evidence\\.owes_search\\(issuer, position, &entry\\) \\{ return Ok\\(false\\); \\}\\s*let digest = evidence\\.keyrings_digest\\(\\);",
         "a pass records its search only after an audit that passed, and keeps the erase owed without one": "let searched = audited\\.as_ref\\(\\)\\.and_then\\(\\|_\\| content\\.searched\\(\\)\\);\\s*if let Some\\(through\\) = searched \\{ facts\\.write\\(issuer, position, &crate::progress::EraseProgress::Searched \\{ through \\}\\)\\.await\\?; \\}\\s*outcome\\.unsearched = searched_step::search_owed\\(closed_units\\.len\\(\\), entry\\.rows_owed, position, prior\\.searched\\.max\\(searched\\), false\\);",
-        "a dropped issuer pays the search it owes with its settled disposal": "let unsearched = evidence\\.covered\\.contains_key\\(&issuer\\)\\s*&& evidence\\.owes_search\\([^;]*;\\s*if evidence\\.database_owes_a_root\\(issuer\\) \\|\\| unsearched \\{ owing\\.push\\(position\\); \\}"
+        "a dropped issuer pays the search it owes with its settled disposal": "let unsearched = evidence\\.covered\\.contains_key\\(&issuer\\)\\s*&& evidence\\.owes_search\\([^;]*;\\s*if evidence\\.database_owes_a_root\\(issuer\\) \\|\\| unsearched \\{ owing\\.push\\(position\\); \\}",
+        "a pass asks what is left to search before it refuses an issuer without a root": "if let Err\\(error\\) = self\\.end_searches\\(issuer, inventory\\.keys\\(\\)\\.copied\\(\\)\\)\\.await \\{[^}]*\\}\\s*plan\\.unresolved_issuer\\("
       }
     },
     {

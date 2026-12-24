@@ -110,12 +110,14 @@ pub(super) fn asked_row(view: &View<'_>, table: &TableRef, key: &[u8], now: Time
     Ok(AskedRow { held, standing })
 }
 
-/// Whether an erase names a version of the row at `key` of `table`. No deadline of another row ends by the clock.
+/// Whether an erase may name a version of the row at `key` of `table`. No deadline of another row ends by the clock. Rows that
+/// the masks left in the ledger may be this one. The answer only saves reads: [`asked_row`] judges the versions that the files
+/// hold, and they hold none that such an entry names.
 pub(super) fn erase_names_row(view: &View<'_>, table: &TableRef, key: &[u8]) -> bool {
     let snapshot = view.head.snapshot();
     // A key that names no place in a placed table names no row.
     let Ok(row) = db_writer::folded_row(snapshot.lineage_keys(), snapshot.placement(table), table, key) else { return false };
-    snapshot.lineage_erasures().table(table).is_some_and(|masks| masks.names_version_of(row.iid))
+    snapshot.lineage_erasures().may_name_version_of(table, row.iid)
 }
 
 /// The cancellation evidence of a write with no typed submit frame, in row and role order.

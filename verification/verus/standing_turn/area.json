@@ -1,0 +1,120 @@
+{
+  "summary": "When a recorded turn stands and what it holds of the lease time (STANDING-TURN-1). The one rule by which a writer records ends and by which a reopened book holds turns, so each recorded turn is ended or held and never both. A turn that is over stays over at every later clock and after every later restore, and no clock frees a part of a granted lease.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/reservation.rs",
+    "rust/crates/writer/src/pipeline/turns.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::standing::stands": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+    "proof::standing::charge": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+    "proof::laws::a_turn_that_is_over_stays_over": "verification/verus/standing_turn/laws.rs",
+    "proof::laws::no_clock_changes_a_granted_lease": "verification/verus/standing_turn/laws.rs"
+  },
+  "controls": {
+    "a_turn_from_before_a_restore_stands": {
+      "defect": "The last turn of an ended incarnation stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "find": "    sequence > incarnation && now.0 < lapse\n",
+          "replace": "    sequence >= incarnation && now.0 < lapse\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_turn_stands_at_its_lapse": {
+      "defect": "A turn stands at its own lapse.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "find": "    sequence > incarnation && now.0 < lapse\n",
+          "replace": "    sequence > incarnation && now.0 <= lapse\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_clock_frees_a_granted_lease": {
+      "defect": "A granted turn is charged what remains of its lease, so a second turn takes the time that the first was granted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "find": "        Some(lease) => lease,",
+          "replace": "        Some(_) => now.micros_until(Timestamp(lapse)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_turn_is_free": {
+      "defect": "A turn whose record names no lease is charged nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "find": "        None => now.micros_until(Timestamp(lapse)),",
+          "replace": "        None => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_turn_may_come_back": {
+      "defect": "The promise says when a turn stands and not when it is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "find": "out == (sequence > incarnation && now.0 < lapse)",
+          "replace": "out ==> sequence > incarnation || now.0 < lapse"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/standing_turn/laws.rs",
+          "function": "a_turn_that_is_over_stays_over",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_granted_lease_may_be_any": {
+      "defect": "The promise does not say what a granted turn is charged.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/reservation/standing.rs",
+          "find": "granted matches Some(lease) ==> out == lease,",
+          "replace": "granted matches Some(lease) ==> out <= lease || out >= lease,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/standing_turn/laws.rs",
+          "function": "no_clock_changes_a_granted_lease",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

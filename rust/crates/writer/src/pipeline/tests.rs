@@ -5202,6 +5202,66 @@ async fn a_released_loss_is_collected_when_its_last_child_leaves_the_lineage() {
     assert!(lineage.is_empty(), "{lineage:?}");
 }
 
+/// Unrun. The database is lost in the middle of a publication, whose fence instance gates every write of its descendants. A
+/// collection pass frees the slot before the successor has a root and before anybody decided about legal holds, and then the
+/// successor writes. The hold on the lost log stays where it was.
+#[tokio::test]
+async fn a_successor_writes_after_its_predecessor_was_lost_in_the_middle_of_a_publication() {
+    use rtdb_lineage::lineage::{hold_fence::HoldFence, owed_erase::OwedErase};
+
+    let (cell, _lost, at) = a_lost_database_and_its_successor().await;
+    let store = cell.store.as_ref();
+    HoldFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
+    let mut early = cell.writer(CHILD, 1).await;
+    assert_eq!(early.writes().transact(&put(3, 3, "too early")).await.unwrap_err().code, rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced).code());
+    drop(early);
+
+    let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+    let reclamation = Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement);
+    for _ in 0..2 {
+        assert_eq!(
+            reclamation.release_lost(witness).await.unwrap_err(),
+            LossReleaseRefusal::Await(rtdb_reclaim::AwaitReason::SuccessorUnrooted { successor: CHILD }),
+        );
+        assert!(!HoldFence::stands(store, DATABASE, DATABASE).await.unwrap(), "the slot waits for no root of the successor");
+        assert!(OwedErase::of(store, DATABASE).await.unwrap().is_some_and(|owed| owed.relatives.contains(&CHILD)));
+        // A delayed writer of the lost database adds one more, and the next pass removes it.
+        HoldFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
+    }
+    reclamation.release_lost(witness).await.unwrap_err();
+
+    let mut successor = cell.writer(CHILD, 1).await;
+    successor.writes().transact(&put(4, 4, "after the loss")).await.unwrap();
+    assert!(!rtdb_reclaim_ledger::collection::CollectionRecords::new(store).has_final_retirement(DATABASE).await.unwrap());
+}
+
+/// Unrun. A pass that stops at the flag, at the mark or at the slot leaves the instance, and the next one goes on from what
+/// is stored.
+#[tokio::test]
+async fn a_pass_that_stops_while_it_frees_the_slot_of_a_lost_database_is_continued() {
+    use rtdb_lineage::lineage::{hold_fence::HoldFence, owed_erase::OwedErase};
+
+    let (cell, _lost, at) = a_lost_database_and_its_successor().await;
+    let store = cell.store.as_ref();
+    HoldFence::publication(DATABASE, DATABASE, at + 1).open_publication(store, Vec::new()).await.unwrap();
+    let witness = cell.logs.declare_loss(DATABASE, CHILD, at).await.unwrap();
+    let pass = async || {
+        Reclamation::over(&cell.faulted_passes, cell.keeper_time(DATABASE)).with_retirement(&cell.key_retirement).settle_lost_issuer(witness).await
+    };
+    let stands = async || HoldFence::stands(store, DATABASE, DATABASE).await.unwrap();
+
+    cell.faults.fail_next_write("/owed-erase");
+    assert!(pass().await.is_err() && stands().await);
+    assert!(OwedErase::of(store, DATABASE).await.unwrap().is_none(), "nobody closes a mark before each relative is flagged");
+    cell.marks.failing.store(true, Ordering::SeqCst);
+    assert!(pass().await.is_err() && stands().await, "the flags stand and the mark is open");
+    cell.marks.failing.store(false, Ordering::SeqCst);
+    cell.faults.fail_next_write("/hold-fence");
+    assert!(pass().await.is_err() && stands().await, "the mark is closed and the instance stands");
+    pass().await.unwrap();
+    assert!(!stands().await);
+}
+
 /// Unrun. A fork of the lost database that is under way holds the release. The release closes the lost database first, so no
 /// other fork can begin, and once the attempt is gone its birth is refused.
 #[tokio::test]
@@ -5225,7 +5285,7 @@ async fn a_release_waits_for_a_fork_under_way_and_admits_no_other() {
     lineage::withdraw_edge(store, DATABASE, pending).await.unwrap();
     reclamation.release_lost(witness).await.unwrap();
     let birth = lineage::Birth::fork(at, None, None);
-    assert_eq!(lineage::record_child(store, DATABASE, pending, birth, None).await.unwrap_err().code, LINEAGE_UNLINKED);
+    assert_eq!(lineage::record_child(store, DATABASE, pending, birth, None, lineage::BornOn::default()).await.unwrap_err().code, LINEAGE_UNLINKED);
     let owed = lineage::owed_erase::OwedErase::flagged(store, CHILD).await.unwrap();
     assert!(matches!(owed.as_slice(), [owed] if owed.database == DATABASE
         && matches!(owed.unreadable.as_slice(), [range] if range.from == at + 1

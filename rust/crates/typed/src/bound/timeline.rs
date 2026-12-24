@@ -13,12 +13,16 @@
 //! A node's key names the group and a time prefix, and nothing in it names an owner. A period owned elsewhere is a subtree: an
 //! assignment of prefixes to owners kept beside the tree would move no stored entry.
 
+#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
+mod scan;
 pub(crate) mod span;
 mod stored;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::{codec::{Committed, read_image}, framing::Framing, index_key::signed_order};
+pub use scan::{At, Point};
+use scan::{Overflow, Scan, merge};
 use span::Span;
 
 /// The most change points one leaf holds.
@@ -26,10 +30,6 @@ pub const LEAF: usize = 64;
 
 /// The digits of an instant: one of four bits, then ten of six.
 pub const DEPTHS: u8 = 11;
-
-/// An instant in the unsigned order of the tree.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct At(u64);
 
 impl At {
     pub fn new(micros: i64) -> Self { Self(signed_order(micros)) }
@@ -82,13 +82,6 @@ impl Place {
     fn stored(depth: u8, first: At) -> Option<Self> {
         (depth <= DEPTHS && Self::of(depth, first).first == first).then_some(Self { depth, first })
     }
-}
-
-/// The nonzero net change at one instant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Point {
-    pub at: At,
-    pub change: i128,
 }
 
 /// A child of an inner node. It is a leaf exactly when it holds at most [`LEAF`] points.
@@ -190,6 +183,10 @@ pub enum Fault {
     Invalid,
 }
 
+impl From<Overflow> for Fault {
+    fn from(_: Overflow) -> Self { Self::Invalid }
+}
+
 /// A timeline as one decision reads and moves it. `read` answers `None` for a node not read yet and `Some(None)` for a known absence.
 pub struct Timeline<R> {
     read: R,
@@ -235,16 +232,14 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
 
     /// The greatest quantity at an instant of `[from, to)`.
     pub fn highest(&mut self, from: At, to: Option<At>) -> Result<i128, Fault> {
-        let mut scan = Scan { from, to, level: 0, high: None };
+        let mut scan = Scan::new(from, to);
         if let Some(root) = self.node(Place::ROOT)? { self.scan(&root, &mut scan)?; }
-        Ok(scan.high.unwrap_or(scan.level))
+        Ok(scan.answer())
     }
 
     fn scan(&mut self, node: &Node, scan: &mut Scan) -> Result<(), Fault> {
         match node {
-            Node::Leaf(points) => for point in points {
-                if !scan.take(point.at, point.at, Span::one(point.change))? { break; }
-            },
+            Node::Leaf(points) => scan.leaf(points)?,
             Node::Inner(children) => for child in children {
                 if scan.take(child.place.first, child.place.last(), child.span)? { continue; }
                 if scan.ends_before(child.place.first) { break; }
@@ -369,42 +364,6 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
     pub fn moved(&self) -> impl Iterator<Item = (Place, Option<&Node>)> {
         self.nodes.iter().filter(move |(place, node)| self.stored.get(*place).unwrap_or(&None) != *node).map(|(place, node)| (*place, node.as_ref()))
     }
-}
-
-struct Scan {
-    from: At,
-    to: Option<At>,
-    /// The quantity after the points passed so far.
-    level: i128,
-    /// The greatest quantity in the range so far, once a point past its start is reached.
-    high: Option<i128>,
-}
-
-impl Scan {
-    fn ends_before(&self, at: At) -> bool { self.to.is_some_and(|to| to <= at) }
-
-    /// Passes the points of one span within `[first, last]` if they all lie on one side of the range's start and before its end.
-    fn take(&mut self, first: At, last: At, span: Span) -> Result<bool, Fault> {
-        if last > self.from {
-            if first <= self.from || self.ends_before(last) { return Ok(false); }
-            let peak = self.level.checked_add(span.high).ok_or(Fault::Invalid)?;
-            self.high = Some(self.high.unwrap_or(self.level).max(peak));
-        }
-        self.level = self.level.checked_add(span.net).ok_or(Fault::Invalid)?;
-        Ok(true)
-    }
-}
-
-fn merge(points: &mut Vec<Point>, point: Point) -> Result<(), Fault> {
-    match points.binary_search_by_key(&point.at, |held| held.at) {
-        Ok(i) => {
-            let held = points.get_mut(i).ok_or(Fault::Invalid)?;
-            held.change = held.change.checked_add(point.change).ok_or(Fault::Invalid)?;
-            if held.change == 0 { points.remove(i); }
-        }
-        Err(i) => points.insert(i, point),
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -450,6 +450,8 @@ impl LifecycleActs {
     /// whole order, so any later caller can do it: the name passes to the sealed successor, whoever asks.
     async fn finish_sealed_loss(&self, db: Db, version: u64, end_position: u64) -> Result<LossOrder> {
         let mut order = self.heads.selected_loss(db, version).await?;
+        // The call that sealed the loss can have stopped before it asked.
+        self.heads.arm_lost_collection(db).await?;
         if order.born.loss_cut.is_none() {
             let surviving = self.heads.surviving_cut(order.successor).await?;
             order.born.loss_cut = Some(rtdb_cell_records::records::LossRecord::decided(order.successor, surviving));

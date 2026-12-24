@@ -18,7 +18,7 @@ use std::{
 use arrow_buffer::i256;
 use rtdb_value::algebra::cut;
 use rtdb_value::index_key::{KeyRange, KeyRanges, KeySpan, skip_ordered_place};
-use rtdb_value::{byte_reader::Reader, error::{Anomaly, Result}, field::array as take, id::TableRef};
+use rtdb_value::{byte_reader::Reader, error::{Anomaly, Result}, field::array as take};
 use sha2::{Digest, Sha256};
 
 use super::projection::VersionId;
@@ -28,19 +28,11 @@ use blocks::BLOCK as SUMMARY_BLOCK_ENTRIES;
 mod blocks;
 mod clock;
 pub mod front;
+mod key;
 pub mod part;
 
 pub use clock::clock_at_valid_boundary;
-
-/// Which head section and which segment sections hold an index's entries: the table, the projection's identity
-/// ([`super::projection::Projection::identity`]) and the generation of the table the entries were
-/// derived under, so a table dropped and defined anew starts with no entry.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize)]
-pub struct SectionKey {
-    pub table: TableRef,
-    pub identity: [u8; 32],
-    pub generation: u64,
-}
+pub use key::SectionKey;
 
 /// The signed entries one write derives, by section: a key with no entry is still present for every index of every
 /// typed table the write writes, so the segment its rows go to holds a section for each.

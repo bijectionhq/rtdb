@@ -50,7 +50,13 @@ class StorageShellTests(ShellCase):
             ('root-publication-exclusive', "H.19 G2 the issuer settles only its strict descendants' streams, found after the instance was added",
              'let mut pending: Vec<Uuid> = lineage::children(store, issuer).await?.into_iter().collect();', ('let mut pending: Vec<Uuid> = vec![issuer];',)),
             ('hold-lease-settle', "HG3 a removed publication keeps every unit gated until its issuer's refreshed mark reaches it; a removed hold drops at once (REDESIGNED \u00a72.10-H.19 U5)",
-             'draining.retain(|issuer, mark| masks.get(issuer).and_then(|mask| mask.mark) < Some(*mark));', ('draining.clear();',)),
+             'if !drained(mark, published, flagged) { waiting.insert(issuer, published); }', ('',)),
+            ('hold-lease-settle', "HG3 a removed publication keeps every unit gated until its issuer's refreshed mark reaches it; a removed hold drops at once (REDESIGNED \u00a72.10-H.19 U5)",
+             'let flagged = mark.closed && OwedErase::of(&self.store, issuer).await?.is_some();', ('let flagged = mark.closed;',)),
+            ('hold-lease-settle', "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed",
+             'if !record_lost_erases(storage, lost).await? { return Ok(()); }', ('',)),
+            ('hold-lease-settle', "a lost database's places in the fence slot go only after its relatives are flagged and its mark is closed",
+             'closed.settle_instances(store, family).await', ('HoldFence::release_ended(store, family, database).await',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

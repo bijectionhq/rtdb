@@ -3,7 +3,8 @@
 //! Requests arriving over the adapter boundary carry an explicit [`TrafficLane`] (`interactive`,
 //! `bulk`, or `background`). [`LaneConcurrencyGate`] guarantees that [`TrafficLane::Bulk`] and
 //! [`TrafficLane::Background`] work combined can never consume [`TrafficLane::Interactive`]'s
-//! reserved concurrency headroom, while letting interactive work burst into idle capacity. [`lanes`] decides.
+//! reserved concurrency headroom, while letting interactive work burst into idle capacity. A gate made with
+//! [`LaneConcurrencyGate::with_total`] keeps one place that interactive work cannot take. [`lanes`] decides.
 
 mod lanes;
 
@@ -83,7 +84,8 @@ impl Drop for LanePermit {
 impl LaneConcurrencyGate {
     pub fn new(limits: LaneConcurrencyLimits) -> Arc<Self> { Arc::new(Self { lanes: Mutex::new(Lanes::new(limits)) }) }
 
-    pub fn with_total(total: usize) -> Arc<Self> { Self::new(LaneConcurrencyLimits::from_total(total)) }
+    /// A gate of `total` places, of which interactive work leaves one to bulk and background work if there are three.
+    pub fn with_total(total: usize) -> Arc<Self> { Self::new(LaneConcurrencyLimits::from_total_keeping_one(total)) }
 
     fn lanes(&self) -> MutexGuard<'_, Lanes> { self.lanes.lock().unwrap_or_else(PoisonError::into_inner) }
 
@@ -129,6 +131,25 @@ mod tests {
             assert_eq!(limits.interactive_reserve, floor(60));
             assert_eq!(limits.bulk_max, floor(30));
             assert_eq!(limits.background_max, floor(15));
+            assert_eq!(limits.interactive_max, total);
+            let keeping = LaneConcurrencyLimits::from_total_keeping_one(total);
+            assert_eq!(keeping, LaneConcurrencyLimits { interactive_max: if total < 3 { total } else { total - 1 }, ..limits });
+        }
+    }
+
+    #[test]
+    fn interactive_work_that_fills_the_gate_leaves_a_place_to_the_others() {
+        for lane in [TrafficLane::Bulk, TrafficLane::Background] {
+            let gate = LaneConcurrencyGate::with_total(64);
+            let interactive: Vec<_> = (0..63).map(|_| gate.try_acquire(TrafficLane::Interactive).unwrap()).collect();
+            assert_eq!(gate.try_acquire(TrafficLane::Interactive).unwrap_err().overload(), Some(Overload::IoLane));
+            let kept = gate.try_acquire(lane).unwrap();
+            assert_eq!(gate.try_acquire(lane).unwrap_err().overload(), Some(Overload::IoLane));
+            drop(kept);
+            assert!(gate.try_acquire(TrafficLane::Interactive).is_err());
+            drop(gate.try_acquire(lane).unwrap());
+            drop(interactive);
+            assert_eq!(gate.snapshot().active_total(), 0);
         }
     }
 

@@ -11186,6 +11186,7 @@
    "EraseProgress::ImagesRetired",
    "EraseProgress::Judged",
    "EraseProgress::Landed",
+   "EraseProgress::NothingLeftToSearch",
    "EraseProgress::RecoveryInStep",
    "EraseProgress::RewriteClaimed",
    "EraseProgress::RootOwed",

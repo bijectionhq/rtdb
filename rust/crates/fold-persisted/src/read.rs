@@ -235,11 +235,10 @@ pub fn published_text_statistics_at_clock(
     }) {
         return Ok(None);
     }
-    if erasures.boundaries(&key.table).is_some_and(|rows| {
-        rows.values().flatten().any(|boundary| {
-            head.meta.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|erased_at| erased_at > at)
-        })
-    }) {
+    // Names that the masks left in the ledger are not asked for: the exact summary answers instead.
+    let later = |issuer, position| head.meta.erase_on_history(issuer, position).is_none_or(|erased_at| erased_at > at);
+    let Ok(named) = erasures.named_rows(&key.table, |left| later(left.issuer, left.position)) else { return Ok(None) };
+    if named.is_some_and(|rows| rows.values().flatten().any(|boundary| later(boundary.issuer, boundary.version.0))) {
         return Ok(None);
     }
     let visibility = rtdb_value::labels::Visibility::builtin(&key.table)

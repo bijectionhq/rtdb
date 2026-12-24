@@ -124,7 +124,8 @@ impl super::WriterCore {
         let principal = conflict.principal();
         let grant = book.reserve(basis.database_id(), incarnation, conflict, now, deadline, limits.turn_limits())
             .map_err(rtdb_tx::transact::reservation_refused)?;
-        limits.require_stock(LiveCharge { lease_micros: grant.lease_micros }, reservations.reservation_charges(now))
+        let live: Vec<_> = reservations.reservation_charges(now).collect();
+        limits.require_stock(LiveCharge { lease_micros: grant.lease_micros }, &live)
             .map_err(rtdb_tx::transact::reservation_refused)?;
 
         let redeemed = ReservationRecord {

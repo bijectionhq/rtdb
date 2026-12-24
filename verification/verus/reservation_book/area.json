@@ -1,0 +1,1023 @@
+{
+  "summary": "What an ordering owner has granted and not yet ended (RESERVATION-BOOK-1). A grant is given only while the turns that stand, with the new one, are within the count and the lease time of the stock, and it lapses at its deadline or after the longest lease. A turn ends when its holder has used it, at its own instant or by a restore, and no ticket admits it again. A book rebuilt from its records holds the turns that still stand and issues no sequence a second time. Of two turns the later yields to the earlier.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/history/reservation.rs",
+    "rust/crates/typed-memory/src/memory.rs",
+    "rust/crates/typed-memory/src/memory/snapshot.rs",
+    "rust/crates/typed/src/reservation.rs",
+    "rust/crates/writer/src/pipeline/turns.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::stock::StockLeft::take": "rust/crates/typed/src/reservation/stock.rs",
+    "proof::stock::ChargingLimits::turn_limits": "rust/crates/typed/src/reservation/stock.rs",
+    "proof::stock::ChargingLimits::require_stock": "rust/crates/typed/src/reservation/stock.rs",
+    "proof::book::same": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Ended::ends": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::AfterConflict::new": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::AfterConflict::deciding": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::AfterConflict::redeeming": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::AfterConflict::database": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::AfterConflict::principal": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::AfterConflict::incarnation": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Ticket::new": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Ticket::database": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Ticket::sequence": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Ticket::lapse": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::empty": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::reserve": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::end": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::admit": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::require_current": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::foreign": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::fence": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::restore_fence": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::succeed": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::succession": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::check": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::finish": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::clear": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::get": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::live": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::restore": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::sequence": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::resume_above": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::lapse": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::len": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::Book::is_empty": "rust/crates/typed/src/reservation/book.rs",
+    "proof::book::earlier": "rust/crates/typed/src/reservation/book.rs",
+    "proof::laws::the_first_turns_lease_the_same": "verification/verus/reservation_book/laws.rs",
+    "proof::laws::a_granted_turn_fits_beside_the_others": "verification/verus/reservation_book/laws.rs",
+    "proof::laws::a_used_turn_is_not_admitted_again": "verification/verus/reservation_book/laws.rs",
+    "proof::laws::a_lapsed_turn_is_not_admitted": "verification/verus/reservation_book/laws.rs",
+    "proof::laws::a_restored_book_admits_no_earlier_turn": "verification/verus/reservation_book/laws.rs",
+    "proof::laws::a_replayed_turn_stands_and_its_sequence_is_not_issued_again": "verification/verus/reservation_book/laws.rs",
+    "proof::laws::the_later_turn_yields_to_the_earlier": "verification/verus/reservation_book/laws.rs"
+  },
+  "controls": {
+    "a_turn_takes_no_lease": {
+      "defect": "A turn is counted and its lease is not.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/stock.rs",
+          "find": "        self.lease_micros -= lease_micros;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/stock.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_count_is_called_lease_time": {
+      "defect": "A stock without a turn left says that its lease time is used up.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/stock.rs",
+          "find": "if self.count == 0 {\n            return Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::Count }));",
+          "replace": "if self.count == 0 {\n            return Err(Refusal::StockExhausted(ReservationStockExhaustion { stock: ReservationStock::LeaseTime }));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/stock.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_turn_may_last_the_whole_stock": {
+      "defect": "The longest lease of one turn is the lease time of the whole stock.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/stock.rs",
+          "find": "attempt_lease_micros: self.attempt_lease_micros }",
+          "replace": "attempt_lease_micros: self.stock.lease_micros }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/stock.rs",
+          "function": "turn_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_live_turn_is_not_charged": {
+      "defect": "The stock is judged over the first thousand live turns.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/stock.rs",
+          "find": "while at < live.len() {",
+          "replace": "while at < live.len() && at < 1000 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/stock.rs",
+          "function": "require_stock",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_new_turn_is_not_charged": {
+      "defect": "The stock is judged over the live turns alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/stock.rs",
+          "find": "if let Err(full) = stock.take(proposed.lease_micros) { return Err(full); }",
+          "replace": "if let Err(full) = stock.take(0) { return Err(full); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/stock.rs",
+          "function": "require_stock",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_new_turn_may_be_free": {
+      "defect": "The promise leaves out the lease of the new turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/stock.rs",
+          "find": "leased(live@, live@.len() as int) + proposed.lease_micros),\n        out matches",
+          "replace": "leased(live@, live@.len() as int)),\n        out matches"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/stock.rs",
+          "function": "require_stock",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/reservation_book/laws.rs",
+          "function": "a_granted_turn_fits_beside_the_others",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_of_another_incarnation": {
+      "defect": "The evidence of a conflict names the first incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "Self { database, principal, incarnation, footprint, deciding: None }",
+          "replace": "Self { database, principal, incarnation: 0, footprint, deciding: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_hides_its_conflict": {
+      "defect": "Evidence does not say which conflict it redeems.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "pub fn deciding(&self) -> Option<ConflictId> { self.deciding }",
+          "replace": "pub fn deciding(&self) -> Option<ConflictId> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "deciding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_loses_its_conflict": {
+      "defect": "Evidence does not keep the conflict that it redeems.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "        self.deciding = Some(id);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "redeeming",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_names_no_database": {
+      "defect": "Evidence names no database.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "out == self.of()))]\n    pub fn database(&self) -> [u8; 16] { self.database }\n\n    /// The principal",
+          "replace": "out == self.of()))]\n    pub fn database(&self) -> [u8; 16] { [0; 16] }\n\n    /// The principal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_names_no_principal": {
+      "defect": "Evidence names no principal.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "pub fn principal(&self) -> Digest { self.principal }",
+          "replace": "pub fn principal(&self) -> Digest { [0; 32] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "principal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_names_no_incarnation": {
+      "defect": "Evidence names the first incarnation.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "pub fn incarnation(&self) -> u64 { self.incarnation }",
+          "replace": "pub fn incarnation(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "incarnation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ticket_of_no_turn": {
+      "defect": "A ticket names no turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "-> Self { Self { database, sequence, lapse } }",
+          "replace": "-> Self { Self { database, sequence: 0, lapse } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ticket_names_no_database": {
+      "defect": "A ticket names no database.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "    pub fn database(&self) -> [u8; 16] { self.database }\n\n    /// Its place",
+          "replace": "    pub fn database(&self) -> [u8; 16] { [0; 16] }\n\n    /// Its place"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ticket_hides_its_turn": {
+      "defect": "A ticket does not say which turn it is for.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "    pub fn sequence(&self) -> u64 { self.sequence }\n\n    /// When the turn lapses.",
+          "replace": "    pub fn sequence(&self) -> u64 { 0 }\n\n    /// When the turn lapses."
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ticket_never_lapses": {
+      "defect": "A ticket says that its turn lasts to the end of time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "pub fn lapse(&self) -> Timestamp { self.lapse }",
+          "replace": "pub fn lapse(&self) -> Timestamp { Timestamp(i64::MAX) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "lapse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_two_databases_are_one": {
+      "defect": "Any two databases and any two principals are the same one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "let same = *left == *right;",
+          "replace": "let same = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "same",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_turn_outlives_its_instant": {
+      "defect": "A turn still stands at the instant of its lapse.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "Self::By(now) => turn.lapse.0 <= now.0,",
+          "replace": "Self::By(now) => turn.lapse.0 < now.0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_book_has_issued": {
+      "defect": "A new book starts above a turn that nobody was granted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "Self { sequence: 0, entries: BTreeMap::new(),",
+          "replace": "Self { sequence: 1, entries: BTreeMap::new(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_turn_too_many": {
+      "defect": "A turn is granted beside as many as may stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "if self.entries.len() >= limits.outstanding.get() as usize {",
+          "replace": "if self.entries.len() > limits.outstanding.get() as usize {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_turn_outlives_its_deadline": {
+      "defect": "A turn lapses after the longest lease, whatever its deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "let lapse = if deadline.0 < latest.0 { deadline } else { latest };",
+          "replace": "let lapse = latest;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_turn_outlives_the_longest_lease": {
+      "defect": "A turn lapses at its deadline, however long that lease is.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "let lapse = if deadline.0 < latest.0 { deadline } else { latest };",
+          "replace": "let lapse = deadline;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_grant_charges_nothing": {
+      "defect": "A grant says that its turn takes no lease time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "lease_micros: now.micros_until(lapse) }",
+          "replace": "lease_micros: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_does_not_end_a_conflict": {
+      "defect": "A conflict from before a restore is granted a turn after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "if conflict.incarnation != incarnation {",
+          "replace": "if conflict.incarnation > incarnation {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_conflict_names_no_restore": {
+      "defect": "A conflict from before a restore is refused without the name of the restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "Some(fence) if conflict.incarnation < incarnation => Refusal::Restored { database, fence },",
+          "replace": "Some(fence) if conflict.incarnation > incarnation => Refusal::Restored { database, fence },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_grant_to_another_databases_conflict": {
+      "defect": "The conflict of another database is granted a turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "        if !same(&conflict.database, &database) { return Err(self.foreign(database, conflict.database)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "reserve",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_turn_is_not_named": {
+      "defect": "The turns that end are not named, so nobody wakes what waits for them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "            at += 1;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|s: u64| #[trigger] self.entries@.contains_key(s) <==> before.contains_key(s) && !ended.over(s, before[s]) by {\n                assert(among(gone@, gone@.len() as int, s) <==> gone@.contains(s));\n            }\n        }\n        gone\n",
+          "replace": "            at += 1;\n        }\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            assert forall|s: u64| #[trigger] self.entries@.contains_key(s) <==> before.contains_key(s) && !ended.over(s, before[s]) by {\n                assert(among(gone@, gone@.len() as int, s) <==> gone@.contains(s));\n            }\n        }\n        Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_turn_stays": {
+      "defect": "A turn is named as ended and stays in the book.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "            self.entries.remove(&sequence);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "end",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "another_principals_turn": {
+      "defect": "The ticket of one principal admits another.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "if same(&turn.principal, &principal) && turn.lapse.0 == ticket.lapse.0 {",
+          "replace": "if turn.lapse.0 == ticket.lapse.0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ticket_with_another_lapse": {
+      "defect": "A ticket that names another instant than its turn is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "if same(&turn.principal, &principal) && turn.lapse.0 == ticket.lapse.0 {",
+          "replace": "if same(&turn.principal, &principal) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "admit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ticket_from_before_the_restore": {
+      "defect": "The last turn that a restore ended is still current.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "Some(fence) if ticket.sequence <= fence.through =>",
+          "replace": "Some(fence) if ticket.sequence < fence.through =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "require_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_foreigner_is_a_predecessor": {
+      "defect": "The ticket of any database is refused as that of the predecessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "if same(&succession.successor, &database) && same(&succession.predecessor, &other) {",
+          "replace": "if same(&succession.successor, &database) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "foreign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_restore_moves_the_fence_back": {
+      "defect": "A second restore lowers the fence of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "if held.through > fence.through { held.through } else { fence.through }",
+          "replace": "fence.through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_restore_replaces_the_newer": {
+      "defect": "A restore that is older than the one held ends turns again.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "                if held.marker > fence.marker { return Vec::new(); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fenced_turn_stays": {
+      "defect": "A restore sets its fence and leaves the turns in the book.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "let gone = self.end(Ended::Through(through));",
+          "replace": "let gone: Vec<u64> = Vec::new();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_restore_is_named": {
+      "defect": "The book does not say that a restore fenced it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "pub fn restore_fence(&self) -> Option<RestoreFence> { self.fence }",
+          "replace": "pub fn restore_fence(&self) -> Option<RestoreFence> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "restore_fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_succession_is_lost": {
+      "defect": "A successor does not keep whom it succeeded.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "{ self.succession = Some(succession); }",
+          "replace": "{ let _ = succession; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "succeed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_succession_is_named": {
+      "defect": "The book does not say whom its database succeeded.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "pub fn succession(&self) -> Option<Succession> { self.succession }",
+          "replace": "pub fn succession(&self) -> Option<Succession> { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "succession",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rival_lapses_later": {
+      "defect": "A decision waits for a rival to the end of time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "Rival { sequence: *sequence, lapse: turn.lapse,",
+          "replace": "Rival { sequence: *sequence, lapse: Timestamp(i64::MAX),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "check",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_used_turn_stays": {
+      "defect": "A turn that its holder has used stays in the book.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "if let Some(turn) = turn { self.entries.remove(&turn); }",
+          "replace": "if let Some(_) = turn {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "finish",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cleared_book_holds_turns": {
+      "defect": "Ending every turn ends none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "{ self.entries.clear(); }",
+          "replace": "{}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "clear",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_turn_is_not_found": {
+      "defect": "The book does not find a turn that it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "        self.entries.get(&sequence)\n",
+          "replace": "        None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fenced_turn_is_held_again": {
+      "defect": "A replay holds a turn that a restore ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "Some(fence) if sequence <= fence.through => return false,",
+          "replace": "Some(fence) if sequence < fence.through => return false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replayed_sequence_is_issued_again": {
+      "defect": "A replay does not raise the sequence, so the next grant names the turn a second time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "        self.resume_above(sequence);\n        self.entries.insert(sequence, reservation);\n",
+          "replace": "        self.entries.insert(sequence, reservation);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_book_has_issued_nothing": {
+      "defect": "The book says that it has issued no turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "    pub fn sequence(&self) -> u64 { self.sequence }\n\n    /// Issues",
+          "replace": "    pub fn sequence(&self) -> u64 { 0 }\n\n    /// Issues"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "sequence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_sequence_goes_back": {
+      "defect": "A lower bound sets the sequence back.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "if sequence > self.sequence { self.sequence = sequence; }",
+          "replace": "self.sequence = sequence;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "resume_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lapse_ends_by_sequence": {
+      "defect": "A lapse looks at the number of a turn and not at its instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "{ self.end(Ended::By(now)) }",
+          "replace": "{ self.end(Ended::Through(0)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "lapse",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_turn_is_not_counted": {
+      "defect": "The book counts one turn too few.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "        self.entries.len()\n    }",
+          "replace": "        let held = self.entries.len();\n        if held > 0 { held - 1 } else { 0 }\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_book_is_always_empty": {
+      "defect": "The book says that no turn is live.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "pub fn is_empty(&self) -> bool { self.entries.is_empty() }",
+          "replace": "pub fn is_empty(&self) -> bool { true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_turn_yields_to_itself": {
+      "defect": "A decision yields to its own turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "fn earlier(own: Option<u64>, sequence: u64) -> bool {\n    match own {\n        Some(own) => sequence < own,",
+          "replace": "fn earlier(own: Option<u64>, sequence: u64) -> bool {\n    match own {\n        Some(own) => sequence <= own,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "earlier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_live_turns_may_be_any": {
+      "defect": "The walk of the live turns leaves out the turns.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "            out.remaining().len() == self.held().len(),\n            forall|at: u64| #[trigger] self.held().contains_key(at) ==>",
+          "replace": "            out.remaining().len() == self.held().len() + 1,\n            forall|at: u64| #[trigger] self.held().contains_key(at) ==>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "function": "live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admitted_turn_need_not_be_held": {
+      "defect": "The promise admits a ticket whose turn the book does not hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "own == Some(ticket.at()) && ticket.of() == database && final(self).held().contains_key(ticket.at())",
+          "replace": "own == Some(ticket.at()) && ticket.of() == database"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reservation_book/laws.rs",
+          "function": "a_used_turn_is_not_admitted_again",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/reservation_book/laws.rs",
+          "function": "a_lapsed_turn_is_not_admitted",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_admitted_turn_may_lapse_any_time": {
+      "defect": "The promise does not say when an admitted turn lapses.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "                    &&& final(self).held()[ticket.at()].lapse == ticket.until()\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reservation_book/laws.rs",
+          "function": "a_lapsed_turn_is_not_admitted",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_fence_may_lie_lower": {
+      "defect": "The promise lets a restore fence less than it ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "&& now.cap_time == fence.cap_time && now.through >= fence.through",
+          "replace": "&& now.cap_time == fence.cap_time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reservation_book/laws.rs",
+          "function": "a_restored_book_admits_no_earlier_turn",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_held_turn_may_be_refused": {
+      "defect": "The promise lets the book refuse the ticket of a turn that it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "&& final(self).held()[ticket.at()].lapse == ticket.until() ==> out is Ok,",
+          "replace": "&& final(self).held()[ticket.at()].lapse == ticket.until() && ticket.at() == 0 ==> out is Ok,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reservation_book/laws.rs",
+          "function": "a_replayed_turn_stands_and_its_sequence_is_not_issued_again",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_check_may_leave_out_an_earlier_turn": {
+      "defect": "The promise lets the answer leave out a turn that the decision yields to.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/reservation/book.rs",
+          "find": "    &&& forall|at: u64| #[trigger] turns.contains_key(at) && is_earlier(own, at)\n",
+          "replace": "    &&& forall|at: u64| #[trigger] turns.contains_key(at) && is_earlier(own, at) && at == 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/reservation_book/laws.rs",
+          "function": "the_later_turn_yields_to_the_earlier",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

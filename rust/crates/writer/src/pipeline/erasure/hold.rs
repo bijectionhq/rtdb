@@ -612,12 +612,13 @@ struct AncestorLedgers {
 
 #[async_trait::async_trait]
 impl HoldMarks for AncestorLedgers {
-    async fn mark(&self, ancestor: Uuid) -> Result<Option<u64>> {
-        match &self.marks {
-            Some(marks) => Ok(marks.read(ancestor).await?.erase),
-            None => Ok(rtdb_erase_ledger::erase_ledger::mark(self.store.as_ref(), &self.domain, None, &[ancestor]).await?
-                .newest(ancestor.into_bytes())),
-        }
+    async fn mark(&self, ancestor: Uuid) -> Result<hold_fence::ReadMark> {
+        let (erase, closed) = match &self.marks {
+            Some(marks) => marks.read_closing(ancestor).await.map(|(mark, closed)| (mark.erase, closed))?,
+            None => (rtdb_erase_ledger::erase_ledger::mark(self.store.as_ref(), &self.domain, None, &[ancestor]).await?
+                .newest(ancestor.into_bytes()), false),
+        };
+        Ok(hold_fence::ReadMark { erase, closed })
     }
 
     async fn closes(&self, ancestor: Uuid, _mark: Option<u64>) -> Result<Closes> {

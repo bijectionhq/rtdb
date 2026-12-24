@@ -9,6 +9,7 @@ use rtdb_log::{DatabaseLog, KeeperTime, PoolLog, deadline::{CopyBasis, EndedCopi
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_typed::changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneWork}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef};
+use rtdb_writer::due::NamedDeadlines;
 
 use crate::database_dues::DatabaseDue;
 use crate::due_queue::{DueMarker, ListedDeadline};
@@ -325,21 +326,23 @@ pub async fn clear_ended_copies(
 }
 
 /// Whether `db` has a deadline of a row that `erased` names, at its head or in the slots that its head retains. A head whose
-/// append or move is not decided answers yes, and is asked again.
+/// append or move is not decided answers yes, and is asked again. Without a head it is not known: a birth that is under way takes
+/// its deadlines from its parent with its head. That ends with the head, or with the disposal of the birth that failed.
 pub async fn holds_deadline_of(
     registers: &DueStore, cell: &str, db: Db, log: &DatabaseLog, erased: &ErasedRows, memory: &Arc<MemoryBudget>,
-) -> Result<bool> {
+) -> Result<NamedDeadlines> {
     let head = match log.head().await {
         Ok(head) => head,
-        Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => return Ok(false),
+        Err(Refusal::NotFound | Refusal::RetiredUnborn { .. }) => return Ok(NamedDeadlines::NotKnown),
         Err(error) => return Err(rtdb_log::log_error(error)),
     };
-    if log.move_control(&head).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(true); }
+    if log.move_control(&head).await.map_err(rtdb_log::log_error)?.is_some() { return Ok(NamedDeadlines::Held); }
     let annex = log.read_annex(&head).await.map_err(rtdb_log::log_error)?;
-    if annex.has_pending_row_deadline_append() { return Ok(true); }
+    if annex.has_pending_row_deadline_append() { return Ok(NamedDeadlines::Held); }
     let index = RowDeadlineIndex::new(registers.deadlines(), memory, cell, db).over(log, head.version);
     let retained = RowDeadlineRoots { slots: annex.retained_deadline_slots, fired: None };
-    Ok(index.deadline_of(annex.row_deadlines, erased).await? || index.deadline_of(retained, erased).await?)
+    let held = index.deadline_of(annex.row_deadlines, erased).await? || index.deadline_of(retained, erased).await?;
+    Ok(if held { NamedDeadlines::Held } else { NamedDeadlines::Free })
 }
 
 /// [`clear_ended_copies`], which adds each root that it could not open to `damaged`.

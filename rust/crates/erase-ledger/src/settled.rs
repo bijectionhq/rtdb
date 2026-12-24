@@ -19,7 +19,7 @@ mod family;
 mod order;
 pub mod page;
 
-pub use family::{Joined, all_answered, second_reading};
+pub use family::{Joined, NamedDeadlines, all_answered, deadline_passes, second_reading};
 pub use order::{Review, Settled, Step};
 
 /// The directory of `issuer`'s markers in `domain`.

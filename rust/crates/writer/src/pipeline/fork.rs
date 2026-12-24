@@ -476,12 +476,15 @@ impl Forks<'_> {
     /// segment `D_SEG` old; a fork from the head then cuts the parent exactly at the end of the segment the roll fenced.
     /// The edge goes into this database's lineage manifest first, pinning its newest root by name while it is pending;
     /// then the root is chosen and recorded on the edge, which alone pins it in collection until the edge closes
-    /// A repeat keeps the edge and adds the root it reads.
+    /// A repeat keeps the edge and adds the root it reads. Where an earlier attempt had the birth admitted, it takes the root
+    /// of that attempt ([`RegisteredRetainedRoot::of_unfinished_birth`]). A caller that may retry names a position: the head is
+    /// another cut on another day, and the register refuses that one.
     /// The child's basis names the checkpoint the chosen root's object carries ([`ChildBasis`]).
     /// Refuses as [`Forks::cold_fork_point`] does, and [`crate::errors::FORK_UNCHECKED`] when the chosen root's object is
     /// uncheckpointed.
     pub async fn fork_root(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
+            let admitted = RegisteredRetainedRoot::of_unfinished_birth(self.database.store.as_ref(), self.database.options.database, child).await?;
             let rolled = match self.database.seat_lifecycle().roll().await? {
                 super::seat::Roll::InPlace(end) => Some(end),
                 super::seat::Roll::NotDue | super::seat::Roll::Resumed(_) | super::seat::Roll::Fenced => None,
@@ -491,7 +494,7 @@ impl Forks<'_> {
             self.database.authority()?;
             let valid_time = from.valid_time();
             let from = match (from, rolled) {
-                (ForkFrom::Head | ForkFrom::Bitemporal { system_time: None, position: None, .. }, Some(end)) => {
+                (ForkFrom::Head | ForkFrom::Bitemporal { system_time: None, position: None, .. }, Some(end)) if admitted.is_none() => {
                     ForkFrom::Position(self.database.require_prefix()?.stream.version(end)?.0)
                 }
                 (from, _) => from,
@@ -501,9 +504,10 @@ impl Forks<'_> {
             let frontier = state.stream.version(state.head)?;
             let reaching = state.newest_root().map(|record| &record.root_publish)
                 .filter(|publish| publish.covers_version(frontier) && state.root_history.covers((publish.through.0, publish.root)));
-            let registered = match reaching {
-                Some(publish) => self.registered_root(publish.through, publish.root).await?,
-                None => self.local_retained_root_covering(frontier).await?.0,
+            let registered = match (admitted, reaching) {
+                (Some(admitted), _) => admitted,
+                (None, Some(publish)) => self.registered_root(publish.through, publish.root).await?,
+                (None, None) => self.local_retained_root_covering(frontier).await?.0,
             };
             let (at, root) = registered.identity();
             let parent_witnessed = self.database.require_prefix()?.transactions.head().meta.witnessed_lo();
@@ -540,7 +544,9 @@ impl Forks<'_> {
     }
 
     /// Inherits the lost database's newest authenticated checkpoint at its durable cut. It opens an edge to `child`, which
-    /// the caller closes once the child has its head, and for which it armed a due item first.
+    /// the caller closes once the child has its head, and for which it armed a due item first. Where an earlier attempt had the
+    /// birth admitted on another root of the same version, the successor inherits that one. A root of another version is no
+    /// such root, and the register refuses the newest.
     pub async fn fork_lost(
         &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>,
         terms: BirthTerms,
@@ -554,13 +560,20 @@ impl Forks<'_> {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
             }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
-            let registered = RegisteredRetainedRoot::require_published(
+            let (mut image, mut durable) = (image, durable.clone());
+            let mut registered = RegisteredRetainedRoot::require_published(
                 self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,
             ).await?;
+            if let Some(admitted) = RegisteredRetainedRoot::of_unfinished_birth(self.database.store.as_ref(), self.database.options.database, child).await? {
+                let (held, source) = admitted.image(self.database.store.as_ref()).await?;
+                if source.root_publish.frontier == root.root_publish.frontier {
+                    (registered, durable, image) = (admitted, checkpoint(held.clone())?, held);
+                }
+            }
             let (point, PinnedFork { owner, owed, .. }) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
             let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
             let basis = ChildBasis {
-                child, owner, point, parent: durable.clone(), exact: None, birth_time, witnessed_floor: Some(witnessed.lower()), owed,
+                child, owner, point, parent: durable, exact: None, birth_time, witnessed_floor: Some(witnessed.lower()), owed,
             };
             basis.registered(self.database.store.as_ref(), child).await?;
             // The successor continues the lost database's history, so it keeps its window.
@@ -578,8 +591,11 @@ impl Forks<'_> {
     /// uncheckpointed, and `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`].
     pub async fn cold_fork_point(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
-            let registered = RegisteredRetainedRoot::newest_published(self.database.store.as_ref(), self.database.options.database)
-                .await?.ok_or_else(unrooted)?;
+            let (store, database) = (self.database.store.as_ref(), self.database.options.database);
+            let registered = match RegisteredRetainedRoot::of_unfinished_birth(store, database, child).await? {
+                Some(admitted) => admitted,
+                None => RegisteredRetainedRoot::newest_published(store, database).await?.ok_or_else(unrooted)?,
+            };
             let (image, _) = registered.image(self.database.store.as_ref()).await?;
             let parent = checkpoint(image.clone())?;
             let valid_time = from.valid_time();

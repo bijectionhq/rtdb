@@ -1,0 +1,89 @@
+// What a held answer, its live matcher and its judge rely on: which ranges they share, at what instant the read judged
+// expiry, and that a census is never judged together with something else.
+
+use crate::{parts::*, section::SectionKey, timestamp::Timestamp};
+use vstd::prelude::*;
+
+verus! {
+
+// LAW: a live answer that was held as a digest gets its matcher back on the very ranges, epochs and instant that it was read
+// with, where no other part has ranges over its section.
+fn a_held_summary_is_live_again<A>(live: DerivedFootprint<A>, at: Ghost<int>, section: SectionKey, summary: A)
+    requires
+        0 <= at@ < live.parts().len(), *live.parts()[at@].sections == Sections::Summary(section, summary),
+        forall|i: int| 0 <= i < live.parts().len() && i != at@ ==> match *(#[trigger] live.parts()[i]).sections {
+            Sections::OrderedRanges(key) => key.names() != section.names(),
+            Sections::Summary(key, _) => key.names() != section.names(),
+            _ => true,
+        },
+{
+    let mut held = live.into_answer_ranges();
+    let ghost answer = held;
+    proof {
+        assert(answer.parts()[at@].answers(live.parts()[at@]));
+        assert forall|i: int| 0 <= i < answer.parts().len() && i != at@
+            implies !(#[trigger] answer.parts()[i]).ranges_over(section) by {
+            assert(answer.parts()[i].answers(live.parts()[i]));
+        }
+        assert(only_ranges(answer.parts(), section, at@));
+    }
+    let restored = held.restore_live_summary(section, summary);
+    assert(restored is Ok);
+    proof {
+        let to = choose|to: int| #[trigger] only_ranges(answer.parts(), section, to)
+            && matched_at(answer.parts(), held.parts(), to, section, summary);
+        assert(to == at@);
+        assert(*held.parts()[at@].sections == *live.parts()[at@].sections);
+        assert(held.parts()[at@].reads_as(live.parts()[at@]));
+    }
+    assert(held.clock() == live.clock());
+}
+
+// LAW: a matcher is never restored by a guess. Two parts with ranges over one section refuse it, and nothing changes.
+fn an_unclear_section_is_refused<A>(
+    held: &mut DerivedFootprint<A>, one: Ghost<int>, other: Ghost<int>, section: SectionKey, summary: A,
+)
+    requires
+        0 <= one@ < other@ < old(held).parts().len(),
+        old(held).parts()[one@].ranges_over(section), old(held).parts()[other@].ranges_over(section),
+{
+    let restored = held.restore_live_summary(section, summary);
+    proof {
+        assert forall|at: int| !only_ranges(old(held).parts(), section, at) by {
+            if only_ranges(old(held).parts(), section, at) { assert(at == one@ && at == other@); }
+        }
+    }
+    assert(restored is Err && *held == *old(held));
+}
+
+// LAW: whoever opens an answer that took its rows from their histories sets the instant of the read, and the judge of an
+// expiry reads that instant back. A row that had ended by then changes nothing.
+fn a_judged_instant_is_read_back<A>(footprint: &mut DerivedFootprint<A>, instant: Timestamp)
+    requires old(footprint).parts().len() == 0 || !none_rowed(old(footprint).parts()),
+{
+    footprint.set_live_at(instant);
+    let judged = footprint.rows_live_at();
+    proof {
+        let (before, after) = (old(footprint).parts(), footprint.parts());
+        if before.len() > 0 {
+            let row = choose|i: int| 0 <= i < before.len() && *(#[trigger] before[i]).sections is Rows;
+            assert(after[row].judged(before[row], instant));
+            assert(!none_rowed(after));
+            let first = choose|i: int| #[trigger] first_rowed(after, i) && judged == after[i].live_at;
+            assert(after[first].judged(before[first], instant));
+        }
+    }
+    assert(judged == Some(instant));
+}
+
+// LAW: a footprint that passed the check has no census that its judge overlooks: either the premise is found, or there is none.
+fn no_census_is_overlooked<A>(footprint: &DerivedFootprint<A>)
+    requires alone(footprint.parts()),
+{
+    let (whole, page) = (footprint.place_census_premise(), footprint.place_census_range_premise());
+    assert(whole is None && page is None ==> forall|i: int| 0 <= i < footprint.parts().len()
+        ==> !(*(#[trigger] footprint.parts()[i]).sections).censused());
+    assert(whole is Some ==> page is None);
+}
+
+}

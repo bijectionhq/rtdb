@@ -64,6 +64,8 @@ const RESTORE_UNFINISHED_AFTER: Millis = 3_600_000;
 /// How long a due finds a Drop unended before an operator is told, or before the due lets a database go that no Drop stops.
 /// No call works on a Drop for so long.
 const DROP_UNFINISHED_AFTER: Millis = 1_800_000;
+/// The time between two reminders that an erase waits for a lost region alone.
+const LOST_REGION_REMINDER_MICROS: i64 = 24 * 60 * 60 * 1_000_000;
 
 /// How often the maintenance pass of a suspended database looks for an erase that needs its writer, as often as the issuer's
 /// follow-up reviews it, and whether the suspension outlasts the history window. A suspension and each park under it arm the pass.
@@ -680,8 +682,10 @@ impl PoolDueWork for NodePoolDueWork {
         let code = driven.err().map(|error| error.code.name.to_owned());
         let mut held_late = Vec::new();
         let (frames, images, regions) = review().await?;
+        let mut elsewhere = false;
         if let Standing::Owed { held, erase_by, .. } = regions {
-            held_late.push(collector.raise_lost_regions(issuer.0, position, erase_by, held));
+            collector.raise_lost_regions(issuer.0, position, erase_by, held);
+            elsewhere = true;
         }
         if let Standing::Owed { held, erase_by, .. } = frames {
             held_late.push(collector.raise_frames_held(issuer.0, position, member.0, erase_by, held, code.clone()).await);
@@ -690,7 +694,10 @@ impl PoolDueWork for NodePoolDueWork {
             held_late.push(collector.raise_images_held(issuer.0, position, member.0, erase_by, held, code).await);
         }
         if held_late.is_empty() {
-            return Ok(FireOutcome::Done);
+            if !elsewhere { return Ok(FireOutcome::Done); }
+            // A person decides about the lost region, so one reminder a day is enough.
+            let tomorrow = self.hold_close_now(issuer).await?.0.saturating_add(LOST_REGION_REMINDER_MICROS);
+            return Ok(FireOutcome::Later { at: rtdb_cell_due::pacing::pacing_millis(tomorrow) });
         }
         let errors: Vec<_> = held_late.iter().map(|error| error.code.name).collect();
         Ok(FireOutcome::Failed { error: errors.join("; ") })
@@ -1090,14 +1097,18 @@ impl NodeDueExecutor {
     }
 
     /// §2.10-H.2.5: the issuer's Home runs its `HoldFenceClose` firing, woken for it under a transient erase-only seat where it is
-    /// parked. An unreachable Home is visited again after a delay. The disposal of an ended issuer
-    /// settles what it left (H.19 U7).
+    /// parked. An unreachable Home is visited again after a delay. The disposal of a dropped issuer
+    /// settles what it left (H.19 U7). A lost issuer has no writer to visit, and its collection pass settles it.
     async fn fire_hold_fence_close(&self, issuer: Db, due: HoldFenceClose) -> Result<FireOutcome> {
         if issuer != Db(due.0) {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The hold close issuer differs from its due database"));
         }
         match self.classify_head(issuer).await? {
-            HeadFireState::EndDropped | HeadFireState::EndMoved | HeadFireState::OtherEnd => return Ok(FireOutcome::Superseded),
+            HeadFireState::EndDropped | HeadFireState::EndMoved => return Ok(FireOutcome::Superseded),
+            HeadFireState::OtherEnd => {
+                self.work.collect(issuer).await?;
+                return Ok(FireOutcome::Done);
+            }
             HeadFireState::Hot | HeadFireState::Cold | HeadFireState::Suspended => {}
         }
         let work = Arc::clone(&self.work);

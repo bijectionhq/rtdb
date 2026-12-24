@@ -71,7 +71,12 @@ pub fn a_state_gives_the_outcome(rows: &[[u64; 4]]) -> (out: Option<[u64; 4]>)
         assert(rows@.take(at as int) =~= rows@);
         no_partial_sum_is_too_large(rows@);
     }
-    state.narrowed()
+    let out = state.narrowed();
+    proof {
+        // Whatever four limbs write also fits in four limbs.
+        if let Some(sum) = out { low_is_below_its_place(sum@, 4); }
+    }
+    out
 }
 
 }

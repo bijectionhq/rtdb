@@ -1,8 +1,9 @@
 {
-  "summary": "Which stored row of a closed unit the unit index missed: one that stands in the history of the issuer and that no ledger entry names. The audit of an erase reads every file that may hold one and does not pass while one is stored. Only a root at or past the erase is asked, and the search stays owed until an audit that passed has read one. Which rows a file holds, what the ledger names and which roots the audit read stay with the caller.",
+  "summary": "Which stored row of a closed unit the unit index missed: one that stands in the history of the issuer and that no ledger entry names. The audit of an erase reads every file that may hold one and does not pass while one is stored. Only a root at or past the erase is asked, and the search stays owed until an audit that passed has read one. An issuer that ended without such a root is searched no more once no root of it is left, its writers can claim no upload, none is open, and each relative that can read its files had them searched. The relatives are read again after the search, so that a fork born during it counts too. Which rows a file holds, what the ledger names and which roots the audit read stay with the caller.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/erasure.rs",
     "rust/crates/erasure/src/passes/erasure/audit.rs",
+    "rust/crates/erasure/src/passes/erasure/ended_issuer.rs",
     "rust/crates/erasure/src/progress.rs"
   ],
   "flags": [
@@ -22,7 +23,15 @@
     "proof::searched_step::search_owed": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "proof::laws::no_receipt_without_a_search_past_the_erase": "verification/verus/unnamed_row/laws.rs",
     "proof::laws::a_pass_over_older_roots_leaves_the_search_owed": "verification/verus/unnamed_row/laws.rs",
-    "proof::laws::one_root_past_the_erase_ends_the_search": "verification/verus/unnamed_row/laws.rs"
+    "proof::laws::one_root_past_the_erase_ends_the_search": "verification/verus/unnamed_row/laws.rs",
+    "proof::searched_step::by_own_entry": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::searched_step::nothing_left": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::laws::no_file_that_somebody_reads_escapes_its_search": "verification/verus/unnamed_row/laws.rs",
+    "proof::laws::a_fork_without_its_own_search_keeps_the_search_owed": "verification/verus/unnamed_row/laws.rs",
+    "proof::laws::an_issuer_that_is_not_over_keeps_the_search_owed": "verification/verus/unnamed_row/laws.rs",
+    "proof::laws::a_fork_that_was_born_during_the_search_keeps_it_owed": "verification/verus/unnamed_row/laws.rs",
+    "proof::searched_step::issuer_is_over": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::searched_step::was_judged": "rust/crates/erasure/src/passes/erasure/searched_step.rs"
   },
   "controls": {
     "an_unnamed_row_passes": {
@@ -175,6 +184,108 @@
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "function": "read_through",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_listed_root_ends_the_search": {
+      "defect": "The search ends while a root of the ended issuer is still listed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "    ended && claims_closed && !open_upload && roots == 0\n}",
+          "replace": "    ended && claims_closed && !open_upload\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "issuer_is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_upload_ends_the_search": {
+      "defect": "The search ends while an upload of the ended issuer can still arrive.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "    ended && claims_closed && !open_upload && roots == 0\n}",
+          "replace": "    ended && claims_closed && roots == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "issuer_is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsearched_relative_ends_the_search": {
+      "defect": "The search ends although a living fork reads files that nobody searched.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "            proof! { assert(judged@[next as int].relative is Unsearched); }\n            return false;",
+          "replace": "            proof! { assert(judged@[next as int].relative is Unsearched); }\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "nothing_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_counts_before_its_own_search": {
+      "defect": "A fork that resolved the erase counts as searched before a pass searched its files.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "if closes && !owed {",
+          "replace": "if closes {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "by_own_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_can_still_claim": {
+      "defect": "The search ends while the claims of a lost database stay open for the decision about its legal holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "    ended && claims_closed && !open_upload && roots == 0\n}",
+          "replace": "    ended && !open_upload && roots == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "issuer_is_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_scope_is_read_once": {
+      "defect": "The second reading of the scope is not asked, so a fork that was born during the search is missed for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "    while named < again.len() {\n        if again[named] != issuer && !was_judged(judged, again[named]) {",
+          "replace": "    while named < again.len() {\n        if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "nothing_left",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

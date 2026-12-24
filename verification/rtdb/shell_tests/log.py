@@ -1628,6 +1628,7 @@ class LogShellTests(ShellCase):
         law = "a head fork that rolls uses the rolled end in application coordinates"
         for original, mutant in (
             ("ForkFrom::Head | ForkFrom::Bitemporal { system_time: None, position: None, .. }, Some(end)", "ForkFrom::Head, Some(end)"),
+            ("Some(end)) if admitted.is_none() => {", "Some(end)) => {"),
             ("ForkFrom::Position(self.database.require_prefix()?.stream.version(end)?.0)", "ForkFrom::Head"),
             ("let valid_time = from.valid_time();\n            let from = match", "let valid_time = None;\n            let from = match"),
         ):

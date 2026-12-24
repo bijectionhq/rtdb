@@ -1147,8 +1147,8 @@ mod tests {
 
         let store = rtdb_unit_store::memory::units();
         let [ancestor, lost, successor] = [11, 12, 13].map(Uuid::from_u128);
-        lineage::record_child(&store, ancestor, lost, lineage::Birth::Fork { at: 5, as_of: Some(100) }, None).await.unwrap();
-        lineage::record_loss(&store, lost, successor, 7, None).await.unwrap();
+        lineage::record_child(&store, ancestor, lost, lineage::Birth::Fork { at: 5, as_of: Some(100) }, None, lineage::BornOn::default()).await.unwrap();
+        lineage::record_loss(&store, lost, successor, 7, None, lineage::BornOn::default()).await.unwrap();
         let sources = SourceCuts::read(&store, successor, &[]).await.unwrap();
         let source = sources.bind(database_id(ancestor)).unwrap();
         let own = sources.bind(database_id(successor)).unwrap();
@@ -1181,9 +1181,9 @@ mod tests {
     async fn a_line_orders_an_inherited_erase_at_its_own_reflection() {
         let store = rtdb_unit_store::memory::units();
         let [ancestor, issuer, fork, grandchild] = [21, 22, 23, 24].map(Uuid::from_u128);
-        lineage::record_child(&store, ancestor, issuer, lineage::Birth::Fork { at: 4, as_of: Some(100) }, None).await.unwrap();
-        lineage::record_child(&store, issuer, fork, lineage::Birth::Fork { at: 5, as_of: Some(110) }, None).await.unwrap();
-        lineage::record_child(&store, fork, grandchild, lineage::Birth::Fork { at: 12, as_of: Some(140) }, None).await.unwrap();
+        lineage::record_child(&store, ancestor, issuer, lineage::Birth::Fork { at: 4, as_of: Some(100) }, None, lineage::BornOn::default()).await.unwrap();
+        lineage::record_child(&store, issuer, fork, lineage::Birth::Fork { at: 5, as_of: Some(110) }, None, lineage::BornOn::default()).await.unwrap();
+        lineage::record_child(&store, fork, grandchild, lineage::Birth::Fork { at: 12, as_of: Some(140) }, None, lineage::BornOn::default()).await.unwrap();
         let family = BTreeSet::from([issuer]);
         let member = database_id;
         for (recorded, fork_below, grandchild_below) in [

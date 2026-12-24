@@ -49,7 +49,7 @@ use super::family_state::FamilyEraseEffect;
 use super::fence_step::closure_follows;
 use crate::family_head::FamilyHead;
 
-const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v11";
+const BASE_DOMAIN: &str = "rtdb/recovery/image-base/v12";
 const SUFFIX_DOMAIN: &str = "rtdb/recovery/image-suffix/v2";
 const BINDING_DOMAIN: &str = "rtdb/recovery/image-binding/v1";
 

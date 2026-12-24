@@ -265,7 +265,7 @@ impl rtdb_erasure::DeadlineCopies for PoolDeadlineCopies {
         self.reporter.clear_ended_row_deadlines(cell, database, log, basis, &self.memory).await
     }
 
-    async fn holds_deadline_of(&self, cell: &str, log: &DatabaseLog, erased: &rtdb_row_deadlines::ErasedRows) -> Result<bool> {
+    async fn holds_deadline_of(&self, cell: &str, log: &DatabaseLog, erased: &rtdb_row_deadlines::ErasedRows) -> Result<rtdb_erase_ledger::settled::NamedDeadlines> {
         self.reporter.holds_deadline_of(cell, log, erased, &self.memory).await
     }
 }

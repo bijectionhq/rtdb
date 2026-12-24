@@ -8,7 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use logkeeper_contract::BoxFuture;
 use rtdb_erase_ledger::{erase_ledger::{self, MaskingMarks}, masking_mark::MarkStanding};
 use rtdb_history::frame_header::FrameCoordinates;
-use rtdb_lineage::lineage::{self, owed_erase::{NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
+use rtdb_lineage::lineage_secrets;
+use rtdb_lineage::lineage::{self, hold_fence::HoldFence, owed_erase::{NamedErase, OwedErase}, unread::{UnreadableProof, UnreadableRange}};
 use rtdb_log::{DatabaseLog, ended::{EndKind, LogEnded}, lost_end::LostEnd, unread::{Accounting, Asked}};
 use rtdb_reclaim::{FamilyReaders, MarkCloseAdmission, OwedFacts, OwedVerdict, owed_verdict};
 use rtdb_reclaim_ledger::collection::CollectionRecords;
@@ -157,6 +158,36 @@ pub(super) async fn record_lost_erases(storage: &crate::ErasureStorage, lost: Lo
     }
     incident.record(store).await?;
     Ok(true)
+}
+
+/// Frees what a lost database left in the fence slot of its family. Each instance gates the writes of its descendants, its
+/// successor among them, and nobody else removes it. So this waits for neither a root of the successor nor the decision about
+/// legal holds, and it touches no such hold ([`ClosedMark::settle_instances`](rtdb_erase_ledger::masking_mark::ClosedMark::settle_instances)).
+///
+/// The End in `lost` comes first. Then every living relative is flagged with what the lost database never published, then its
+/// masking mark is closed, and only then its instances go. Each step is stored, so a pass that stops is taken up by the next.
+/// A later pass also removes an instance that a delayed writer added since. While a fork is under way nobody can be flagged
+/// for certain, and the slot stays. So it does without a mark: then its descendants cannot read the ledger either.
+pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: LostEnd) -> Result<()> {
+    let (store, database) = (storage.store().as_ref(), lost.db());
+    // Its disposal has forgotten the family, or its birth record was lost, which the disposal tells.
+    if !lineage_secrets::has_birth(store, database).await? { return Ok(()); }
+    let family = lineage_secrets::lineage_of(store, database).await?;
+    let marks = storage.masking_marks().ok_or_else(|| kept(UnreadWait::MaskingMark))?;
+    let closed = match marks.standing(store, lost).await? {
+        MarkStanding::Closed(closed) => closed,
+        MarkStanding::Open(_) => {
+            if !record_lost_erases(storage, lost).await? { return Ok(()); }
+            marks.close(store, lost).await?
+        }
+        MarkStanding::Lost => {
+            if HoldFence::stands(store, family, database).await? {
+                ErasureIncident::DisposalWaits { database, wait: UnreadWait::HoldInstance }.raise(storage.incidents());
+            }
+            return Ok(());
+        }
+    };
+    closed.settle_instances(store, family).await
 }
 
 impl Collector {

@@ -10,6 +10,10 @@ pub mod byte_order_keys;
 pub mod text_order;
 #[path = "../../../rust/crates/blob/src/key/path.rs"]
 mod path;
+pub use path::ObjectKey;
+#[path = "../../../rust/crates/blob/src/key/space.rs"]
+mod space;
+pub use space::FamilySpace;
 #[path = "../../../rust/crates/blob/src/key/order.rs"]
 mod order;
 #[path = "../../../rust/crates/value/src/comparison.rs"]

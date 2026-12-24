@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/pipeline/writer/firing_sources.rs"
+      ],
+      "require": {
+        "no reaction fires for a row whose erase left its rows in the ledger": "let whole = if head\\.tables_left_since\\(source\\.version\\)\\.contains\\(&source\\.table\\) \\{\\s*asked\\.of\\(&head, &source\\.table, &self\\.options\\.memory\\)\\.await\\?\\s*\\} else \\{\\s*None\\s*\\};\\s*let head = whole\\.as_deref\\(\\)\\.unwrap_or\\(&head\\);\\s*let masks = rtdb_fold_persisted::read::masks\\(head\\);\\s*let evidence = self\\.source_evidence\\(head, &masks, &source\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/pipeline/writer/firing_gate.rs"
       ],
       "require": {

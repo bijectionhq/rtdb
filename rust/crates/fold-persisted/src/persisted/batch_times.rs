@@ -50,7 +50,7 @@ pub(super) async fn indexed_batch(
     if snapshot.has_overlays() || snapshot.staged_batch(version.0).is_some()
         || snapshot.system_time_cap() != snapshot.tx_basis().map(|basis| basis.system_time)
         || snapshot.tx_basis().is_some_and(|basis| u64::try_from(basis.tx_id.0).is_ok_and(|at| at > head.cut().basis.position()))
-        || snapshot.lineage_erasures().table(&batches_table()).is_some()
+        || snapshot.lineage_erasures().names_rows_of(&batches_table())
     {
         return recorded_batch(head, storage, version).await;
     }

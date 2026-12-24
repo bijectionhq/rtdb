@@ -411,6 +411,7 @@ impl HeadAuthority for FakeHeads {
         self.unborn_disposals.lock().push(db);
         Ok(())
     }
+    async fn arm_lost_collection(&self, _: Db) -> Result<()> { Ok(()) }
     async fn loss_predecessor(&self, db: Db) -> Result<Option<Db>> {
         Ok(self.loss_predecessors.lock().get(&db).copied())
     }

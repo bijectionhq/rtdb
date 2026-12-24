@@ -221,6 +221,7 @@ impl HeadAuthority for QuietHeads {
     async fn clear_unbound_birth(&self, _: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> { Ok(()) }
     async fn birth_began(&self, _: Db) -> Result<bool> { Ok(true) }
     async fn arm_unborn_disposal(&self, _: Db) -> Result<()> { Ok(()) }
+    async fn arm_lost_collection(&self, _: Db) -> Result<()> { Ok(()) }
     async fn loss_predecessor(&self, _: Db) -> Result<Option<Db>> { Ok(None) }
     async fn loss_successor_status(&self, _: Db, _: Db, _: Option<u64>) -> Result<rtdb_cell::lifecycle::acts::LossSuccessorStatus> {
         Ok(rtdb_cell::lifecycle::acts::LossSuccessorStatus::Superseded)

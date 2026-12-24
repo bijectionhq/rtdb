@@ -382,7 +382,7 @@ fn encode_receipts(id: DatabaseId, family: &purge::Family, receipts: &Receipts, 
 
 fn encode_book(book: &reservation::Book, out: &mut Vec<u8>) -> Result<()> {
     snapshot_write!(out, (book.sequence(), book.restore_fence(), book.succession(), book.len()));
-    for (sequence, turn) in book.live() {
+    for (&sequence, turn) in book.live() {
         let footprint = reservation::Footprint::encode_all(&turn.footprint).map_err(|_| invalid())?;
         snapshot_write!(out, (sequence, turn.principal, turn.lapse, footprint));
     }
@@ -421,7 +421,7 @@ fn decode_book(input: &mut &[u8]) -> Result<reservation::Book> {
         let (turn, principal, lapse, bytes): (u64, _, _, Vec<u8>) = snapshot_read!(input);
         if turn == 0 || turn > sequence || book.get(turn).is_some() { return Err(invalid()); }
         let footprint = reservation::Footprint::decode_all(&bytes).map_err(|_| invalid())?;
-        book.restore(turn, reservation::Reservation { principal, lapse, footprint });
+        if !book.restore(turn, reservation::Reservation { principal, lapse, footprint }) { return Err(invalid()); }
     }
     book.resume_above(sequence);
     Ok(book)

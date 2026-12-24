@@ -446,15 +446,16 @@ impl<'a> Reads<'a> {
 
     /// Whether an erase after `at` took a version of `table`, or of its row `iid` where one is given, whose versions are `events`.
     /// An erase by unit writes no version. The ledger names what it took, or the mask of the head does until the entry is there.
-    /// An erase that closed its units and has yet to name its rows, and one whose entry is retired, may have taken any row.
+    /// An erase that closed its units and has yet to name its rows, one whose entry is retired, and one whose rows the masks
+    /// left in the ledger may have taken any row.
     fn erased_after<'e>(&self, table: &TableRef, iid: Option<Iid>, events: impl IntoIterator<Item = &'e StoredEvent>, at: Cut) -> bool {
         let later = |seen| erase_after(at.basis.position(), at.system_time.0, seen);
         let (masks, meta) = (self.head.snapshot().lineage_erasures(), &self.head.meta);
-        let (rows, taken) = (masks.boundaries(table), masks.table(table));
-        let entry = |boundary: &LedgerBoundary| {
-            later(EraseSeen::Entry(meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0)))
-        };
-        self.head.erases_named_from().is_some_and(|named| later(EraseSeen::Retired(named.0)))
+        let named_after = |issuer, position| later(EraseSeen::Entry(meta.erase_on_history(issuer, position).map(|at| at.0)));
+        let Ok(rows) = masks.named_rows(table, |left| named_after(left.issuer, left.position)) else { return true };
+        let taken = masks.table(table);
+        let entry = |boundary: &LedgerBoundary| named_after(boundary.issuer, boundary.version.0);
+        self.head.erases_named_from(|_| false).is_some_and(|named| later(EraseSeen::Retired(named.0)))
             || meta.closings_reaching(masks, table, |closed| later(EraseSeen::Closing(closed))).next().is_some()
             || rows.is_some_and(|rows| match iid {
                 Some(iid) => rows.get(&iid).is_some_and(|named| named.iter().any(entry)),

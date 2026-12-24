@@ -2,7 +2,7 @@
 
 use vstd::prelude::*;
 
-use crate::lanes::{Lanes, TrafficLane};
+use crate::lanes::{LaneConcurrencyLimits, Lanes, TrafficLane};
 
 verus! {
 
@@ -28,6 +28,26 @@ pub fn a_place_comes_back(lanes: &mut Lanes, lane: TrafficLane)
         assert(lanes.uses(lane) > 0);
         lanes.give_back(lane);
     }
+}
+
+// LAW TRAFFIC-LANES-3. In a gate of three places or more that keeps one, the first bulk or background call gets a place, however
+// many interactive calls hold one.
+pub fn the_kept_place_is_for_the_others(total: usize, lanes: &mut Lanes, beside: TrafficLane) -> (out: bool)
+    requires
+        total >= 3,
+        old(lanes).sound(),
+        call_ensures(LaneConcurrencyLimits::from_total_keeping_one, (total,), old(lanes).bounds()),
+        !(beside is Interactive),
+        old(lanes).uses_beside() == 0,
+    ensures out,
+{
+    proof {
+        lanes.reserve_and_rest();
+        assert(lanes.bounds().most(beside) > 0);
+        assert(lanes.uses(TrafficLane::Interactive) <= lanes.bounds().most(TrafficLane::Interactive));
+        assert(0 <= lanes.uses(TrafficLane::Bulk) && 0 <= lanes.uses(TrafficLane::Background));
+    }
+    lanes.take(beside).is_ok()
 }
 
 }

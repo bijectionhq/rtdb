@@ -350,6 +350,11 @@ impl MaskingMarks {
         Ok(MaskingMarkRegisters::new(self.registers.objects()).masking_mark(&self.domain, Db(db)).await?.map(|mark| mark.value).unwrap_or_default())
     }
 
+    /// [`Self::read`], and whether the mark is closed. A closed mark never moves again.
+    pub async fn read_closing(&self, db: Uuid) -> Result<(MaskingMark, bool)> {
+        MaskingMarkRegisters::new(self.registers.objects()).closing(&self.domain, Db(db)).await
+    }
+
     /// Reads an erase status from the committed prefix, using the live mark before opening the entry. `None` says that no erase
     /// was committed at `position`. A ledger that lost an entry cannot say so, and refuses.
     pub async fn committed_entry(&self, store: &UnitStore, issuer: Uuid, position: u64) -> Result<Option<Entry>> {
@@ -486,14 +491,17 @@ impl MaskingMarks {
     }
 
     /// The mark of the database that `ended`. One that never wrote an entry has an open mark at no position.
-    pub async fn standing(&self, store: &UnitStore, ended: rtdb_log::ended::LogEnded) -> Result<super::masking_mark::MarkStanding> {
+    pub async fn standing(
+        &self, store: &UnitStore, ended: impl Into<super::masking_mark::EndedIssuer>,
+    ) -> Result<super::masking_mark::MarkStanding> {
         use super::masking_mark::MarkStanding;
+        let ended = ended.into();
         let registers = MaskingMarkRegisters::new(self.registers.objects());
         match registers.standing(&self.domain, ended).await? {
             None | Some(MarkStanding::Open(MaskingMark { erase: None, .. })) => {}
             Some(standing) => return Ok(standing),
         }
-        let (retired, positions) = retained_positions(store, &self.domain, ended.db()).await?;
+        let (retired, positions) = retained_positions(store, &self.domain, ended.database()).await?;
         // The first entry follows the register and the second its first raise, so the register is read once more.
         Ok(match registers.standing(&self.domain, ended).await? {
             None if is_whole(None, positions.len(), retired.is_some()) => MarkStanding::Open(MaskingMark::default()),
@@ -504,9 +512,12 @@ impl MaskingMarks {
 
     /// Closes the mark of the database that `ended`: none of its erases can be published after this. Closing a lost mark at no
     /// position would hide the loss, so it refuses as every reader does.
-    pub async fn close(&self, store: &UnitStore, ended: rtdb_log::ended::LogEnded) -> Result<super::masking_mark::ClosedMark> {
-        let (retired, positions) = retained_positions(store, &self.domain, ended.db()).await?;
-        if !positions.is_empty() || retired.is_some() { self.reread(ended.db(), positions.len(), retired.is_some()).await?; }
+    pub async fn close(
+        &self, store: &UnitStore, ended: impl Into<super::masking_mark::EndedIssuer>,
+    ) -> Result<super::masking_mark::ClosedMark> {
+        let ended = ended.into();
+        let (retired, positions) = retained_positions(store, &self.domain, ended.database()).await?;
+        if !positions.is_empty() || retired.is_some() { self.reread(ended.database(), positions.len(), retired.is_some()).await?; }
         MaskingMarkRegisters::new(self.registers.objects()).close(&self.domain, ended).await
     }
 

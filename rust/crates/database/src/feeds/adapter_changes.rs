@@ -280,7 +280,7 @@ async fn check_erases_of_other_lanes<Fut: Future<Output = Result<Timestamp>> + S
     let (table, scope) = (&request.table, &request.scope);
     let stands = lane.retained_after().max(request.stands_at());
     let starts_empty = stands == WriterChangeCursor::commit(Version(0));
-    let erasures = RangeErasures::new(head, order, table);
+    let erasures = RangeErasures::new(head, order, table, request.start().first())?;
     let mut batches = BTreeMap::new();
     for KeyedOwnerReceipt { position, iid, .. } in receipts {
         let marker = change_event_key(table, ChangeEventOrder::Ledger, &[&iid.0]);
@@ -315,7 +315,7 @@ async fn check_unsigned_erases<Fut: Future<Output = Result<Timestamp>> + Send>(
     let Some((lo, hi)) = place_key_range(place) else { return Ok(()); };
     let (table, scope, index) = (&request.table, &request.scope, order.index());
     let row_iids = head.fold().snapshot().row_iids(table)?;
-    let erasures = RangeErasures::new(head, order, table);
+    let erasures = RangeErasures::new(head, order, table, request.start().first())?;
     let mut batches = BTreeMap::new();
     for (iid, at, line) in erasures.boundaries(feed_iid_bounds(&row_iids, &lo, hi.as_deref())) {
         let marker = change_event_key(table, ChangeEventOrder::Ledger, &[&iid.0]);
@@ -378,7 +378,7 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
     let histories = storage.feed_point_histories(
         head, table, by_row.keys().copied(), Some(told), request.columns.as_ref(), &request.scope, &mut scratch,
     ).await?;
-    let erasures = RangeErasures::new(head, order, table);
+    let erasures = RangeErasures::new(head, order, table, request.start().first())?;
     let mut positions = BTreeMap::new();
     let mut erase_times = BTreeMap::new();
     let mut touches = Vec::new();
@@ -483,6 +483,8 @@ pub async fn read_adapter_changes(head: &CapturedHead, storage: &DatabaseFiles, 
 pub async fn read_adapter_changes_from_floor(
     head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
 ) -> Result<AdapterChanges> {
+    let (head, _rows) = head.telling(storage, |table| *table == request.table, request.start().first()).await?;
+    let head = &*head;
     let (after, through) = (request.after, request.through);
     let (after_time, mut through, mut through_time) = match change_window(head, storage, request.start(), through, min_floor, Follows::Rows(request)).await? {
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
@@ -522,6 +524,8 @@ pub(crate) async fn read_adapter_keyed_changes(
     if head.state().meta.placed() {
         return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires certified historical owner coverage"));
     }
+    let (head, _rows) = head.telling(storage, |table| *table == request.table, request.start().first()).await?;
+    let head = &*head;
     let (after_time, through, through_time) = match change_window(head, storage, request.start(), request.through, min_floor, Follows::Rows(request)).await? {
         ChangeWindow::Stopped(stopped) => return Ok(stopped),
         ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
@@ -601,6 +605,8 @@ pub async fn read_sealed_registry_window(
     selections: &BTreeMap<u64, IndexedSelection>, scope: &ReaderScope, expected: Option<[u8; 32]>,
 ) -> Result<std::result::Result<(IndexedChangeWindow, ReadBudget), AdapterChanges>> {
     certify_home_history(head)?;
+    let (head, _rows) = head.telling(storage, |_| true, after.saturating_add(1)).await?;
+    let head = &*head;
     let through = match change_window(head, storage, PageStart { after, inside: false }, Some(through), min_floor, Follows::Every(&[scope])).await? {
         ChangeWindow::Stopped(stopped) => return Ok(Err(stopped)),
         ChangeWindow::Open { through, .. } => through,
@@ -675,6 +681,10 @@ pub async fn read_adapter_owner_changes(
     if after > complete {
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED, "The cursor is past the version every shard is complete through"));
     }
+    let asked = |table: &TableRef| *table == request.table;
+    let (home, _home_rows) = home.telling(storage, asked, request.start().first()).await?;
+    let (owner, _owner_rows) = owner.telling(storage, asked, request.start().first()).await?;
+    let (home, owner) = (&*home, &*owner);
     let mut budget = storage.read_budget()?;
     let time = |position| owner_time(owner, storage, line, position);
     let history = FeedHistory::from_head(home);
@@ -1114,7 +1124,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut scratch = budget.projection()?;
     // A cursor inside a commit still owes the rest of it.
     let told = FeedWindow { since: if request.after_event.is_some() { after.saturating_sub(1) } else { after }, through };
-    let erasures = RangeErasures::new(head, &order.meta, table);
+    let erasures = RangeErasures::new(head, &order.meta, table, request.start().first())?;
     let row_iids = head.fold().snapshot().row_iids(table)?;
     // An erase can take the postings of its row along, so each row erased after the start is read. `ended` holds the ones
     // whose erase this page tells of.
@@ -1252,7 +1262,7 @@ fn add_closing_touches(
 ) -> Result<()> {
     let table = &request.table;
     let receipt = change_event_key(table, ChangeEventOrder::Ledger, &[b"unnamed"]);
-    let erasures = RangeErasures::new(head, order, table);
+    let erasures = RangeErasures::new(head, order, table, request.start().first())?;
     let closings = erasures.closings(|at| {
         let event = WriterChangeCursor::event(Version(at), receipt);
         request.retains_event(at, receipt) && event <= through && owed(event)
@@ -1606,6 +1616,14 @@ enum Follows<'a> {
 }
 
 impl Follows<'_> {
+    /// Whether the feed can have to tell of an erased row of `table`.
+    fn follows(self, table: &TableRef) -> bool {
+        match self {
+            Follows::Rows(request) => *table == request.table,
+            Follows::Every(_) => true,
+        }
+    }
+
     /// Whether the reader opened empty at a head that had the erase at `at`.
     fn opened_past(self, at: u64) -> bool {
         matches!(self, Follows::Rows(request) if request.holds_nothing_at.is_some_and(|opened| at <= opened))
@@ -1624,7 +1642,8 @@ async fn past_restore(
         Follows::Rows(request) => request.start().is_empty(),
         Follows::Every(_) => after == 0,
     };
-    let erases = interval_erases(head, order, storage, mark, follows, cells).await?;
+    let (head, _rows) = head.telling(storage, |table| follows.follows(table), mark.position.saturating_add(1)).await?;
+    let erases = interval_erases(&head, order, storage, mark, follows, cells).await?;
     Ok(PastRestore::new(starts_empty, &erases))
 }
 
@@ -1668,7 +1687,7 @@ async fn interval_erases(
             }
             continue;
         }
-        let boundaries = RangeErasures::new(head, &order.meta, table);
+        let boundaries = RangeErasures::new(head, &order.meta, table, cap.saturating_add(1))?;
         for at in boundaries.closings(|at| (cap + 1..=mark.at).contains(&at)) {
             let (reads, may_read) = rtdb_typed::changes::reads_erased_sample(scope, visibility_at_change(head, table, Timestamp::MIN, Some(at)));
             let holds = !follows.opened_past(at);
@@ -1742,8 +1761,10 @@ async fn open_window<Fut: Future<Output = Result<Timestamp>> + Send>(
             home.fold().meta.instant_series().retained_floor().0,
         _ => 0,
     });
-    // A retired ledger entry names no row, so a cursor before its erase would pass the erase and never hear of it.
-    let named = owner.fold().erases_named_from().max(home.fold().erases_named_from());
+    // A retired ledger entry names no row, so a cursor before its erase would pass the erase and never hear of it. So would one
+    // under masks that left the rows in the ledger, and each entry point reads those first ([`CapturedHead::telling`]).
+    let asked = |table: &TableRef| follows.follows(table);
+    let named = owner.fold().erases_named_from(asked).max(home.fold().erases_named_from(asked));
     let min_floor = min_floor.max(owner.floor_version().0).max(home.floor_version().0).max(named.map_or(0, |at| at.0));
     let floor_time = owner.history_floor().max(home.history_floor());
     let raised = home.raised_floor();
@@ -1798,7 +1819,10 @@ pub(crate) async fn read_adapter_progress(
     head: &CapturedHead, storage: &DatabaseFiles, after: u64, include_after: bool, through: Option<u64>, min_floor: u64,
     scopes: &[&ReaderScope],
 ) -> Result<AdapterChanges> {
-    match change_window(head, storage, PageStart { after, inside: include_after }, through, min_floor, Follows::Every(scopes)).await? {
+    let start = PageStart { after, inside: include_after };
+    let (head, _rows) = head.telling(storage, |_| true, start.first()).await?;
+    let head = &*head;
+    match change_window(head, storage, start, through, min_floor, Follows::Every(scopes)).await? {
         ChangeWindow::Stopped(stopped) => Ok(stopped),
         ChangeWindow::Open { through, through_time, .. } => Ok(AdapterChanges::Touches {
             seen: applied_position(head),
@@ -2672,7 +2696,7 @@ mod tests {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 1, after_event: None,
                 pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(3), scope,
             };
-            let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
+            let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             let mut touches = Vec::new();
             project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
                 &[delete.clone(), latest.clone(), row(1, put(7))], &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
@@ -2740,7 +2764,7 @@ mod tests {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 1, after_event: None,
                 pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(2), scope,
             };
-            let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
+            let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             let mut touches = Vec::new();
             project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
                 &events, &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
@@ -2791,7 +2815,7 @@ mod tests {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 3, after_event: None,
                 pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(4), scope: ReaderScope::Unrestricted,
             };
-            let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
+            let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             for written in [StoredOperation::DELETE, put(8)] {
                 let deletes = matches!(written, StoredOperation::Delete(_));
                 let events = [row(4, slice(20, 40), written), row(2, slice(20, 40), put(7)), row(1, slice(0, 20), put(7))];
@@ -2856,7 +2880,7 @@ mod tests {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 2, after_event: None,
                 pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(4), scope: ReaderScope::Unrestricted,
             };
-            let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
+            let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             let events = std::iter::once(row(3, slice(0, 40))).chain(older.map(|valid| row(1, valid))).collect::<Vec<_>>();
             let mut touches = Vec::new();
             project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
@@ -2940,7 +2964,7 @@ mod tests {
                 columns: None, table: table.clone(), ranges: Vec::new(), after, after_event: None,
                 pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(4), scope,
             };
-            let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
+            let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             let mut touches = Vec::new();
             let page = project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
                 &events, &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
@@ -2998,7 +3022,7 @@ mod tests {
                 columns: None, table: table.clone(), ranges: Vec::new(), after: 2, after_event: None,
                 pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None, through: Some(3), scope,
             };
-            let erasures = RangeErasures::new(&head, &head.fold().meta, &table);
+            let erasures = RangeErasures::new(&head, &head.fold().meta, &table, 0).unwrap();
             let mut touches = Vec::new();
             project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
                 &events, &erasures, &mut storage.read_budget().unwrap(), &mut BTreeMap::new(), &mut BTreeMap::new(),
@@ -3488,11 +3512,21 @@ mod tests {
             .record_lineage_masks(Version(8), &[(issuer, 5)]);
         let base = CapturedHead::empty_in_memory(child);
         let head = CapturedHead::from(base.fold().with_lineage_erasures(Arc::new(masks)));
-        let erasures = RangeErasures::new(&head, &meta, &table);
+        let erasures = RangeErasures::new(&head, &meta, &table, 0).unwrap();
 
         assert_eq!(erasures.boundaries_of(iid).collect::<Vec<_>>(), vec![(3, false, EraseLine::Inherited), (8, true, EraseLine::Inherited)]);
         assert_eq!(erasures.boundaries(iid..=iid).collect::<Vec<_>>(), vec![(iid, 3, EraseLine::Inherited), (iid, 8, EraseLine::Inherited)]);
         assert_eq!([4, 5].map(|at| erasures.line_at(at)), [EraseLine::Inherited, EraseLine::Own], "the fork's own line begins after 4");
+
+        // The rows of the erase at 7 lie in the ledger alone. A page that tells of 7 is refused, and one that begins after it is not.
+        let mut left = LineageErasures::default();
+        left.leave_out(child, 7, Timestamp(30), [&table]);
+        let short = CapturedHead::from(base.fold().with_lineage_erasures(Arc::new(left)));
+        let refused = RangeErasures::new(&short, &meta, &table, 7).err().unwrap();
+        assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASES_NOT_KNOWN);
+        assert!(RangeErasures::new(&short, &meta, &table, 8).is_ok());
+        assert_eq!(short.fold().erases_named_from(|named| *named == table), Some(Version(7)));
+        assert_eq!(short.fold().erases_named_from(|named| *named != table), None);
     }
 
     #[test]

@@ -6869,7 +6869,7 @@ fn reservation_waits_are_fifo_and_lapse_without_applying() {
     row.place = b"two".to_vec();
     assert!(matches!(db.submit_ordered(&disjoint, writer, &visibility, Timestamp(6), &neither), SubmitOrder::Settled(_)));
     assert!(matches!(db.submit_ordered(&write(7), writer, &visibility, Timestamp(7), &later_yield), SubmitOrder::Settled(_)));
-    assert_eq!(db.reservations.live().map(|(sequence, _)| sequence).collect::<Vec<_>>(), [second.ticket.sequence()]);
+    assert_eq!(db.reservations.live().map(|(&sequence, _)| sequence).collect::<Vec<_>>(), [second.ticket.sequence()]);
     let SubmitOrder::Settled(original) = db.submit_ordered(&write(5), writer, &visibility, Timestamp(8), &early_yield)
     else { panic!("the deferred submission settles after the earlier turn finishes"); };
     assert_eq!(db.reservations.live().count(), 0);
@@ -13736,7 +13736,7 @@ fn materialized_snapshot_preserves_restored_receipts_and_live_reservation_sequen
     apply(&mut db, 2, vec![put(1, "undone", b"unit/one")]);
     db.restore(1, Timestamp(3)).unwrap();
     let footprint = vec![reservation::Footprint::Predicate(text().predicate)];
-    db.reservations.restore(7, reservation::Reservation { principal: [3; 32], footprint: footprint.clone(), lapse: Timestamp(50) });
+    assert!(db.reservations.restore(7, reservation::Reservation { principal: [3; 32], footprint: footprint.clone(), lapse: Timestamp(50) }));
     db.reservations.resume_above(9);
     let restored = MemoryDatabase::from_snapshot_bytes([9; 32], &db.export_snapshot_bytes().unwrap()).unwrap();
     assert_eq!(restored.binding_cell(b"one", &[3; 32]), db.binding_cell(b"one", &[3; 32]));
@@ -14249,11 +14249,11 @@ fn full_snapshot_matches_fork_snapshot_across_unpinned_history_events_pins_and_c
     db.release_feed_pin(99, b"reader", Timestamp(7)).unwrap();
     db.witness_time(Timestamp(7));
     let footprint = vec![reservation::Footprint::Predicate(text().predicate)];
-    db.reservations.restore(3, reservation::Reservation {
+    assert!(db.reservations.restore(3, reservation::Reservation {
         principal: [5; 32],
         footprint,
         lapse: Timestamp(500),
-    });
+    }));
     db.reservations.resume_above(5);
     let _recorded = complete(db.read(&[text()], Some(2), &ReaderScope::Unrestricted, 1 << 20, Timestamp(50), None)).unwrap();
     assert!(!db.answers.lock().unwrap().is_empty());

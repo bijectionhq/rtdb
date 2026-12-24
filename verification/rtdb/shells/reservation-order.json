@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/history/reservation.rs"
       ],
       "require": {
-        "A turn has ended at its lapse or under a later restore": "self\\.reservations\\(\\)\\.filter\\(move\\s+\\|\\(sequence,\\s+turn\\)\\|\\s+\\*sequence\\s+<=\\s+incarnation\\s+\\|\\|\\s+turn\\.lapse\\s+<=\\s+now\\.0\\)\\.map\\(\\|\\(sequence,\\s+_\\)\\|\\s+sequence\\)"
+        "A turn has ended at its lapse or under a later restore": "self\\.reservations\\(\\)\\.filter\\(move\\s+\\|\\(sequence,\\s+turn\\)\\|\\s+!standing::stands\\(\\*sequence,\\s+turn\\.lapse,\\s+now,\\s+incarnation\\)\\)\\.map\\(\\|\\(sequence,\\s+_\\)\\|\\s+sequence\\)"
       }
     },
     {
@@ -145,18 +145,8 @@
         "rust/crates/typed/src/reservation.rs"
       ],
       "require": {
-        "a ticket must carry the authority issued lapse": "Some\\(turn\\) if turn\\.principal == principal && turn\\.lapse == ticket\\.lapse => Ok\\(Some\\(ticket\\.sequence\\)\\)",
         "A widened footprint holds every table and every section the original depends on": "table: &one\\.predicate\\(\\)\\.table,[\\s\\S]*?dependency\\.sections\\(\\)\\s*\\.map\\(\\|section\\| \\(section, TableName::new\\(&section\\.table\\.schema, &section\\.table\\.table\\)\\)\\)\\.collect\\(\\),[\\s\\S]*?let \\(tables, sections\\) = named::named\\(&held\\);\\s*let \\(tables, sections\\) = \\(BTreeSet::from_iter\\(tables\\), BTreeSet::from_iter\\(sections\\)\\);[\\s\\S]*?rows\\.chain\\(entries\\)\\.collect\\(\\)",
         "A widened section is held over its whole range": "vec!\\[crate::seek::whole_range\\(\\)\\]"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed/src/reservation.rs"
-      ],
-      "require": {
-        "each stock independently refuses excess count or lease time": "self\\.count = self\\.count\\.checked_sub\\(1\\)\\.ok_or\\(Refusal::StockExhausted\\(\\s*ReservationStockExhaustion \\{ stock: ReservationStock::Count \\},\\s*\\)\\)\\?;\\s*self\\.lease_micros = self\\.lease_micros\\.checked_sub\\(lease_micros\\)\\.ok_or\\(Refusal::StockExhausted\\(\\s*ReservationStockExhaustion \\{ stock: ReservationStock::LeaseTime \\},\\s*\\)\\)\\?;",
-        "the dedicated stock charges the proposed and every live lease for the full admitted duration (P11)": "let mut stock = StockLeft::from\\(self\\.stock\\);\\s*stock\\.take\\(proposed\\.lease_micros\\)\\?;\\s*for held in live \\{\\s*stock\\.take\\(held\\.lease_micros\\)\\?;"
       }
     },
     {
@@ -175,7 +165,7 @@
         "a ticket of an earlier single-log incarnation returns the restore refusal": "if\\s*let\\s*RestoreCoverage::Last\\(mark\\)\\s*=\\s*head\\.meta\\.restore_coverage\\(head\\.ordering_position\\(\\)\\)\\s*\\&\\&\\s*ticket\\.sequence\\(\\)\\s*<=\\s*mark\\.at\\s*\\{\\s*return\\s*Err\\(rtdb_tx::transact::reservation_restored\\(basis\\.database_id\\(\\),\\s*mark\\.at,\\s*mark\\.position,\\s*Some\\(mark\\.cap\\.0\\)\\)\\);",
         "a local conflict receipt follows the durable redemption append after a first-grant lookup": "(?s)let deciding = conflict\\.deciding\\(\\).*?match reservations\\.redemption_state\\(deciding, conflict\\.principal\\(\\)\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(basis\\.database_id\\(\\)\\)\\),.*?let grant = book\\.reserve\\(.*?event: ReservationEvent::Redeemed.*?append_group\\(writer, records\\)\\.await\\?;\\s*Ok\\(grant\\)",
         "a single-log redemption is judged by the one rule home shares: the same attempt of the same caller replays its original grant and any other caller is refused (SHARD-v2 R40)": "(?s)match reservations\\.redemption_state\\(deciding, conflict\\.principal\\(\\)\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => return Ok\\(receipt\\.grant\\(basis\\.database_id\\(\\)\\)\\),\\s*RedemptionState::Refused => return Err\\(Anomaly::from_code\\(rtdb_tx::errors::RESERVATION_REDEEMED,.*?RedemptionState::Fresh => \\{\\}\\s*\\}",
-        "a dedicated grant charges its exact lease and every turn without a recorded end before recording the redemption (P11)": "(?s)let grant = book\\.reserve\\(.*?limits\\.require_stock\\(LiveCharge \\{ lease_micros: grant\\.lease_micros \\}, reservations\\.reservation_charges\\(now\\)\\)\\s*\\.map_err\\(rtdb_tx::transact::reservation_refused\\)\\?;.*?event: ReservationEvent::Redeemed"
+        "a dedicated grant charges its exact lease and every turn without a recorded end before recording the redemption (P11)": "(?s)let grant = book\\.reserve\\(.*?let live: Vec<_> = reservations\\.reservation_charges\\(now\\)\\.collect\\(\\);\\s*limits\\.require_stock\\(LiveCharge \\{ lease_micros: grant\\.lease_micros \\}, &live\\)\\s*\\.map_err\\(rtdb_tx::transact::reservation_refused\\)\\?;.*?event: ReservationEvent::Redeemed"
       }
     },
     {
@@ -221,7 +211,9 @@
     },
     {
       "paths": [
-        "rust/crates/typed/src/reservation.rs"
+        "rust/crates/typed/src/reservation.rs",
+        "rust/crates/typed/src/reservation/book.rs",
+        "rust/crates/typed/src/reservation/stock.rs"
       ],
       "require": {},
       "forbid": {
@@ -233,7 +225,6 @@
         "rust/crates/typed/src/reservation.rs"
       ],
       "require": {
-        "only an earlier live turn of the one sequence defers a decision (SHARD-v2 R40, K1 point 3)": "rivals: self\\.entries\\.iter\\(\\)\\s*\\.take_while\\(\\|&\\(&sequence, _\\)\\| own_turn\\.is_none_or\\(\\|own\\| sequence < own\\)\\)\\s*\\.map\\(\\|\\(&sequence, other\\)\\| Rival \\{ sequence, lapse: other\\.lapse, footprint: other\\.footprint\\.clone\\(\\) \\}\\)",
         "a decision defers to the first rival whose footprint it would change, at the earlier of the two lapses (SHARD-v2 R40)": "self\\.rivals\\.iter\\(\\)\\.find\\(\\|rival\\| rival\\.footprint\\.iter\\(\\)\\.any\\(\\|footprint\\| footprint\\.changed\\(changes, delta, occupied\\)\\)\\)\\s*\\.map\\(\\|rival\\| self\\.lapse\\.map_or\\(rival\\.lapse, \\|lapse\\| lapse\\.min\\(rival\\.lapse\\)\\)\\)"
       }
     },
@@ -242,8 +233,8 @@
         "rust/crates/fold-persisted/src/history/reservation.rs"
       ],
       "require": {
-        "the single-log book considers only current-incarnation reservations": "(?s)pub fn reopen_local_book\\(&self, now: Timestamp, incarnation: u64\\).*?let mut book = self\\.reservation_book\\(0\\);.*?if sequence > incarnation && live\\.lapse > now\\.0",
-        "checkpointed redemptions restore their full charge and only a recorded end frees the stock": "(?s)pub fn reservation_charges\\([^{]*\\{\\s*use rtdb_typed::reservation::LiveCharge;\\s*self\\.reservations\\(\\)\\.map\\(move \\|\\(_, turn\\)\\| LiveCharge \\{\\s*lease_micros: turn\\.lease_micros\\.unwrap_or.*?for entry in snapshot\\.redemptions.*?grants::reopened\\(book, through_sequence, fence, turns, receipts, \\|a, b\\| a == b\\).*?turn\\.lease_micros = Some\\(lease_micros\\);",
+        "the single-log book considers only current-incarnation reservations": "(?s)pub fn reopen_local_book\\(&self, now: Timestamp, incarnation: u64\\).*?let mut book = self\\.reservation_book\\(0\\);.*?if standing::stands\\(sequence, live\\.lapse, now, incarnation\\)",
+        "checkpointed redemptions restore their full charge and only a recorded end frees the stock": "(?s)pub fn reservation_charges\\([^{]*\\{\\s*use rtdb_typed::reservation::LiveCharge;\\s*self\\.reservations\\(\\)\\.map\\(move \\|\\(_, turn\\)\\| LiveCharge \\{\\s*lease_micros: standing::charge\\(turn\\.lease_micros, turn\\.lapse, now\\).*?for entry in snapshot\\.redemptions.*?grants::reopened\\(book, through_sequence, fence, turns, receipts, \\|a, b\\| a == b\\).*?turn\\.lease_micros = Some\\(lease_micros\\);",
         "a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens": "(?s)grants::fold\\(&mut next, &mut through, self\\.fenced_through\\(\\), closed, record\\.sequence, edit, \\|a, b\\| a == b\\).*?redemptions: self\\.reservation_redemptions\\.iter\\(\\)\\.map\\(.*?for entry in snapshot\\.redemptions.*?receipts\\.push\\(\\(conflict, receipt\\)\\);.*?grants::reopened\\(book, through_sequence, fence, turns, receipts, .*?self\\.reservation_redemptions\\.get\\(conflict\\).*?Arc::make_mut\\(&mut self\\.reservation_redemptions\\)\\.insert\\(conflict, receipt\\).*?let kept = conflict\\.predecessor >= closed \\|\\| turns\\.contains_key\\(&receipt\\.sequence\\);",
         "the redemption rule replays the recorded caller's original grant, refuses any other caller and is fresh only for an identity never redeemed (SHARD-v2 R40)": "(?s)pub fn grant\\(&self, database: \\[u8; 16\\]\\).*?Ticket::new\\(database, self\\.sequence, lapse\\).*?lease_micros: self\\.lease_micros.*?attempt: \\*attempt \\}, principal: \\*principal,.*?pub fn redemption_state\\(.*?None if self\\.redeemed_by_another_attempt\\(conflict, principal\\) => RedemptionState::Refused,\\s*None => RedemptionState::Fresh,\\s*Some\\(receipt\\) if receipt\\.principal == Some\\(principal\\) => RedemptionState::Replay\\(\\*receipt\\),\\s*Some\\(_\\) => RedemptionState::Refused,.*?fn redeemed_by_another_attempt\\(.*?range\\(at\\(\\[0; 32\\]\\)\\.\\.=at\\(\\[u8::MAX; 32\\]\\)\\)\\.any\\(\\|\\(_, receipt\\)\\| receipt\\.principal == Some\\(principal\\)\\)",
         "a reserve holds its turn once, keeping its first record (SHARD-v2 R40)": "Edit::Reserved \\{ principal: \\*principal, lapse: \\*lapse, footprint: footprint\\.clone\\(\\) \\}[\\s\\S]+?grants::fold\\(&mut next, [\\s\\S]+?fn hold\\(&mut self, sequence: u64, turn: LiveReservation\\) \\{ Arc::make_mut\\(&mut self\\.reservations\\)\\.insert\\(sequence, turn\\); \\}",
@@ -260,14 +251,6 @@
         "an N = 1 reservation is judged on the authority's own clock, never a request's (SHARD-v2 R40)": "let now = self\\.reservation_now\\(\\);[\\s\\S]*?let reservations = judged\\.reservation_register\\(\\);\\s*let mut book = reservations\\.reopen_local_book\\(now, incarnation\\)\\?;",
         "an N = 1 check judges the attempt on the authority's own clock after ending the lapsed turns (SHARD-v2 R40)": "let mut book = head\\.meta\\.reservation_register\\(\\)\\.reopen_local_book\\(now, incarnation\\)\\?;[\\s\\S]*?let own = book\\.admit\\(basis\\.database_id\\(\\), \\*principal, turn\\.attempt\\.as_ref\\(\\), now\\)",
         "a requester's deadline is the book's, which only shortens the turn (SHARD-v2 R40)": "book\\.reserve\\(basis\\.database_id\\(\\), incarnation, conflict, now, deadline, limits\\.turn_limits\\(\\)\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed/src/reservation.rs"
-      ],
-      "require": {
-        "a requester's deadline only shortens its own turn: the lapse is the earlier of the deadline and the attempt lease from the book's now (SHARD-v2 R40)": "let\\ lapse\\ =\\ deadline\\.min\\(Timestamp\\(now\\.0\\.saturating_add\\(lease\\)\\)\\);"
       }
     },
     {
@@ -308,16 +291,6 @@
       ],
       "require": {
         "a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 \u00a73)": "return match succession\\(&head\\.meta, ticket\\.database\\(\\)\\) \\{\\s*Some\\(succession\\) => Err\\(rtdb_tx::transact::reservation_succeeded\\(succession\\)\\),[\\s\\S]*?fn succession\\(meta: &DbHead, other: \\[u8; 16\\]\\) -> Option<Succession> \\{\\s*let cut = meta\\.shared_ancestor_through\\(other\\)\\?;\\s*Some\\(Succession \\{ predecessor: other, successor: meta\\.head\\(\\)\\.basis\\.database_id\\(\\), cut, cut_time: None \\}\\)\\s*\\}"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/typed/src/reservation.rs"
-      ],
-      "require": {
-        "a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 \u00a73)": "(?s)let\\s*Some\\(ticket\\)\\s*=\\s*attempt\\s*else\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\};\\s*self\\.require_current\\(database,\\s*ticket\\)\\?;\\s*if\\s*ticket\\.lapse\\s*<=\\s*now\\s*\\{\\s*return\\s*Err\\(Refusal::Expired\\);\\s*\\}.*?pub\\s*fn\\s*require_current\\(.*?if\\s*ticket\\.database\\s*!=\\s*database\\s*\\{\\s*return\\s*Err\\(self\\.foreign\\(database,\\s*ticket\\.database\\)\\);\\s*\\}\\s*match\\s*self\\.fence\\s*\\{\\s*Some\\(fence\\)\\s*if\\s*ticket\\.sequence\\s*<=\\s*fence\\.through\\s*=>\\s*Err\\(Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\}\\),.*?Some\\(succession\\)\\s*if\\s*succession\\.successor\\s*==\\s*database\\s*\\&\\&\\s*succession\\.predecessor\\s*==\\s*other\\s*=>\\s*Refusal::Succeeded\\(succession\\),",
-        "a restore fence lapses every live turn at or below it and the sequence resumes above it (SHARD-v2 R60 \u00a73)": "(?s)pub\\s*fn\\s*fence\\(\\&mut\\s*self,\\s*fence:\\s*RestoreFence\\)\\s*\\->\\s*Vec<u64>\\s*\\{.*?self\\.sequence\\s*=\\s*self\\.sequence\\.max\\(through\\);\\s*let\\s*kept\\s*=\\s*self\\.entries\\.split_off\\(\\&through\\.saturating_add\\(1\\)\\);\\s*std::mem::replace\\(\\&mut\\s*self\\.entries,\\s*kept\\)\\.into_keys\\(\\)\\.collect\\(\\)",
-        "a conflict of an ended incarnation is refused Restored naming the marker (SHARD-v2 R60 \u00a73)": "(?s)if\\s*conflict\\.incarnation\\s*!=\\s*incarnation\\s*\\{.*?Some\\(fence\\)\\s*if\\s*conflict\\.incarnation\\s*<\\s*incarnation\\s*=>\\s*Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\},"
       }
     },
     {
@@ -549,7 +522,16 @@
         "rust/crates/index-witness/src/witness.rs"
       ],
       "require": {
-        "A census interval stands beside no other dependency, whether it is built or decoded": "deserialize_with = \\\"decode_projections\\\"[\\s\\S]*?projections\\.len\\(\\) <= 1 \\|\\| !projections\\.iter\\(\\)\\.any\\(\\|projection\\| projection\\.sections\\.is_census\\(\\)\\)[\\s\\S]*?if !census_alone\\(&projections\\) \\{\\s*return Err\\([\\s\\S]*?pub fn with_membership\\([\\s\\S]*?self\\.add\\(ProjectionFootprint \\{[\\s\\S]*?fn add\\([\\s\\S]*?assert!\\(census_alone\\(&self\\.projections\\),[\\s\\S]*?pub fn combine\\([\\s\\S]*?self\\.add\\(projection\\);"
+        "A census interval stands beside no other dependency, whether it is built or decoded": "if !census_alone\\(&projections\\) \\{\\s*return Err\\([\\s\\S]*?pub fn with_membership\\([\\s\\S]*?self\\.add\\(ProjectionFootprint \\{[\\s\\S]*?fn add\\([\\s\\S]*?assert!\\(census_alone\\(&self\\.projections\\),[\\s\\S]*?pub fn combine\\([\\s\\S]*?self\\.add\\(projection\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index-witness/src/witness/parts.rs"
+      ],
+      "require": {
+        "A decode checks that a census interval stands beside no other dependency": "deserialize_with = \"super::decode_projections\"[\\s\\S]*?pub\\(super\\) projections: Vec<ProjectionFootprint<A>>,",
+        "A census beside another dependency is found wherever it stands": "if\\s+projections\\.len\\(\\)\\s+<=\\s+1\\s+\\{\\s+return\\s+true;\\s+\\}[\\s\\S]*?if\\s+projections\\[i\\]\\.sections\\.is_census\\(\\)\\s+\\{[\\s\\S]*?return\\s+false;"
       }
     }
   ]

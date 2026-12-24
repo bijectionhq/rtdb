@@ -174,10 +174,20 @@ class HistoryShellTests(ShellCase):
 
         self.check_rejected_replacements(
             "registered-retained-roots", "declared loss verifies the registered checkpoint before inheriting the durable root",
-            ("let registered = RegisteredRetainedRoot::require_published(\n"
+            ("let mut registered = RegisteredRetainedRoot::require_published(\n"
              "                self.database.store.as_ref(), self.database.options.database, durable.through, root.root_publish.root,\n"
              "            ).await?;"),
-            ("let registered = unverified_checkpoint;",),
+            ("let mut registered = unverified_checkpoint;",),
+        )
+        self.check_rejected_replacements(
+            "registered-retained-roots", "declared loss verifies the registered checkpoint before inheriting the durable root",
+            "if source.root_publish.frontier == root.root_publish.frontier {", ("if source.root_publish.frontier <= root.root_publish.frontier {",),
+        )
+        law = "a retry takes the root on which the birth was admitted before the newest one"
+        self.check_rejected_replacements("registered-retained-roots", law, "(Some(admitted), _) => admitted,", ("(Some(admitted), None) => admitted,",))
+        self.check_rejected_replacements(
+            "registered-retained-roots", law,
+            "let registered = match RegisteredRetainedRoot::of_unfinished_birth(store, database, child).await? {", ("let registered = match None {",),
         )
 
     def test_exact_unit_closure(self):
@@ -442,6 +452,22 @@ class HistoryShellTests(ShellCase):
              "position, prior.searched.max(searched), false);", "position, Some(position), false);"),
             ("a dropped issuer pays the search it owes with its settled disposal",
              "if evidence.database_owes_a_root(issuer) || unsearched {", "if evidence.database_owes_a_root(issuer) {"),
+            ("a pass asks what is left to search before it refuses an issuer without a root",
+             "self.end_searches(issuer, inventory.keys().copied()).await", "Ok::<(), Anomaly>(())"),
+            ("an issuer without a root is read before the relatives that can read its files",
+             "if !issuer_is_over(true, claims_closed, open_upload, roots) { return Ok(None); }", ""),
+            ("an issuer without a root is read before the relatives that can read its files",
+             "is_closed(self.storage.store().as_ref(), issuer, EndMark::Writers).await?", "true"),
+            ("the relatives are read again after the last of them was judged",
+             "ErasePlan::over(&self.storage).scope(issuer).await?.iter().map(Uuid::as_u128).collect()", "judged.iter().map(|judged| judged.database).collect()"),
+            ("an issuer without a root is read before the relatives that can read its files",
+             "if !self.ended(issuer).await? { return Ok(()); }", ""),
+            ("a relative that resolved the erase counts by its own search",
+             "by_own_entry(closes, records.evidence(database, at).await?.owes_search(database, at, &own))", "Relative::Searched"),
+            ("a row that a relative still reads and no entry names ends no search",
+             "Some(unnamed_files) => return Err(self.found_unnamed(erased, unnamed_files)),", "Some(_) => Relative::Searched,"),
+            ("a root counts as left while a register or a listing names it",
+             "+ usize::from(retained.birth.is_some()) + listed)", ")"),
             ("archived retries resume closure and review without another rebuild",
              "if !self.settle_archived(&receipt, 0).await? {", "if false {"),
             ("archived retries resume closure and review without another rebuild",
@@ -654,8 +680,8 @@ class HistoryShellTests(ShellCase):
              ('self.grow(&mut written, batch)?;\n        self.refuse_while_throttled()?;\n        Ok(Admission { scope: Scope::Erasing { budget: Arc::clone(self), written }, ..Admission::read(&memory.overdraft())? })',
               'self.grow(&mut written, batch)?;\n        Ok(Admission { scope: Scope::Erasing { budget: Arc::clone(self), written }, ..Admission::read(memory)? })')),
             ('one overdraft at a time holds bytes beyond the memory of the node',
-             'if beyond.turn.is_none() { beyond.turn = beyond.lent.upgrade().or_else(|| self.reserve_turn()); }\n                if beyond.turn.is_none() {',
-             ('if false {',)),
+             'if beyond.turn.is_none() { beyond.turn = beyond.lent.upgrade().or_else(|| self.budget.reserve_turn()); }\n        if beyond.turn.is_none() { return false; }',
+             ('',)),
             ('the reads of one erase have the same limit on every node',
              'self.overdraft_within(ERASE_READ_BYTES, Beyond::default())',
              ('self.overdraft_within(self.limit_bytes, Beyond::default())',)),
@@ -679,8 +705,14 @@ class HistoryShellTests(ShellCase):
              'if let Some(refused) = self.erase_over_memory(&error) { return Err(refused); }',
              ('',)),
             ('an overdraft pays its excess before it gives room back',
-             'if let Some(parent) = &self.parent { parent.release(bytes - repaid); }',
-             ('if let Some(parent) = &self.parent { parent.release(bytes); }',)),
+             'let repaid = overdraft::repaid(beyond.bytes, bytes);',
+             ('let repaid = 0;',)),
+            ('a claim of memory and its return go to the same parts of a budget',
+             '(_, None, Some(parent)) => Pair { first: Chain(parent), last: own }.give_back(bytes),',
+             ('(_, None, Some(_)) => own.give_back(bytes),',)),
+            ('the shared count of a budget moves by what its handle says',
+             'fn lower(&mut self, bytes: usize) -> usize { self.0.used_bytes.fetch_sub(bytes, Ordering::AcqRel) }',
+             ('fn lower(&mut self, bytes: usize) -> usize { self.0.used_bytes() }',)),
             ("the throttle's refusal is Busy erasure-behind (K11)",
              'pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Busy(BusyKind::ErasureBehind));',
              ('pub const ERASURE_BEHIND: Code = Code::new("rtdb/erasure-behind", Kind::Fault(FaultKind::Internal));',
@@ -1604,11 +1636,13 @@ class HistoryShellTests(ShellCase):
             ("the receiving version orders a tied whole erase after a divergent source arm",
              "source.version < at.0", ("source.version <= at.0", "source.version < boundary.version.0")),
             ("a typed proof checks an erase after its basis on the receiving line even before reflection",
-             "entry_after(since.0, meta.erase_on_history(boundary.issuer, boundary.version.0).map(|at| at.0))",
-             ("boundary.version > since", "meta.erase_on_history(boundary.issuer, boundary.version.0).is_some_and(|at| at > since)")),
+             "entry_after(since.0, erase_position(meta, issuer, position))",
+             ("position > since.0", "erase_position(meta, issuer, position).is_some_and(|at| at > since.0)")),
             ("a typed proof checks an erase after its basis on the receiving line even before reflection",
-             "&& ledger_erase_after(meta, boundary, since)",
-             ("&& boundary.version > since",)),
+             "&& ledger_erase_after(meta, issuer, position, since)",
+             ("&& position > since.0",)),
+            ("a typed proof checks an erase after its basis on the receiving line even before reflection",
+             "Err(left) => return vec![erase_position(meta, left.issuer, left.position)],", ("Err(_) => return Vec::new(),",)),
             ("a typed proof refuses an intersecting inherited erase before using row changes",
              "if inherited_erase_since(view, &table, predicate, since) {", ("if false {",)),
             ("a rebuild ends the deadlines of the row whose version at the cut is erased",
@@ -2038,7 +2072,9 @@ class HistoryShellTests(ShellCase):
             (shell, "both scan and covered-page pruning respect the selected position",
              "if !self.read.snapshot.admits_event_position(&head.header)", "if false"),
             (shell, "published text epochs cannot cover an exact erase later than the selected version",
-             "head.meta.erase_on_history(boundary.issuer, boundary.version.0).is_none_or(|erased_at| erased_at > at)", "boundary.version > at"),
+             "head.meta.erase_on_history(issuer, position).is_none_or(|erased_at| erased_at > at)", "position > at.0"),
+            (shell, "published text epochs cannot cover an exact erase later than the selected version",
+             "|left| later(left.issuer, left.position)) else { return Ok(None) };", "|_| false) else { return Ok(None) };"),
             ("text-statistics-epoch", "an unapplied ancestor mask refuses the old text statistics",
              "head.meta.definition_at_version(&key.table, at)?.visibility.as_ref()",
              "head.meta.visibility_at(&key.table, system_time)"),
@@ -2649,8 +2685,8 @@ class HistoryShellTests(ShellCase):
             ("only the imported predecessor fixes its physical start and stream alignment",
              "coordinates.offset, coordinates.ordinal,", "coordinates.offset, 0,"),
             ("the decoded import uses the checked constructor",
-             "ForkedBirth::imported(database(fork.child)?, lost, point, root, terms)?",
-             "ForkedBirth::imported(database(fork.child)?, lost, point, [1; 32], terms)?"),
+             "return ForkedBirth::imported(child, lost, point, root, terms);",
+             "return ForkedBirth::imported(child, lost, point, [1; 32], terms);"),
             ("the fork body continues to check qualifiers and the exact opening in both birth arms",
              "birth.open_import(at.0, coordinates).ok_or_else(invalid_genesis)?", "birth.import_cut().ok_or_else(invalid_genesis)?"),
             ("log entry metadata must match the opened record",
@@ -3432,6 +3468,14 @@ class HistoryShellTests(ShellCase):
         self.check_rejected_replacements(
             shell, "a missed ledger boundary contributes the recorded deadline even when its coordinate is already masked",
             "let deadline = recorded(boundary.time)?;", ("let deadline = Timestamp::MAX;",),
+        )
+        self.check_rejected_replacements(
+            shell, "a missed ledger boundary contributes the recorded deadline even when its coordinate is already masked",
+            "if self.left_rows().any(|(_, left)| !held.holds_erase_of(left.issuer, Version(left.position))) {", ("if false {",),
+        )
+        self.check_rejected_replacements(
+            shell, "masks never answer that no erase named a row while they left a row of the table in the ledger",
+            "Some((_, left)) => Err(left),", ("Some(_) => Ok(None),",),
         )
         self.check_rejected_replacements(
             shell, "closed and straddling spans refuse delivery",

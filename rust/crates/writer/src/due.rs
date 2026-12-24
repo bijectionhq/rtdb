@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 
+pub use rtdb_erase_ledger::settled::NamedDeadlines;
 pub use rtdb_row_deadlines::DueTarget;
 use rtdb_row_deadlines::{EventTimer, TimerId};
 use rtdb_value::{coord::Lsn, error::Result, id::TableRef, timestamp::Timestamp};
@@ -825,12 +826,12 @@ pub trait DueReporter: Send + Sync {
         memory: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Pin<Box<dyn Future<Output = Result<rtdb_log::deadline::ReviewedCopies>> + Send + 'a>>;
 
-    /// Whether the database of `log` has a deadline of a row that `erased` names. A reporter that reads no deadline index
-    /// can't tell, so it refuses.
+    /// Whether the database of `log` has a deadline of a row that `erased` names. One without a head is not known. A reporter
+    /// that reads no deadline index can't tell, so it refuses.
     fn holds_deadline_of<'a>(
         &'a self, _cell: &'a str, _log: &'a rtdb_log::DatabaseLog, _erased: &'a rtdb_row_deadlines::ErasedRows,
         _memory: &'a std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<NamedDeadlines>> + Send + 'a>> {
         Box::pin(async { Err(rtdb_log::log_error(logkeeper_contract::Refusal::Busy)) })
     }
 }

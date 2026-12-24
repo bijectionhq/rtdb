@@ -324,6 +324,8 @@ It says nothing about another database, and it is about when a change was acknow
 * `PurgeReceipt.lost_regions` (field 19) is new and part of the sealed content.
 It names each lost region whose copies an erase waited for, with the digest of the signed statement that ended the wait.
 `rtdb destroyed-region` records that statement (`Operator.RecordDestroyedRegion`).
+* `RecordDestroyedRegionRequest.holds` (field 5) is required: what the owner of the legal holds decided about the commits of the lost cell above its certified cut.
+A request without it is refused. `DestroyedRegion.holds` (field 7) gives it back, and `rtdb destroyed-region` takes it as `--holds`.
 * `PurgeReceipt.key_home` (field 21) is new and part of the sealed content.
 It says whether the keys of the erase lay in two attested buckets or in local files, where a purge proves nothing.
 An older client that verifies refuses a receipt with this field, so both sides of a call move together.
@@ -346,6 +348,10 @@ An image of an earlier build is refused, so take a new one after the upgrade.
 A record of an earlier build is refused, and nothing is deleted by that. Start the cell anew, and never run nodes of both builds across this step.
 
 * `7e2f86f7ce`: the transaction batch has a new identity, because a reaction can now settle lost history for the reason `REASON_ERASED`.
+A database of an earlier build is refused when it opens. Nothing converts it, so start from new databases.
+
+* `5cc87514af`: the publication of a catalog no longer counts rows under a cell mask (`RowAccount.unowned`, field 5), because no file has such a mask.
+That gives a new identity to the catalog and root records, the snapshots of the head, the table definitions, the edits of scoped holds and the transaction batch.
 A database of an earlier build is refused when it opens. Nothing converts it, so start from new databases.
 
 === The fence of a suspension is a version

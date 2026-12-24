@@ -169,6 +169,21 @@ class Generation(unittest.TestCase):
                                and not function.first_line <= number <= function.last_line]
                     self.assertEqual(outside, [], mutant.identity)
 
+    def test_a_comma_in_a_head_ends_no_item(self):
+        hidden = "#[cfg(not(verus_keep_ghost))]\n"
+        for item in ("impl<K, V> Table<K, V> for Map<K, V> where K: Ord, V: Clone { fn get(&self) -> u8 { 1 } }",
+                     "pub(crate) const fn pair<A, B>(a: A, b: B) -> u8 { 1 }", 'unsafe extern "C" fn far<A, B>(a: A) { }',
+                     "pub struct Both<A, B> { a: A, b: B }", "struct Pair<A, B>(A, B);", "trait Shown<K, L> {}",
+                     "fn native<A, B>(a: A) requires true, a == a, { a }", "pub type Held<K, V> = Map<K, V>;",
+                     "static HELD: Map<u8, u8> = Map::new();"):
+            source = Source("a.rs", hidden + item + "\nfn after() -> u8 { 2 }\n")
+            self.assertEqual(source.words[source.item_end(0, len(source.words))], "fn", item)
+            self.assertEqual([f.key for f in source.functions()], ["after"], item)
+        for text, last in (("{ #[cfg(test)] a: Map, b: u8 }", ","), ("{ #[cfg(test)] A => return 1, B => 2 }", ","),
+                           ("{ #[cfg(test)] pub union: u8, b: u8 }", ","), ("{ #[cfg(test)] f(a, b); g() }", ";")):
+            source = Source("a.rs", text)
+            self.assertEqual(source.words[source.item_end(1, len(source.words)) - 1], last, text)
+
     def test_generation_is_reproducible(self):
         for name, text in (("a.rs", ATTRIBUTED), ("b.rs", BLOCK)):
             for function in Source(name, text).functions():

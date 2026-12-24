@@ -879,7 +879,7 @@ impl DueReporter for CellDueReporter {
     fn holds_deadline_of<'a>(
         &'a self, cell: &'a str, log: &'a rtdb_log::DatabaseLog, erased: &'a rtdb_row_deadlines::ErasedRows,
         memory: &'a Arc<rtdb_budget::memory::MemoryBudget>,
-    ) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<rtdb_writer::due::NamedDeadlines>> + Send + 'a>> {
         Box::pin(row_deadlines::holds_deadline_of(&self.registers, cell, Db(log.database()), log, erased, memory))
     }
 

@@ -1,0 +1,186 @@
+{
+  "summary": "The bytes of a birth, which the genesis header holds and the writer's seal signs. A birth has one image, one image is of one birth, and bytes that no admitted birth writes are refused: a field twice, out of its place or unknown, a padded number, an unset statement, a class without a name, or a child that continues its own history.",
+  "caller_sources": [
+    "rust/crates/history/src/lineage.rs",
+    "rust/crates/history/src/frame_header.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::birth_image::digest_reads": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::terms_read": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::continues_by_name": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::PointRecord::read_back": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::LossRecord::read_back": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::OriginRecord::read_back": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::CreatedRecord::read_back": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::ForkedRecord::read_back": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::BirthRecord::read_back": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::BirthRecord::injective": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::BirthRecord::one_image": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::PointRecord::encode": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::PointRecord::decode": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::PointRecord::of": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::PointRecord::point": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::LossRecord::encode": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::LossRecord::decode": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::CreatedRecord::encode": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::CreatedRecord::decode": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::ForkedRecord::encode": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::ForkedRecord::decode": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::ForkedRecord::fork": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::BirthRecord::encode": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::BirthRecord::decode": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::BirthRecord::of": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::BirthRecord::birth": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::Birth::canonical_bytes": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth_image::Birth::from_canonical_bytes": "rust/crates/history/src/lineage/birth_image.rs",
+    "proof::birth::ForkedBirth::a_branch_imports_nothing": "rust/crates/history/src/lineage/birth.rs",
+    "proof::laws::one_point": "verification/verus/birth_image/laws.rs",
+    "proof::laws::one_origin": "verification/verus/birth_image/laws.rs",
+    "proof::laws::no_two_births_share_their_bytes": "verification/verus/birth_image/laws.rs",
+    "proof::laws::a_birth_has_one_image": "verification/verus/birth_image/laws.rs",
+    "proof::laws::a_made_fork_is_admitted": "verification/verus/birth_image/laws.rs",
+    "proof::laws::a_signed_fork_reads_back": "verification/verus/birth_image/laws.rs",
+    "proof::laws::a_created_database_reads_back": "verification/verus/birth_image/laws.rs"
+  },
+  "controls": {
+    "a_cut_loses_its_filter": {
+      "defect": "The signed bytes do not say which filter narrows the fork.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "if let Some(digest) = &self.filter { put_bytes(&mut out, 34, digest); }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "bytes_behind_a_created_birth_pass": {
+      "defect": "Bytes that no birth writes pass as a birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "    let (created, rest) = take_bytes(bytes, 10)?;\n            end(rest)?;",
+          "replace": "    let (created, _rest) = take_bytes(bytes, 10)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "decode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unknown_class_is_a_data_database": {
+      "defect": "A birth with a class of a later version opens as an ordinary database.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "_ => return Err(super::unknown_class()),",
+          "replace": "_ => DatabaseClass::Data,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ledger_is_written_as_data": {
+      "defect": "The signed bytes of a ledger say that it may be forked.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "DatabaseClass::Ledger => 1 }",
+          "replace": "DatabaseClass::Ledger => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_import_forgets_its_root": {
+      "defect": "A child of an imported root signs no root, and any root could take its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "imported_root: fork.imported_root(),",
+          "replace": "imported_root: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_without_a_cut_is_dropped": {
+      "defect": "A loss without history that names a root passes as an ordinary loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "let LossStart::At(point) = start else { return Err(super::unfit_import()); };",
+          "replace": "let LossStart::At(point) = start else { return ForkedBirth::new(child, ForkOrigin::SucceedsLoss { lost, start }, terms); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "fork",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_database_is_read_from_its_audience": {
+      "defect": "The audience digest takes the place of the statement.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "statement: terms.statement.bytes(), audience: terms.audience.bytes(),\n            }),",
+          "replace": "statement: terms.audience.bytes(), audience: terms.audience.bytes(),\n            }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_empty_start_has_content": {
+      "defect": "Two images are read as one loss without history.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "find": "take_fixed::<0>(rest, 18)?;",
+          "replace": "take_bytes(rest, 18)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "decode",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

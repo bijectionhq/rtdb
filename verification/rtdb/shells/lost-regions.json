@@ -96,6 +96,22 @@
         "a timer is armed before an import attempt writes, and the attempt ends before it fires": "arm_late_birth\\(&self\\.registers, &self\\.log, opener, &pool, &self\\.node, Db\\(replacement\\)\\)\\.await\\?;\\s*write\\.await\\s*\\};[\\s\\S]*?biased;\\s*\\(\\) = opener\\.settings\\(\\)\\.monotonic\\.sleep\\(BIRTH_BOUND\\.saturating_sub\\(BIRTH_IN_FLIGHT\\)\\)",
         "an import writes its birth record and its birth root under that timer alone": "self\\.recording\\(replacement, async \\{\\s*if storage\\.disposal_admitted\\(replacement\\)\\.await\\? \\{ return Err\\(disposed\\(replacement\\)\\); \\}\\s*inherit_birth\\([\\s\\S]*?self\\.recording\\(\\*replacement, async \\{\\s*if storage\\.disposal_admitted\\(\\*replacement\\)\\.await\\? \\{ return Err\\(disposed\\(\\*replacement\\)\\); \\}\\s*put_birth_root\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/lineage/src/lineage_secrets.rs"
+      ],
+      "require": {
+        "a statement taken here is refused where the holds were read at or before the certified cut": "if named\\.carried_from\\.is_none\\(\\) \\{ named\\.holds\\.read_after\\(lost\\)\\?; \\}\\s*let statement = checked_statement\\(store, statement\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/cell_operator.rs"
+      ],
+      "require": {
+        "a destroyed region is stated only with a decision about legal holds": "holds: decode_holds\\(body\\.holds\\)\\?,[\\s\\S]*?fn decode_holds\\([\\s\\S]*?None => return Err\\("
+      }
     }
   ]
 }

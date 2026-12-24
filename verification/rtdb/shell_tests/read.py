@@ -768,6 +768,12 @@ class ReadShellTests(ShellCase):
             ("a cursor before a retired erase expires",
              ".max(named.map_or(0, |at| at.0));", ";"),
             ("a cursor before a retired erase expires",
+             "let asked = |table: &TableRef| follows.follows(table);", "let asked = |_: &TableRef| false;"),
+            ("each page of a feed reads the erased rows that its masks left in the ledger before it opens its window",
+             "let (owner, _owner_rows) = owner.telling(storage, asked, request.start().first()).await?;", "let owner = std::borrow::Cow::Borrowed(owner);"),
+            ("each page of a feed reads the erased rows that its masks left in the ledger before it opens its window",
+             "head.telling(storage, |_| true, start.first()).await?;", "head.telling(storage, |_| true, u64::MAX).await?;"),
+            ("a cursor before a retired erase expires",
              "(start.inside && named == Some(Version(after)))", "false"),
             ("erased puts and deletes are masked before projection and paging",
              "StoredOperation::Delete(_) if hidden && disclose_redaction => AdapterChange::ErasedRemoval,",
@@ -837,6 +843,18 @@ class ReadShellTests(ShellCase):
             "sealed-changes", "a reader is told of another database's erase without a look at a batch's labels",
             "if line == EraseLine::Own => {", ("=> {",),
         )
+
+    def test_no_reader_passes_an_erase_whose_rows_lie_in_the_ledger_alone(self):
+        for shell, law, original, replacement in (
+            ("change-feed", "a page that tells of an erase refuses masks that left its rows in the ledger", "self.order.left_erase_since(left, self.from)", "false"),
+            ("change-feed", "the ordinary feed reads the erased rows that its masks left in the ledger",
+             "|table| tables.is_empty() || tables.contains(table), after", "|table| tables.contains(table), after"),
+            ("authz-firing-gate", "no reaction fires for a row whose erase left its rows in the ledger",
+             "let head = whole.as_deref().unwrap_or(&head);", "let head = &head;"),
+            ("erased-units", "a claim over rows that the masks left in the ledger counts as changed",
+             "named_after(left.issuer, left.position)) else { return true };", "named_after(left.issuer, left.position)) else { return false };"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_a_series_feed_does_not_pass_an_erased_sample(self):
         self.check_rejected_replacements(
@@ -913,7 +931,7 @@ class ReadShellTests(ShellCase):
     def test_placed_indexed_sealed_changes_certify_home_history(self):
         self.check_rejected_replacements(
             "sealed-changes", "Indexed sealed changes check that Home holds the complete history",
-            "    certify_home_history(head)?;\n    let through = match", ("    let through = match",),
+            "    certify_home_history(head)?;\n    let (head, _rows)", ("    let (head, _rows)",),
         )
         self.check_rejected_replacements(
             "sealed-changes", "every registry cut of a sealed window is read from home's sections after home's history is certified",
@@ -1228,9 +1246,11 @@ class ReadShellTests(ShellCase):
             ("settlement spends the finished walk of the whole scope, after the judged roots are readable",
              "self.record_judged(&facts, &erased, audited, &outcome.reached, &prior).await?;", ("",)),
             ("a joined database is clean only by its birth root's owner, and by position only if the walk knew each owed root below",
-             "owner: fork.catalog_owner(), at: fork.at", ("owner: fork.parent, at: fork.at",)),
+             "walks.get(&root.owner)", ("walks.values().next()",)),
             ("a joined database is clean only by its birth root's owner, and by position only if the walk knew each owed root below",
-             "starts_clean(held || tells_later(&owed, self.at),", ("starts_clean(true,",)),
+             "Inherits::Unstated => false,", ("Inherits::Unstated => true,",)),
+            ("a joined database is clean only by its birth root's owner, and by position only if the walk knew each owed root below",
+             "starts_clean(held || tells_later(&owed, root.at),", ("starts_clean(true,",)),
             ("the joins of a closing pass read the owed roots after the scope",
              "Self::judge(joined, &evidence.walks, &evidence.owed_roots)", ("Self::judge(joined, &evidence.walks, &BTreeMap::new())",)),
             ("a walk from before a write or a failed audit proves nothing",

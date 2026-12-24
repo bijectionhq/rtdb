@@ -54,6 +54,7 @@ LEXEME = re.compile(
     re.VERBOSE | re.DOTALL,
 )
 OPENING = {"(": ")", "[": "]", "{": "}"}
+HEADED = {"fn", "impl", "trait", "struct", "enum", "union", "mod"}
 QUALIFIERS = {"async", "unsafe", "const", "extern", "default", "exec", "proof", "spec", "open",
               "closed", "broadcast", "axiom", "uninterp", "tracked", "ghost"}
 CLAUSES = {"requires", "ensures", "returns", "invariant", "invariant_except_break", "decreases",
@@ -264,13 +265,26 @@ class Source:
     # Items.
 
     def item_end(self, start: int, end: int) -> int:
-        """One past the statement, field, arm or item that starts at `start`."""
+        """One past the statement, field, arm or item that starts at `start`. A comma in the head of an
+        item, as in `impl<K, V>`, or in a type that ends at a semicolon does not end it."""
         while self.word(start) == "#" and start + 1 in self.pairs:
             start = self.pairs[start + 1] + 1
-        semicolon = self.word(start) in ("let", "return", "use", "const", "static", "type")
+        head = start
+        if self.word(head) == "pub":
+            head = self.pairs.get(head + 1, head) + 1 if self.word(head + 1) == "(" else head + 1
+        plain = self.word(head) in ("let", "use", "const", "static", "type")
+        while self.word(head) in QUALIFIERS or (head > start and self.word(head - 1) == "extern"
+                                                and self.word(head).endswith('"')):
+            head += 1
+        if self.word(head) in HEADED and self.tokens[min(head + 1, len(self.tokens) - 1)].text not in (":", ",", "="):
+            opening = self.body(head, end)
+            if opening is not None:
+                return self.pairs[opening] + 1
+            return next((index + 1 for index in self.top(head, end) if self.words[index] == ";"), end)
+        semicolon = plain or self.word(start) == "return"
         for index in self.top(start, end):
             word = self.words[index]
-            if word in (";", ","):
+            if word == ";" or word == "," and not plain:
                 return index + 1
             if word == "{" and index in self.pairs and not semicolon:
                 after = self.pairs[index] + 1

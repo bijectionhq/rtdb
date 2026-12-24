@@ -1,0 +1,272 @@
+{
+  "summary": "What a scan of a bound's timeline answers (TIMELINE-SCAN-1). Passing the change points of a range in order gives the greatest quantity at an instant of it: no instant stands higher and one stands as high, whatever lies past the end. So a rise that is judged on the answer passes the maximum at no instant. A change that is merged into a leaf moves the quantity by just that much from its instant on, and one taken back leaves nothing.",
+  "caller_sources": [
+    "rust/crates/typed/src/bound/timeline.rs",
+    "rust/crates/typed/src/judge/bounds.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::scan::Scan::new": "rust/crates/typed/src/bound/timeline/scan.rs",
+    "proof::scan::Scan::ends_before": "rust/crates/typed/src/bound/timeline/scan.rs",
+    "proof::scan::Scan::take": "rust/crates/typed/src/bound/timeline/scan.rs",
+    "proof::scan::Scan::leaf": "rust/crates/typed/src/bound/timeline/scan.rs",
+    "proof::scan::Scan::answer": "rust/crates/typed/src/bound/timeline/scan.rs",
+    "proof::scan::merge": "rust/crates/typed/src/bound/timeline/scan.rs",
+    "proof::laws::no_instant_stands_higher": "verification/verus/timeline_scan/laws.rs",
+    "proof::laws::an_instant_stands_as_high": "verification/verus/timeline_scan/laws.rs",
+    "proof::laws::an_admitted_rise_passes_nowhere": "verification/verus/timeline_scan/laws.rs",
+    "proof::laws::a_released_slice_leaves_nothing": "verification/verus/timeline_scan/laws.rs"
+  },
+  "controls": {
+    "a_scan_starts_above_nothing": {
+      "defect": "A scan starts one unit high.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "level: 0, high: None };",
+          "replace": "level: 1, high: None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_is_in_the_range": {
+      "defect": "The point at the end of the range counts as in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "            Some(to) => to.0 <= at.0,\n            None => false,",
+          "replace": "            Some(to) => to.0 < at.0,\n            None => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "ends_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_across_the_start_is_passed": {
+      "defect": "A stretch that begins before the range is passed whole, so a peak from before the range counts in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "if first.0 <= self.from.0 || self.ends_before(last) { return Ok(false); }",
+          "replace": "if self.ends_before(last) { return Ok(false); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "take",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "only_the_end_of_a_span_counts": {
+      "defect": "A stretch counts with the quantity at its end, so a peak inside it is not seen.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "self.level.checked_add(span.high)",
+          "replace": "self.level.checked_add(span.net)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "take",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_quantity_at_the_start_is_left_out": {
+      "defect": "The quantity that stands when the range begins is not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "                None => self.level,\n            };",
+          "replace": "                None => peak,\n            };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "take",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_stops_early": {
+      "defect": "A full leaf is read without its last point.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "while at < points.len() {\n            let point",
+          "replace": "while at < points.len() && at < 63 {\n            let point"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "leaf",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_answer_is_the_last_quantity": {
+      "defect": "The answer is the quantity at the end of the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "            Some(high) => high,\n            None => self.level,\n        }\n    }\n}",
+          "replace": "            Some(_) => self.level,\n            None => self.level,\n        }\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_replaces_the_one_held": {
+      "defect": "A second change at an instant replaces the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "let kept = Point { at: held.at, change };",
+          "replace": "let kept = Point { at: held.at, change: point.change };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "merge",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_cancelled_change_stays": {
+      "defect": "An instant whose changes cancel keeps a point.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "if change == 0 {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "merge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_peak_may_be_missed": {
+      "defect": "The promise lets the answer lie under a peak.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "net(#[trigger] changes(run).take(n)) <= peak",
+          "replace": "net(#[trigger] changes(run).take(n)) <= peak || n > cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "passed_more",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/timeline_scan/laws.rs",
+          "function": "no_instant_stands_higher",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_answer_may_come_from_past_the_end": {
+      "defect": "The promise lets a point past the end of the range count in the answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "(#[trigger] run[i]).at.0 > self.from.0 ==> !self.is_past(run[i].at)",
+          "replace": "(#[trigger] run[i]).at.0 > self.from.0 ==> !self.is_past(run[i].at) || run.len() > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "passed_more",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/timeline_scan/laws.rs",
+          "function": "an_instant_stands_as_high",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_may_stop_anywhere": {
+      "defect": "The promise lets a leaf stop before the end of the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "n <= i < points.len() ==> self.is_past((#[trigger] points[i]).at)",
+          "replace": "n <= i < points.len() ==> i == n || self.is_past((#[trigger] points[i]).at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/timeline_scan/laws.rs",
+          "function": "an_admitted_rise_passes_nowhere",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_change_may_move_another_instant": {
+      "defect": "The promise says what a change moves only from its own instant on.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "        &&& forall|t: u64| #[trigger] quantity(final(points)@, t)\n            == quantity(old(points)@, t) + if",
+          "replace": "        &&& forall|t: u64| point.at.0 <= t ==> #[trigger] quantity(final(points)@, t)\n            == quantity(old(points)@, t) + if"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/timeline_scan/laws.rs",
+          "function": "a_released_slice_leaves_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_passed_span_counts_twice": {
+      "defect": "A stretch that was passed is reported as not passed, so its points count a second time.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "find": "        Ok(true)\n    }\n\n    /// Passes the points of a leaf",
+          "replace": "        Ok(false)\n    }\n\n    /// Passes the points of a leaf"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/bound/timeline/scan.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -45,7 +45,7 @@ signing_domains! {
     RootRotation = "rtdb.trust/root-rotation/v4",
     DatabaseCertificate = "rtdb/recovery/database-certificate/v6",
     DeclaredLossBirth = "rtdb/recovery/declared-loss-birth/v3",
-    DestroyedRegion = "rtdb/recovery/destroyed-region/v2",
+    DestroyedRegion = "rtdb/recovery/destroyed-region/v3",
     #[cfg(test)]
     TestStatement = "rtdb.identity/test-statement/v1",
     #[cfg(test)]

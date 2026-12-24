@@ -258,8 +258,8 @@ mod tests {
         let store = crate::test_support::Cell::new().units();
         let [parent, fork, successor, unrelated] = [1, 2, 3, 4].map(Uuid::from_u128);
         let birth = lineage::Birth::Fork { at: 7, as_of: None };
-        lineage::record_child(&store, parent, fork, birth, Some(Timestamp(10))).await.unwrap();
-        lineage::record_loss(&store, fork, successor, 9, Some(Timestamp(20))).await.unwrap();
+        lineage::record_child(&store, parent, fork, birth, Some(Timestamp(10)), lineage::BornOn::default()).await.unwrap();
+        lineage::record_loss(&store, fork, successor, 9, Some(Timestamp(20)), lineage::BornOn::default()).await.unwrap();
 
         let [parent_id, fork_id, successor_id, unrelated_id] = [parent, fork, successor, unrelated].map(DatabaseId::from_uuid);
         let witnessed = adoption_birth(&store, parent_id, successor_id, &[parent_id, fork_id, unrelated_id])

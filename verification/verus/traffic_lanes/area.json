@@ -1,5 +1,5 @@
 {
-  "summary": "The places of a gate by traffic lane. All lanes together never use more places than there are, bulk and background work never take the reserve of interactive work (TRAFFIC-LANES-1), and a place that is given back leaves every lane with what it had (TRAFFIC-LANES-2). Interactive work can hold the two others back, which the file states.",
+  "summary": "The places of a gate by traffic lane. All lanes together never use more places than there are, bulk and background work never take the reserve of interactive work (TRAFFIC-LANES-1), a place that is given back leaves every lane with what it had (TRAFFIC-LANES-2), and in a gate that keeps a place the first bulk or background call gets one, however many interactive calls run (TRAFFIC-LANES-3).",
   "caller_sources": [
     "rust/crates/budget/src/traffic_lane.rs"
   ],
@@ -16,6 +16,7 @@
     "proof::lanes::least": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::LaneConcurrencyLimits::new": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::LaneConcurrencyLimits::from_total": "rust/crates/budget/src/traffic_lane/lanes.rs",
+    "proof::lanes::LaneConcurrencyLimits::from_total_keeping_one": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::Lanes::new": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::Lanes::used": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::Lanes::take": "rust/crates/budget/src/traffic_lane/lanes.rs",
@@ -24,7 +25,8 @@
     "proof::lanes::Lanes::counts_add_up": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::lanes::Lanes::counts_make_it_sound": "rust/crates/budget/src/traffic_lane/lanes.rs",
     "proof::laws::the_reserve_is_for_interactive_work": "verification/verus/traffic_lanes/laws.rs",
-    "proof::laws::a_place_comes_back": "verification/verus/traffic_lanes/laws.rs"
+    "proof::laws::a_place_comes_back": "verification/verus/traffic_lanes/laws.rs",
+    "proof::laws::the_kept_place_is_for_the_others": "verification/verus/traffic_lanes/laws.rs"
   },
   "controls": {
     "bulk_work_takes_the_reserve": {
@@ -193,6 +195,57 @@
         {
           "file": "verification/verus/traffic_lanes/laws.rs",
           "function": "a_place_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "interactive_work_takes_the_kept_place": {
+      "defect": "Interactive work is judged by the total alone and takes the place that is kept for the others.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "                if !count_admits_one(self.interactive, self.limits.interactive_max) { return Err(Exhausted::Lane); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_place_is_kept": {
+      "defect": "The limit of interactive work stays the whole gate.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "find": "limits.interactive_max = total - 1;",
+          "replace": "limits.interactive_max = total;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/traffic_lane/lanes.rs",
+          "function": "from_total_keeping_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "interactive_work_asks_for_the_kept_place": {
+      "defect": "Interactive work asks for the place that is kept for the others.",
+      "mutate": [
+        {
+          "file": "verification/verus/traffic_lanes/laws.rs",
+          "find": "lanes.take(beside)",
+          "replace": "lanes.take(TrafficLane::Interactive)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/traffic_lanes/laws.rs",
+          "function": "the_kept_place_is_for_the_others",
           "category": "postcondition not satisfied"
         }
       ]

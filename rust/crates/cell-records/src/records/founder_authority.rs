@@ -717,6 +717,7 @@ mod tests {
             // A statement that a region is destroyed is read for good, so the rotation leaves it readable too.
             let statement = async |control: &NodeIdentity| records.sign_destroyed_region(&cell, DestroyedRegion {
                 source_cell: "lost".into(), loss: Uuid::from_u128(9), replacement_cell: "c1".into(), statement: "Closed.".into(),
+                holds: rtdb_lineage::lineage_secrets::RegionHoldDecision::NoInstallation,
                 carried_from: None,
             }, control).await;
             let check = ControlStatementCheck::new(records.clone(), cell.clone());

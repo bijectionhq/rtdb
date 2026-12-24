@@ -19,7 +19,7 @@ use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, timestamp::Times
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{cose::{array, list, uuid}, fault};
+use super::{cose::{array, fixed, list, uuid}, fault};
 
 /// A lost Cell a fork family was imported from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,6 +119,65 @@ impl ReplacedRegions {
     }
 }
 
+/// What the custodian of the legal holds decided about the commits that a lost Cell acknowledged above its certified cut. Only
+/// those are at stake: the replacement has everything below. RTDB does not know the holds and cannot read these commits.
+///
+/// "A hold stands" and "nobody could check" are no decision. Without one no statement is formed, and the region stays
+/// outstanding. A Cell holds many databases, so a decision speaks of every one that the Cell held.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum RegionHoldDecision {
+    /// No hold stands, and nobody was ever told of one that the custodian's own record lacks. That is its statement alone.
+    /// `readings` is the digest of its list of the databases with the version at which it read each, and `read_at` the time
+    /// of the earliest reading.
+    NoneStands { readings: [u8; 32], read_at: Timestamp },
+    /// The owners released what is left although a hold stands. `statement` is the digest of what they signed.
+    Released { statement: [u8; 32] },
+    /// No database of the Cell belonged to an installation, so nobody can have placed a hold.
+    NoInstallation,
+}
+
+impl RegionHoldDecision {
+    fn check(&self) -> Result<()> {
+        let named = match self {
+            Self::NoneStands { readings, .. } => *readings != [0; 32],
+            Self::Released { statement } => *statement != [0; 32],
+            Self::NoInstallation => true,
+        };
+        if named { Ok(()) } else { Err(invalid("The decision about legal holds names what it rests on by a digest")) }
+    }
+
+    /// Refuses a reading that is no younger than the certified cut of `lost`: it can have missed a hold that came back with
+    /// the replacement. The custodian answers for the databases of other families, whose cuts are not known here.
+    pub fn read_after(&self, lost: &ReplacedRegion) -> Result<()> {
+        match self {
+            Self::NoneStands { read_at, .. } if *read_at <= lost.since =>
+                Err(invalid("The holds were read before the certified cut of the lost Cell")),
+            Self::NoneStands { .. } | Self::Released { .. } | Self::NoInstallation => Ok(()),
+        }
+    }
+
+    fn write(&self, out: &mut Writer) {
+        match self {
+            Self::NoneStands { readings, read_at } => { out.array(3).u8(0).bytes(readings).i64(read_at.0); }
+            Self::Released { statement } => { out.array(2).u8(1).bytes(statement); }
+            Self::NoInstallation => { out.array(1).u8(2); }
+        }
+    }
+
+    fn read(input: &mut Reader<'_>) -> Option<Self> {
+        let fields = input.array()?;
+        match (input.u8()?, fields) {
+            (0, 3) => Some(Self::NoneStands { readings: fixed(input)?, read_at: Timestamp(input.i64()?) }),
+            (1, 2) => Some(Self::Released { statement: fixed(input)? }),
+            (2, 1) => Some(Self::NoInstallation),
+            _ => None,
+        }
+    }
+}
+
+fn invalid(message: &str) -> Anomaly { Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message.to_owned()) }
+
 /// The longest statement an operator can record.
 pub const MAX_DESTROYED_REGION_STATEMENT: usize = 1024;
 
@@ -133,6 +192,8 @@ pub struct DestroyedRegion {
     pub replacement_cell: String,
     /// How the operator knows, for the audit.
     pub statement: String,
+    /// Why what the Cell held above its certified cut was allowed to go.
+    pub holds: RegionHoldDecision,
     /// The Cell whose certified image carried the statement here, where the operator told it to an earlier replacement.
     pub carried_from: Option<String>,
 }
@@ -154,7 +215,7 @@ impl DestroyedRegion {
                 "The record of a destroyed region names the lost Cell and its declared loss, and says in at most \
                  {MAX_DESTROYED_REGION_STATEMENT} bytes how its storage is known to be destroyed")));
         }
-        Ok(())
+        self.holds.check()
     }
 
     /// `control` names `signer` by the trust history of the replacement Cell.
@@ -165,7 +226,8 @@ impl DestroyedRegion {
     }
 
     pub(super) fn write(&self, out: &mut Writer) {
-        out.array(5).str(&self.source_cell).bytes(self.loss.as_bytes()).str(&self.replacement_cell).str(&self.statement);
+        out.array(6).str(&self.source_cell).bytes(self.loss.as_bytes()).str(&self.replacement_cell).str(&self.statement);
+        self.holds.write(out);
         match &self.carried_from {
             Some(cell) => out.str(cell),
             None => out.null(),
@@ -173,12 +235,13 @@ impl DestroyedRegion {
     }
 
     pub(super) fn read(input: &mut Reader<'_>) -> Option<Self> {
-        array(input, 5)?;
+        array(input, 6)?;
         Some(Self {
             source_cell: input.str()?.to_owned(),
             loss: uuid(input)?,
             replacement_cell: input.str()?.to_owned(),
             statement: input.str()?.to_owned(),
+            holds: RegionHoldDecision::read(input)?,
             carried_from: if input.absent()? { None } else { Some(input.str()?.to_owned()) },
         })
     }
@@ -314,7 +377,8 @@ mod tests {
     async fn a_statement_counts_only_under_the_signature_of_this_cells_control() {
         let (signer, other) = (ControlKey::of(1), ControlKey::of(2));
         let sign = |cell: &str| DestroyedRegion {
-            source_cell: "a".into(), loss: Uuid::from_u128(1), replacement_cell: cell.into(), statement: "Closed.".into(), carried_from: None,
+            source_cell: "a".into(), loss: Uuid::from_u128(1), replacement_cell: cell.into(), statement: "Closed.".into(),
+            holds: RegionHoldDecision::NoInstallation, carried_from: None,
         }.sign(&signer, CertifiedControl { trust_revision: NonZeroU64::MIN, certificate_chain: Vec::new(), spki: Vec::new() }).unwrap();
         let ours = OneControl(signer.public_key().clone());
         assert_eq!(sign("b").checked(&ours).await.unwrap().signed(), &sign("b"));
@@ -329,7 +393,7 @@ mod tests {
     fn a_statement_names_its_loss_and_how_it_is_known() {
         let destroyed = DestroyedRegion {
             source_cell: "a".into(), loss: Uuid::from_u128(1), replacement_cell: "b".into(), statement: "The account was closed.".into(),
-            carried_from: None,
+            holds: RegionHoldDecision::NoneStands { readings: [7; 32], read_at: Timestamp(18) }, carried_from: None,
         };
         destroyed.check().unwrap();
         assert_eq!(DestroyedRegion::decode_cbor(&destroyed.encode_cbor()).unwrap(), destroyed);
@@ -343,6 +407,8 @@ mod tests {
         assert!(!regions.admits(&[DestroyedRegion { loss: Uuid::from_u128(2), ..destroyed.clone() }]), "a statement names its own loss");
         for refused in [
             DestroyedRegion { carried_from: Some("b".into()), ..destroyed.clone() },
+            DestroyedRegion { holds: RegionHoldDecision::NoneStands { readings: [0; 32], read_at: Timestamp(18) }, ..destroyed.clone() },
+            DestroyedRegion { holds: RegionHoldDecision::Released { statement: [0; 32] }, ..destroyed.clone() },
             DestroyedRegion { statement: " ".into(), ..destroyed.clone() },
             DestroyedRegion { statement: "x".repeat(MAX_DESTROYED_REGION_STATEMENT + 1), ..destroyed.clone() },
             DestroyedRegion { loss: Uuid::nil(), ..destroyed.clone() },
@@ -350,5 +416,20 @@ mod tests {
         ] {
             assert!(refused.check().is_err());
         }
+    }
+
+    #[test]
+    fn a_decision_about_holds_keeps_its_form_and_a_reading_lies_above_the_cut() {
+        let none = |read_at| RegionHoldDecision::NoneStands { readings: [7; 32], read_at: Timestamp(read_at) };
+        for holds in [none(18), RegionHoldDecision::Released { statement: [8; 32] }, RegionHoldDecision::NoInstallation] {
+            let mut out = Writer::new();
+            holds.write(&mut out);
+            let bytes = out.finish();
+            let mut input = Reader::new(&bytes);
+            assert_eq!(RegionHoldDecision::read(&mut input), Some(holds));
+            assert!(input.finished());
+            holds.read_after(&lost("a", 1)).unwrap();
+        }
+        assert!(none(17).read_after(&lost("a", 1)).is_err(), "the cut stands at 17");
     }
 }

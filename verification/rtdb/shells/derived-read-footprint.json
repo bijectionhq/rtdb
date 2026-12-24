@@ -18,10 +18,10 @@
     },
     {
       "paths": [
-        "rust/crates/index-witness/src/witness.rs"
+        "rust/crates/index-witness/src/witness/parts.rs"
       ],
       "require": {
-        "held live restoration replaces the matcher on the original authenticated section ranges": "(?s)pub fn restore_live_summary.*?Sections::OrderedRanges\\(key\\) if key == &section.*?if selected\\.next\\(\\)\\.is_some\\(\\) \\{ return Err\\(DerivedReadToken::invalid\\(\\)\\); \\}.*?projection\\.sections = Arc::new\\(Sections::Summary\\(section, summary\\)\\);"
+        "held live restoration replaces the matcher on the original authenticated section ranges": "Self::OrderedRanges\\(key\\)\\s+=>\\s+key\\.same\\(section\\),[\\s\\S]*?pub\\s+fn\\s+restore_live_summary\\([\\s\\S]*?if\\s+self\\.projections\\[i\\]\\.sections\\.orders\\(\\&section\\)\\s+\\{\\s+if\\s+selected\\.is_some\\(\\)\\s+\\{[\\s\\S]*?return\\s+Err\\(super::refused\\(\\)\\);[\\s\\S]*?let\\s+projection\\s+=\\s+\\&mut\\s+self\\.projections\\[at\\];\\s+projection\\.sections\\s+=\\s+Arc::new\\(Sections::Summary\\(section,\\s+summary\\)\\);"
       }
     },
     {
@@ -155,7 +155,7 @@
       "require": {
         "the ordered judge matches authenticated witness evidence from complete commits": "pub\\(super\\)\\s*fn\\s*witnessed_changes\\([\\s\\S]*?witness_part_at\\(view,\\s*definitions,\\s*witness,\\s*scope,\\s*Use::Unchanged,\\s*answer\\)\\?\\s*\\{\\s*None\\s*=>\\s*WitnessCheck::Invalid,\\s*Some\\(part\\)\\s*=>\\s*\\{\\s*let\\s*expiry\\s*=\\s*part\\.expiry\\(\\);\\s*let\\s*through\\s*=\\s*view\\.cut\\.frontier\\(view\\.head\\.applied_version\\(\\)\\);\\s*let\\s*first\\s*=\\s*judge_unchanged_witness_parts\\(witness,\\s*vec!\\[part\\],\\s*through\\)\\?;\\s*WitnessCheck::Checked\\s*\\{\\s*first,\\s*expiry\\s*\\}[\\s\\S]*?let\\s*context\\s*=\\s*witness\\.check_context\\(head\\.basis\\.database_id\\(\\),\\s*incarnation,\\s*scope\\);\\s*if\\s*context\\.is_err\\(\\)[\\s\\S]*?let\\s*asked\\s*=\\s*Asked\\s*\\{\\s*selected:\\s*true,\\s*timed:\\s*false,\\s*grows:\\s*predicate\\.grows\\(\\)\\s*\\};\\s*let\\s*new_member\\s*=\\s*writes\\.values\\(\\)\\.flatten\\(\\)\\.any\\(\\|entry\\|\\s*\\{\\s*split_ordered_place\\(&entry\\.key\\)\\.is_some_and\\(\\|\\(place,\\s*_\\)\\|\\s*touches\\(&witness\\.footprint\\(\\)\\.parts_at\\(&place\\),\\s*asked\\)\\)",
         "one matcher judges every complete signed commit in version order (SHARD-v2 ix-guard)": "(?s)let mut matcher = witness\\.footprint\\(\\)\\.matcher\\(use_as\\);\\s*commits\\.into_iter\\(\\)\\.find_map\\(\\|\\(position, \\(writes, new_member\\)\\)\\| \\{\\s*\\(new_member\\s*\\|\\|\\s*matcher\\.commit\\(&writes, \\|_, _\\| true, \\|_\\| true\\) == Matched::Recheck\\)\\.then_some\\(Version\\(position\\)\\)",
-        "both witness modes require a retained floor and the authenticated exact cut": "(?s)let context = witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope\\);\\s*if context\\.is_err\\(\\).*?!basis_held::is_held\\(since, latest, meta\\.raised_floor\\(\\)\\.map\\(\\|floor\\| floor\\.position\\), view\\.head\\.erases_named_from\\(\\)\\.map\\(\\|named\\| named\\.0\\)\\).*?within_floor\\(at, view\\.head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\)\\.is_err\\(\\).*?meta\\.check_not_undone\\(since\\)\\.is_err\\(\\).*?return Ok\\(None\\);.*?match view\\.exact\\(at\\.basis\\).*?if confirmed != at \\{\\s*return Ok\\(None\\);"
+        "both witness modes require a retained floor and the authenticated exact cut": "(?s)let context = witness\\.check_context\\(head\\.basis\\.database_id\\(\\), incarnation, scope\\);\\s*if context\\.is_err\\(\\).*?!basis_held::is_held\\(since, latest, meta\\.raised_floor\\(\\)\\.map\\(\\|floor\\| floor\\.position\\), view\\.head\\.erases_named_from\\(\\|table\\| \\*table == selected\\)\\.map\\(\\|named\\| named\\.0\\)\\).*?within_floor\\(at, view\\.head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\)\\.is_err\\(\\).*?meta\\.check_not_undone\\(since\\)\\.is_err\\(\\).*?return Ok\\(None\\);.*?match view\\.exact\\(at\\.basis\\).*?if confirmed != at \\{\\s*return Ok\\(None\\);"
       }
     },
     {

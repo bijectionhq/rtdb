@@ -766,8 +766,9 @@ class TransactionShellTests(ShellCase):
     def test_witness_admission_requires_its_cut_above_both_floors(self):
         law = "both witness modes require a retained floor and the authenticated exact cut"
         for original, mutants in (
-            ("meta.raised_floor().map(|floor| floor.position), view.head.erases_named_from()", ("None, view.head.erases_named_from()",)),
-            ("view.head.erases_named_from().map(|named| named.0))", ("None)",)),
+            ("meta.raised_floor().map(|floor| floor.position), view.head.erases_named_from(", ("None, view.head.erases_named_from(",)),
+            ("erases_named_from(|table| *table == selected)", ("erases_named_from(|_| false)",)),
+            ("view.head.erases_named_from(|table| *table == selected).map(|named| named.0))", ("None)",)),
             ("rtdb_fold_persisted::read::within_floor(at, view.head.catalog().fold().read_floor()).is_err()", ("false",)),
             ("match view.exact(at.basis) {", ("match Ok(at) {",)),
             ("if confirmed != at {", ("if false {",)),
@@ -827,7 +828,7 @@ class TransactionShellTests(ShellCase):
             (held, "if held.recipe != recipe_digest(recipe)", ("if false",)),
             (held, "if kind == RecordedKind::LiveAggregate || held.witness.footprint().memberships().next().is_none()",
              ("if held.witness.footprint().memberships().next().is_none()",)),
-            (restore, "Sections::OrderedRanges(key) if key == &section)", ("Sections::OrderedRanges(_))",)),
+            (restore, "Self::OrderedRanges(key) => key.same(section),", ("Self::OrderedRanges(_) => true,",)),
             (restore, "projection.sections = Arc::new(Sections::Summary(section, summary));", ("let _ = summary;",)),
         ):
             self.check_rejected_replacements("derived-read-footprint", law, original, mutants)
@@ -2245,7 +2246,7 @@ class TransactionShellTests(ShellCase):
         shell = "stream-order"
         for law, original, replacement in (
             ("at one shard only home's aligned nonnegative offset is accepted",
-             "if self.offset >= 0 && self == Self::aligned(self.offset) {", "if self == Self::aligned(self.offset) {"),
+             "if self.offset >= 0 && self.ordinal == 0 && matches!(self.stream, FrameStream::Home) {", "if self.ordinal == 0 && matches!(self.stream, FrameStream::Home) {"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -4431,7 +4432,7 @@ class TransactionShellTests(ShellCase):
             ("if interest.members.as_ref().is_some_and(|members| !members.admits(place)) { continue; }", ("",)),
             ("|key| *key < range.start()", ("|key| *key <= range.start()",)),
             ("|key| u64::from(*key) >= range.end()", ("|key| u64::from(*key) > range.end()",)),
-            ("decision.observe(address);", ("",)),
+            (".ok_or_else(invalid_key)?;\n                decision.observe(address);", (".ok_or_else(invalid_key)?;",)),
         ):
             self.check_rejected_replacements("row-deadline-head", law, original, mutants)
 
@@ -5612,15 +5613,11 @@ class TransactionShellTests(ShellCase):
     def test_embedded_reservations_defer_in_one_direction_and_expire_without_publication(self):
         shell = "embedded-reservation"
         for law, original, replacement in (
-            ("only a strictly earlier intersecting turn blocks a reserved attempt",
-             "own_turn.is_none_or(|own| sequence < own)", "own_turn.is_none_or(|own| sequence != own)"),
-            ("only a strictly earlier intersecting turn blocks a reserved attempt",
+            ("only a turn whose footprint the decision changes blocks a reserved attempt",
              "rival.footprint.iter().any(|footprint| footprint.changed(changes, delta, occupied))", "true"),
-            ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
+            ("a guard matches its signed dependency",
              "instant.0 < expires", "true"),
-            ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
-             "let footprint = conflict.footprint?;", "let footprint = Vec::new();"),
-            ("the reservation takes the earlier attempt's evidence and matches its signed dependency",
+            ("a guard matches its signed dependency",
              "registry_replaced || row_changed || dependency.matcher(Use::Unchanged).commit(delta, read, |_| true) == Effect::Recheck", "true"),
             ("answer footprints come only from an authenticated observation of the conflicting submission",
              "self.reservation_footprint(request, guard, visibility.read_scope()),", "Ok(Vec::new()),"),
@@ -5630,13 +5627,6 @@ class TransactionShellTests(ShellCase):
             ("answer footprints come only from an authenticated observation of the conflicting submission",
              "self.id, principal, self.state.incarnation,\n                    self.reservation_footprint(request, guard, visibility.read_scope()),",
              "self.id, principal, 0,\n                    self.reservation_footprint(request, guard, visibility.read_scope()),"),
-            ("the embedded conflict constructor keeps the deciding attempt identity and its guard footprint",
-             "Self { database, principal, incarnation, footprint, deciding: None }",
-             "Self { database, principal, incarnation, footprint: Ok(Vec::new()), deciding: None }"),
-            ("lapse is the earlier of the deadline and attempt lease",
-             "deadline.min(Timestamp(now.0.saturating_add(lease)))", "deadline"),
-            ("a lapsed ticket refuses before looking up an admitted turn",
-             "if ticket.lapse <= now { return Err(Refusal::Expired); }", ""),
             ("the serving order boundary preserves the lapsed turn's expiry kind",
              'Code::new("rtdb.tx/reservation-expired", Kind::Conflict(ConflictKind::Expired))',
              'Code::new("rtdb.tx/reservation-expired", Kind::Conflict(ConflictKind::Conflict))'),

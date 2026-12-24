@@ -1,0 +1,94 @@
+{
+  "summary": "When a gate stops to wait for an ancestor's erase whose fence instance is gone: its mark covers the erase, or the mark is closed below it and the member is flagged with what the issuer never published. The caller reads the flag from the issuer's stored record, which follows every flag.",
+  "caller_sources": [
+    "rust/crates/lineage/src/lineage/hold_fence/gate.rs",
+    "rust/crates/erasure/src/passes/owed_erase.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "drain_step",
+    "--verify-module",
+    "register_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::drain_step::drained": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+    "proof::register_step::advancing": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+    "proof::register_step::closing": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+    "proof::laws::an_opened_gate_misses_no_later_raise": "verification/verus/closed_mark_gate/laws.rs",
+    "proof::laws::an_open_mark_keeps_the_gate_closed": "verification/verus/closed_mark_gate/laws.rs",
+    "proof::laws::a_close_alone_opens_no_gate": "verification/verus/closed_mark_gate/laws.rs"
+  },
+  "controls": {
+    "a_closed_mark_opens_without_the_flag": {
+      "defect": "A closed mark ends the wait although nobody told the member of the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "|| (read.closed && flagged)",
+          "replace": "|| read.closed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "drained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slot_freed_before_the_end_opens": {
+      "defect": "The wait ends while the mark is open, so a writer that still runs can publish the erase later.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "|| (read.closed && flagged)",
+          "replace": "|| flagged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "function": "drained",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_publisher_raises_a_closed_mark": {
+      "defect": "A raise does not look whether the mark is closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "find": "raised(held.erase, held.closed, Some(to))",
+          "replace": "raised(held.erase, false, Some(to))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/masking_mark/register_step.rs",
+          "function": "advancing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_forgets_the_flag": {
+      "defect": "The contract lets a gate open at a closed mark without a flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/lineage/src/lineage/hold_fence/drain_step.rs",
+          "find": "==> read.closed && flagged,",
+          "replace": "==> read.closed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "function": "an_opened_gate_misses_no_later_raise",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

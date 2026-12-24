@@ -6,6 +6,7 @@ use roaring::RoaringBitmap;
 use rtdb_columnar::ArrowCell;
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, id::StatsSeed, value::Value};
 
+mod container;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod layout;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -17,13 +18,14 @@ mod probe_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod run_step;
 
+use container::Stored;
 use layout::{Body, Described, Layout, ones, take_body};
-use low_values::{Lows, is_marked};
-use place_walk::{Container, PlaceWalk};
+use place_walk::PlaceWalk;
 use probe_step::{Marks, PLACES, all_marked, mark_all};
 pub use probe_step::hashes;
-use run_step::Runs;
 
+/// Believed of `roaring`, which has no proof here: `insert` adds the one place that it is given and removes none, and `contains`
+/// answers for exactly the places that were added. `a_bitmap_marks_what_a_set_holds` compares it with a set.
 impl Marks for RoaringBitmap {
     fn mark(&mut self, place: u32) { self.insert(place); }
     fn is_marked(&self, place: u32) -> bool { self.contains(place) }
@@ -171,37 +173,19 @@ fn probe_serialized(bytes: &[u8], positions: &[u32; BLOOM_K as usize]) -> Option
     let mut walk = PlaceWalk::over(positions);
     for at in 0..layout.count() {
         let next = layout.described(at, bytes.len() - body.len())?;
-        let container = SerializedContainer::read(&mut body, &next)?;
+        let container = read_container(&mut body, &next)?;
         if !walk.take(next.key, &container) { return None; }
     }
     body.is_empty().then(|| walk.all())
 }
 
-enum SerializedContainer<'a> {
-    Array(Lows<'a>),
-    Bitmap(&'a [u8; 8192]),
-    Run(Runs<'a>),
-}
-
-impl<'a> SerializedContainer<'a> {
-    fn read(body: &mut &'a [u8], next: &Described) -> Option<Self> {
-        match take_body(body, next)? {
-            Body::Runs(runs) => Runs::admit(runs.as_chunks::<4>().0, next.cardinality).map(Self::Run),
-            Body::List(values) => Lows::admit(values.as_chunks::<2>().0).map(Self::Array),
-            Body::Bits(bits) => {
-                let bits = bits.first_chunk::<8192>()?;
-                (ones(bits) == next.cardinality).then_some(Self::Bitmap(bits))
-            }
-        }
-    }
-}
-
-impl Container for SerializedContainer<'_> {
-    fn contains(&self, low: u16) -> bool {
-        match self {
-            Self::Array(values) => values.holds(low),
-            Self::Bitmap(bitmap) => is_marked(bitmap, low),
-            Self::Run(runs) => runs.holds(low),
+fn read_container<'a>(body: &mut &'a [u8], next: &Described) -> Option<Stored<'a>> {
+    match take_body(body, next)? {
+        Body::Runs(runs) => container::of_runs(runs.as_chunks::<4>().0, next.cardinality),
+        Body::List(values) => container::of_list(values.as_chunks::<2>().0),
+        Body::Bits(bits) => {
+            let bits = bits.first_chunk::<8192>()?;
+            (ones(bits) == next.cardinality).then(|| container::of_bits(bits))
         }
     }
 }
@@ -302,6 +286,23 @@ mod bulk_tests {
     use roaring::RoaringBitmap;
     use rtdb_value::{logical::LogicalType, id::StatsSeed, value::Value};
     use super::{BloomFilter, byte_hashes, probe_serialized};
+
+    #[test]
+    fn a_bitmap_marks_what_a_set_holds() {
+        use super::{Marks, PLACES};
+
+        // Close places fill a list and then bits, and the far ones open other containers.
+        let places = (0..9_000u32).map(|i| i * 7 % 10_007).chain((0..200).map(|i| i * 65_535 % PLACES)).chain([7, 7, PLACES - 1, u32::MAX]);
+        let (mut bitmap, mut set) = (RoaringBitmap::new(), std::collections::BTreeSet::new());
+        for (i, place) in places.enumerate() {
+            bitmap.mark(place);
+            set.insert(place);
+            for near in [place, place.wrapping_add(1), place.wrapping_sub(1), place ^ 0x1_0000, i as u32] {
+                assert_eq!(bitmap.is_marked(near), set.contains(&near), "{near} after {place}");
+            }
+        }
+        assert!(bitmap.iter().eq(set));
+    }
 
     #[test]
     fn borrowed_probes_match_owned_probes_across_portable_layouts() {

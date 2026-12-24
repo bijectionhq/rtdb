@@ -1,0 +1,197 @@
+{
+  "summary": "A node of the shared IID trie opens to the rows or the children that it was made with. A leaf with another log keeps its path and its ordered rows, and a branch with new children keeps those that nothing replaces. So `Arc<TrieNode>` keeps what the insertion and the list of nodes ask of a tree (`trie_insert`), and the shipped insertion makes its nodes that way. Not proved: the rows that a leaf remembers in order once it was read, and that the reader gives one IID for one row.",
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "node",
+    "--rlimit",
+    "40"
+  ],
+  "caller_sources": [
+    "rust/crates/format/src/trie/memory.rs"
+  ],
+  "required_functions": {
+    "proof::node::same_path": "rust/crates/format/src/trie/node.rs",
+    "proof::node::same_rows": "rust/crates/format/src/trie/node.rs",
+    "proof::node::stored": "rust/crates/format/src/trie/node.rs",
+    "proof::node::path_held": "rust/crates/format/src/trie/node.rs",
+    "proof::node::opened": "rust/crates/format/src/trie/node.rs",
+    "proof::node::logged": "rust/crates/format/src/trie/node.rs",
+    "proof::node::child_of": "rust/crates/format/src/trie/node.rs",
+    "proof::node::regrown": "rust/crates/format/src/trie/node.rs",
+    "proof::node::insert_rows": "rust/crates/format/src/trie/node.rs",
+    "proof::node::insert_row": "rust/crates/format/src/trie/node.rs"
+  },
+  "controls": {
+    "a_copied_path_is_empty": {
+      "defect": "The path of a changed node is not copied.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "    copy.extend_from_slice(path);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "same_path",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "copied_rows_are_lost": {
+      "defect": "The ordered rows of a new leaf are not copied.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "    copy.extend_from_slice(rows);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "same_rows",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_new_leaf_stores_no_row": {
+      "defect": "A new leaf is made without the rows that it is given.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "Arc::new(same_rows(rows.as_slice()))",
+          "replace": "Arc::new(Vec::new())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "stored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_names_no_bucket": {
+      "defect": "A leaf says that it stands at the root.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "TrieNode::Leaf(leaf) => leaf.path.as_slice(),",
+          "replace": "TrieNode::Leaf(leaf) => vstd::slice::slice_subrange(leaf.path.as_slice(), 0, 0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "path_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_opens_with_its_log_first": {
+      "defect": "A leaf shows its log as its ordered rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "data: leaf.data.as_slice(), log: leaf.log.as_slice()",
+          "replace": "data: leaf.log.as_slice(), log: leaf.data.as_slice()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "opened",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_new_log_is_dropped": {
+      "defect": "A leaf with another log is made without that log, so the rows added are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "data: Arc::clone(&leaf.data), log, sorted",
+          "replace": "data: Arc::clone(&leaf.data), log: Vec::new(), sorted"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "logged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_child_is_lost": {
+      "defect": "A child that nothing replaces is left out of the new branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "None => held };",
+          "replace": "None => next };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "child_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_branch_shares_the_wrong_child": {
+      "defect": "The second place of a new branch keeps the first child.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "child_of(&next[1], &held[1])",
+          "replace": "child_of(&next[1], &held[0])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "regrown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_insertion_gives_the_old_tree": {
+      "defect": "The tree with the new rows is made, and the old one is given back.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "insert_step::insert_rows(root, rows, insert);\n    out\n",
+          "replace": "insert_step::insert_rows(root, rows, insert);\n    match out { Ok(_) => Ok(Arc::clone(root)), Err(error) => Err(error) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "insert_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_more_row_gives_the_old_tree": {
+      "defect": "The tree with one row more is made, and the old one is given back.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "find": "insert_step::insert_row(root, row, iid, insert);\n    out\n",
+          "replace": "insert_step::insert_row(root, row, iid, insert);\n    match out { Ok(_) => Ok(Arc::clone(root)), Err(error) => Err(error) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/node.rs",
+          "function": "insert_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

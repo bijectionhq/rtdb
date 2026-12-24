@@ -120,8 +120,8 @@ async fn a_stored_owed_erase_is_flagged_on_every_living_relative_and_outlives_th
     owed.record(&store).await.unwrap();
     // A fork of the flagged relative inherits its rows, and a fork of the ended database is told by the incident.
     let [fork, late] = [4, 5].map(Uuid::from_u128);
-    record_child(&store, relative, fork, Birth::fork(9, None, None), None).await.unwrap();
-    record_child(&store, dropped, late, Birth::fork(9, None, None), None).await.unwrap();
+    record_child(&store, relative, fork, Birth::fork(9, None, None), None, BornOn::default()).await.unwrap();
+    record_child(&store, dropped, late, Birth::fork(9, None, None), None, BornOn::default()).await.unwrap();
     assert_eq!(OwedErase::flagged(&store, fork).await.unwrap(), [owed.clone()]);
     assert_eq!(OwedErase::flagged(&store, late).await.unwrap(), [owed.clone()]);
     remove(&store, relative).await.unwrap_err();

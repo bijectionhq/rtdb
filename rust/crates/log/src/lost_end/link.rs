@@ -83,8 +83,10 @@ pub open spec fn starts_at(lost: u128, cut: Cut, birth: Birth) -> bool {
 
 /// The loss of `lost` is declared and names `child`.
 pub open spec fn names(declared: Declared, lost: u128, child: u128) -> bool {
-    declared matches Declared::Loss { database, successor, .. } && database == lost
-        && successor matches Some(named) && named.same_domain && named.database == child
+    &&& declared matches Declared::Loss { database, successor, .. }
+    &&& database == lost
+    &&& successor matches Some(named)
+    &&& named.same_domain && named.database == child
 }
 
 pub open spec fn cut_of(declared: Declared) -> Cut {

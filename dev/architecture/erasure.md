@@ -607,6 +607,10 @@ Only a root at or past the erase can show such a miss, and the pass that runs ri
 That pass is neither passed nor failed (`EraseOutcome::unsearched`). Its rewrite counts, and the due of the erase stays without counting as a failure.
 The first audit that passes and that read such a root records `EraseProgress::Searched`. The receipt, the review of a published receipt and through it the record of settled erases ask for that fact (`EraseEvidence::owes_search`, verified `searched_step::search_owed`).
 A resolution entry of a fork and the last entry of an erase in parts are asked at their own positions. The settled disposal of the issuer ends the search, since no file is left.
+An issuer that ended need not wait for that. A normal drop parks the database first, so its last root covers every erase of its log, and the usual search finds it. A lost database has no such root, nor has one that was dropped in quarantine or that no writer could park, and the roots of any ended database can leave before a pass ran.
+Then `EraseProgress::NothingLeftToSearch` ends the search. It asks for four things (`ended_issuer.rs`, verified `searched_step::{issuer_is_over, nothing_left}`): the issuer ended, none of its roots is listed or pinned, its writers can claim no upload and none is open, and each relative that can still read its files had them searched.
+The relatives are read again after the last of them was judged. A fork can be born during the search on a root that its parent loses right after, and only the second reading names it. A declared loss keeps its claims open until the decision about its legal holds, so its search waits for that.
+A fork that resolved the erase counts by the search of its own entry. A fork that was born behind the erase and the successor of a lost database owe no such entry, so the pass searches their files under the entry of the issuer.
 Near the deadline a search that is still owed pages like any other open erase.
 A page whose key is destroyed counts as clean. So the fact says that no reader opens a missed row, and not that the row is absent.
 A receipt or a record of settled erases from before this rule proves nothing about the search. An installation that has some is reset.
@@ -1271,6 +1275,17 @@ A declared loss gives up the tail of the log, and an erase with it. Until the de
 So `record_lost_erases` closes the lost database in the same way before its release, and flags every living relative, an older fork as well as the successor.
 Its record names the erases that the ledger still describes past the mark, and the range past the surviving position as `declared_lost`: nobody can name what stood there, and a caller may have got its answer.
 The release waits while a fork of the lost database is under way.
+
+A lost database can stop in the middle of a publication, and its instance in the family's fence slot then gates every write of its descendants, the successor's first of all.
+So `settle_lost_issuer` runs at the start of each collection pass over a lost database, before anything that the release waits for: it flags the relatives with `record_lost_erases`, closes the masking mark, and only then removes the instances and queue places of the lost database.
+Each step is stored, so a pass that stops between two of them is continued by the next. An instance that a delayed writer adds later is removed by the next pass.
+The instance is the fence of one erase. A legal hold is something else: the holds on rows and the decision about the log of the lost database stay as they are, and the log stays under its hold.
+A lost database that also lost its masking mark can never close it. Its instance stays, and `rtdb_erasure_disposal_waits_total` says so.
+
+A seated gate remembers a publication that it saw and that is gone since. It opens in two cases only (`drain_step::drained`, Verus area `closed_mark_gate`).
+Either the issuer's mark covers the erase, and the same renewal read what the erase closed.
+Or the mark is closed below it and `lineage/<issuer>/owed-erase` is stored, which follows the flag of every living relative.
+A database that was dropped over an unreadable tail closes its mark below an erase in the same way, and the same rule opens the gates of its forks.
 
 A pass that waits can replay the whole log. So each deferred pass in a row doubles the wait before the next, from 30 seconds to at most 15 minutes.
 Something that ends the wait, such as a keeper that answers again, is seen up to 15 minutes later.
