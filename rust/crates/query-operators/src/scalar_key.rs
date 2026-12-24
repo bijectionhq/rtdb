@@ -237,13 +237,9 @@ impl<'a> ScalarKey<'a> {
         })
     }
 
-    pub fn hash(self) -> u32 {
-        self.hash_with(rtdb_columnar::xxhash32, 0)
-    }
-
     /// The two hashes a persisted value bloom written under `seed` holds for this key.
     pub fn bloom_hashes(self, seed: StatsSeed) -> (i32, i32) {
-        (self.hash_with(rtdb_columnar::xxhash32, seed.bloom.0) as i32, self.hash_with(rtdb_value::murmur3::murmur3_32, seed.bloom.1) as i32)
+        (self.stored_hash(rtdb_columnar::xxhash32, seed.bloom.0) as i32, self.stored_hash(rtdb_value::murmur3::murmur3_32, seed.bloom.1) as i32)
     }
 
     /// SQL equality of two present keys, as `OrderKey::sql_eq` decides it, or `None` where the value path decides.
@@ -275,7 +271,9 @@ impl<'a> ScalarKey<'a> {
         }
     }
 
-    pub fn hash_with(self, hash: fn(&[u8], u32) -> u32, seed: u32) -> u32 {
+    /// The hash that stored statistics keep. It reads a float's own bits, so it separates the two zeros and the NaNs that
+    /// `=` puts together: a table of keys takes [`crate::keys::KeyHash`], which does not.
+    pub fn stored_hash(self, hash: fn(&[u8], u32) -> u32, seed: u32) -> u32 {
         match self {
             Self::Null => 0,
             Self::Bool(value) => {
@@ -328,12 +326,13 @@ mod tests {
         let seed = StatsSeed::from_subkey(&[1; 32]);
         for value in [Value::I64(7), Value::Utf8("x".into()), Value::F64(-0.0), Value::Uuid([3; 16])] {
             let key = ScalarKey::from_value(&value).unwrap();
-            assert_eq!(key.hash() as i32, rtdb_columnar::hash_value(&value, 0).unwrap(), "{value:?}");
+            let unseeded = key.stored_hash(rtdb_columnar::xxhash32, 0) as i32;
+            assert_eq!(unseeded, rtdb_columnar::hash_value(&value, 0).unwrap(), "{value:?}");
             assert_eq!(key.bloom_hashes(seed), (
                 rtdb_columnar::hash_value(&value, seed.bloom.0).unwrap(),
                 rtdb_columnar::hash_value_murmur3(&value, seed.bloom.1).unwrap(),
             ), "{value:?}");
-            assert_ne!(key.bloom_hashes(seed).0, key.hash() as i32, "{value:?}");
+            assert_ne!(key.bloom_hashes(seed).0, unseeded, "{value:?}");
         }
     }
 }

@@ -1,8 +1,8 @@
 use std::hash::{Hash, Hasher};
 
-use rtdb_value::{error::{Anomaly, Result}, order::{OrderKey, TimePlace}, scalar_order::{self, Numeral}, uri::UriParts, value::Value, zone::ZoneId};
+use rtdb_value::{error::{Anomaly, Result}, order::{OrderKey, TimePlace}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
 
-use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member}}};
+use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member}, number_word::NumberWord}};
 #[cfg(test)]
 use std::sync::Arc;
 
@@ -44,9 +44,8 @@ const SKIPPED_HASH: u32 = 0x5a1f_93d7;
 ///
 /// Contract, for every two values and at every depth (Lean `RTDB.Query.KeyHash.hash_of_together`):
 /// `same_sql_group(a, b)` implies `group.value(a) == group.value(b)`, and `sql_eq(a, b) == Some(true)` implies the same of
-/// `join`. A leaf hashes only what its equality reads: a double that is an integer as that integer does (verified
-/// `scalar_order::numeral`, so `=` across numbers never splits a bucket), another number its value rounded to binary64,
-/// with one zero and one NaN, and a text, keyword, binary or UUID its bytes alone, whatever its type. A date or
+/// `join`. A leaf hashes only what its equality reads: a number its [`NumberWord`] (verified area `equal_keys`, so `=`
+/// across numbers never splits a bucket), with one zero and one NaN, and a text, keyword, binary or UUID its bytes alone, whatever its type. A date or
 /// a time hashes its normal form (`Time.hash_of_same`), and so does a URI (`rtdb_value::uri::UriForm`). The members of a set, a map or a struct are summed,
 /// because equality sorts them first (`unordered_of_tied`, Verus `member_hash`).
 #[derive(Clone, Copy)]
@@ -68,12 +67,11 @@ impl KeyHash {
     /// hashes as its other spellings do: groups and joins put together what `=` equates.
     pub fn scalar(self, key: ScalarKey<'_>) -> u32 {
         match key {
-            ScalarKey::Float(value) => match scalar_order::numeral(value.to_bits()) {
-                Numeral::Integer(integer) => ScalarKey::Signed(integer).hash(),
-                Numeral::Double(bits) => ScalarKey::Float(f64::from_bits(bits)).hash(),
-            },
+            ScalarKey::Float(value) => number(NumberWord::double(value.to_bits())),
+            ScalarKey::Signed(value) => integer(value),
             ScalarKey::Uri(text) => UriParts::parse(text).map_or(0, |uri| fnv(uri.form())),
-            key => key.hash(),
+            key @ (ScalarKey::Null | ScalarKey::Bool(_) | ScalarKey::Text(_) | ScalarKey::Keyword(_) | ScalarKey::Bytes(_)
+                | ScalarKey::FixedBytes(_) | ScalarKey::Uuid(_) | ScalarKey::Reference(..)) => key.stored_hash(rtdb_columnar::xxhash32, 0),
         }
     }
 
@@ -86,28 +84,28 @@ impl KeyHash {
             Some(TimePlace::Skipped { seconds, nanos }) => (seconds, nanos, SKIPPED_HASH),
             None => return TEMPORAL_HASH,
         };
-        fold_member(ScalarKey::Signed(seconds as i64).hash(), nanos) ^ kind
+        fold_member(integer(seconds as i64), nanos) ^ kind
     }
 
     pub fn value(self, value: &Value) -> Result<u32> {
         if let Some(key) = ScalarKey::from_value(value) { return Ok(self.scalar(key)); }
-        let integer = |value: i128| ScalarKey::Signed(value as i64).hash();
         Ok(match value {
             // Equality reads an unsigned number at its own value.
-            Value::U8(value) => integer((*value).into()),
-            Value::U16(value) => integer((*value).into()),
-            Value::U32(value) => integer((*value).into()),
+            Value::U8(value) => integer(i64::from(*value)),
+            Value::U16(value) => integer(i64::from(*value)),
+            Value::U32(value) => integer(i64::from(*value)),
             Value::U64(value) => match i64::try_from(*value) {
-                Ok(value) => integer(value.into()),
-                Err(_) => self.scalar(ScalarKey::Float(*value as f64)),
+                Ok(value) => integer(value),
+                Err(_) => number(NumberWord::double((*value as f64).to_bits())),
             },
+            Value::Decimal(value) => number(NumberWord::double(rtdb_columnar::decimal_double(value)?.to_bits())),
             Value::F16(_) => self.scalar(rtdb_value::numeric::number(value).map_or(ScalarKey::Null, ScalarKey::Float)),
             Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Timestamp { .. } =>
                 self.placed(|zone| OrderKey::from_value(value, zone)),
             // Two units, widths or splits of one length of time are equal.
             Value::Time { .. } | Value::Duration { .. } | Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. }
             | Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. } => match OrderKey::from_value(value, ZoneId::utc()) {
-                Ok(OrderKey::TimeNanos(nanos) | OrderKey::DurationNanos(nanos) | OrderKey::IntervalDayNanos(nanos)) => integer(nanos),
+                Ok(OrderKey::TimeNanos(nanos) | OrderKey::DurationNanos(nanos) | OrderKey::IntervalDayNanos(nanos)) => integer(nanos as i64),
                 Ok(OrderKey::IntervalYearMonth(months)) => integer(months.into()),
                 Ok(OrderKey::IntervalDayTime { days, millis }) => fold_member(integer(days.into()), integer(millis.into())),
                 Ok(OrderKey::IntervalMonthDayNano { months, days, nanos }) =>
@@ -130,6 +128,17 @@ impl KeyHash {
     fn unordered(self, mut members: impl Iterator<Item = Result<u32>>) -> Result<u32> {
         members.try_fold(0u32, |sum, member| Ok(add_member(sum, combine_equality_hash(0, member?))))
     }
+}
+
+fn integer(value: i64) -> u32 { number(NumberWord::integer(value)) }
+
+/// The hash of a number. The integer and the double that `=` puts together round to one double.
+fn number(word: NumberWord) -> u32 {
+    let nearest = match word.read() {
+        Numeral::Integer(value) => value as f64,
+        Numeral::Double(bits) => f64::from_bits(bits),
+    };
+    rtdb_columnar::xxhash32(&nearest.to_bits().to_be_bytes(), 0)
 }
 
 /// FNV-1a over what a value gives its derived hash.

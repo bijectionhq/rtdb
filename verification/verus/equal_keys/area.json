@@ -1,0 +1,105 @@
+{
+  "summary": "Two numbers that = puts together have one word in the hash of a key, whichever of a join, a group or a DISTINCT reads it: an integer and the double equal to it, both zeros, every NaN (NumberWord against is_numeral, equal_numbers_have_one_word). A flat key that decides alone, without a second look at the value, separates what = separates: integers, booleans, and instants of one unit; texts and binary values by settled_keys. That a decimal and an integer beyond i64 reach the word as the double nearest to their value is trusted to num-rational and the cast, and tested.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/keys/equality.rs",
+    "rust/crates/query-operators/src/flat_keys.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::number_word::NumberWord::integer": "rust/crates/query-operators/src/keys/number_word.rs",
+    "proof::number_word::NumberWord::double": "rust/crates/query-operators/src/keys/number_word.rs",
+    "proof::number_word::NumberWord::read": "rust/crates/query-operators/src/keys/number_word.rs",
+    "proof::laws::equal_numbers_have_one_word": "verification/verus/equal_keys/laws.rs",
+    "proof::laws::a_flat_key_decides_alone": "verification/verus/equal_keys/laws.rs",
+    "proof::laws::an_instant_decides_alone_in_its_unit": "verification/verus/equal_keys/laws.rs"
+  },
+  "controls": {
+    "every_integer_has_one_word": {
+      "defect": "Every integer is read as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "find": "Self(Numeral::Integer(value)) }",
+          "replace": "Self(Numeral::Integer(0)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "function": "integer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_double_keeps_its_bits": {
+      "defect": "A double is read by its raw bits, so the two zeros are apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "find": "Self(numeral(bits)) }",
+          "replace": "Self(Numeral::Double(bits)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "function": "double",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_word_is_read_as_zero": {
+      "defect": "The word is read as another number.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "find": "    pub(super) fn read(self) -> Numeral { self.0 }",
+          "replace": "    pub(super) fn read(self) -> Numeral { Numeral::Integer(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/keys/number_word.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_integer_is_near_a_double": {
+      "defect": "An integer is taken for equal to every double that is not below it.",
+      "mutate": [
+        {
+          "file": "verification/verus/equal_keys/laws.rs",
+          "find": "int_float_order(n as int, numeric_of(bits)) == Order::Equal,",
+          "replace": "int_float_order(n as int, numeric_of(bits)) != Order::Greater,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/equal_keys/laws.rs",
+          "function": "equal_numbers_have_one_word",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "two_units_share_a_tick": {
+      "defect": "The part of a second below a millisecond is dropped.",
+      "mutate": [
+        {
+          "file": "verification/verus/equal_keys/laws.rs",
+          "find": "(ticks / 1_000_000, ticks % 1_000_000 * 1_000)",
+          "replace": "(ticks / 1_000_000, ticks % 1_000_000 / 1_000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/equal_keys/laws.rs",
+          "function": "an_instant_decides_alone_in_its_unit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -363,7 +363,7 @@ mod tests {
         for bound in &atoms {
             let (value, sql) = (bound.borrowed(), bound.to_order_key().unwrap());
             for held in atoms.iter().filter(|held| held.family() == bound.family()) {
-                let order = held.to_order_key().unwrap().sql_cmp(&sql);
+                let order = held.to_order_key().unwrap().sql_cmp(&sql).unwrap();
                 if compare_scalars(held.borrowed().scalar(), value.scalar()).is_lt() { assert!(order.is_le(), "{held:?} {bound:?}"); }
                 if !value.is_bound() { continue; }
                 let key = encode(held);

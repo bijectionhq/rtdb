@@ -7,6 +7,7 @@ use rtdb_columnar::BatchWork;
 mod batch;
 mod equality;
 mod member_hash;
+mod number_word;
 mod purpose;
 mod selection;
 

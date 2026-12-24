@@ -16,7 +16,7 @@ use arrow_array::{
 };
 use arrow_schema::{DataType, TimeUnit as ArrowTimeUnit};
 use {rtdb_columnar::{Column, ColumnBatch}, crate::ScalarKey};
-use rtdb_value::{error::Result, flat_truth, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, order::{OrderKey, TotalF64}, scalar_order, truth::{self, Order, Relation}, value::Value};
+use rtdb_value::{error::Result, flat_truth, logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit}, order::TotalF64, scalar_order, truth::{self, Order, Relation}, value::Value};
 
 enum ThetaOperand {
     Build(usize),
@@ -146,17 +146,14 @@ impl ThetaNumber {
         }
     }
 
-    fn order_key(self) -> OrderKey<'static> {
-        match self {
-            Self::Integer(value) => OrderKey::Int(value),
-            Self::Float(value) => OrderKey::Float(TotalF64::new(value)),
-        }
-    }
-
     /// The comparison SQL makes outside a join: exact between integers and floats, with one zero and one greatest NaN.
     fn compare(self, other: Self) -> Order {
-        if let (Self::Integer(left), Self::Integer(right)) = (self, other) { return scalar_order::integers(left, right); }
-        self.order_key().cmp(&other.order_key()).into()
+        match (self, other) {
+            (Self::Integer(left), Self::Integer(right)) => scalar_order::integers(left, right),
+            (Self::Integer(left), Self::Float(right)) => scalar_order::int_float(left, right.to_bits()),
+            (Self::Float(left), Self::Integer(right)) => scalar_order::reversed(scalar_order::int_float(right, left.to_bits())),
+            (Self::Float(left), Self::Float(right)) => TotalF64::new(left).cmp(&TotalF64::new(right)).into(),
+        }
     }
 }
 

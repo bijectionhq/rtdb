@@ -1,6 +1,6 @@
 //! The order within each scalar family of the sort and predicate order.
 //!
-//! `OrderKey::cmp` orders two keys of one family through these decisions: integers of every width, references,
+//! `OrderKey::walk` orders two keys of one family through these decisions: integers of every width, references,
 //! days and the nanosecond lengths of time by their value (`integers`), booleans with false first (`bools`), and
 //! pairs such as an instant's seconds and nanoseconds lexicographically (`then`). Text, keywords, binary values and
 //! UUIDs order by their bytes through the verified byte order (`crate::lex::compare`, whose contract

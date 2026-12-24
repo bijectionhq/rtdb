@@ -4,7 +4,7 @@
 //! Vector and spatial reads use cosine distance and geodesic distance on the WGS84 ellipsoid.
 
 use rtdb_value::exact_sum::{ExactSum, LinearSum, Total};
-use crate::{read::Admission, summary_witness::SummaryWitness, workspace};
+use crate::{read::Admission, shown_sum::{self, Exact, Shown}, summary_witness::SummaryWitness, workspace};
 
 use rtdb_index::total::TotalFrame;
 
@@ -246,7 +246,7 @@ impl GroupFragment {
             key: self.key,
             measures: self.measures.into_iter().map(|measure| match measure {
                 MeasureFragment::Value(value) => value,
-                MeasureFragment::IntegerSum(sum) => integer_sum(sum),
+                MeasureFragment::IntegerSum(sum) => fresh_sum(Total::Integer(sum)),
             }).collect(),
         }
     }
@@ -821,9 +821,21 @@ impl<'a> AggregateFold<'a> {
     }
 }
 
-/// The typed read narrowing of an exact integer sum: null when it cannot be represented.
-fn integer_sum(sum: i128) -> Value {
-    i64::try_from(sum).map_or(Value::Null, Value::Int64)
+pub(crate) fn exact_sum(total: Total) -> Exact {
+    match total {
+        Total::Empty => Exact::Empty,
+        Total::Integer(sum) => Exact::Integer(sum),
+        Total::Float(sum) => Exact::Double(sum.to_bits()),
+    }
+}
+
+/// A sum as every fresh read shows it.
+pub(crate) fn fresh_sum(total: Total) -> Value {
+    match shown_sum::fresh(exact_sum(total)) {
+        Shown::Null => Value::Null,
+        Shown::Integer(sum) => Value::Int64(sum),
+        Shown::Double(bits) => Value::Float64(F64(f64::from_bits(bits))),
+    }
 }
 
 static NULL: Value = Value::Null;
@@ -937,11 +949,7 @@ impl MeasureFold {
         match self {
             Self::Count(count) | Self::CountNonNull(count) => count.map_or(Value::Null, Value::Int64),
             Self::CountDistinct { seen, .. } => i64::try_from(seen.len()).map_or(Value::Null, Value::Int64),
-            Self::Sum(sum) => match sum.total() {
-                Total::Empty => Value::Null,
-                Total::Integer(sum) => integer_sum(sum),
-                Total::Float(sum) => Value::Float64(F64(sum)),
-            },
+            Self::Sum(sum) => fresh_sum(sum.total()),
             Self::DecimalSum { acc, overflow } => {
                 if overflow { Value::Null } else { acc.answer_value() }
             }

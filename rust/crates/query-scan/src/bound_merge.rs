@@ -273,7 +273,7 @@ mod tests {
             emitted.push(val);
             if let Some(rem) = merge.remaining() {
                 // Remaining bound must not exceed any future value.
-                assert!(rem.key <= OrderKey::Int(30));
+                assert!(asc.compare_key(&rem.key, &OrderKey::Int(30)).is_le());
             }
         }
         assert_eq!(emitted, [10, 20, 25, 30]);

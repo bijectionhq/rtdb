@@ -2887,6 +2887,8 @@ entity ReadWithEpoch {
 -- Maintained sums and averages fold the read subsystem's exact linear measure, including integer contributors to a floating measure.
 -- A negative net integer, floating, NaN or infinity contributor count is an invalid multiplicity; a signed intermediate sum is not.
 -- A nonfinite total refuses publication, including when finite inputs overflow.
+-- A fresh typed read shows null for an integer or decimal total that its type does not hold, and a nonfinite total as it is.
+-- So a live answer is the answer of a fresh read over the same rows, or it is refused.
 -- A passive bounded top-k operator retains at most limit plus lookahead entries in total deterministic score-then-key order and a sound cutoff bound on unseen entries when the source is not exhausted.
 -- When the source is not exhausted, certifying truncation requires strictly more than limit resident entries so lookahead exhaustion to limit or fewer entries poisons state and triggers bounded refill rather than emitting a false quiet step or stale truncated flag.
 -- Passive row-local spatial scoring for maintained spatial top-k watches shares the exact WGS84 geodesic distance, box and great-elliptic region predicates, and canonical leaf-cell rank ordering of typed spatial probes, breaking equal-rank ties by ascending id then ascending place.

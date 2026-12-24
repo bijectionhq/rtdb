@@ -162,7 +162,7 @@ pub fn try_compare_arrow(
             let result = match relation {
                 Relation::Eq => lhs.sql_eq(&rhs),
                 Relation::NotEq => truth::not(lhs.sql_eq(&rhs)),
-                _ => truth::compared(relation, Some(lhs.cmp(&rhs).into())),
+                _ => truth::compared(relation, Some(lhs.sql_cmp(&rhs)?.into())),
             };
             output.append_option(result)?;
         }

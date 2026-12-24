@@ -1,6 +1,6 @@
 //! The decisions of the sort order over keys: family rank, the place of absent keys and the direction.
 //!
-//! `OrderKey::cmp` orders keys of different families by family rank and only then within the family (`by_rank`).
+//! `OrderKey::walk` orders keys of different families by family rank and only then within the family (`by_rank`).
 //! `Direction::compare_key` sorts absent keys first or last (`by_absence`) and reverses present ones for `DESC`
 //! (`directed`). Lean `RTDB.Query.Relational` states the order these build (`ranked`, `sorted`) and proves it
 //! reflexive and antisymmetric, the premises under which SQL equality is the order's (Verus area `key_order`,

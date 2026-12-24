@@ -2,8 +2,9 @@
 //!
 //! A sort needs one fixed sequence of its rows, so every interval has a key. The key of an interval without months, or of
 //! one of months alone, orders by its length. A month has no fixed number of days, so the key of an interval that mixes
-//! them has a fixed place and states no length. No comparison may read an answer from that place: each one asks
-//! [`refused`] first, and [`length_key`] gives such an interval no length. Verus area `interval_order`.
+//! them has a fixed place and states no length. No comparison may read an answer from that place: [`length_key`] gives such
+//! an interval no length, and a comparison of keys asks `compared::refused`. [`refused`] is what two values are asked
+//! before that, because it also tells an interval in microseconds from one in nanoseconds. Verus area `interval_order`.
 
 #![allow(unexpected_cfgs)]
 

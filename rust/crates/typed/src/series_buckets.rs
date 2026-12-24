@@ -29,8 +29,8 @@ use crate::read::Admission;
 use crate::series_frames::Sample;
 use rtdb_value::decimal_float::decimal_i128_to_f64;
 use rtdb_value::error::{Anomaly, IncorrectKind, Kind, LimitKind, Result};
-use rtdb_value::exact_sum::{DecimalSum, EXACT_TEXT_BYTES, ExactSum, LinearSum, Total};
-use rtdb_value::order::{DecimalCoeff, OrderKey, TotalF64};
+use rtdb_value::exact_sum::{DecimalSum, EXACT_TEXT_BYTES, ExactSum, LinearSum};
+use rtdb_value::order::{DecimalCoeff, Direction, OrderKey, TotalF64};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::mem::{size_of, size_of_val};
@@ -214,7 +214,7 @@ impl Number {
     /// magnitude (an integer above 2^53 is never rounded through binary64, verified `scalar_order::int_float`), with
     /// `-0.0` equal to `0.0` and every NaN one value after `+inf`, so the order is total and transitive.
     fn compare(self, other: Self) -> Ordering {
-        self.order_key().cmp(&other.order_key())
+        Direction::ASC_NULLS_LAST.compare_key(&self.order_key(), &other.order_key())
     }
 
     fn order_key(self) -> OrderKey<'static> {
@@ -313,11 +313,7 @@ impl Term {
             Self::Count(count) | Self::Present(count) => i64::try_from(count).map_or(Value::Null, Value::Int64),
             // An integer or decimal sum outside its domain finishes null beside a non-zero `Present`;
             // the caller refuses it as an overflow, as it does for every typed sum.
-            Self::Sum(SumTerm::Linear(sum)) | Self::Squares(sum) => match sum.total() {
-                Total::Empty => Value::Null,
-                Total::Integer(sum) => i64::try_from(sum).map_or(Value::Null, Value::Int64),
-                Total::Float(sum) => Value::Float64(F64(sum)),
-            },
+            Self::Sum(SumTerm::Linear(sum)) | Self::Squares(sum) => crate::query::fresh_sum(sum.total()),
             Self::Sum(SumTerm::Decimal(dec)) => dec.to_decimal_128()
                 .map_or(Value::Null, |(unscaled, scale)| Value::Decimal { scale, unscaled }),
             Self::Min(number) | Self::Max(number) | Self::First(number) | Self::Last(number) =>

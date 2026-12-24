@@ -31,6 +31,7 @@ pub mod seek;
 pub mod text;
 pub mod temporal_join;
 pub mod total_basis;
+mod shown_sum;
 mod total_rule;
 pub mod series_buckets;
 pub mod series_frames;

@@ -1,0 +1,136 @@
+{
+  "summary": "An exact sum or mean is shown by one rule. A fresh read shows null without a row, the integer where i64 holds it and null beyond, and a double as it is (fresh against fresh_of). A live query shows the same or refuses, and it refuses exactly an integer beyond i64 and a double that is not finite (live against holds). So null in a live query means that no row contributes, and two equal live answers have one sum. That the state depends on the rows alone is the area exact_sum.",
+  "caller_sources": [
+    "rust/crates/typed/src/query.rs",
+    "rust/crates/typed/src/maintained.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::production::held": "rust/crates/typed/src/shown_sum.rs",
+    "proof::production::fresh": "rust/crates/typed/src/shown_sum.rs",
+    "proof::production::live": "rust/crates/typed/src/shown_sum.rs",
+    "proof::laws::a_live_null_has_no_row": "verification/verus/shown_sum/laws.rs",
+    "proof::laws::one_answer_has_one_sum": "verification/verus/shown_sum/laws.rs"
+  },
+  "controls": {
+    "an_infinite_sum_is_held": {
+      "defect": "An infinite total counts as held by the type.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/shown_sum.rs",
+          "find": "size < 0x7ff0_0000_0000_0000",
+          "replace": "size <= 0x7ff0_0000_0000_0000"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/shown_sum.rs",
+          "function": "held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_least_integer_is_not_held": {
+      "defect": "The least integer counts as an overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/shown_sum.rs",
+          "find": "i64::MIN as i128 <= total &&",
+          "replace": "(i64::MIN as i128) < total &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/shown_sum.rs",
+          "function": "held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overflow_is_zero": {
+      "defect": "An integer beyond the type is shown as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/shown_sum.rs",
+          "find": "if held(sum) { Shown::Integer(total as i64) } else { Shown::Null }",
+          "replace": "if held(sum) { Shown::Integer(total as i64) } else { Shown::Integer(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/shown_sum.rs",
+          "function": "fresh",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_query_shows_an_overflow": {
+      "defect": "A live query shows an overflow as null.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/shown_sum.rs",
+          "find": "if held(sum) { Some(fresh(sum)) } else { None }",
+          "replace": "Some(fresh(sum))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/shown_sum.rs",
+          "function": "live",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_sum_is_zero": {
+      "defect": "The rule and the code show a sum without a row as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/shown_sum.rs",
+          "find": "        Exact::Empty => Shown::Null,\n        Exact::Integer(total) => if holds(sum)",
+          "replace": "        Exact::Empty => Shown::Integer(0),\n        Exact::Integer(total) => if holds(sum)"
+        },
+        {
+          "file": "rust/crates/typed/src/shown_sum.rs",
+          "find": "        Exact::Empty => Shown::Null,\n        Exact::Integer(total) => if held(sum)",
+          "replace": "        Exact::Empty => Shown::Integer(0),\n        Exact::Integer(total) => if held(sum)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shown_sum/laws.rs",
+          "function": "one_answer_has_one_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_zero_sum_is_null": {
+      "defect": "The rule and the code show a sum of zero as null.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/shown_sum.rs",
+          "find": "if holds(sum) { Shown",
+          "replace": "if holds(sum) && total != 0 { Shown"
+        },
+        {
+          "file": "rust/crates/typed/src/shown_sum.rs",
+          "find": "if held(sum) { Shown",
+          "replace": "if held(sum) && total != 0 { Shown"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shown_sum/laws.rs",
+          "function": "a_live_null_has_no_row",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/shown_sum/laws.rs",
+          "function": "one_answer_has_one_sum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

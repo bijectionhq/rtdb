@@ -8,8 +8,9 @@
 //! - Two dates or local timestamps compare as stored, and two zoned timestamps as instants.
 //!   Only a date or local timestamp beside a zoned one is placed in an explicit [`ZoneId`].
 //! - Nested collections (`List`, `Set`, `Map`, `Struct`) have a stated lexicographic total order.
-//! - Every interval has a place in the order, also one with months. That place serves sorts alone: `<`, MIN, MAX, GREATEST,
-//!   LEAST and percentiles go through [`compare_values`] or its siblings, which refuse an interval without a fixed length.
+//! - Every interval has a place in the order, also one with months. That place serves sorts alone. [`OrderKey`] has no
+//!   `Ord`: a sort asks [`Direction`] or [`OrderBound`], and a comparison asks [`OrderKey::sql_cmp`], [`compare_values`] or
+//!   its siblings, which refuse an interval without a fixed length.
 //! - [`Direction`] and [`OrderBound`] provide the `(OrderKey, Iid)` total order used by sorts, cursors, and side-index
 //!   bounds.
 
@@ -18,19 +19,24 @@
 mod coefficient;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key;
-#[cfg(feature = "arrow")]
+#[cfg_attr(not(feature = "arrow"), allow(dead_code, reason = "Only a value or an Arrow cell makes the key of an interval."))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod compared;
+#[cfg_attr(not(feature = "arrow"), allow(dead_code, reason = "Only a value or an Arrow cell makes the key of an interval."))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod interval;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_time;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settled;
+pub use interval::Refused;
 pub use key::{DecimalCoeff, OrderKey, TotalF64};
 pub use local_time::{LocalTime, TimePlace};
 use settled::settled;
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::convert::Infallible;
 use std::hash::{Hash, Hasher};
 
 use num_bigint::{BigInt, BigUint, Sign};
@@ -38,7 +44,7 @@ use num_traits::Zero;
 use serde::{Deserialize, Serialize};
 
 use crate::calendar::{CivilDate, CivilDateTime};
-use crate::error::Result;
+use crate::error::{Anomaly, Result};
 use crate::id::Iid;
 use crate::instant_text::Instant;
 use crate::key_order;
@@ -233,13 +239,63 @@ impl<'a> OrderKey<'a> {
     }
 
     /// The order of SQL's `<`, `<=`, `>`, `>=` and BETWEEN: byte buffers of any kinds by their unsigned bytes, and any
-    /// other pair in the total order. Over byte buffers it is a total order whose ties are exactly those of
+    /// other pair as [`Self::compared`] says. Over byte buffers it is a total order whose ties are exactly those of
     /// [`Self::sql_eq`] (`lex::order`, `lex::transitive`).
-    pub fn sql_cmp(&self, other: &Self) -> Ordering {
+    pub fn sql_cmp(&self, other: &OrderKey<'a>) -> std::result::Result<Ordering, Refused> {
         match (self.byte_buffer(), other.byte_buffer()) {
-            (Some(left), Some(right)) => crate::lex_native::compare(left, right),
-            _ => self.cmp(other),
+            (Some(left), Some(right)) => Ok(crate::lex_native::compare(left, right)),
+            _ => self.compared(other),
         }
+    }
+
+    /// Which of two values is the greater, or why that has no answer. Every pair of intervals that the walk reads must
+    /// have two lengths of one unit (`compared::refused`), at any depth of a list, a set, a map or a struct.
+    fn compared(&self, other: &OrderKey<'a>) -> std::result::Result<Ordering, Refused> {
+        self.walk(other, &|left: &OrderKey<'a>, right: &OrderKey<'a>| compared::refused(left, right).map_or(Ok(()), Err))
+    }
+
+    /// The place of a key beside another in the one sequence that every sort follows. It answers no comparison of values:
+    /// an interval with months has a place and no length. So it is private here, and [`Direction`] and [`OrderBound`]
+    /// are its only readers outside.
+    fn place(&self, other: &OrderKey<'a>) -> Ordering {
+        let Ok(order) = self.walk(other, &|_: &OrderKey<'a>, _: &OrderKey<'a>| Ok::<(), Infallible>(()));
+        order
+    }
+
+    /// The one walk behind [`Self::place`] and [`Self::compared`], so a comparison that is not refused gives the place.
+    /// `admits` is asked about each pair before the pair is read.
+    #[allow(clippy::unreachable, reason = "`settled` answers every pair that has no arm here.")]
+    fn walk<E>(
+        &self, other: &OrderKey<'a>, admits: &impl Fn(&OrderKey<'a>, &OrderKey<'a>) -> std::result::Result<(), E>,
+    ) -> std::result::Result<Ordering, E> {
+        admits(self, other)?;
+        if let Some(order) = settled(self, other) {
+            return Ok(order.into());
+        }
+        Ok(match (self, other) {
+            (Self::Float(a), Self::Float(b)) => a.cmp(b),
+            (Self::Decimal { unscaled: a, scale: sa }, Self::Decimal { unscaled: b, scale: sb }) =>
+                compare_decimals(a, *sa, b, *sb),
+            (Self::Int(a), Self::Decimal { unscaled, scale }) => compare_int_decimal(*a, unscaled, *scale),
+            (Self::Decimal { unscaled, scale }, Self::Int(b)) => compare_int_decimal(*b, unscaled, *scale).reverse(),
+            // Exact at every magnitude: an integer is never rounded through binary64 (verified `int_float`).
+            (Self::Int(a), Self::Float(b)) => scalar_order::int_float(*a, b.get().to_bits()).into(),
+            (Self::Float(a), Self::Int(b)) => Ordering::from(scalar_order::int_float(*b, a.get().to_bits())).reverse(),
+            (Self::Decimal { unscaled, scale }, Self::Float(b)) => compare_decimal_float(unscaled, *scale, *b),
+            (Self::Float(a), Self::Decimal { unscaled, scale }) => compare_decimal_float(unscaled, *scale, *a).reverse(),
+            (Self::Uri(a), Self::Uri(b)) => uri_form(a).cmp(&uri_form(b)),
+            (Self::List(a), Self::List(b)) | (Self::Set(a), Self::Set(b)) =>
+                first_difference(a, b, |a, b| a.walk(b, admits))?,
+            (Self::Map(a), Self::Map(b)) => first_difference(a, b, |(key, value), (other_key, other)| {
+                let order = key.walk(other_key, admits)?;
+                if order.is_eq() { value.walk(other, admits) } else { Ok(order) }
+            })?,
+            (Self::Struct(a), Self::Struct(b)) => first_difference(a, b, |(name, value), (other_name, other)| {
+                let order = name.cmp(other_name);
+                if order.is_eq() { value.walk(other, admits) } else { Ok(order) }
+            })?,
+            _ => unreachable!("`settled` answers every other pair"),
+        })
     }
 
     /// SQL three-valued equality over two order keys: the equality of the order a predicate compares by
@@ -292,7 +348,7 @@ impl<'a> OrderKey<'a> {
                 }
                 equal
             }
-            _ => truth::compared(Relation::Eq, Some(self.cmp(other).into())),
+            _ => truth::compared(Relation::Eq, Some(self.place(other).into())),
         }
     }
 
@@ -337,53 +393,21 @@ impl<'a> OrderKey<'a> {
 
 impl PartialEq for OrderKey<'_> {
     fn eq(&self, other: &Self) -> bool {
-        self.cmp(other) == Ordering::Equal
+        self.place(other) == Ordering::Equal
     }
 }
 
 impl Eq for OrderKey<'_> {}
 
-impl PartialOrd for OrderKey<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
+/// The order of the first two members that differ, and of the lengths where one side ends first.
+fn first_difference<T, E>(
+    left: &[T], right: &[T], mut compare: impl FnMut(&T, &T) -> std::result::Result<Ordering, E>,
+) -> std::result::Result<Ordering, E> {
+    for (left, right) in left.iter().zip(right) {
+        let order = compare(left, right)?;
+        if order.is_ne() { return Ok(order); }
     }
-}
-
-impl Ord for OrderKey<'_> {
-    #[allow(clippy::unreachable, reason = "`settled` answers every pair that has no arm here.")]
-    fn cmp(&self, other: &Self) -> Ordering {
-        if let Some(order) = settled(self, other) {
-            return order.into();
-        }
-        match (self, other) {
-            (Self::Float(a), Self::Float(b)) => a.cmp(b),
-            (
-                Self::Decimal { unscaled: a, scale: sa },
-                Self::Decimal { unscaled: b, scale: sb },
-            ) => compare_decimals(a, *sa, b, *sb),
-            (Self::Int(a), Self::Decimal { unscaled, scale }) => {
-                compare_int_decimal(*a, unscaled, *scale)
-            }
-            (Self::Decimal { unscaled, scale }, Self::Int(b)) => {
-                compare_int_decimal(*b, unscaled, *scale).reverse()
-            }
-            // Exact at every magnitude: an integer is never rounded through binary64 (verified `int_float`).
-            (Self::Int(a), Self::Float(b)) => scalar_order::int_float(*a, b.get().to_bits()).into(),
-            (Self::Float(a), Self::Int(b)) => Ordering::from(scalar_order::int_float(*b, a.get().to_bits())).reverse(),
-            (Self::Decimal { unscaled, scale }, Self::Float(b)) => {
-                compare_decimal_float(unscaled, *scale, *b)
-            }
-            (Self::Float(a), Self::Decimal { unscaled, scale }) => {
-                compare_decimal_float(unscaled, *scale, *a).reverse()
-            }
-            (Self::Uri(a), Self::Uri(b)) => uri_form(a).cmp(&uri_form(b)),
-            (Self::List(a), Self::List(b)) => a.cmp(b),
-            (Self::Set(a), Self::Set(b)) => a.cmp(b),
-            (Self::Map(a), Self::Map(b)) => a.cmp(b),
-            (Self::Struct(a), Self::Struct(b)) => a.cmp(b),
-            _ => unreachable!("`settled` answers every other pair"),
-        }
-    }
+    Ok(left.len().cmp(&right.len()))
 }
 
 impl Hash for OrderKey<'_> {
@@ -447,13 +471,22 @@ impl Direction {
 
     /// Compares two [`OrderKey`]s under this direction's sort order and null placement. Every sort, window order and merge
     /// uses this one sequence. It gives an interval with months a fixed place that says nothing of its length, so it
-    /// answers no comparison of values: those go through [`compare_values`], [`compare_predicate_values`] or
-    /// [`compare_sql_values`], which refuse such an interval first.
+    /// answers no comparison of values: those go through [`OrderKey::sql_cmp`], [`compare_values`],
+    /// [`compare_predicate_values`] or [`compare_sql_values`], which refuse such an interval.
     pub fn compare_key<'a>(self, left: &OrderKey<'a>, right: &OrderKey<'a>) -> Ordering {
         match key_order::by_absence(self.nulls_first, left.is_null(), right.is_null()) {
             Some(order) => order.into(),
-            None => key_order::directed(self.descending, left.cmp(right).into()).into(),
+            None => key_order::directed(self.descending, left.place(right).into()).into(),
         }
+    }
+
+    /// Compares two values under this direction. It answers as [`Self::compare_key`] does or refuses.
+    #[cfg(feature = "arrow")]
+    fn compare_present<'a>(self, left: &OrderKey<'a>, right: &OrderKey<'a>) -> std::result::Result<Ordering, Refused> {
+        Ok(match key_order::by_absence(self.nulls_first, left.is_null(), right.is_null()) {
+            Some(order) => order.into(),
+            None => key_order::directed(self.descending, left.compared(right)?.into()).into(),
+        })
     }
 
     /// Compares two `(OrderKey, Iid)` pairs under this direction's total order.
@@ -508,6 +541,19 @@ impl OrderBound {
     /// Returns `true` if `(key, iid)` falls strictly before this bound in `self.direction`.
     pub fn precedes(&self, key: &OrderKey<'_>, iid: Iid) -> bool {
         self.compare_row(key, iid) == Ordering::Less
+    }
+}
+
+impl From<Refused> for Anomaly {
+    fn from(refused: Refused) -> Self {
+        match refused {
+            Refused::Units =>
+                Self::from_code(crate::errors::INTERVAL_UNITS_DIFFER, "Cannot compare intervals with different units"),
+            Refused::DayTime =>
+                Self::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "compare is not applicable to day-time intervals"),
+            Refused::Months => Self::from_code(crate::errors::INTERVAL_MONTHS_UNCOMPARABLE,
+                "Cannot compare month-day-micro/nano intervals when month component is non-zero."),
+        }
     }
 }
 
@@ -798,16 +844,15 @@ pub use arrow_support::{compare_predicate_values, compare_sql_values, compare_va
 #[cfg(feature = "arrow")]
 mod arrow_support {
     use super::*;
-    use super::interval::{Interval, Refused};
+    use super::{compared::month_day_key, interval::Interval};
     use crate::calendar::MILLIS_PER_DAY;
     use crate::decimal_arrow::decimal_scale;
-    use crate::error::Anomaly;
     use crate::extension::{EXTENSION_NAME_KEY, ExtensionType};
     use crate::value::Value;
 
     /// Compares two [`Value`]s using [`OrderKey`] under an explicit [`Direction`] and [`ZoneId`].
     /// Refuses incomparable interval pairs (different units, day-time intervals, or month-day-nano
-    /// intervals with a non-zero month component) with typed anomalies.
+    /// intervals with a non-zero month component) with typed anomalies, also where they are members of a collection.
     pub fn compare_values(
         left: &Value,
         right: &Value,
@@ -817,7 +862,7 @@ mod arrow_support {
         check_interval_comparability(left, right)?;
         let left_key = OrderKey::from_value(left, zone)?;
         let right_key = OrderKey::from_value(right, zone)?;
-        Ok(direction.compare_key(&left_key, &right_key))
+        Ok(direction.compare_present(&left_key, &right_key)?)
     }
 
     /// Compares the operands of an ordered predicate. Distinct byte-buffer types compare
@@ -831,13 +876,13 @@ mod arrow_support {
                 return Ok(left.iter().map(|&byte| byte as i8).cmp(right.iter().map(|&byte| byte as i8)));
             }
         }
-        Ok(Direction::ASC_NULLS_LAST.compare_key(&left, &right))
+        Ok(Direction::ASC_NULLS_LAST.compare_present(&left, &right)?)
     }
 
     /// Compares the present operands of SQL's `<`, `<=`, `>`, `>=` or BETWEEN ([`OrderKey::sql_cmp`]).
     pub fn compare_sql_values(left: &Value, right: &Value, zone: ZoneId) -> Result<Ordering> {
         check_interval_comparability(left, right)?;
-        Ok(OrderKey::from_value(left, zone)?.sql_cmp(&OrderKey::from_value(right, zone)?))
+        Ok(OrderKey::from_value(left, zone)?.sql_cmp(&OrderKey::from_value(right, zone)?)?)
     }
 
     impl PredicateOrder {
@@ -868,23 +913,13 @@ mod arrow_support {
         };
         Err(match interval::refused(left, right) {
             None => return Ok(()),
-            Some(Refused::Units) => Anomaly::from_code(crate::errors::INTERVAL_UNITS_DIFFER, "Cannot compare intervals with different units")
+            Some(Refused::Units) => Anomaly::from(Refused::Units)
                 .with_context("x-unit", left_unit.into())
                 .with_context("y-unit", right_unit.into()),
-            Some(Refused::DayTime) => Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH,
-                "compare is not applicable to day-time intervals"),
-            Some(Refused::Months) => Anomaly::from_code(crate::errors::INTERVAL_MONTHS_UNCOMPARABLE,
-                "Cannot compare month-day-micro/nano intervals when month component is non-zero."),
+            Some(refused) => refused.into(),
         })
     }
 
-    /// The key of a month-day interval, from a value and from an Arrow cell alike.
-    fn month_day_key(months: i32, days: i32, nanos: i64) -> OrderKey<'static> {
-        match interval::length_key(months, days, nanos) {
-            Some(length) => OrderKey::IntervalDayNanos(length),
-            None => OrderKey::IntervalMonthDayNano { months, days, nanos },
-        }
-    }
     use arrow_array::{
         Array, BinaryArray, BooleanArray, Date32Array, Date64Array, Decimal32Array, Decimal64Array,
         Decimal128Array, Decimal256Array, DictionaryArray, DurationMicrosecondArray,
@@ -991,7 +1026,7 @@ mod arrow_support {
                     for item in values {
                         items.push(Self::from_value(item, zone)?);
                     }
-                    items.sort();
+                    items.sort_by(OrderKey::place);
                     Self::Set(items)
                 }
                 Value::Map { entries, .. } => {
@@ -999,7 +1034,7 @@ mod arrow_support {
                     for (k, v) in entries {
                         pairs.push((Self::from_value(k, zone)?, Self::from_value(v, zone)?));
                     }
-                    pairs.sort();
+                    pairs.sort_by(|a, b| a.0.place(&b.0).then_with(|| a.1.place(&b.1)));
                     Self::Map(pairs)
                 }
                 Value::Struct(fields) => {
@@ -1123,7 +1158,7 @@ mod arrow_support {
                                     .into_owned(),
                             );
                         }
-                        items.sort();
+                        items.sort_by(OrderKey::place);
                         return Ok(Self::Set(items));
                     }
                     Some(ExtensionType::Interval) => {}
@@ -1317,7 +1352,7 @@ mod arrow_support {
                         .into_owned();
                         pairs.push((k, v));
                     }
-                    pairs.sort();
+                    pairs.sort_by(|a, b| a.0.place(&b.0).then_with(|| a.1.place(&b.1)));
                     Self::Map(pairs)
                 }
                 other => return Err(format_err(format!("Unsupported Arrow type for OrderKey: {other}"))),
@@ -1369,18 +1404,18 @@ mod tests {
         }
         for a in &keys {
             for b in &keys {
-                let order = a.sql_cmp(b);
-                assert_eq!(order, b.sql_cmp(a).reverse(), "{a:?} {b:?}");
+                let order = a.sql_cmp(b).unwrap();
+                assert_eq!(order, b.sql_cmp(a).unwrap().reverse(), "{a:?} {b:?}");
                 assert_eq!(a.sql_eq(b), Some(order.is_eq()), "{a:?} {b:?}");
                 for c in &keys {
-                    if order.is_le() && b.sql_cmp(c).is_le() {
-                        assert_eq!(a.sql_cmp(c), order.then(b.sql_cmp(c)), "{a:?} {b:?} {c:?}");
+                    if order.is_le() && b.sql_cmp(c).unwrap().is_le() {
+                        assert_eq!(a.sql_cmp(c).unwrap(), order.then(b.sql_cmp(c).unwrap()), "{a:?} {b:?} {c:?}");
                     }
                 }
             }
         }
         let nan = OrderKey::Float(TotalF64::new(f64::NAN));
-        assert!(nan.sql_cmp(&nan).is_eq() && nan.sql_cmp(&OrderKey::Float(TotalF64::new(f64::INFINITY))).is_gt());
+        assert!(nan.sql_cmp(&nan).unwrap().is_eq() && nan.sql_cmp(&OrderKey::Float(TotalF64::new(f64::INFINITY))).unwrap().is_gt());
     }
 
     #[test]
@@ -1415,9 +1450,9 @@ mod tests {
 
         assert_eq!(exact_53, exact_53_f64);
         assert_eq!(hash_of(&exact_53), hash_of(&exact_53_f64));
-        assert!(exact_53_f64 < exact_53_plus_1);
-        assert!(tenth_dec < tenth_f64);
-        assert!(max_i64 < max_u64);
+        assert!(exact_53_f64.place(&exact_53_plus_1).is_lt());
+        assert!(tenth_dec.place(&tenth_f64).is_lt());
+        assert!(max_i64.place(&max_u64).is_lt());
         assert_eq!(nan_a, nan_b);
         assert_eq!(hash_of(&nan_a), hash_of(&nan_b));
 
@@ -1437,8 +1472,8 @@ mod tests {
         ];
         for i in 0..ordered.len() {
             for j in (i + 1)..ordered.len() {
-                assert_eq!(ordered[i].cmp(&ordered[j]), Ordering::Less, "index {i} vs {j}");
-                assert_eq!(ordered[j].cmp(&ordered[i]), Ordering::Greater, "index {j} vs {i}");
+                assert_eq!(ordered[i].place(&ordered[j]), Ordering::Less, "index {i} vs {j}");
+                assert_eq!(ordered[j].place(&ordered[i]), Ordering::Greater, "index {j} vs {i}");
             }
         }
     }
@@ -1448,10 +1483,10 @@ mod tests {
         let tiny = dec(1, i32::MAX);
         let small = dec(1, 100_000);
         let huge = dec(1, i32::MIN + 1);
-        assert!(tiny < small);
-        assert!(small < huge);
-        assert!(tiny < OrderKey::Float(TotalF64::new(f64::MIN_POSITIVE)));
-        assert!(huge > OrderKey::Float(TotalF64::new(f64::MAX)));
+        assert!(tiny.place(&small).is_lt());
+        assert!(small.place(&huge).is_lt());
+        assert!(tiny.place(&OrderKey::Float(TotalF64::new(f64::MIN_POSITIVE))).is_lt());
+        assert!(huge.place(&OrderKey::Float(TotalF64::new(f64::MAX))).is_gt());
     }
 
     #[test]
@@ -1461,7 +1496,7 @@ mod tests {
         let after = OrderKey::Instant(Instant::new(0, 1).unwrap());
         assert_eq!(day, epoch);
         assert_eq!(hash_of(&day), hash_of(&epoch));
-        assert!(day < after);
+        assert!(day.place(&after).is_lt());
 
         let ny = ZoneId::parse("America/New_York").unwrap();
         let ny_day = OrderKey::from_day(0, ny).unwrap();
@@ -1477,25 +1512,25 @@ mod tests {
         // the transition, so it equals no instant: `=` is the order's.
         let (skipped, shown, instant) = (at(1_772_937_000, false), at(1_772_940_600, false), at(1_772_955_000, true));
         assert_eq!(skipped.sql_eq(&shown), Some(false));
-        assert_eq!(skipped.cmp(&shown), Ordering::Less);
+        assert_eq!(skipped.place(&shown), Ordering::Less);
         assert_eq!(skipped.sql_eq(&instant), Some(false));
-        assert_eq!(skipped.cmp(&instant), Ordering::Less);
+        assert_eq!(skipped.place(&instant), Ordering::Less);
         assert_eq!(instant.sql_eq(&shown), Some(true));
         // 02:45 resolves after 03:15 does, and still sorts and compares as the earlier reading.
         let (skipped, shown) = (at(1_772_937_900, false), at(1_772_939_700, false));
-        assert_eq!(skipped.cmp(&shown), Ordering::Less);
-        assert_eq!(skipped.cmp(&instant), Ordering::Less);
-        assert_eq!(shown.cmp(&instant), Ordering::Less);
+        assert_eq!(skipped.place(&shown), Ordering::Less);
+        assert_eq!(skipped.place(&instant), Ordering::Less);
+        assert_eq!(shown.place(&instant), Ordering::Less);
 
         // Samoa skipped 2011-12-30.
         let apia = ZoneId::parse("Pacific/Apia").unwrap();
         let day = |day| OrderKey::from_day(day, apia).unwrap();
-        assert_eq!(day(15_338).cmp(&day(15_339)), Ordering::Less);
+        assert_eq!(day(15_338).place(&day(15_339)), Ordering::Less);
         assert_eq!(day(15_338).sql_eq(&day(15_339)), Some(false));
         for zone in [apia, new_york, ZoneId::utc()] {
             for bound in 15_336..15_342 {
                 for stored in 15_336..15_342 {
-                    assert_eq!(OrderKey::Day(bound).cmp(&OrderKey::from_day(stored, zone).unwrap()), bound.cmp(&stored));
+                    assert_eq!(OrderKey::Day(bound).place(&OrderKey::from_day(stored, zone).unwrap()), bound.cmp(&stored));
                 }
                 let midnight = OrderKey::from_timestamp(bound * 86_400, TimeUnit::Second, false, zone).unwrap();
                 assert_eq!(OrderKey::from_day(bound, zone).unwrap().sql_eq(&midnight), Some(true));
@@ -1518,16 +1553,41 @@ mod tests {
                 keys.push(OrderKey::from_timestamp(second, TimeUnit::Second, true, zone).unwrap());
                 if second.rem_euclid(86_400) == 0 { keys.push(OrderKey::from_day(second.div_euclid(86_400), zone).unwrap()); }
             }
-            keys.sort();
+            keys.sort_by(OrderKey::place);
             for (index, left) in keys.iter().enumerate() {
                 for right in &keys[index..] {
-                    assert!(left <= right && right >= left, "{left:?} {right:?}");
+                    assert!(left.place(right).is_le() && right.place(left).is_ge(), "{left:?} {right:?}");
                     assert_eq!(left == right, left.time_place() == right.time_place(), "{left:?} {right:?}");
                     if left == right { assert_eq!(hash_of(left), hash_of(right), "{left:?} {right:?}"); }
                     assert_eq!(left.sql_eq(right), Some(left == right), "{left:?} {right:?}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_comparison_gives_the_place_or_refuses_an_interval_without_a_length_at_any_depth() {
+        let month = || OrderKey::IntervalMonthDayNano { months: 1, days: 0, nanos: 0 };
+        let days = |days: i128| OrderKey::IntervalDayNanos(days * 86_400_000_000_000);
+        let within = |key: OwnedOrderKey| [
+            OrderKey::List(vec![OrderKey::Int(1), key.clone()]), OrderKey::Map(vec![(OrderKey::Int(1), key.clone())]),
+            OrderKey::Struct(vec![("a".into(), key.clone())]), OrderKey::List(vec![OrderKey::Set(vec![key.clone()])]), key,
+        ];
+        for (long, short) in within(month()).iter().zip(&within(days(30))) {
+            assert!(long.place(short).is_gt() && long.sql_cmp(short) == Err(Refused::Months) && short.sql_cmp(long) == Err(Refused::Months), "{long:?}");
+            assert_eq!(long.sql_eq(short), Some(false), "equality needs no length");
+        }
+        for (long, short) in within(days(31)).iter().zip(&within(days(30))) {
+            assert_eq!(long.sql_cmp(short), Ok(long.place(short)), "{long:?}");
+            assert!(long.place(short).is_gt());
+        }
+        // A member before the interval decides, so the interval is never read.
+        let list = |first, key| OrderKey::List(vec![OrderKey::Int(first), key]);
+        assert_eq!(list(1, month()).sql_cmp(&list(2, days(30))), Ok(Ordering::Less));
+        assert_eq!(OrderKey::IntervalYearMonth(1).sql_cmp(&days(30)), Err(Refused::Units));
+        let day_time = OrderKey::IntervalDayTime { days: 1, millis: 0 };
+        assert_eq!(day_time.sql_cmp(&day_time), Err(Refused::DayTime));
+        assert_eq!(OrderKey::Null.sql_cmp(&month()), Ok(Ordering::Less));
     }
 
     #[test]
@@ -1572,7 +1632,7 @@ mod tests {
         for number in [OrderKey::Float(TotalF64::new(f64::INFINITY)), OrderKey::Int(i128::MAX)] {
             let nan = OrderKey::Float(TotalF64::new(f64::NAN));
             assert_eq!(nan.sql_eq(&number), Some(false));
-            assert!(number < nan);
+            assert!(number.place(&nan).is_lt());
         }
         assert_eq!(OrderKey::Float(TotalF64::new(f64::NAN)).sql_eq(&OrderKey::Null), None);
         assert_eq!(
@@ -1652,7 +1712,7 @@ mod tests {
 
         let u64_key = OrderKey::from_value(&Value::U64(u64::MAX), ZoneId::utc()).unwrap();
         let i64_key = OrderKey::from_value(&Value::I64(i64::MAX), ZoneId::utc()).unwrap();
-        assert!(i64_key < u64_key);
+        assert!(i64_key.place(&u64_key).is_lt());
 
         let decimal = Value::Decimal(DecimalValue::new(100_i128.to_be_bytes().to_vec(), 38, 2, 128).unwrap());
         let dec_key = OrderKey::from_value(&decimal, ZoneId::utc()).unwrap();

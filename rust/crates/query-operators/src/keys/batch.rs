@@ -395,12 +395,12 @@ impl<'a> DirectKey<'a> {
         }
     }
 
-    fn hash_with(self, hash_bytes: fn(&[u8], u32) -> u32, seed: u32) -> i32 {
+    fn stored_hash(self, hash_bytes: fn(&[u8], u32) -> u32, seed: u32) -> i32 {
         match self {
-            Self::Scalar(key) => key.hash_with(hash_bytes, seed) as i32,
-            Self::Timestamp(key) => ScalarKey::Float(key.value as f64 / key.unit.units_per_second() as f64).hash_with(hash_bytes, seed) as i32,
-            Self::Date(days) => ScalarKey::Float(days.wrapping_mul(86_400) as f64).hash_with(hash_bytes, seed) as i32,
-            Self::ScalarList(list) => list.hash(|key| key.hash_with(hash_bytes, seed)) as i32,
+            Self::Scalar(key) => key.stored_hash(hash_bytes, seed) as i32,
+            Self::Timestamp(key) => ScalarKey::Float(key.value as f64 / key.unit.units_per_second() as f64).stored_hash(hash_bytes, seed) as i32,
+            Self::Date(days) => ScalarKey::Float(days.wrapping_mul(86_400) as f64).stored_hash(hash_bytes, seed) as i32,
+            Self::ScalarList(list) => list.hash(|key| key.stored_hash(hash_bytes, seed)) as i32,
             Self::FloatList(vector) => rtdb_columnar::hash_float_components(
                 vector.range.clone().map(|index| vector.float_component(index)), seed, hash_bytes,
             ),
@@ -424,7 +424,7 @@ pub fn direct_bloom_hashes(column: &Column, row: usize, seed: StatsSeed) -> Opti
     let key = DirectKey::read_with_temporals(column, row, true)?;
     let scalar = match key { DirectKey::Scalar(scalar) => Some(scalar), _ => None };
     let retain_iid_limit = matches!(key, DirectKey::ScalarList(_) | DirectKey::Timestamp(_) | DirectKey::Date(_));
-    let hashes = (key.clone().hash_with(rtdb_columnar::xxhash32, seed.bloom.0), key.hash_with(rtdb_value::murmur3::murmur3_32, seed.bloom.1));
+    let hashes = (key.clone().stored_hash(rtdb_columnar::xxhash32, seed.bloom.0), key.stored_hash(rtdb_value::murmur3::murmur3_32, seed.bloom.1));
     Some(BloomKey { hashes, scalar, retain_iid_limit })
 }
 
@@ -1690,7 +1690,7 @@ mod tests {
             let (group, key) = Key::bind(&batch, 0, BatchShape::Native, &context, KeyHash::group(context.timezone), true).unwrap();
             assert_eq!(group, super::super::equality::group_hash(cells, context.timezone), "group hash of {value:?}");
             if let Some(direct) = DirectKey::from_value(&value) {
-                assert_eq!(direct.clone().hash_with(rtdb_columnar::xxhash32, 0), rtdb_columnar::hash_value(&value, 0).unwrap(), "direct and vector cell hash of {value:?}");
+                assert_eq!(direct.clone().stored_hash(rtdb_columnar::xxhash32, 0), rtdb_columnar::hash_value(&value, 0).unwrap(), "direct and vector cell hash of {value:?}");
                 let hashing = KeyHash::group(context.timezone);
                 assert_eq!(direct.clone().key_hash(hashing), hashing.value(&value).unwrap(), "direct and group cell hash of {value:?}");
                 let seed = rtdb_keys::memory::stats_seed();

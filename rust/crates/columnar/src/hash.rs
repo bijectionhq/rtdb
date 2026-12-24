@@ -145,7 +145,8 @@ fn hash_value_with(value: &Value, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) 
     })
 }
 
-fn decimal_double(value: &DecimalValue) -> Result<f64> {
+/// The double nearest to a decimal.
+pub fn decimal_double(value: &DecimalValue) -> Result<f64> {
     let width = match value.bit_width {
         32 | 64 | 128 | 256 => usize::from(value.bit_width / 8),
         _ => return Err(decimal_width()),

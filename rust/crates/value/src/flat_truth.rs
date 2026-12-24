@@ -206,7 +206,7 @@ mod tests {
     fn the_flat_orders_are_those_of_the_general_order() {
         use crate::order::OrderKey;
         for (left, right) in [(i64::MIN, i64::MAX), (-1, 0), (7, 7), (i64::MAX, i64::MIN)] {
-            assert_eq!(integers(left, right), OrderKey::Int(left.into()).cmp(&OrderKey::Int(right.into())).into());
+            assert_eq!(integers(left, right), OrderKey::Int(left.into()).sql_cmp(&OrderKey::Int(right.into())).unwrap().into());
         }
         for (left, right) in [("", "a"), ("a", "a"), ("a", "ab"), ("z", "\u{e9}")] {
             assert_eq!(texts(left.as_bytes(), right.as_bytes()), left.cmp(right).into());

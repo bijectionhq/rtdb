@@ -27,7 +27,7 @@ pub mod vector_top_k;
 
 use std::collections::BTreeMap;
 
-use rtdb_value::exact_sum::{ExactSum, LinearSum, Total, decimal_mean};
+use rtdb_value::exact_sum::{ExactSum, LinearSum, decimal_mean};
 
 pub use counts::Refusal;
 pub use fused_top_k::{
@@ -72,6 +72,7 @@ use publication::{Move, Standing, Update, changes, staged};
 use signed384::Signed384;
 
 use crate::model::{F64, MAX_DECIMAL_PRECISION, Value};
+use crate::shown_sum::{self, Exact, Shown};
 
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -692,14 +693,17 @@ impl DecimalAccumulator {
         Ok(())
     }
 
+    /// The total where a decimal of 38 digits holds it. A fresh read and a live query both ask here.
+    fn shown(&self) -> Option<(i128, Value)> {
+        let unscaled = self.total.to_i128()?;
+        Some((unscaled, Value::decimal(unscaled, u32::from(self.scale))?))
+    }
+
     pub(crate) fn answer<V>(&self) -> Result<Cell<V>, Refusal> {
         if self.contributors == 0 {
             return Ok(Cell::Null);
         }
-        let unscaled = self.total.to_i128().ok_or(Refusal::Overflow)?;
-        if Value::decimal(unscaled, u32::from(self.scale)).is_none() {
-            return Err(Refusal::Overflow);
-        }
+        let (unscaled, _) = self.shown().ok_or(Refusal::Overflow)?;
         Ok(Cell::Decimal { scale: self.scale, unscaled })
     }
 
@@ -708,21 +712,26 @@ impl DecimalAccumulator {
         if self.contributors == 0 {
             return Value::Null;
         }
-        let Some(unscaled) = self.total.to_i128() else {
-            return Value::Null;
-        };
-        Value::decimal(unscaled, u32::from(self.scale)).unwrap_or(Value::Null)
+        self.shown().map_or(Value::Null, |(_, value)| value)
     }
 
     /// The mean of the exact sum, rounded once as `rtdb_value::exact_sum` rounds every average.
     pub(crate) fn average<V>(&self) -> Result<Cell<V>, Refusal> {
         let count = u64::try_from(self.contributors).map_err(|_| Refusal::InvalidMultiplicity)?;
-        match decimal_mean(self.total.limbs, self.scale, count) {
-            None => Ok(Cell::Null),
-            Some(average) if average.is_finite() => Ok(Cell::Float(F64(average))),
-            Some(_) => Err(Refusal::Overflow),
-        }
+        live_cell(exact_mean(decimal_mean(self.total.limbs, self.scale, count)))
     }
+}
+
+fn exact_mean(mean: Option<f64>) -> Exact { mean.map_or(Exact::Empty, |mean| Exact::Double(mean.to_bits())) }
+
+/// A sum or a mean as a live query publishes it: what a fresh read shows, or a refusal, since a maintained answer cannot
+/// present overflow as an all-null group.
+fn live_cell<V>(sum: Exact) -> Result<Cell<V>, Refusal> {
+    Ok(match shown_sum::live(sum).ok_or(Refusal::Overflow)? {
+        Shown::Null => Cell::Null,
+        Shown::Integer(sum) => Cell::Integer(sum),
+        Shown::Double(bits) => Cell::Float(F64(f64::from_bits(bits))),
+    })
 }
 
 enum NumericSum {
@@ -884,24 +893,10 @@ impl<V: Ord + Clone> Accumulator<V> {
             // The read subsystem's narrowing point, with the maintained
             // presentation: seed, replay and a fresh read agree in any order.
             Self::Numeric(NumericSum::Empty) => Ok(Cell::Null),
-            Self::Numeric(NumericSum::Linear(sum)) => match sum.total() {
-                Total::Empty => Ok(Cell::Null),
-                // A maintained answer cannot present overflow as an all-null group.
-                Total::Integer(total) => i64::try_from(total).map(Cell::Integer).map_err(|_| Refusal::Overflow),
-                Total::Float(total) => {
-                    if !total.is_finite() { return Err(Refusal::Overflow); }
-                    Ok(Cell::Float(F64(total)))
-                },
-            },
+            Self::Numeric(NumericSum::Linear(sum)) => live_cell(crate::query::exact_sum(sum.total())),
             Self::Numeric(NumericSum::Decimal(dec)) | Self::Decimal(dec) => dec.answer(),
             Self::Average(AverageAccumulator::Empty) => Ok(Cell::Null),
-            Self::Average(AverageAccumulator::Linear(sum)) => match sum.average() {
-                None => Ok(Cell::Null),
-                Some(average) => {
-                    if !average.is_finite() { return Err(Refusal::Overflow); }
-                    Ok(Cell::Float(F64(average)))
-                },
-            },
+            Self::Average(AverageAccumulator::Linear(sum)) => live_cell(exact_mean(sum.average())),
             Self::Average(AverageAccumulator::Decimal(dec)) => dec.average(),
         }
     }

@@ -531,7 +531,7 @@ mod tests {
                 for bound in skipped - 2..=skipped + 3 {
                     let range = section_range(b"", &[(op, Atom::Day(bound))]);
                     for day in skipped - 4..=skipped + 5 {
-                        let order = OrderKey::from_day(day, zone).unwrap().cmp(&OrderKey::from_day(bound, zone).unwrap());
+                        let order = OrderKey::from_day(day, zone).unwrap().sql_cmp(&OrderKey::from_day(bound, zone).unwrap()).unwrap();
                         let answers = match op {
                             Comparison::Eq => order.is_eq(), Comparison::Lt => order.is_lt(), Comparison::LtEq => order.is_le(),
                             Comparison::Gt => order.is_gt(), Comparison::GtEq => order.is_ge(),
