@@ -329,6 +329,34 @@ pub enum SealOutcome {
     Equivocated(EquivocationReport),
 }
 
+/// Why a seal did not answer as sealed. An error that nobody judged converts to [`Self::Unknown`], which is always true.
+#[derive(Debug)]
+pub enum Unsealed {
+    /// The seal was refused or never sent. It wrote nothing and never will.
+    NotWritten(Anomaly),
+    /// Nothing says whether the seal landed.
+    Unknown(Anomaly),
+}
+
+impl Unsealed {
+    /// What `error` of the one write of a seal says of it.
+    pub(crate) fn of(error: logkeeper_contract::WriteError) -> Self {
+        let definite = matches!(error, logkeeper_contract::WriteError::Definite(_));
+        let error = rtdb_log::write_error(error);
+        if definite { Self::NotWritten(error) } else { Self::Unknown(error) }
+    }
+}
+
+impl From<Anomaly> for Unsealed {
+    fn from(error: Anomaly) -> Self { Self::Unknown(error) }
+}
+
+impl From<Unsealed> for Anomaly {
+    fn from(unsealed: Unsealed) -> Self {
+        match unsealed { Unsealed::NotWritten(error) | Unsealed::Unknown(error) => error }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BirthAdmission {
     Fresh,
@@ -383,10 +411,12 @@ pub trait HeadAuthority: Send + Sync {
     async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<RestoreFrontier>;
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>>;
-    async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome>;
+    async fn apply_seal(&self, db: Db, op: SealOp) -> std::result::Result<SealOutcome, Unsealed>;
     /// [`Self::apply_seal`] for one try of a wake. An authority that looks before it seals keeps the look in `kept` for the
     /// next try.
-    async fn apply_seal_again(&self, db: Db, op: SealOp, _kept: &mut KeptLook) -> Result<SealOutcome> { self.apply_seal(db, op).await }
+    async fn apply_seal_again(&self, db: Db, op: SealOp, _kept: &mut KeptLook) -> Result<SealOutcome> {
+        Ok(self.apply_seal(db, op).await?)
+    }
     /// Notes that an open of `db` was `refused`, or that this node writes it.
     fn woken(&self, _db: Db, _refused: Option<&Anomaly>) {}
     async fn selected_drop(&self, db: Db, version: u64) -> Result<DropEvidence>;

@@ -33,6 +33,8 @@ pub enum Told<H, N, F> {
     Cleared(N),
     Released,
     Seen { gone: bool },
+    /// The release was refused or never sent. It did nothing and never will.
+    NotDone(F),
     /// The act failed. Nothing says that it did not land.
     Failed(F),
 }
@@ -42,6 +44,9 @@ pub enum Unfinished<F> {
     Early,
     /// The answer belongs to another act.
     Unsettled,
+    /// This run's release did nothing, and the read after it did not show the Move off the head.
+    NotDone(F),
+    /// Nothing says whether the last act landed.
     Failed(F),
 }
 
@@ -49,8 +54,8 @@ pub enum Stage<F> {
     Reading,
     Clearing,
     Releasing,
-    /// The release failed, and the head is asked whether the Move is off it.
-    Looking(F),
+    /// This release did not answer as done, and the head is asked whether the Move is off it.
+    Looking(Unfinished<F>),
 }
 
 /// The last step of a Move, waiting for the answer to one act.
@@ -67,10 +72,16 @@ verus! {
 
 /// The destination adopted the Move, and `head` is the head that selects it.
 pub uninterp spec fn adopted<H>(head: H) -> bool;
-/// The source's queue holds nothing of the database, and the head still selected the Move after that.
+/// Nothing is left of what the source's queue held of the database at the check, and the head still selected the Move after
+/// that. A due that a slower caller writes there later is handed to the pool that holds the head.
 pub uninterp spec fn cleared<N>(next: N) -> bool;
 /// No head selects the Move any more.
 pub uninterp spec fn taken_off() -> bool;
+/// No release of this run can still land.
+pub uninterp spec fn settled() -> bool;
+
+/// A run says "not done" only when nothing of it can still land.
+pub open spec fn owed<F>(why: Unfinished<F>) -> bool { why is NotDone ==> settled() }
 
 pub open spec fn answered<H, N, F>(act: Act<H, N>, told: Told<H, N, F>) -> bool {
     match (act, told) {
@@ -79,6 +90,7 @@ pub open spec fn answered<H, N, F>(act: Act<H, N>, told: Told<H, N, F>) -> bool 
         (Act::Read, Told::Selected { step, head }) => step is Adopted ==> adopted(head),
         (Act::Clear(_), Told::Cleared(next)) => cleared(next),
         (Act::Release(_), Told::Released) => taken_off(),
+        (Act::Release(_), Told::NotDone(_)) => settled(),
         (Act::Look, Told::Seen { gone }) => gone ==> taken_off(),
         _ => false,
     }
@@ -96,7 +108,7 @@ impl<F> RetireRun<F> {
             (Stage::Reading, Act::Read) => true,
             (Stage::Clearing, Act::Clear(head)) => adopted(head),
             (Stage::Releasing, Act::Release(next)) => cleared(next),
-            (Stage::Looking(_), Act::Look) => true,
+            (Stage::Looking(why), Act::Look) => owed(why),
             _ => false,
         }
     }
@@ -121,7 +133,12 @@ impl<H, N, F> Law<Act<H, N>, Told<H, N, F>, Result<(), Unfinished<F>>> for Retir
     open spec fn answers(request: Act<H, N>, answer: Told<H, N, F>) -> bool { answered(request, answer) }
 
     /// The desk marks the source only once no head selects the Move.
-    open spec fn meets(goal: (), end: Result<(), Unfinished<F>>) -> bool { end is Ok ==> taken_off() }
+    open spec fn meets(goal: (), end: Result<(), Unfinished<F>>) -> bool {
+        match end {
+            Ok(()) => taken_off(),
+            Err(why) => owed(why),
+        }
+    }
 
     open spec fn left(&self) -> (nat, nat) { self.rest() }
 }
@@ -156,13 +173,15 @@ impl<F> RetireRun<F> {
                     Act::Release(next), RetireRun { stage: Stage::Releasing }),
                 (Stage::Releasing, Told::Released) => out == done::<H, N, F>(),
                 (Stage::Releasing, Told::Failed(why)) => out == Next::<Act<H, N>, RetireRun<F>, Result<(), Unfinished<F>>>::Ask(
-                    Act::Look, RetireRun { stage: Stage::Looking(why) }),
+                    Act::Look, RetireRun { stage: Stage::Looking(Unfinished::Failed(why)) }),
+                (Stage::Releasing, Told::NotDone(why)) => out == Next::<Act<H, N>, RetireRun<F>, Result<(), Unfinished<F>>>::Ask(
+                    Act::Look, RetireRun { stage: Stage::Looking(Unfinished::NotDone(why)) }),
                 (Stage::Looking(why), Told::Seen { gone }) => if gone {
                     out == done::<H, N, F>()
                 } else {
-                    out == Next::<Act<H, N>, RetireRun<F>, Result<(), Unfinished<F>>>::Done(Err(Unfinished::Failed(why)))
+                    out == Next::<Act<H, N>, RetireRun<F>, Result<(), Unfinished<F>>>::Done(Err(why))
                 },
-                (_, Told::Failed(_)) => stops(out),
+                (_, Told::Failed(_) | Told::NotDone(_)) => stops(out),
                 _ => true,
             },
     ))]
@@ -176,9 +195,13 @@ impl<F> RetireRun<F> {
             },
             (Stage::Clearing, Told::Cleared(next)) => Next::Ask(Act::Release(next), RetireRun { stage: Stage::Releasing }),
             (Stage::Releasing, Told::Released) => Next::Done(Ok(())),
-            (Stage::Releasing, Told::Failed(why)) => Next::Ask(Act::Look, RetireRun { stage: Stage::Looking(why) }),
+            (Stage::Releasing, Told::Failed(why)) =>
+                Next::Ask(Act::Look, RetireRun { stage: Stage::Looking(Unfinished::Failed(why)) }),
+            // The one that was in the way can be another finisher's release.
+            (Stage::Releasing, Told::NotDone(why)) =>
+                Next::Ask(Act::Look, RetireRun { stage: Stage::Looking(Unfinished::NotDone(why)) }),
             (Stage::Looking(_), Told::Seen { gone: true }) => Next::Done(Ok(())),
-            (Stage::Looking(why), _) => Next::Done(Err(Unfinished::Failed(why))),
+            (Stage::Looking(why), _) => Next::Done(Err(why)),
             (_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),
             (_, _) => Next::Done(Err(Unfinished::Unsettled)),
         }

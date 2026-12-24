@@ -340,7 +340,7 @@ impl Seats {
         end.map_err(|unfinished| match unfinished {
             retire_run::Unfinished::Early => log_error(Refusal::Busy),
             retire_run::Unfinished::Unsettled => crate::lifecycle::pool_heads::seal_unsettled(db),
-            retire_run::Unfinished::Failed(error) => error,
+            retire_run::Unfinished::NotDone(error) | retire_run::Unfinished::Failed(error) => error,
         })
     }
 
@@ -379,8 +379,11 @@ impl Seats {
                 Told::Cleared(ReleasedHead { standing: standing.encode()?, adopted, id })
             }
             Act::Release(ReleasedHead { adopted, id, standing }) => {
-                destination.finish_move(&adopted, id, standing).await.map_err(write_error)?;
-                Told::Released
+                match destination.finish_move(&adopted, id, standing).await {
+                    Ok(_) => Told::Released,
+                    Err(refused @ WriteError::Definite(_)) => Told::NotDone(write_error(refused)),
+                    Err(unknown @ WriteError::Unknown(_)) => return Err(write_error(unknown)),
+                }
             }
             // Another control can end the same move between the read and the release.
             Act::Look => {

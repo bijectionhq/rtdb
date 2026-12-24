@@ -20,7 +20,7 @@ impl LifecycleActs {
             &self.records, &self.cell, db, &self.pool, &to_pool, authority, MovePhase::Adopt,
         ).check().await?;
         self.heads.settle_standing_restore(db).await?;
-        match self.heads.apply_seal(db, SealOp::PrepareMove { to_pool: to_pool.clone(), authority: authority.clone() }).await {
+        match self.heads.apply_seal(db, SealOp::PrepareMove { to_pool: to_pool.clone(), authority: authority.clone() }).await.map_err(Anomaly::from) {
             Ok(SealOutcome::Sealed { lsn, .. }) => Ok(LifecycleOutcome::Moved { database: db, to_pool, end_position: lsn }),
             Ok(SealOutcome::Equivocated(_)) => Err(quarantined_during("pool move")),
             Err(refused) => {

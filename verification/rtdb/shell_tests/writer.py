@@ -293,9 +293,9 @@ class WriterShellTests(ShellCase):
              'SealOp::End { expected_version, decision } => {\n                self.seats.require_hold_drained(db).await?;',
              ('SealOp::End { expected_version, decision } => {',)),
             ('hold-issuer-handoff', 'U7 End refused while an instance its database issued stands; a loss is exempt, and a quarantined drop leaves the instance to its disposal (§2.10-H.19 U7, HC7)',
-             'SealOp::DeclareLost { expected_version, order, .. } => {\n                self.seats.declare_lost',
+             'SealOp::DeclareLost { expected_version, order, .. } => {\n                Ok(self.seats.declare_lost',
              ('SealOp::DeclareLost { expected_version, order, .. } => {\n'
-              '                self.seats.require_hold_drained(db).await?;\n                self.seats.declare_lost',)),
+              '                self.seats.require_hold_drained(db).await?;\n                Ok(self.seats.declare_lost',)),
             ('hold-issuer-handoff', 'U7 hold-draining judges every instance its database issued, hold or publication (§2.10-H.19 U7)',
              '        if slot.instances.iter().any(|instance| instance.identity.issuer == db.0) {',
              ('        if slot.instances.iter().any(|instance| instance.identity.issuer == db.0 && instance.is_hold()) {', '        if false {')),

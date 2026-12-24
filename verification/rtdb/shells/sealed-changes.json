@@ -21,7 +21,7 @@
         "rust/crates/cell/src/lifecycle/node_heads.rs"
       ],
       "require": {
-        "a terminal seal certifies merged home history at the parked version it seals": "SealOp::End \\{ expected_version, decision \\} => \\{\\s*self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;\\s*self\\.seats\\.require_parked_home_history\\(db, expected_version\\)\\.await\\?;\\s*self\\.heads\\.end_parked\\(db, expected_version, &decision\\)\\.await"
+        "a terminal seal certifies merged home history at the parked version it seals": "SealOp::End \\{ expected_version, decision \\} => \\{\\s*self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;\\s*self\\.seats\\.require_parked_home_history\\(db, expected_version\\)\\.await\\?;\\s*Ok\\(self\\.heads\\.end_parked\\(db, expected_version, &decision\\)\\.await\\?\\)"
       }
     },
     {

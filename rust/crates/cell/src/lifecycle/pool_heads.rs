@@ -23,6 +23,7 @@ use logkeeper_contract::{
 };
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_erasure::{drop_fence_step, drop_writer_step};
+use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::terminal_memo::TerminalMemo;
 use rtdb_log::terminal_register::{TerminalCause, TerminalDecision as RecordedTerminalDecision};
 use rtdb_log::{DatabaseLog, PoolLog, log_error, no_head};
@@ -30,7 +31,7 @@ use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::coord::{DatabaseId, TerminalCut, Version};
 use rtdb_value::error::{Anomaly, HEAD_MOVED, Result};
 
-use super::acts::{DropEvidence, SealOutcome};
+use super::acts::{DropEvidence, SealOutcome, Unsealed};
 use super::incident::excludes_dispute;
 use super::ledger_loss::LedgerReads;
 use super::desk::DropScope;
@@ -1004,38 +1005,50 @@ impl PoolHeads {
 
     pub(super) async fn resume_control(
         &self, db: Db, expected_version: u64, next: &Standing, write: ResumeWrite,
-    ) -> Result<SealOutcome> {
+    ) -> std::result::Result<SealOutcome, Unsealed> {
         let log = self.log(db);
+        let observed = Self::resume_predecessor(&log, db, expected_version, &write).await.map_err(Unsealed::NotWritten)?;
+        let next = next.encode().map_err(Unsealed::NotWritten)?;
+        let changed = match write {
+            ResumeWrite::Select => log.begin_resume(&observed, next).await,
+            ResumeWrite::Complete => log.complete_resume(&observed, next).await,
+            // It releases the selected Resume under the compare of this head and writes `next`, which holds no quarantine here.
+            ResumeWrite::Withdraw => log.quarantine_resume(&observed, next).await,
+        }.map_err(Unsealed::of)?;
+        Ok(SealOutcome::Sealed {
+            version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
+        })
+    }
+
+    /// The head at `expected_version` that `write` replaces. It only reads.
+    async fn resume_predecessor(
+        log: &DatabaseLog, db: Db, expected_version: u64, write: &ResumeWrite,
+    ) -> Result<HeadObservation> {
         let observed = log.observe_head().await.map_err(log_error)?;
         log.require_not_moving(&observed.head).await.map_err(log_error)?;
-        rtdb_log::checked_head(&log, &observed.head.value)?;
+        rtdb_log::checked_head(log, &observed.head.value)?;
         if observed.head.version.0 != expected_version { return Err(head_moved(db, "the Resume predecessor changed")); }
-        let current = Standing::read_live(&log, &observed.head).await?;
+        let current = Standing::read_live(log, &observed.head).await?;
         current.require_unquarantined(db)?;
         let selected = match &current {
             Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { selected, .. }, .. } => Some(selected),
             _ => None,
         };
-        let changed = match write {
-            ResumeWrite::Select => log.begin_resume(&observed, next.encode()?).await,
+        match write {
+            ResumeWrite::Select => {}
             ResumeWrite::Complete => {
                 let selected = selected.ok_or_else(terminal_unsettled)?;
                 if observed.writer_epoch.0 != selected.successor_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
                     return Err(head_moved(db, "the selected Resume successor is not installed"));
                 }
-                log.complete_resume(&observed, next.encode()?).await
             }
             ResumeWrite::Withdraw => {
                 if selected.is_none() || !matches!(&observed.head.value, Head::Cold(_)) {
                     return Err(head_moved(db, "no Resume without a writer is selected"));
                 }
-                // It releases the selected Resume under the compare of this head and writes `next`, which holds no quarantine here.
-                log.quarantine_resume(&observed, next.encode()?).await
             }
-        }.map_err(rtdb_log::write_error)?;
-        Ok(SealOutcome::Sealed {
-            version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
-        })
+        }
+        Ok(observed)
     }
 
     /// Quarantines `db` over the incident `mark` names, unless its head proves that its history left the disputed batch
@@ -2572,7 +2585,7 @@ mod tests {
             let next = resuming.step(StandingEvent::WithdrawResume { next_head_version: version + 1, taken_over_by: None }).unwrap();
             let withdrawn = heads.resume_control(db, version, &next, ResumeWrite::Withdraw).await;
             if seated {
-                assert_eq!(withdrawn.unwrap_err().code, rtdb_log::errors::HEAD_MOVED);
+                assert!(matches!(withdrawn, Err(Unsealed::NotWritten(error)) if error.code == rtdb_log::errors::HEAD_MOVED));
                 assert_eq!(heads.read(db).await.unwrap().unwrap().standing, resuming);
                 continue;
             }

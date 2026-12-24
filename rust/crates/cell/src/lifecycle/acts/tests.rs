@@ -245,14 +245,14 @@ impl HeadAuthority for Trace {
         crate::decide::check_loss_evidence(evidence)
     }
 
-    async fn apply_seal(&self, _db: Db, op: SealOp) -> Result<SealOutcome> {
+    async fn apply_seal(&self, _db: Db, op: SealOp) -> std::result::Result<SealOutcome, Unsealed> {
         if let SealOp::PrepareMove { authority, .. } = &op {
             self.require_visible_head()?;
             let standing = &self.standing.lock().2;
-            if standing.is_ended() { return Err(Anomaly::ended()); }
+            if standing.is_ended() { return Err(Anomaly::ended().into()); }
             standing.require_unquarantined(_db)?;
             if standing.retired_move(crate::lifecycle::move_fence::move_id(_db, authority)?) {
-                return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "the move was refused"));
+                return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, "the move was refused").into());
             }
         }
         let gates = match &op {
@@ -309,20 +309,20 @@ impl HeadAuthority for Trace {
             SealOp::Seat { expected_version, permit, writer_epoch, next_standing } => {
                 let hot = match self.place.lock().as_ref() { Some(Place::Writer(writer)) => Some(*writer), _ => None };
                 if crate::lifecycle::tenure::SealOver::admit(&[0xff; 32], state.0, hot, permit).is_none() {
-                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "the permit covers another head"));
+                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "the permit covers another head").into());
                 }
                 let not_silent = { let mut refusals = self.not_silent_seats.lock(); (!refusals.is_empty()).then(|| refusals.remove(0)) };
                 if let Some(remaining_ms) = not_silent {
                     self.events.lock().push(format!("not-silent:{remaining_ms}"));
-                    return Err(crate::lifecycle::seats::seat_refused(_db, logkeeper_contract::Refusal::NotSilent { remaining_ms }));
+                    return Err(crate::lifecycle::seats::seat_refused(_db, logkeeper_contract::Refusal::NotSilent { remaining_ms }).into());
                 }
                 if *self.lost_erase_entry.lock() {
-                    return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "an entry is lost"));
+                    return Err(Anomaly::from_code(rtdb_erase_ledger::errors::ERASE_LEDGER, "an entry is lost").into());
                 }
                 if *self.fail_next_seat.lock() {
                     *self.fail_next_seat.lock() = false;
                     self.events.lock().push(format!("seat-failed:e{writer_epoch}"));
-                    return Err(Anomaly::from_code(UNAVAILABLE, "injected seat failure"));
+                    return Err(Anomaly::from_code(UNAVAILABLE, "injected seat failure").into());
                 }
                 assert_eq!(state.0, expected_version, "seat expected_version mismatch");
                 state.0 += 1;
@@ -333,7 +333,7 @@ impl HeadAuthority for Trace {
                 if *self.lose_seat_reply.lock() {
                     *self.lose_seat_reply.lock() = false;
                     *self.place.lock() = Some(Place::Here);
-                    return Err(resume_unsettled());
+                    return Err(resume_unsettled().into());
                 }
             }
             SealOp::Drop { expected_version, evidence, .. } | SealOp::DropUnderRestore { expected_version, evidence, .. } => {
@@ -346,14 +346,14 @@ impl HeadAuthority for Trace {
             }
             SealOp::End { expected_version, decision } => {
                 if state.0 != expected_version {
-                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The head moved before End"));
+                    return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The head moved before End").into());
                 }
                 state.0 += 1;
                 state.2 = Standing::Ended(decision);
                 self.events.lock().push(format!("end:v{}", state.0));
             }
             SealOp::Restore { expected_version, target_position, admitted, .. } => {
-                if let Some(refused) = self.refuse_restore.lock().take() { return Err(refused); }
+                if let Some(refused) = self.refuse_restore.lock().take() { return Err(refused.into()); }
                 assert_eq!(state.0, expected_version, "restore expected_version mismatch");
                 let restored = state.2.after_restore(*self.epoch.lock())?;
                 assert_eq!(restored.is_some(), admitted.ends_suspension());
