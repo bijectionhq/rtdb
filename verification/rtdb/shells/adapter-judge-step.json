@@ -119,7 +119,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "submit work is attached only to a refusal": "(?s)if let \\(Outcome::Refusal\\(refusal\\), Some\\(work\\)\\) = \\(&mut outcome, work\\) \\{\\s*refusal\\.work\\.push\\(proto::QueryWork \\{\\s*submit: Some\\(proto::SubmitWork \\{.*?mutation_checks: work\\.mutation_checks,"
+        "submit work is attached only to a refusal": "(?s)if let \\(Some\\(Outcome::Refusal\\(refusal\\)\\), Some\\(work\\)\\) = \\(&mut reply\\.outcome, work\\) \\{\\s*refusal\\.work\\.push\\(proto::QueryWork \\{\\s*submit: Some\\(proto::SubmitWork \\{.*?mutation_checks: work\\.mutation_checks,"
       }
     },
     {

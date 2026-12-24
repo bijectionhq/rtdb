@@ -91,7 +91,7 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "a submit session is spent by a refusal that leaves its request open": "async fn submit<F>\\(\\s*self,[\\s\\S]*?let ends = matches!\\(&outcome, Outcome::Refusal\\(refusal\\) if ends_submit_session\\(refusal\\)\\);[\\s\\S]*?next: \\(!ends\\)\\.then_some\\(self\\),"
+        "a submit session is spent by a refusal that leaves its request open": "async fn submit<F>\\(\\s*self,[\\s\\S]*?let ends = matches!\\(&reply\\.outcome, Some\\(Outcome::Refusal\\(refusal\\)\\) if ends_submit_session\\(refusal\\)\\);[\\s\\S]*?next: \\(!ends\\)\\.then_some\\(self\\),"
       }
     },
     {

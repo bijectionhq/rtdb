@@ -70,7 +70,7 @@ async fn global_page(
     call: &ReadCall, admitted: &Admitted, keys: &BTreeSet<Vec<u8>>, after: Option<Cursor>,
 ) -> Result<(Page, AppliedProgress), Status> {
     let refused = |reason| status_from_refusal(
-        proto::Refusal::new(reason, RefusalEffect::NotApplied), "Named global changes refused",
+        settled_refusal(reason), "Named global changes refused",
     );
     run(admitted, call.bound_scope(), RefusalEffect::NotApplied).await?.map_err(refused)?;
     let page = run(admitted, call.named_global_changes(keys, after), RefusalEffect::NotApplied).await?.map_err(pre)?;
@@ -137,7 +137,7 @@ impl DataService {
             }
         };
         let refused = |reason| status_from_refusal(
-            proto::Refusal::new(reason, RefusalEffect::NotApplied), "Named global subscription refused",
+            settled_refusal(reason), "Named global subscription refused",
         );
         crate::protocol::database::admit(call.database_id(), &database.0).map_err(refused)?;
         let (first, _) = run_until(&admitted, monotonic.as_ref(), deadline, global_page(&call, &admitted, &keys, cursor), RefusalEffect::NotApplied).await??;

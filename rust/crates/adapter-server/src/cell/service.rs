@@ -39,7 +39,7 @@ use crate::protocol::release::{UnaryAnswer, released_reply};
 use crate::protocol::{
     RefusalEffect, Verb, anomaly_refusal, proto, requirement::require_known_features,
     status::{
-        RefusalVerbExt, WriteRefused, cancelled_status, forbidden_status, lost_effect, order_status, status_before_handoff, status_from_anomaly, status_from_external, status_from_refusal,
+        RefusalVerbExt, WriteRefused, cancelled_status, forbidden_status, lost_effect, order_status, settled_refusal, status_before_handoff, status_from_anomaly, status_from_external, status_from_refusal,
         unauthorized_status, unsupported_status, write_of,
     },
     watch_bytes_refusal, watch_memory, watch_subscription_refusal,
@@ -306,7 +306,7 @@ impl CellService {
         let _charged = charge(admitted.memory(), body.encoded_len(), 32)?;
         let backend = self.directory(&admitted, None)?;
         let (page, release) = run(&admitted, backend.pending_owner_counter_wakes(body), RefusalEffect::NotApplied).await?
-            .map_err(|reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied),
+            .map_err(|reason| status_from_refusal(settled_refusal(reason),
                 "Owner counter wake recovery refused"))?;
         self.released(UnaryAnswer::cleared(Cleared::unerasable(page, NoErasable::OwnerCounters), release))
     }
@@ -527,7 +527,7 @@ impl CellService {
             while let Some((id, frame)) = next(&admitted, &mut replies).await? {
                 let reply = watch_reply(id, frame, Arc::clone(&monotonic), Arc::clone(&wall))?;
                 let _charged = reply_memory.reserve(reply.encoded_len().saturating_add(512)).map_err(|_| status_from_refusal(
-                    proto::Refusal::new(watch_bytes_refusal(), RefusalEffect::NotApplied),
+                    settled_refusal(watch_bytes_refusal()),
                     "Watch-session reply memory limit reached",
                 ))?;
                 yield reply;

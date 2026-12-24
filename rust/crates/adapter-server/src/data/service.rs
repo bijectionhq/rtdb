@@ -62,7 +62,7 @@ use crate::protocol::{
     renewed::Renewed,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
-        cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, read_status, status_from_anomaly,
+        cancelled_status, feed_effect, feed_status, forbidden_status, internal_status, read_status, settled_refusal, status_from_anomaly,
         RefusalVerbExt as _, status_before_handoff, status_from_external, status_from_refusal, unappended_write_status, unsettled_write_status, unavailable_status, unsupported_status, write_of,
     },
 };
@@ -523,7 +523,7 @@ fn handoff(
 /// The caller's current Read authority over one page the read is about to hand off.
 async fn read_release(admitted: &Admitted, call: &ReadCall) -> Result<AnswerRelease, Status> {
     run(admitted, call.answer_release(), RefusalEffect::NotApplied).await?
-        .map_err(|reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied),
+        .map_err(|reason| status_from_refusal(settled_refusal(reason),
             "The current Read authority cannot release the page"))
 }
 
@@ -689,7 +689,7 @@ fn relay_read_deadline() -> Status {
 }
 
 fn read_index_refusal(reason: Reason) -> Status {
-    status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "The writer refused the read index")
+    status_from_refusal(settled_refusal(reason), "The writer refused the read index")
 }
 
 /// Refuses a page from a peer that lies at another cut than its read asks, below the `certified` basis that went with the read,
@@ -803,7 +803,7 @@ fn require_owner_scope(cross_pool: bool, scoped: bool) -> Result<(), Status> {
 }
 
 fn owner_feed_refusal(reason: Reason, explanation: &str) -> Status {
-    status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), explanation)
+    status_from_refusal(settled_refusal(reason), explanation)
 }
 
 /// The capability right a capability principal needs for a data directory read.
@@ -957,7 +957,7 @@ impl DataService {
                 return Ok(reply);
             }
         };
-        let refused = |reason| status_from_refusal(proto::Refusal::new(reason, RefusalEffect::NotApplied), "Place census refused");
+        let refused = |reason| status_from_refusal(settled_refusal(reason), "Place census refused");
         let database = call.database_id();
         crate::protocol::database::admit(database, &body.database_id).map_err(refused)?;
         let limit = std::num::NonZeroUsize::new(body.limit as usize).filter(|limit| limit.get() <= rtdb_index::occupancy::MAX_PAGE_PLACES)
@@ -1376,7 +1376,7 @@ impl DataService {
                     Err(super::adapter::CheckedReadFailure::Reason(reason)) => return Err(reason),
                     Err(super::adapter::CheckedReadFailure::EpochMismatch(mismatch)) => {
                         *published_epoch_status.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status_from_refusal(
-                            proto::Refusal::new(Reason::EpochMismatch(mismatch.clone()), RefusalEffect::NotApplied),
+                            settled_refusal(Reason::EpochMismatch(mismatch.clone())),
                             "The structural epochs at the read's cut differ from its expectation",
                         ));
                         return Err(Reason::EpochMismatch(mismatch));
@@ -1384,10 +1384,7 @@ impl DataService {
                     Err(super::adapter::CheckedReadFailure::EpochRefused { cut, refusal }) => {
                         let status = if refusal.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::CutRetired)) {
                             status_from_refusal(
-                                proto::Refusal::new(
-                                    Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) }),
-                                    RefusalEffect::NotApplied,
-                                ),
+                                settled_refusal(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(cut) })),
                                 refusal.message.unwrap_or_else(|| "The structural epoch history no longer reaches back to this cut".into()),
                             )
                         } else {

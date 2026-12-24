@@ -13,7 +13,7 @@ use super::{
     interests::{Admission, AuthorityHandle, InterestId, InterestIndex, WatchedWitness},
     ports::{Outcome, RowChangeResponse},
     proto,
-    status::{FeedPin, RefusalVerbExt as _, attach_read_evidence, feed_effect},
+    status::{FeedPin, RefusalVerbExt as _, attach_read_evidence, ends_feed},
 };
 
 /// These feed envelopes include positions and evidence for the entire database.
@@ -110,8 +110,7 @@ pub fn changes_read_refusal(
 
 /// [`changes_read_refusal`] of a refusal that ends the feed, which speaks for the feed's cursor pin too.
 pub(crate) fn feed_read_refusal(pin: FeedPin, reason: proto::refusal::Reason, report: &ReadReport) -> proto::Refusal {
-    let effect = proto::refusal::Effect::from(feed_effect(pin, &reason)).into();
-    proto::Refusal { effect, ..changes_read_refusal(reason, report) }
+    ends_feed(pin, changes_read_refusal(reason, report))
 }
 
 /// The cursor pin that `command` asks the writer for.

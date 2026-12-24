@@ -39,8 +39,8 @@ use rtdb_adapter_api::pool_relay::FAMILY_RELAY_FEATURE;
 use tonic::{Request, Status, metadata::MetadataMap};
 
 use crate::protocol::{
-    RefusalEffect, database::to_wire, proto::{self, refusal::Reason},
-    status::{observe_wire_edep, status_from_refusal, unsupported_status, unavailable_status},
+    database::to_wire, proto::{self, refusal::Reason},
+    status::{observe_wire_edep, settled_refusal, status_from_refusal, unsupported_status, unavailable_status},
 };
 use rtdb_adapter_api::status::invalid_request_status;
 use crate::data::adapter::{AdapterIngress, FamilyMemberRouting, FamilyMemberTarget, WriterTarget};
@@ -321,7 +321,7 @@ fn member_error(error: Anomaly) -> Status {
         _ => reason_for_anomaly(&error),
     };
     status_from_refusal(
-        proto::Refusal::new(reason, RefusalEffect::NotApplied),
+        settled_refusal(reason),
         "The family subject scan was refused",
     )
 }

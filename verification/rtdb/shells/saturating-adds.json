@@ -85,8 +85,15 @@
         "rust/crates/adapter-server/src/verbs.rs"
       ],
       "require": {
-        "reported refusal work carries the reached mutation checks": "if let \\(Outcome::Refusal\\(refusal\\), Some\\(work\\)\\) = \\(&mut outcome, work\\) \\{\\s*refusal.work.push\\(proto::QueryWork \\{\\s*submit: Some\\(proto::SubmitWork \\{[^}]*mutation_checks: work.mutation_checks,",
-        "the public submission reply carries the refusal site alongside the existing reason": "Ok\\(SubmitResult::Refused \\{ recorded_at, reason, site, effect, evidence, appended_nothing \\}\\) => \\{\\s*refusal_site = site\\.map\\(\\|site\\| site as i32\\);[\\s\\S]*?reply: proto::SubmitReply \\{ database_id: database, outcome: Some\\(outcome\\), refusal_site, refusal_evidence \\},"
+        "reported refusal work carries the reached mutation checks": "if let \\(Some\\(Outcome::Refusal\\(refusal\\)\\), Some\\(work\\)\\) = \\(&mut reply\\.outcome, work\\) \\{\\s*refusal.work.push\\(proto::QueryWork \\{\\s*submit: Some\\(proto::SubmitWork \\{[^}]*mutation_checks: work.mutation_checks,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/verbs/submitted.rs"
+      ],
+      "require": {
+        "the public submission reply carries the refusal site alongside the existing reason": "SubmitResult::Refused \\{ recorded_at, reason, site, effect, evidence, appended_nothing \\}\\) => \\{\\s*refusal_site = site\\.map\\(\\|site\\| site as i32\\);[\\s\\S]*?Ok\\(proto::SubmitReply \\{ database_id: database, outcome: Some\\(outcome\\), refusal_site, refusal_evidence \\}\\)"
       }
     },
     {

@@ -96,6 +96,31 @@ pub(crate) fn feed_refusal(pin: FeedPin, reason: Reason) -> Refusal {
     Refusal::new(reason, effect)
 }
 
+/// `refusal` as the end of a change feed. It speaks for the cursor pin of the feed too.
+pub(crate) fn ends_feed(pin: FeedPin, mut refusal: Refusal) -> Refusal {
+    let effect = match &refusal.reason {
+        Some(reason) => feed_effect(pin, reason),
+        None => told_of(effect::feed_write(pin, true)),
+    };
+    refusal.effect = Effect::from(effect).into();
+    refusal
+}
+
+/// The refusal of a call that changed nothing: a read, or a call refused before its change was handed on. A keyed write and an
+/// order are never refused with it, because an earlier attempt may stand.
+pub(crate) fn settled_refusal(reason: Reason) -> Refusal { Refusal::new(reason, told_of(WriteState::NotSent)) }
+
+/// The refusal of a write that may stand.
+pub(crate) fn open_refusal(reason: Reason) -> Refusal { Refusal::new(reason, open_effect()) }
+
+/// What is told of a write that may stand.
+pub(crate) fn open_effect() -> RefusalEffect { told_of(WriteState::MaybeHeld) }
+
+/// The refusal of a submission that has no recorded decision, as its writer told it.
+pub(crate) fn unrecorded_refusal(reason: Reason, effect: RefusalEffect, appended_nothing: bool) -> Refusal {
+    Refusal { appended_nothing, ..Refusal::new(reason, effect) }
+}
+
 pub(crate) fn feed_effect(pin: FeedPin, reason: &Reason) -> RefusalEffect {
     told_of(effect::feed_write(pin, outcome_unknown(reason)))
 }

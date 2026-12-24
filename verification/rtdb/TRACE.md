@@ -1412,6 +1412,7 @@ The table says what is registered. A run record says what passed.
 | [`stored_nowhere`](../verus/stored_nowhere/area.json) | 6 | 5 | `rust/crates/log/src/unread/nowhere.rs` |
 | [`stored_op`](../verus/stored_op/area.json) | 2 | 3 | `rust/crates/format/src/event/stored_op.rs` |
 | [`subject_order`](../verus/subject_order/area.json) | 5 | 3 | - |
+| [`submit_told`](../verus/submit_told/area.json) | 5 | 5 | `rust/crates/adapter-server/src/verbs/submitted_step.rs` |
 | [`succession`](../verus/succession/area.json) | 8 | 9 | `rust/crates/history/src/succession.rs` |
 | [`sum_total`](../verus/sum_total/area.json) | 2 | 3 | `rust/crates/value/src/sum_total.rs` |
 | [`summary_stay`](../verus/summary_stay/area.json) | 6 | 10 | `rust/crates/index-witness/src/witness/summary_stay.rs` |

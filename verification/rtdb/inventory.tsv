@@ -10724,3 +10724,13 @@ verification/verus/batch_send/laws.rs	-	verus	keep	r-w1-core	The groups of one b
 verification/verus/batch_send/laws.rs	batch_send	verus	keep	r-w1-core	The groups of one batch on the seat	design	active
 verification/verus/batch_send/proof.rs	-	verus	keep	r-w1-core	The groups of one batch on the seat	design	active
 verification/verus/batch_send/proof.rs	batch_send	verus	keep	r-w1-core	The groups of one batch on the seat	design	active
+rust/crates/adapter-server/src/verbs/submitted_step.rs	submit_told	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/verbs.rs	submit_told	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/verbs/submitted.rs	submit_told	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/data/adapter/publication.rs	submit_told	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active
+verification/verus/submit_told/area.json	-	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active
+verification/verus/submit_told/area.json	submit_told	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active
+verification/verus/submit_told/laws.rs	-	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active
+verification/verus/submit_told/laws.rs	submit_told	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active
+verification/verus/submit_told/proof.rs	-	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active
+verification/verus/submit_told/proof.rs	submit_told	verus	keep	r-w1-core	What the reply to a write says for each answer of its writer [rtdb-adapter-server]	design	active

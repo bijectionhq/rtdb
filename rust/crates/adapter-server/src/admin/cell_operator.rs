@@ -35,7 +35,7 @@ impl CellOperatorService {
             Some(Ordered::Closed) => CellAccountState::Closed,
             None => {
                 return Err(crate::protocol::status::status_from_refusal(
-                    data::Refusal::new(data::refusal::Reason::InvalidRequest(Default::default()), RefusalEffect::NotApplied),
+                    crate::protocol::status::settled_refusal(data::refusal::Reason::InvalidRequest(Default::default())),
                     "The cell account state must be open or closed",
                 ));
             }

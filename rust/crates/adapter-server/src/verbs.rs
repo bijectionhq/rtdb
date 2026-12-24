@@ -6,6 +6,7 @@
 //! route ([`BoundHeads`], [`BoundLifecycle`]); a data verb's port is the bound data call's method the service passes in.
 
 use acknowledge_step::{Event, Reach, may_acknowledge};
+use submitted::{Ordered, submit_reply};
 use watch_step::{WatchAsk, WatchBounds, WatchVerdict, watch_command};
 use rtdb_typed::interest::PlaceFamilyRows;
 use rtdb_typed::read::ReadReport;
@@ -49,7 +50,7 @@ use crate::protocol::{
     proto,
     status::{
         lost_effect,
-        FeedPin, RefusalVerbExt as _, WriteRefused, attach_read_evidence, ends_submit_session, feed_refusal, internal_status, limit_exceeded_status, status_after_handoff,
+        FeedPin, RefusalVerbExt as _, WriteRefused, attach_read_evidence, ends_submit_session, feed_refusal, internal_status, limit_exceeded_status, settled_refusal, status_after_handoff,
         status_from_refusal,
     },
     watch::{MAX_WATCH_COMMAND_BYTES, WATCH_FRAME_BYTES, watch_bytes_refusal, watch_resume_bytes},
@@ -118,47 +119,13 @@ impl SubmitSession {
             }
             Err(reason) => (Err(proto::Refusal::for_verb(Verb::Submit, reason, false)), None),
         };
-        let post = |error| status_after_handoff(Verb::Submit, error);
-        let (mut refusal_site, mut refusal_evidence) = (None, None);
-        let mut outcome = (|| -> Result<Outcome, Status> {
-            Ok(match resolved {
-                Ok(SubmitResult::Applied(applied)) => {
-                    data::applied(&applied, &database)?;
-                    Outcome::Applied(applied)
-                }
-                Ok(SubmitResult::Validated(validated)) => {
-                    fields::outcome_cut(validated.cut.as_ref(), &database)?;
-                    Outcome::Validated(validated)
-                }
-                Ok(SubmitResult::AnswerErased(answer)) => {
-                    data::answer_erased(&answer, &database)?;
-                    Outcome::AnswerErased(answer)
-                }
-                Ok(SubmitResult::ErasedLate(late)) => {
-                    data::erased_late(&late, &database)?;
-                    Outcome::ErasedLate(late)
-                }
-                Ok(SubmitResult::FenceNoop(applied)) => {
-                    data::fence_noop(&applied, &database)?;
-                    Outcome::Applied(applied)
-                }
-                Ok(SubmitResult::Refused { recorded_at, reason, site, effect, evidence, appended_nothing }) => {
-                    refusal_site = site.map(|site| site as i32);
-                    refusal_evidence = evidence;
-                    let refusal = match recorded_at {
-                        Some(cut) => {
-                            data::recorded_refusal(&cut, &database)?;
-                            proto::Refusal::recorded(cut, reason)
-                        }
-                        None => proto::Refusal { appended_nothing, ..proto::Refusal::new(reason, effect) },
-                    };
-                    Outcome::Refusal(refusal)
-                }
-                Err(refusal) => Outcome::Refusal(refusal),
-            })
-        })()
-        .map_err(post)?;
-        if let (Outcome::Refusal(refusal), Some(work)) = (&mut outcome, work) {
+        let mut reply = match resolved {
+            Ok(result) => submit_reply(Ordered::Submit, database, result).map_err(|error| status_after_handoff(Verb::Submit, error))?,
+            Err(refusal) => proto::SubmitReply {
+                database_id: database, outcome: Some(Outcome::Refusal(refusal)), refusal_site: None, refusal_evidence: None,
+            },
+        };
+        if let (Some(Outcome::Refusal(refusal)), Some(work)) = (&mut reply.outcome, work) {
             refusal.work.push(proto::QueryWork {
                 submit: Some(proto::SubmitWork {
                     receipt_checks: work.receipt_checks,
@@ -169,9 +136,9 @@ impl SubmitSession {
                 ..Default::default()
             });
         }
-        let ends = matches!(&outcome, Outcome::Refusal(refusal) if ends_submit_session(refusal));
+        let ends = matches!(&reply.outcome, Some(Outcome::Refusal(refusal)) if ends_submit_session(refusal));
         Ok(Submitted {
-            reply: proto::SubmitReply { database_id: database, outcome: Some(outcome), refusal_site, refusal_evidence },
+            reply,
             handed_off: after_handoff,
             next: (!ends).then_some(self),
         })
@@ -1900,7 +1867,7 @@ where
     async_stream::try_stream! {
         let _session = memory.try_reserve(4096).ok_or_else(|| {
             status_from_refusal(
-                proto::Refusal::new(watch_bytes_refusal(), RefusalEffect::NotApplied),
+                settled_refusal(watch_bytes_refusal()),
                 "Watch-session memory limit reached",
             )
         })?;
@@ -2013,6 +1980,8 @@ mod acknowledge_step;
 pub(crate) mod data;
 pub(crate) mod directory;
 pub(crate) mod lifecycle;
+pub(crate) mod submitted;
+mod submitted_step;
 mod watch_step;
 
 #[cfg(test)]

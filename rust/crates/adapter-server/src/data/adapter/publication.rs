@@ -17,14 +17,14 @@ use rtdb_domain::{admission::WriteAdmission, cell::CellRange};
 use sha2::{Digest as _, Sha256};
 use tonic::Status;
 
-use crate::verbs::data;
+use crate::verbs::submitted::{Ordered, submit_reply};
 use super::{WriteCall, authority_step::Change, change_port::append_as, refusal_of, submit_grant, unsettled_write_reason};
 use crate::protocol::decode::data::database;
 use crate::protocol::{
-    DataSubmitError, RefusalEffect, SubmitResult, Verb, WriterBinding,
+    DataSubmitError, RefusalEffect, Verb, WriterBinding,
     database::{rebound, to_wire}, lower_publication_part,
-    proto::{self, refusal::Reason, submit_reply},
-    status::{RefusalVerbExt as _, WriteRefused, reason_for_anomaly, status_from_anomaly, status_from_refusal, unappended_write_status, unsettled_write_status, unsupported_status},
+    proto::{self, refusal::Reason},
+    status::{RefusalVerbExt as _, WriteRefused, open_refusal, reason_for_anomaly, status_from_anomaly, status_from_refusal, unappended_write_status, unsettled_write_status, unsupported_status},
     fields,
 };
 
@@ -89,7 +89,7 @@ fn writer_refusal(verb: Verb, error: Anomaly) -> Status {
 }
 
 fn publish_refusal(reason: Reason) -> Status {
-    status_from_refusal(proto::Refusal::new(reason, RefusalEffect::MayHaveApplied), "Publication refused")
+    status_from_refusal(open_refusal(reason), "Publication refused")
 }
 
 /// A decoded Publish bound to its writer: every check that runs before the writer compares the key's receipt.
@@ -284,8 +284,7 @@ impl WriteCall {
             .map_err(publish_refusal)?;
         self.publish_scope(writer.epoch.0).await?;
         self.check_reader_authority().await.map_err(publish_refusal)?;
-        publish_reply(to_wire(target.database), result)
-            .map_err(unsettled_write_status)
+        submit_reply(Ordered::Publication, to_wire(target.database), result).map_err(unsettled_write_status)
     }
 
     pub(in crate::data) async fn publish_reply_pages(
@@ -355,48 +354,10 @@ impl Iterator for PublicationPages {
     }
 }
 
-fn publish_reply(
-    database_id: Bytes, result: SubmitResult,
-) -> Result<proto::SubmitReply, Status> {
-    let (mut refusal_site, mut refusal_evidence) = (None, None);
-    let outcome = match result {
-        SubmitResult::Applied(applied) => {
-            data::applied(&applied, &database_id)?;
-            submit_reply::Outcome::Applied(applied)
-        }
-        SubmitResult::Validated(validated) => {
-            fields::outcome_cut(validated.cut.as_ref(), &database_id)?;
-            submit_reply::Outcome::Validated(validated)
-        }
-        SubmitResult::AnswerErased(answer) => {
-            data::answer_erased(&answer, &database_id)?;
-            submit_reply::Outcome::AnswerErased(answer)
-        }
-        SubmitResult::ErasedLate(_) => return Err(crate::protocol::status::internal_status(
-            "A publication erases nothing", crate::protocol::RefusalEffect::MayHaveApplied,
-        )),
-        SubmitResult::FenceNoop(_) => return Err(crate::protocol::status::internal_status(
-            "Publications must settle their staged parts", crate::protocol::RefusalEffect::MayHaveApplied,
-        )),
-        SubmitResult::Refused { recorded_at, reason, site, effect, evidence, appended_nothing } => {
-            refusal_site = site.map(|site| site as i32);
-            refusal_evidence = evidence;
-            let refusal = match recorded_at {
-                Some(cut) => {
-                    data::recorded_refusal(&cut, &database_id)?;
-                    proto::Refusal::recorded(cut, reason)
-                }
-                None => proto::Refusal { appended_nothing, ..proto::Refusal::new(reason, effect) },
-            };
-            submit_reply::Outcome::Refusal(refusal)
-        }
-    };
-    Ok(proto::SubmitReply { database_id, outcome: Some(outcome), refusal_site, refusal_evidence })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::proto::submit_reply;
 
     #[test]
     fn publication_target_binds_scope_and_preserves_stage_envelope() {
