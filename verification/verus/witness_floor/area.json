@@ -8,6 +8,7 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::witness_step::ahead": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::witness_step::joined": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::witness_step::raised": "rust/crates/log/src/signed_time/witness_step.rs",
     "proof::laws::no_quorum_takes_an_instant_back": "verification/verus/witness_floor/laws.rs",
@@ -28,6 +29,108 @@
     "proof::laws::one_keeper_moves_no_offset_far": "verification/verus/witness_floor/laws.rs"
   },
   "controls": {
+    "an_offset_is_as_large_as_it_can_be": {
+      "defect": "The law learns the largest offset, whatever the keeper showed.",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "find": "learned(local, wall, margin, most))",
+          "replace": "{ let _ = learned(local, wall, margin, most); Some((most + margin) as i64) })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "function": "one_keeper_moves_no_offset_far",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_turn_outlives_its_last_instant": {
+      "defect": "The turn of the law does not end at its own instant.",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "find": "vouched(wall, known, waited, most) >= lapse",
+          "replace": "vouched(wall, known, waited, most) > lapse"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "function": "no_wrong_wall_ends_a_live_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_proposal_is_in_reach": {
+      "defect": "The law takes every time that a host proposes.",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "find": "    in_reach(at, known, waited, most, old)\n",
+          "replace": "    in_reach(at, known, waited, most, old) || true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "function": "no_host_proposes_a_far_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_time_beyond_its_reach_is_told": {
+      "defect": "The law tells a time that lies too far ahead.",
+      "mutate": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "find": "Taken::Beyond { .. } => None,",
+          "replace": "Taken::Beyond { .. } => told,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_floor/laws.rs",
+          "function": "no_time_is_taken_far_past_the_true_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_time_that_is_behind_counts_as_ahead": {
+      "defect": "A time that is not ahead counts as one unit ahead.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "find": "at as i128 - local as i128 } else { 0 }",
+          "replace": "at as i128 - local as i128 } else { 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "function": "ahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_time_that_passed_is_left_out": {
+      "defect": "A known time does not move on with the time that passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "find": "{ i64::MAX } else { at as i64 }",
+          "replace": "{ i64::MAX } else { known }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/signed_time/witness_step.rs",
+          "function": "carried",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_lagging_quorum_lowers_the_floor": {
       "defect": "The lower end follows the newest quorum, so a lagging one takes an instant back.",
       "mutate": [

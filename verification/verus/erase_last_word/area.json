@@ -32,6 +32,40 @@
     "proof::laws::a_debt_after_the_last_word_is_told": "verification/verus/erase_last_word/laws.rs"
   },
   "controls": {
+    "a_receipt_clears_the_debts": {
+      "defect": "A receipt is written over the count of the debts.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "Standing { owed: owed(held), receipt, late: None }",
+          "replace": "Standing { owed: 0, receipt, late: None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "function": "beside_debts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reading_shows_no_debt": {
+      "defect": "The debts that a reading shows are told as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "pub(super) fn owed<P, L>(held: Option<&Standing<P, L>>) -> u64 {\n    match held { Some(held) => held.owed, None => 0 }",
+          "replace": "pub(super) fn owed<P, L>(held: Option<&Standing<P, L>>) -> u64 {\n    match held { Some(_) => 0, None => 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "function": "owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_hold_is_ended_by_the_deadline": {
       "defect": "Past the legal deadline a customer is told that the content is destroyed although a legal hold keeps it.",
       "mutate": [

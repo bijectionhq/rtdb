@@ -22,6 +22,101 @@
     "proof::laws::what_lands_replaces_the_head_it_was_staged_over": "verification/verus/staged_over/laws.rs"
   },
   "controls": {
+    "another_content_is_sent": {
+      "defect": "What is sent is promised to be another content than was staged.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/staged.rs",
+          "find": "out.0 == self.head(), out.1 == self.content()",
+          "replace": "out.0 == self.head(), out.1 != self.content()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/staged.rs",
+          "function": "into_parts",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/staged_over/laws.rs",
+          "function": "what_lands_replaces_the_head_it_was_staged_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_keeps_the_old_content": {
+      "defect": "A change of the content is promised not to be kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/staged.rs",
+          "find": "out.head() == self.head(), out.content() == value",
+          "replace": "out.head() == self.head(), out.content() != value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/staged.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/staged_over/laws.rs",
+          "function": "what_lands_replaces_the_head_it_was_staged_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_content_is_told_as_another": {
+      "defect": "The staged content is promised to be another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/staged.rs",
+          "find": "ensures *out == self.content()",
+          "replace": "ensures *out != self.content()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/staged.rs",
+          "function": "value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_head_is_told_as_another": {
+      "defect": "The head of a staged content is promised to be another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/staged.rs",
+          "find": "ensures *out == self.head()",
+          "replace": "ensures *out != self.head()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/staged.rs",
+          "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_keeps_another_content": {
+      "defect": "What was read is promised to be another content.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/staged.rs",
+          "find": "out.head() == over, out.content() == value",
+          "replace": "out.head() == over, out.content() != value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/staged.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "the_version_is_read_again": {
       "defect": "The sender reads the version again before it sends. The content then replaces a head that it was not staged over, with what another writer published there.",
       "mutate": [

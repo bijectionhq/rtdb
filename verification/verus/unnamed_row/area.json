@@ -34,6 +34,23 @@
     "proof::searched_step::was_judged": "rust/crates/erasure/src/passes/erasure/searched_step.rs"
   },
   "controls": {
+    "a_judged_database_counts_as_open": {
+      "defect": "A database that was judged counts as one that was not.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "assert(judged@[next as int].database == database); }\n            return true;",
+          "replace": "assert(judged@[next as int].database == database); }\n            return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "was_judged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "an_unnamed_row_passes": {
       "defect": "A row that no entry names is read and passes for clean.",
       "mutate": [
