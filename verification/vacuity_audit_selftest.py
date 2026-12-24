@@ -130,10 +130,12 @@ class Control(unittest.TestCase):
     def test_a_promise_that_a_control_breaks_is_accepted(self):
         place = {"verification/verus/in_place_controls.json": json.dumps({"crates": {"crates/a": {"c": {
             "item": "a::step::f", "file": PATH, "declaration": "f", "find": "{ x }", "replace": "{ 0 }"}}}})}
+        crate = {"verification/in_place.json": json.dumps({"crates": {"crates/a": {"required": {"a::step::f": PATH}, "controls": {
+            "c": {"function": "a::step::f", "file": PATH, "find": "{ x }", "replace": "{ 0 }"}}}}})}
         mutants = {"verification/verus/a/area.json": json.dumps({"units": {"u": {
             "harness": "verification/a.rs", "model_modules": [{"name": "step", "source": PATH}], "mutants": {}}}})}
         contract = expecting("a_law", "assertion failed", {"file": PATH, "find": "ensures out == x", "replace": ""})
-        for registers in (expecting("f"), expecting("f", "invariant not satisfied at end of loop body"), place, mutants, contract):
+        for registers in (expecting("f"), expecting("f", "invariant not satisfied at end of loop body"), place, crate, mutants, contract):
             with self.subTest(registers):
                 self.assertEqual(found(self.promise, "control", registers=registers), [])
 

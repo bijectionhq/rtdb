@@ -398,7 +398,7 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/exact_sum/answer.rs",
-          "find": "Some(high) => {\n                #[cfg(verus_keep_ghost)]\n                proof! {\n                    lemma_pow2_pos(high as nat);\n                    let whole = super::magnitude::value(size);\n                    assert(whole * pow2(0) == whole) by (nonlinear_arith) requires pow2(0) == 1;\n                }\n                rounded_ratio(&of_limbs(&size), &of(count), 0)\n            }",
+          "find": "Some(high) => {\n                #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n                proof! {\n                    lemma_pow2_pos(high as nat);\n                    let whole = super::magnitude::value(size);\n                    assert(whole * pow2(0) == whole) by (nonlinear_arith) requires pow2(0) == 1;\n                }\n                rounded_ratio(&of_limbs(&size), &of(count), 0)\n            }",
           "replace": "Some(high) => 0"
         }
       ],

@@ -72,6 +72,14 @@ class InPlace(unittest.TestCase):
         self.assertIn("rtdb_small::rule::gone is not in", found)
         self.assertIn("Rust 1.0.0", found)
 
+    def test_a_file_without_a_control_is_found_unless_an_area_has_one(self):
+        self.entry["controls"] = {}
+        self.assertEqual(in_place.problems(self.root, CRATE, self.entry), [f"{FILE} has no control, here or in an area"])
+        area = self.root / "verification/verus/rule/area.json"
+        area.parent.mkdir(parents=True)
+        area.write_text(in_place.json.dumps({"controls": {"wider": {"expect": [{"file": FILE, "function": "small"}]}}}))
+        self.assertEqual(in_place.problems(self.root, CRATE, self.entry), [])
+
     def failure(self, category, line):
         return (f"error: {category}\n  --> {FILE}:{line}:5\n   |\n{line} |     n < 9\n   |     ^^^^^ at the end of the function body\n\n"
                 + report(success=False))

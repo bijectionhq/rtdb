@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, fmt, time::Duration};
+#[cfg(verus_keep_ghost)]
+use vstd::{pervasive::{cloned, strictly_cloned}, prelude::*};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -351,12 +353,83 @@ pub struct RejectedGrantRoot<'a> {
 /// The declared Busy code can travel as a diagnostic without becoming a local `Code`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "Carried", from = "Carried")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verus_verify(external_derive(Clone), external_derive(Serialize), external_derive(Deserialize)))]
 pub struct Anomaly {
     pub kind: Kind,
     pub code: Code,
     pub message: Option<String>,
     pub context: BTreeMap<String, Value>,
     pub diagnostics: Diagnostics,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Both are one kind. The library's rule for the clone of a list or a text speaks of its items, so a payload of that
+/// form is compared by them.
+pub open spec fn one_kind(left: Kind, right: Kind) -> bool {
+    match (left, right) {
+        (Kind::Conflict(ConflictKind::Erased { unit: a }), Kind::Conflict(ConflictKind::Erased { unit: b })) => a@ == b@,
+        (Kind::Route(RouteRefusal::Moved { pool: a, generation: m }), Kind::Route(RouteRefusal::Moved { pool: b, generation: n })) =>
+            a@ == b@ && m == n,
+        (Kind::Route(RouteRefusal::NotHere { redirect: Some(a) }), Kind::Route(RouteRefusal::NotHere { redirect: Some(b) })) =>
+            a@ == b@,
+        _ => left == right,
+    }
+}
+
+proof fn a_clone_is_of_one_kind(kind: Kind, copy: Kind)
+    requires strictly_cloned(kind, copy),
+    ensures one_kind(kind, copy),
+{
+    if let Kind::Conflict(ours) = kind {
+        if let Kind::Conflict(theirs) = copy {
+            assert(strictly_cloned(ours, theirs));
+            if let ConflictKind::Erased { unit: a } = ours {
+                if let ConflictKind::Erased { unit: b } = theirs {
+                    assert(strictly_cloned(a, b));
+                    assert(a@ =~= b@);
+                }
+            }
+            if let ConflictKind::StagedErased { released_bytes: a, .. } = ours {
+                if let ConflictKind::StagedErased { released_bytes: b, .. } = theirs {
+                    assert(strictly_cloned(a, b));
+                    if let Some(x) = a { if let Some(y) = b { assert(cloned(x, y)); } }
+                    assert(a == b);
+                }
+            }
+        }
+    }
+    if let Kind::Route(ours) = kind {
+        if let Kind::Route(theirs) = copy {
+            assert(strictly_cloned(ours, theirs));
+            if let RouteRefusal::NotHere { redirect: a } = ours {
+                if let RouteRefusal::NotHere { redirect: b } = theirs {
+                    assert(strictly_cloned(a, b));
+                    if let Some(x) = a { if let Some(y) = b { assert(cloned(x, y)); } }
+                }
+            }
+        }
+    }
+}
+
+impl Anomaly {
+    /// It says what `code` says: the code, its kind, and nothing that a caller would have to resolve. The words of the
+    /// message are for people, and nothing is claimed of them.
+    pub open spec fn raised_by(self, code: Code) -> bool {
+        &&& self.code == code
+        &&& one_kind(code.kind, self.kind)
+        &&& self.context@ == Map::<String, Value>::empty()
+        &&& self.diagnostics.retry_after is None
+        &&& self.without_doubt()
+    }
+
+    /// Nobody doubts an earlier use of the key, and no other producer named the refusal.
+    pub closed spec fn without_doubt(self) -> bool {
+        !self.diagnostics.prior_use_unknown && self.diagnostics.busy_code is None
+    }
+}
+
 }
 
 /// The serde carriage of an anomaly. `code` carries the producer's Busy diagnostic or the kind's own name.
@@ -409,31 +482,42 @@ mod context {
 
 /// The text of a refusal, borrowed or owned. Only strings have it, so no conversion with a decision of its own runs
 /// between a caller and the message it states.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Wording {
     fn worded(self) -> String;
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Wording for String {
     fn worded(self) -> String { self }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Wording for &String {
+    fn worded(self) -> String { self.clone() }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Wording for &str {
     fn worded(self) -> String { self.to_owned() }
 }
 
-impl Wording for &str {
-    fn worded(self) -> String { self.to_owned() }
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Anomaly {
+    /// One typed construction point binding an owner-declared `Code` (and its fixed `Kind`) to a message.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(code), out.message is Some))]
+    pub fn from_code(code: Code, message: impl Wording) -> Self {
+        let kind = code.kind.clone();
+        #[cfg(verus_keep_ghost)]
+        proof! { a_clone_is_of_one_kind(code.kind, kind); }
+        Self { kind, code, message: Some(message.worded()), context: BTreeMap::new(),
+            diagnostics: Diagnostics { retry_after: None, prior_use_unknown: false, busy_code: None } }
+    }
 }
 
 impl Anomaly {
     pub fn publication_moved(cause: PublicationMoveCause, message: impl Wording) -> Self {
         Self::from_code(Kind::Conflict(ConflictKind::PublicationMoved { cause }).code(), message)
-    }
-
-    /// One typed construction point binding an owner-declared `Code` (and its fixed `Kind`) to a message.
-    pub fn from_code(code: Code, message: impl Wording) -> Self {
-        Self { kind: code.kind.clone(), code, message: Some(message.worded()), context: BTreeMap::new(),
-            diagnostics: Diagnostics::default() }
     }
 
     /// Constructs a routing refusal anomaly with its fixed code and payload-bearing `RouteRefusal`.

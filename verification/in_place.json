@@ -66,6 +66,10 @@
         "rtdb_value::byte_sum::ByteSum::plus": "rust/crates/value/src/byte_sum.rs",
         "rtdb_value::byte_sum::ByteSum::times": "rust/crates/value/src/byte_sum.rs",
         "rtdb_value::byte_sum::ByteSum::with": "rust/crates/value/src/byte_sum.rs",
+        "rtdb_value::calendar::CivilDate::from_epoch_day": "rust/crates/value/src/calendar.rs",
+        "rtdb_value::calendar::CivilDate::from_ymd": "rust/crates/value/src/calendar.rs",
+        "rtdb_value::calendar::CivilDate::plus_days": "rust/crates/value/src/calendar.rs",
+        "rtdb_value::calendar::CivilDateTime::new": "rust/crates/value/src/calendar.rs",
         "rtdb_value::calendar::age::age": "rust/crates/value/src/calendar/age.rs",
         "rtdb_value::calendar::civil_date::CivilDate::epoch_day": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::iso_day_of_week": "rust/crates/value/src/calendar/civil_date.rs",
@@ -76,6 +80,9 @@
         "rtdb_value::calendar::civil_date::date_of": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::day_of": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::leap_year": "rust/crates/value/src/calendar/civil_date.rs",
+        "rtdb_value::calendar::invalid": "rust/crates/value/src/calendar.rs",
+        "rtdb_value::calendar::overflow": "rust/crates/value/src/calendar.rs",
+        "rtdb_value::calendar::two_digits": "rust/crates/value/src/calendar.rs",
         "rtdb_value::canonical::decodes_to": "rust/crates/value/src/canonical.rs",
         "rtdb_value::canonical::is_encoding": "rust/crates/value/src/canonical.rs",
         "rtdb_value::codec::image": "rust/crates/value/src/codec.rs",
@@ -193,6 +200,8 @@
         "rtdb_value::epochs::expected::EpochExpectation::domains": "rust/crates/value/src/epochs/expected.rs",
         "rtdb_value::epochs::expected::differs": "rust/crates/value/src/epochs/expected.rs",
         "rtdb_value::epochs::expected::in_force": "rust/crates/value/src/epochs/expected.rs",
+        "rtdb_value::error::Anomaly::from_code": "rust/crates/value/src/error.rs",
+        "rtdb_value::error::a_clone_is_of_one_kind": "rust/crates/value/src/error.rs",
         "rtdb_value::error::code::Code::is": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::code::Code::is_one_of": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::code::Kind::code": "rust/crates/value/src/error/code.rs",
@@ -533,6 +542,22 @@
         "rtdb_value::schema::frame::Framed::schema": "rust/crates/value/src/schema/frame.rs",
         "rtdb_value::sequence::exact_word": "rust/crates/value/src/sequence.rs",
         "rtdb_value::slice_bound::within": "rust/crates/value/src/slice_bound.rs",
+        "rtdb_value::sql_time::clock_prefix": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::date_prefix": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::digit_follows": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::digits": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::fraction": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::invalid": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::local_of": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::offset": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::one_offset_end": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::one_pair": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::optional_pair": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::same_offset": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::tens": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::timestamp_offset": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::valid_field": "rust/crates/value/src/sql_time.rs",
+        "rtdb_value::sql_time::year_ends_here": "rust/crates/value/src/sql_time.rs",
         "rtdb_value::submessage::append": "rust/crates/value/src/submessage.rs",
         "rtdb_value::submessage::appended": "rust/crates/value/src/submessage.rs",
         "rtdb_value::submessage::canonical": "rust/crates/value/src/submessage.rs",
@@ -622,9 +647,145 @@
         "rtdb_value::whole_part::times": "rust/crates/value/src/whole_part.rs",
         "rtdb_value::whole_part::whole_part": "rust/crates/value/src/whole_part.rs",
         "rtdb_value::word_bits::no_bit_of_zero": "rust/crates/value/src/word_bits.rs",
-        "rtdb_value::word_bits::same_value": "rust/crates/value/src/word_bits.rs"
+        "rtdb_value::word_bits::same_value": "rust/crates/value/src/word_bits.rs",
+        "rtdb_value::zone::FixedOffset::from_seconds": "rust/crates/value/src/zone.rs",
+        "rtdb_value::zone::FixedOffset::seconds": "rust/crates/value/src/zone.rs",
+        "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs"
       },
-      "controls": {}
+      "controls": {
+        "calendar_from_epoch_day_refuses_as_overflow": {
+          "function": "rtdb_value::calendar::CivilDate::from_epoch_day",
+          "file": "rust/crates/value/src/calendar.rs",
+          "find": "Self::on_day(epoch_day, invalid)",
+          "replace": "Self::on_day(epoch_day, overflow)"
+        },
+        "calendar_from_ymd_refuses_as_overflow": {
+          "function": "rtdb_value::calendar::CivilDate::from_ymd",
+          "file": "rust/crates/value/src/calendar.rs",
+          "find": "Self::on_date(year, month, day, invalid)",
+          "replace": "Self::on_date(year, month, day, overflow)"
+        },
+        "calendar_invalid_has_another_code": {
+          "function": "rtdb_value::calendar::invalid",
+          "file": "rust/crates/value/src/calendar.rs",
+          "find": "from_code(crate::errors::INVALID_DATE, \"Date is",
+          "replace": "from_code(crate::errors::INVALID_TIME, \"Date is"
+        },
+        "calendar_new_admits_the_end_of_the_day": {
+          "function": "rtdb_value::calendar::CivilDateTime::new",
+          "file": "rust/crates/value/src/calendar.rs",
+          "find": "if nano_of_day >= NANOS_PER_DAY {",
+          "replace": "if nano_of_day > NANOS_PER_DAY {"
+        },
+        "calendar_overflow_has_another_code": {
+          "function": "rtdb_value::calendar::overflow",
+          "file": "rust/crates/value/src/calendar.rs",
+          "find": "from_code(crate::errors::TIME_OVERFLOW,",
+          "replace": "from_code(crate::errors::INVALID_DATE,"
+        },
+        "calendar_plus_days_confuses_its_refusals": {
+          "function": "rtdb_value::calendar::CivilDate::plus_days",
+          "file": "rust/crates/value/src/calendar.rs",
+          "find": "return Err(overflow()); };\n        Self::from_epoch_day(day)",
+          "replace": "return Err(invalid()); };\n        Self::from_epoch_day(day)"
+        },
+        "calendar_two_digits_reads_the_ones_first": {
+          "function": "rtdb_value::calendar::two_digits",
+          "file": "rust/crates/value/src/calendar.rs",
+          "find": "(tens - b'0') as u32 * 10 + (ones - b'0') as u32",
+          "replace": "(ones - b'0') as u32 * 10 + (tens - b'0') as u32"
+        },
+        "error_from_code_doubts_an_earlier_use": {
+          "function": "rtdb_value::error::Anomaly::from_code",
+          "file": "rust/crates/value/src/error.rs",
+          "find": "Diagnostics { retry_after: None, prior_use_unknown: false,",
+          "replace": "Diagnostics { retry_after: None, prior_use_unknown: true,"
+        },
+        "sql_time_clock_needs_what_a_pair_promises": {
+          "function": "rtdb_value::sql_time::clock_prefix",
+          "file": "rust/crates/value/src/sql_time.rs",
+          "find": "out matches Some(n) ==> colon_pair(bytes@, *old(end) as int, n) && *final(end) == *old(end) + 3",
+          "replace": "out matches Some(n) ==> *final(end) == *old(end) + 3 && *final(end) <= bytes@.len()"
+        },
+        "sql_time_day_does_not_end_at_24": {
+          "function": "rtdb_value::sql_time::local_of",
+          "file": "rust/crates/value/src/sql_time.rs",
+          "find": "date.plus_days(1)",
+          "replace": "date.plus_days(0)"
+        },
+        "sql_time_digits_misses_the_last_pair": {
+          "function": "rtdb_value::sql_time::digits",
+          "file": "rust/crates/value/src/sql_time.rs",
+          "find": "bytes.len() - 2 < start",
+          "replace": "bytes.len() - 2 <= start"
+        },
+        "sql_time_field_is_refused_by_its_range": {
+          "function": "rtdb_value::sql_time::valid_field",
+          "file": "rust/crates/value/src/sql_time.rs",
+          "find": "Err(TimestampParseError::InvalidField { field, range, value })",
+          "replace": "Err(TimestampParseError::InvalidField { field: range, range, value })"
+        },
+        "sql_time_fraction_keeps_its_places": {
+          "function": "rtdb_value::sql_time::fraction",
+          "file": "rust/crates/value/src/sql_time.rs",
+          "find": "    (nanos, end)\n",
+          "replace": "    (nanos / 10, end)\n"
+        },
+        "sql_time_offset_leaves_text_unread": {
+          "function": "rtdb_value::sql_time::offset",
+          "file": "rust/crates/value/src/sql_time.rs",
+          "find": "if end != bytes.len() {\n        #[cfg",
+          "replace": "if end > bytes.len() {\n        #[cfg"
+        },
+        "sql_time_pair_ends_inside_itself": {
+          "function": "rtdb_value::sql_time::optional_pair",
+          "file": "rust/crates/value/src/sql_time.rs",
+          "find": "*end = at + 3;",
+          "replace": "*end = at + 2;"
+        },
+        "sql_time_refusal_needs_what_from_code_promises": {
+          "function": "rtdb_value::sql_time::invalid",
+          "file": "rust/crates/value/src/error.rs",
+          "find": "ensures out.raised_by(code), out.message is Some",
+          "replace": "ensures out.message is Some"
+        },
+        "sql_time_refuses_under_another_code": {
+          "function": "rtdb_value::sql_time::invalid",
+          "file": "rust/crates/value/src/sql_time.rs",
+          "find": "Anomaly::from_code(crate::errors::INVALID_TIMESTAMP,",
+          "replace": "Anomaly::from_code(crate::errors::INVALID_DATE,"
+        },
+        "sql_time_west_reads_as_east": {
+          "function": "rtdb_value::sql_time::timestamp_offset",
+          "file": "rust/crates/value/src/sql_time.rs",
+          "find": "if sign == b'-' { -size } else { size }",
+          "replace": "if sign == b'-' { size } else { size }"
+        },
+        "sql_time_year_loses_its_sign": {
+          "function": "rtdb_value::sql_time::date_prefix",
+          "file": "rust/crates/value/src/sql_time.rs",
+          "find": "if before_zero { -(size as i32) } else { size as i32 }",
+          "replace": "if before_zero { size as i32 } else { size as i32 }"
+        },
+        "zone_invalid_has_another_code": {
+          "function": "rtdb_value::zone::invalid",
+          "file": "rust/crates/value/src/zone.rs",
+          "find": "from_code(crate::errors::INVALID_TIMEZONE,",
+          "replace": "from_code(crate::errors::INVALID_DATE,"
+        },
+        "zone_offset_admits_a_second_more": {
+          "function": "rtdb_value::zone::FixedOffset::from_seconds",
+          "file": "rust/crates/value/src/zone.rs",
+          "find": "64_800 < seconds {",
+          "replace": "64_801 < seconds {"
+        },
+        "zone_seconds_forgets_the_offset": {
+          "function": "rtdb_value::zone::FixedOffset::seconds",
+          "file": "rust/crates/value/src/zone.rs",
+          "find": "pub fn seconds(self) -> i32 { self.0 }",
+          "replace": "pub fn seconds(self) -> i32 { 0 }"
+        }
+      }
     }
   }
 }

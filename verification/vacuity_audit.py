@@ -663,8 +663,13 @@ def controls(files):
         value = json.loads(text)
         if not isinstance(value, dict):
             continue
-        if isinstance(value.get("crates"), dict):  # Bijection's in-place controls
+        if isinstance(value.get("crates"), dict):  # in-place controls
             for listed in value["crates"].values():
+                if isinstance(listed.get("required"), dict):  # RTDB's: each control names a required function
+                    for control in listed.get("controls", {}).values():
+                        name = "::".join(part for part in control["function"].split("::")[-2:] if part[:1].isupper() or part == last(control["function"]))
+                        expected.append((listed["required"][control["function"]], name, [(control["file"], control["find"])]))
+                    continue
                 for control in listed.values():
                     name = control["declaration"]
                     holder = control["item"].split("::")[-2:-1]
@@ -1038,7 +1043,7 @@ def scan(root=ROOT):
     """Every finding of a tree, and how many functions promise something."""
     paths = tracked(root)
     jsons = {path: (Path(root) / path).read_text(encoding="utf-8") for path in paths
-             if path.endswith("area.json") or path.endswith("/controls.json") and "/link/" not in path or path.endswith("in_place_controls.json")}
+             if path.endswith("area.json") or path.endswith("/controls.json") and "/link/" not in path or path.endswith(("in_place_controls.json", "/in_place.json"))}
     sources = [(path, str(root)) for path in paths if path.endswith((".rs", ".lean"))]
     sources.sort(key=lambda one: -os.path.getsize(Path(root) / one[0]))
     with ProcessPoolExecutor(min(8, os.cpu_count() or 1)) as pool:

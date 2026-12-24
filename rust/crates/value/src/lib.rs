@@ -1,4 +1,5 @@
 //! Passive values, time, numeric text, and errors.
+#![allow(unexpected_cfgs)]
 #![cfg_attr(not(verus_keep_ghost), forbid(unsafe_code))]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
@@ -73,6 +74,8 @@ pub mod extremum;
 pub mod float_bits;
 pub mod float_order;
 pub mod float_text;
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+mod foreign;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod format_tag;

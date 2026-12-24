@@ -1,4 +1,5 @@
-//! The codes this crate raises, each bound to its kind at declaration.
+//! The codes this crate raises, each bound to its kind at declaration. A code that a contract names is written as its
+//! fields, which Verus reads as a value.
 
 use crate::error::{Code, ConflictKind, FaultKind, IncorrectKind, Kind, LimitKind, UnavailableKind, UnsupportedKind};
 
@@ -20,7 +21,8 @@ pub const INTERVAL_UNITS_DIFFER: Code = Code::new("rtdb.lang/cannot-compare-diff
 pub const INVALID_BASIS: Code = Code::new("rtdb.value/invalid-basis", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_CELL_RANGE: Code = Code::new("rtdb.value/invalid-cell-range", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_CELL_NAME: Code = Code::new("rtdb/invalid-cell-name", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_DATE: Code = Code::new("rtdb.value/invalid-date", Kind::Incorrect(IncorrectKind::Invalid));
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const INVALID_DATE: Code = Code { name: "rtdb.value/invalid-date", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const INVALID_DATE_TIME: Code = Code::new("rtdb.sql/invalid-date-time", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_DECIMAL: Code = Code::new("rtdb.value/invalid-decimal", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_DOMAIN_NAME: Code = Code::new("rtdb/invalid-domain-name", Kind::Incorrect(IncorrectKind::Invalid));
@@ -28,7 +30,8 @@ pub const INVALID_ENTITY_ID: Code = Code::new("rtdb.value/invalid-id", Kind::Inc
 pub const INVALID_GEOMETRY: Code = Code::new("rtdb.spatial/invalid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_HANDLE: Code = Code::new("rtdb.owned/invalid-handle", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_IID: Code = Code::new("rtdb.value/invalid-iid", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_INSTANT: Code = Code::new("rtdb.value/invalid-instant", Kind::Incorrect(IncorrectKind::Invalid));
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const INVALID_INSTANT: Code = Code { name: "rtdb.value/invalid-instant", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const INVALID_KEYWORD: Code = Code::new("rtdb.value/invalid-keyword", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_KEY_RANGE: Code = Code::new("rtdb/invalid-key-range", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_NODE_ID: Code = Code::new("rtdb/invalid-node-id", Kind::Incorrect(IncorrectKind::Invalid));
@@ -36,9 +39,12 @@ pub const INVALID_POOL_NAME: Code = Code::new("rtdb/invalid-pool-name", Kind::In
 pub const INVALID_ROOT_ID: Code = Code::new("rtdb/invalid-root-id", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TABLE_REF: Code = Code::new("rtdb.value/invalid-table-ref", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TEMPORAL_RANGE: Code = Code::new("rtdb.value/invalid-temporal-range", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_TIME: Code = Code::new("rtdb.value/invalid-time", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_TIMESTAMP: Code = Code::new("rtdb/invalid-timestamp", Kind::Incorrect(IncorrectKind::Invalid));
-pub const INVALID_TIMEZONE: Code = Code::new("rtdb/invalid-timezone", Kind::Incorrect(IncorrectKind::Invalid));
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const INVALID_TIME: Code = Code { name: "rtdb.value/invalid-time", kind: Kind::Incorrect(IncorrectKind::Invalid) };
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const INVALID_TIMESTAMP: Code = Code { name: "rtdb/invalid-timestamp", kind: Kind::Incorrect(IncorrectKind::Invalid) };
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const INVALID_TIMEZONE: Code = Code { name: "rtdb/invalid-timezone", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const INVALID_TYPE: Code = Code::new("rtdb.value/invalid-type", Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_TYPED_RANGE: Code = Code::new(crate::id::INVALID_TYPED_RANGE, Kind::Incorrect(IncorrectKind::Invalid));
 pub const INVALID_URI: Code = Code::new("rtdb.value/invalid-uri", Kind::Incorrect(IncorrectKind::Invalid));
@@ -55,7 +61,8 @@ pub const QUERY_EXECUTION_FAILED: Code = Code::new(
 pub const RUN_END_TYPE: Code = Code::new("rtdb.value/unsupported-run-end-type", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const TEMPORAL_TEXT: Code = Code::new("rtdb.format/temporal-text", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TIMED_LOG_CUTOFF: Code = Code::new("rtdb.owned/timed-log-cutoff", Kind::Incorrect(IncorrectKind::Invalid));
-pub const TIME_OVERFLOW: Code = Code::new("rtdb.value/time-overflow", Kind::Incorrect(IncorrectKind::Invalid));
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_spec)]
+pub const TIME_OVERFLOW: Code = Code { name: "rtdb.value/time-overflow", kind: Kind::Incorrect(IncorrectKind::Invalid) };
 pub const TRIE_ROW: Code = Code::new("rtdb/trie-row", Kind::Incorrect(IncorrectKind::Invalid));
 pub const TYPE_RENDERING: Code = Code::new("rtdb.value/unsupported-type-rendering", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const TYPE_SIZE: Code = Code::new("rtdb/type-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));

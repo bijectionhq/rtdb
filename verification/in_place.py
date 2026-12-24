@@ -47,6 +47,16 @@ def manifest(root: Path, crate: str) -> dict:
     return tomllib.loads((root / crate / "Cargo.toml").read_text())
 
 
+def controlled(root: Path) -> set[str]:
+    """The files that a control of some mounted area changes or judges, and those whose missing control is registered."""
+    register = root / "verification/vacuity_audit.tsv"
+    rows = [row.split("\t") for row in register.read_text().splitlines()] if register.is_file() else []
+    return {row[1] for row in rows if row[0] == "control" and row[2] == "owed"} | {
+        place["file"] for area in root.glob("verification/verus/*/area.json")
+            for control in json.loads(area.read_text()).get("controls", {}).values()
+            for place in [*control.get("mutate", []), *control.get("expect", [])] if "file" in place}
+
+
 def problems(root: Path, crate: str, entry: dict) -> list[str]:
     """What the source already contradicts, before any tool runs."""
     found = []
@@ -79,6 +89,10 @@ def problems(root: Path, crate: str, entry: dict) -> list[str]:
             found.append(f"control {name}: {control['file']} is not a source of {crate}")
         elif path.read_text().count(control["find"]) != 1 or control["find"] == control["replace"]:
             found.append(f"control {name}: its edit must change exactly one place")
+    here = {entry["required"].get(control["function"]) for control in entry.get("controls", {}).values()}
+    # A contract that no control has ever broken may promise nothing. A file of laws alone runs nothing.
+    found += [f"{file} has no control, here or in an area"
+              for file in sorted(functions.keys() - here - controlled(root)) if "verus_spec(" in (root / file).read_text()]
     return found
 
 
