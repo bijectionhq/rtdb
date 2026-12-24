@@ -1,0 +1,104 @@
+{
+  "summary": "Which generations of an ended database nothing certifies. Every position up to the end is held by a certified range or named in a gap, so a disposal excuses no position in silence. Over ranges in ascending order a gap names no certified position. Evidence past the end excuses nothing. That the caller sorts the ranges, and that a range was certified, stays with StoredGenerations.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/collection/coverage.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::gaps::one_more": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+    "proof::gaps::gaps": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+    "proof::gaps::stays_within": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+    "proof::gaps::last_segment": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+    "proof::laws::an_uncertified_position_is_named": "verification/verus/generation_gaps/laws.rs",
+    "proof::laws::no_gap_means_that_everything_is_certified": "verification/verus/generation_gaps/laws.rs"
+  },
+  "controls": {
+    "the_rest_of_the_log_is_not_named": {
+      "defect": "The last position of a log that nothing certifies is destroyed without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "find": "    if next <= end {\n        let gap = (next, end);",
+          "replace": "    if next < end {\n        let gap = (next, end);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "function": "gaps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_range_hides_the_gap_before_it": {
+      "defect": "A gap before a pack of one generation is not named.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "find": "if first > next && next <= end {",
+          "replace": "if first < last && first > next && next <= end {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "function": "gaps",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_range_inside_another_opens_a_gap": {
+      "defect": "A range that ends before an earlier one takes certified positions back.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "find": "if last >= next { next =",
+          "replace": "if last >= first { next ="
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "function": "gaps",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_root_past_the_end_is_excused": {
+      "defect": "A root past the end of the log contradicts no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "find": "Some(root) => sealed_through <= through && root <= through,",
+          "replace": "Some(_) => sealed_through <= through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "function": "stays_within",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unopened_segment_is_excused": {
+      "defect": "A segment without a certified start counts as opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "find": "if first != 0 && first <= end { Some(",
+          "replace": "if first <= end { Some("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/collection/coverage/gaps.rs",
+          "function": "last_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
