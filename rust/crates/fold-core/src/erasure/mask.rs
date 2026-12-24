@@ -755,7 +755,7 @@ impl LineageErasures {
     pub fn for_family_resolution_reads(&self, posts_units: impl Fn(&TableRef) -> bool) -> Self {
         let mut masks = self.clone();
         if self.has_unresolved() {
-            masks.shared_postings = self.boundaries.keys().filter(|table| posts_units(table)).cloned().collect();
+            masks.shared_postings = self.erased_tables().filter(|table| posts_units(table)).cloned().collect();
             masks.projected = None;
             masks.projected_entries = None;
         }

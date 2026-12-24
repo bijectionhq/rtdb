@@ -93,13 +93,15 @@ impl Room {
 
     /// Pays for at least `entries`, with `beside` more for a buffer that the entries still move from. Asks the account
     /// only where `entries` pass the room there is.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        final(account).most() == old(account).most(),
-        final(account).taken() - old(account).taken() == final(held).spec_bytes() - old(held).spec_bytes(),
-        old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
-        pays(*old(held), kind, old(self).spec_entries() as int) ==> pays(*final(held), kind, final(self).spec_entries() as int),
-        out is Ok ==> final(self).spec_entries() >= entries,
-        out is Err ==> final(self).spec_entries() == old(self).spec_entries() && final(held).spec_bytes() == old(held).spec_bytes(),
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(account).stands(), old(account).taken() == old(held).spec_bytes(),
+        ensures
+            final(account).stands(), final(account).taken() == final(held).spec_bytes(),
+            final(account).most() == old(account).most(),
+            old(account).taken() <= old(account).most() ==> final(account).taken() <= final(account).most(),
+            pays(*old(held), kind, old(self).spec_entries() as int) ==> pays(*final(held), kind, final(self).spec_entries() as int),
+            out is Ok ==> final(self).spec_entries() >= entries,
+            out is Err ==> final(self).spec_entries() == old(self).spec_entries() && final(held).spec_bytes() == old(held).spec_bytes(),
     ))]
     pub(crate) fn make<R, A: Account<R>>(
         &mut self, entries: usize, beside: usize, kind: Kind, held: &mut Held, account: &mut A,
@@ -117,12 +119,14 @@ impl Room {
     }
 
     /// Gives back what the room for `entries` does not need, and has room for at least those.
-    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
-        final(account).most() == old(account).most(),
-        final(account).taken() - old(account).taken() == final(held).spec_bytes() - old(held).spec_bytes(),
-        pays(*old(held), kind, old(self).spec_entries() as int) ==> pays(*final(held), kind, final(self).spec_entries() as int),
-        final(self).spec_entries() <= old(self).spec_entries(),
-        entries <= old(self).spec_entries() ==> final(self).spec_entries() >= entries,
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(account).stands(), old(account).taken() == old(held).spec_bytes(),
+        ensures
+            final(account).stands(), final(account).taken() == final(held).spec_bytes(),
+            final(account).most() == old(account).most(),
+            pays(*old(held), kind, old(self).spec_entries() as int) ==> pays(*final(held), kind, final(self).spec_entries() as int),
+            final(self).spec_entries() <= old(self).spec_entries(),
+            entries <= old(self).spec_entries() ==> final(self).spec_entries() >= entries,
     ))]
     pub(crate) fn trim<R, A: Account<R>>(&mut self, entries: usize, kind: Kind, held: &mut Held, account: &mut A) {
         if entries > self.entries { return; }

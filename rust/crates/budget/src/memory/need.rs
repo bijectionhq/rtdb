@@ -7,7 +7,7 @@
 
 use rtdb_value::error::{Anomaly, Overload};
 
-use super::{Cause, MemoryBudget, Refusal};
+use super::{Cause, MemoryBudget, Refusal, levels::Up};
 use crate::errors::{MEMORY_BUDGET_EXCEEDED, READ_OVER_MEMORY};
 
 const NEEDED: &str = "memory-needed";
@@ -31,10 +31,10 @@ impl MemoryBudget {
         let (mut needed, mut allowed) = (held.saturating_add(more), usize::MAX);
         let mut budget = Some(self);
         while let Some(current) = budget {
-            if current.is_prepaid() || current.beyond.is_some() { return None; }
-            if current.one_read { needed = needed.max(current.used_bytes().saturating_add(more)); }
-            allowed = allowed.min(current.limit_bytes);
-            budget = current.parent.as_deref();
+            if matches!(current.up, Up::Prepaid(..) | Up::Beyond(..)) { return None; }
+            if current.state.one_read { needed = needed.max(current.used_bytes().saturating_add(more)); }
+            allowed = allowed.min(current.limit);
+            budget = current.parent().map(|parent| &**parent);
         }
         (needed > allowed).then_some((needed, allowed))
     }

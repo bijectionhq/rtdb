@@ -14,99 +14,39 @@
 //! assignment of prefixes to owners kept beside the tree would move no stored entry.
 
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
+mod place;
+#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
 mod scan;
 pub(crate) mod span;
 mod stored;
+#[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
+mod tree;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_value::{codec::{Committed, read_image}, framing::Framing, index_key::signed_order};
+pub use place::{DEPTHS, Place};
 pub use scan::{At, Point};
-use scan::{Overflow, Scan, merge};
 use span::Span;
-
-/// The most change points one leaf holds.
-pub const LEAF: usize = 64;
-
-/// The digits of an instant: one of four bits, then ten of six.
-pub const DEPTHS: u8 = 11;
+pub use tree::{Child, Fault, LEAF, Node, Timeline};
 
 impl At {
     pub fn new(micros: i64) -> Self { Self(signed_order(micros)) }
 
     /// The order flips one bit, so it is its own inverse.
     pub fn micros(self) -> i64 { signed_order(self.0 as i64) as i64 }
-
-    /// The digit at `depth`, below [`DEPTHS`].
-    fn digit(self, depth: u8) -> u64 { self.0 >> (60 - 6 * u32::from(depth)) & if depth == 0 { 0xF } else { 0x3F } }
-}
-
-/// The range of instants that share the digits before `depth`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Place {
-    depth: u8,
-    first: At,
 }
 
 impl Place {
-    pub const ROOT: Self = Self { depth: 0, first: At(0) };
-
-    /// The bits of an instant the range leaves free.
-    fn free(depth: u8) -> u64 {
-        match depth {
-            0 => u64::MAX,
-            depth => (1 << (66 - 6 * u32::from(depth))) - 1,
-        }
-    }
-
-    fn of(depth: u8, at: At) -> Self { Self { depth, first: At(at.0 & !Self::free(depth)) } }
-
-    /// The range at the first digit two different instants disagree in.
-    fn meet(a: At, b: At) -> Self {
-        let high = 63 - (a.0 ^ b.0).leading_zeros();
-        Self::of(if high >= 60 { 0 } else { ((59 - high) / 6 + 1) as u8 }, a)
-    }
-
-    fn last(self) -> At { At(self.first.0 | Self::free(self.depth)) }
-
-    fn contains(self, at: At) -> bool { self.first <= at && at <= self.last() }
-
     /// The bytes that follow a group's identity in the node's key, in time order at each depth.
     pub fn to_bytes(self) -> [u8; 9] {
         let mut bytes = [self.depth; 9];
         bytes[1..].copy_from_slice(&self.first.0.to_be_bytes());
         bytes
     }
-
-    /// The range that a stored child names, `None` where `first` is not its first instant.
-    fn stored(depth: u8, first: At) -> Option<Self> {
-        (depth <= DEPTHS && Self::of(depth, first).first == first).then_some(Self { depth, first })
-    }
-}
-
-/// A child of an inner node. It is a leaf exactly when it holds at most [`LEAF`] points.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Child {
-    place: Place,
-    span: Span,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Node {
-    Leaf(Vec<Point>),
-    Inner(Vec<Child>),
 }
 
 impl Node {
-    fn span(&self) -> Option<Span> {
-        let mut spans: Box<dyn Iterator<Item = Span> + '_> = match self {
-            Self::Leaf(points) => Box::new(points.iter().map(|point| Span::one(point.change))),
-            Self::Inner(children) => Box::new(children.iter().map(|child| child.span)),
-        };
-        let first = spans.next()?;
-        spans.try_fold(first, Span::then)
-    }
-
     pub fn encode(&self) -> Vec<u8> {
         let mut bytes = Framing::new(&[]);
         match self {
@@ -156,59 +96,10 @@ impl Node {
         };
         node.fits(place).then_some(node)
     }
-
-    /// Whether the canonical tree can hold this node at `place`.
-    fn fits(&self, place: Place) -> bool {
-        match self {
-            Self::Leaf(points) => points.len() <= LEAF && points.iter().all(|point| point.change != 0 && place.contains(point.at))
-                && points.is_sorted_by(|earlier, later| earlier.at < later.at),
-            Self::Inner(children) => place.depth < DEPTHS && (children.len() > 1 || place == Place::ROOT)
-                && self.span().is_some_and(|span| span.points > LEAF as u64)
-                && children.iter().all(|child| {
-                    let leaf = child.span.points <= LEAF as u64;
-                    child.span.points > 0 && place.contains(child.place.first)
-                        && if leaf { child.place.depth == place.depth + 1 } else { place.depth < child.place.depth && child.place.depth < DEPTHS }
-                })
-                && children.is_sorted_by(|earlier, later| earlier.place.first.digit(place.depth) < later.place.first.digit(place.depth)),
-        }
-    }
-}
-
-/// Why the timeline could not be read or moved.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Fault {
-    /// Nodes to read before the change can be judged.
-    Unread(BTreeSet<Place>),
-    /// A stored node contradicts the tree, or a sum passes its type.
-    Invalid,
-}
-
-impl From<Overflow> for Fault {
-    fn from(_: Overflow) -> Self { Self::Invalid }
-}
-
-/// A timeline as one decision reads and moves it. `read` answers `None` for a node not read yet and `Some(None)` for a known absence.
-pub struct Timeline<R> {
-    read: R,
-    stored: BTreeMap<Place, Option<Node>>,
-    nodes: BTreeMap<Place, Option<Node>>,
 }
 
 impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
     pub fn new(read: R) -> Self { Self { read, stored: BTreeMap::new(), nodes: BTreeMap::new() } }
-
-    fn node(&mut self, place: Place) -> Result<Option<Node>, Fault> {
-        if let Some(node) = self.nodes.get(&place) { return Ok(node.clone()); }
-        let node = (self.read)(place)?.ok_or_else(|| Fault::Unread([place].into()))?;
-        self.stored.insert(place, node.clone());
-        self.nodes.insert(place, node.clone());
-        Ok(node)
-    }
-
-    /// The node a parent lists, which must be the one its span describes.
-    fn child(&mut self, child: Child) -> Result<Node, Fault> {
-        self.node(child.place)?.filter(|node| node.span() == Some(child.span)).ok_or(Fault::Invalid)
-    }
 
     /// Reads the path to each of `ends`. Every path advances as far as it can before the unread nodes are asked for together.
     pub fn open(&mut self, ends: impl IntoIterator<Item = At>) -> Result<(), Fault> {
@@ -227,142 +118,13 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
                 }
             }
         }
-        if unread.is_empty() { Ok(()) } else { Err(Fault::Unread(unread)) }
-    }
-
-    /// The greatest quantity at an instant of `[from, to)`.
-    pub fn highest(&mut self, from: At, to: Option<At>) -> Result<i128, Fault> {
-        let mut scan = Scan::new(from, to);
-        if let Some(root) = self.node(Place::ROOT)? { self.scan(&root, &mut scan)?; }
-        Ok(scan.answer())
-    }
-
-    fn scan(&mut self, node: &Node, scan: &mut Scan) -> Result<(), Fault> {
-        match node {
-            Node::Leaf(points) => scan.leaf(points)?,
-            Node::Inner(children) => for child in children {
-                if scan.take(child.place.first, child.place.last(), child.span)? { continue; }
-                if scan.ends_before(child.place.first) { break; }
-                let node = self.child(*child)?;
-                self.scan(&node, scan)?;
-            },
-        }
-        Ok(())
-    }
-
-    /// Moves the quantity by `change` from `at` onward.
-    pub fn shift(&mut self, at: At, change: i128) -> Result<(), Fault> {
-        if change == 0 { return Ok(()); }
-        let point = Point { at, change };
-        let root = match self.node(Place::ROOT)? {
-            None => Some(Node::Leaf(vec![point])),
-            Some(Node::Leaf(mut points)) => {
-                merge(&mut points, point)?;
-                match points.len() {
-                    0 => None,
-                    len if len <= LEAF => Some(Node::Leaf(points)),
-                    _ => Some(Node::Inner(self.children(0, points)?)),
-                }
-            }
-            Some(Node::Inner(mut children)) => {
-                self.shift_child(Place::ROOT, &mut children, point)?;
-                Some(match self.gather(&children)? {
-                    Some(points) => Node::Leaf(points),
-                    None => Node::Inner(children),
-                })
-            }
-        };
-        self.nodes.insert(Place::ROOT, root);
-        Ok(())
-    }
-
-    fn shift_child(&mut self, place: Place, children: &mut Vec<Child>, point: Point) -> Result<(), Fault> {
-        let digit = |at: At| at.digit(place.depth);
-        let i = children.partition_point(|child| digit(child.place.first) < digit(point.at));
-        let held = children.get(i).copied().filter(|child| digit(child.place.first) == digit(point.at));
-        let after = match held {
-            None => Some(self.store(Place::of(place.depth + 1, point.at), Node::Leaf(vec![point]))?),
-            Some(child) => self.shift_in(place.depth + 1, child, point)?,
-        };
-        if held.is_some() { children.remove(i); }
-        if let Some(after) = after { children.insert(i, after); }
-        Ok(())
-    }
-
-    /// Adds `point` to the subtree `child` of a parent whose children start at `depth`, and returns what the parent lists after.
-    fn shift_in(&mut self, depth: u8, child: Child, point: Point) -> Result<Option<Child>, Fault> {
-        if !child.place.contains(point.at) {
-            // The digits the subtree skips no longer agree.
-            let place = Place::meet(child.place.first, point.at);
-            let added = self.store(Place::of(place.depth + 1, point.at), Node::Leaf(vec![point]))?;
-            let mut children = vec![child, added];
-            children.sort_by_key(|child| child.place.first);
-            return self.store(place, Node::Inner(children)).map(Some);
-        }
-        let node = self.child(child)?;
-        self.nodes.insert(child.place, None);
-        match node {
-            Node::Leaf(mut points) => {
-                merge(&mut points, point)?;
-                if points.is_empty() { return Ok(None); }
-                self.build(depth, points).map(Some)
-            }
-            Node::Inner(mut children) => {
-                self.shift_child(child.place, &mut children, point)?;
-                if let Some(points) = self.gather(&children)? {
-                    return self.build(depth, points).map(Some);
-                }
-                match children.as_slice() {
-                    [only] => Ok(Some(*only)),
-                    _ => self.store(child.place, Node::Inner(children)).map(Some),
-                }
-            }
-        }
-    }
-
-    /// The points of `children`, whose nodes it removes, once one leaf can hold them all.
-    fn gather(&mut self, children: &[Child]) -> Result<Option<Vec<Point>>, Fault> {
-        let held = children.iter().try_fold(0u64, |held, child| held.checked_add(child.span.points)).ok_or(Fault::Invalid)?;
-        if held > LEAF as u64 { return Ok(None); }
-        let (mut points, mut unread) = (Vec::new(), BTreeSet::new());
-        for child in children {
-            match self.child(*child) {
-                Ok(Node::Leaf(leaf)) => points.extend(leaf),
-                Ok(Node::Inner(_)) => return Err(Fault::Invalid),
-                Err(Fault::Unread(more)) => unread.extend(more),
-                Err(fault) => return Err(fault),
-            }
-        }
-        if !unread.is_empty() { return Err(Fault::Unread(unread)); }
-        for child in children { self.nodes.insert(child.place, None); }
-        Ok(Some(points))
-    }
-
-    /// The canonical subtree of `points`, which agree in every digit before `depth`.
-    fn build(&mut self, depth: u8, points: Vec<Point>) -> Result<Child, Fault> {
-        let (Some(first), Some(last)) = (points.first(), points.last()) else { return Err(Fault::Invalid) };
-        if points.len() <= LEAF {
-            let place = Place::of(depth, first.at);
-            return self.store(place, Node::Leaf(points));
-        }
-        let place = Place::meet(first.at, last.at);
-        let children = self.children(place.depth, points)?;
-        self.store(place, Node::Inner(children))
-    }
-
-    fn children(&mut self, depth: u8, points: Vec<Point>) -> Result<Vec<Child>, Fault> {
-        points.chunk_by(|a, b| a.at.digit(depth) == b.at.digit(depth)).map(|run| self.build(depth + 1, run.to_vec())).collect()
-    }
-
-    fn store(&mut self, place: Place, node: Node) -> Result<Child, Fault> {
-        let span = node.span().ok_or(Fault::Invalid)?;
-        self.nodes.insert(place, Some(node));
-        Ok(Child { place, span })
+        if unread.is_empty() { Ok(()) } else { Err(Fault::Unread(unread.into_iter().collect())) }
     }
 
     /// The nodes the moves changed: each with its content, or `None` where it is gone.
     pub fn moved(&self) -> impl Iterator<Item = (Place, Option<&Node>)> {
-        self.nodes.iter().filter(move |(place, node)| self.stored.get(*place).unwrap_or(&None) != *node).map(|(place, node)| (*place, node.as_ref()))
+        self.nodes.iter().filter(move |(key, node)| self.stored.get(*key).unwrap_or(&None) != *node)
+            .map(|(key, node)| (Place::from_key(*key), node.as_ref()))
     }
 }
 

@@ -1,4 +1,4 @@
-use rtdb_erase_ledger::{erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement}, settled::{self, Joined, Review, Step}};
+use rtdb_erase_ledger::{closed_units, erase_ledger, purge_archive::ArchivedPurge, retirement::{self, EnabledRetirement}, settled::{self, Joined, Review, Step}};
 use rtdb_lineage::lineage::{Ancestry, Birth, fence_forks};
 use rtdb_value::{coord::DatabaseId, error::Result};
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +29,8 @@ enum HeldBy {
     Family,
     /// A database of the family stores an image, a page or an upload that the erase covers.
     Images,
+    /// The runs of closed units do not hold its units yet, or could not be read. Without its entry only they know them.
+    ClosedUnits,
 }
 
 impl Reclamation<'_> {
@@ -265,12 +267,27 @@ impl Reclamation<'_> {
             };
             // Nothing is stored for a database whose disposal ended its erases, however long this review slept.
             let (marks, marking) = self.storage.issuer_marks(issuer).await?;
-            if settled::raise(store, marking.as_ref(), domain, issuer, review).await?.is_none_or(|standing| standing.through < position) {
+            let standing = settled::raise(store, marking.as_ref(), domain, issuer, review).await?;
+            let Some(standing) = standing.filter(|standing| standing.through >= position) else {
+                result.pending += 1;
+                break;
+            };
+            marks.publish().await?;
+            let closed = closed_units::close(store, &marks, &marking, domain, issuer, standing, retiring.is_some()).await;
+            let Some(eligible) = retiring else {
+                // The entry stays, and its units with it. The next settled erase tries again.
+                if let Err(error) = closed {
+                    tracing::warn!(%issuer, position, code = %error.code.name, "The units of the settled erases were not written into a run");
+                }
+                *held = None;
+                continue;
+            };
+            *held = Some((position, HeldBy::ClosedUnits));
+            closed?;
+            if !closed_units::outlives(store, &marks, &marking, domain, issuer, position, &entry.units).await? {
                 result.pending += 1;
                 break;
             }
-            marks.publish().await?;
-            let Some(eligible) = retiring else { *held = None; continue };
             let record = retirement::publish(store, domain, eligible).await?;
             retirement::remove(store, objects, domain, issuer, position).await?;
             previous = Some(record);

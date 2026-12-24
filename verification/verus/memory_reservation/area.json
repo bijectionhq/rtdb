@@ -1,5 +1,5 @@
 {
-  "summary": "One reservation of memory. Over any uses of its holders, refused ones included, what was taken less what was given back is what they hold, and the account never passes its limit. A refusal changes nothing, and a split and a join lose nothing. A container that makes room before its entries come is paid for at every length, by the bound that is stated for its kind: a vector, a hash table with the one it moves from, or an ordered tree. That those bounds cover what the standard library asks of its allocator is an assumption, which a test with a counting allocator checks. That the shared counters keep the contract of the account is read off the caller, as is that a container inserts only within its room.",
+  "summary": "One reservation of memory. Over any uses of its holder, refused ones included, its account shows what it holds, and never passes its limit. The account belongs to that one holder, and nobody may give back more than its account shows, so the same bytes never go back twice. A refusal changes nothing, and a split and a join lose nothing. A container that makes room before its entries come is paid for at every length, by the bound that is stated for its kind: a vector, a hash table with the one it moves from, or an ordered tree. That those bounds cover what the standard library asks of its allocator is an assumption, which a test with a counting allocator checks. That a budget and all those above it keep the contract of the account is proved in `budget_level`. Read off the caller is that a container inserts only within its room.",
   "caller_sources": [
     "rust/crates/budget/src/memory.rs",
     "rust/crates/budget/src/paid.rs"
@@ -36,7 +36,8 @@
     "proof::container_bytes::ordered_tree": "rust/crates/value/src/container_bytes.rs",
     "proof::laws::every_use_keeps_the_account": "verification/verus/memory_reservation/laws.rs",
     "proof::laws::a_part_comes_back_whole": "verification/verus/memory_reservation/laws.rs",
-    "proof::laws::what_is_held_is_paid_for": "verification/verus/memory_reservation/laws.rs"
+    "proof::laws::what_is_held_is_paid_for": "verification/verus/memory_reservation/laws.rs",
+    "proof::laws::a_claim_goes_back_once": "verification/verus/memory_reservation/laws.rs"
   },
   "controls": {
     "a_taken_byte_is_not_held": {
@@ -121,6 +122,11 @@
           "file": "rust/crates/budget/src/memory/held.rs",
           "function": "keep",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "keep",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -444,6 +450,23 @@
           "file": "verification/verus/memory_reservation/laws.rs",
           "function": "what_is_held_is_paid_for",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_caller_gives_the_same_bytes_back_twice": {
+      "defect": "A caller gives back the same bytes twice.",
+      "mutate": [
+        {
+          "file": "verification/verus/memory_reservation/laws.rs",
+          "find": "        account.give_back(bytes);\n",
+          "replace": "        account.give_back(bytes);\n        account.give_back(bytes);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/memory_reservation/laws.rs",
+          "function": "a_claim_goes_back_once",
+          "category": "precondition not satisfied"
         }
       ]
     }

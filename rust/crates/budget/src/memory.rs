@@ -1,4 +1,4 @@
-use std::{panic::AssertUnwindSafe, sync::{Arc, Mutex, OnceLock, Weak, atomic::{AtomicU64, AtomicUsize, Ordering}}};
+use std::{panic::AssertUnwindSafe, sync::{Arc, Mutex, atomic::Ordering}};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -16,25 +16,22 @@ pub const ERASE_PAGE_BYTES: usize = 512 * 1024 * 1024;
 
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::fair::TenantShare;
+
 mod held;
+mod kinds;
 mod levels;
 mod need;
 mod overdraft;
 pub(crate) mod room;
 
 use held::{Account, Held};
-use levels::{Count, Own, Pair, Reserve};
+use kinds::{Beyond, Counts, Lease, Opened, Paid};
+use levels::{Books, Chain, Level, Leased, Up};
 use room::{Kind, Room, Short};
 
+pub use levels::MOST_LEVELS;
 pub use need::{end_of_read, end_of_write, out_of_reach};
-
-/// The share of one database, attached to its child [`MemoryBudget`].
-pub(crate) trait FairShareHook: Send + Sync + std::panic::RefUnwindSafe + std::fmt::Debug {
-    /// Whether the pool grants `bytes` more. It counts them then.
-    fn admit(&self, bytes: usize) -> bool;
-    fn release(&self, bytes: usize);
-    fn available_bytes(&self) -> usize;
-}
 
 /// Finite byte admission shared across retained allocation leases.
 /// Child scopes track their own retained/peak bytes while charging every ancestor.
@@ -43,51 +40,10 @@ pub(crate) trait FairShareHook: Send + Sync + std::panic::RefUnwindSafe + std::f
 /// a quota inside its parent's installed total, and a reservation is admitted only when every level on its chain admits
 /// it. A child's limit never exceeds its parent's (`scope_with_limit`), so children whose limits sum within the parent's
 /// are never refused by the parent while within their own (`Budget.quotas_compose`); otherwise the parent is the backstop.
-#[derive(Debug)]
-pub struct MemoryBudget {
-    limit_bytes: usize,
-    used_bytes: AtomicUsize,
-    peak_bytes: AtomicUsize,
-    refused: AtomicU64,
-    parent: Option<Arc<MemoryBudget>>,
-    funding: Option<PrepaidFunding>,
-    fair: Option<Arc<dyn FairShareHook>>,
-    /// What an overdraft ([`Self::overdraft`]) holds that its parent had no room for.
-    beyond: Option<Mutex<Beyond>>,
-    /// Every byte held here is held by one read ([`Self::scope_of_read`]).
-    one_read: bool,
-    /// The one turn to go beyond this root budget. The overdraft below it that holds the turn may do so.
-    /// None of our code runs under the lock of the semaphore, so a panic leaves its permits whole. tokio states this
-    /// (`RefUnwindSafe`) only without its `parking_lot` feature, which Bijection enables.
-    reserve: OnceLock<AssertUnwindSafe<Arc<Semaphore>>>,
-}
-
-/// The bytes of an overdraft beyond its parent, and its turn to hold them.
-#[derive(Debug, Default)]
-struct Beyond {
-    bytes: usize,
-    turn: Option<Arc<OwnedSemaphorePermit>>,
-    /// The turn that the large pages of this overdraft hold, which is also its own.
-    lent: Weak<OwnedSemaphorePermit>,
-    /// Where the large pages of this overdraft are held, while one is.
-    pages: Weak<MemoryBudget>,
-    /// This is where the large pages of an overdraft are held.
-    for_pages: bool,
-    /// The turn was waited for, and ends with the overdraft instead of with the excess.
-    keeps_turn: bool,
-}
-
-#[derive(Debug)]
-enum PrepaidFunding {
-    Fixed { _lease: Arc<MemoryReservation> },
-    Reclaimable(Mutex<ReclaimableFunding>),
-}
-
-#[derive(Debug)]
-struct ReclaimableFunding {
-    lease: MemoryReservation,
-    settled: bool,
-}
+///
+/// It is one `Level`: a node's memory, or a budget of one of the kinds of `Up`. A chain has at most [`MOST_LEVELS`]. A budget
+/// that is opened under a full chain admits nothing, and its refusal says why.
+pub type MemoryBudget = Level<Counts, TenantShare, Mutex<Beyond>, Lease>;
 
 /// The limit that had no room for a reservation, as it stood when it refused.
 #[derive(Clone, Copy, Debug)]
@@ -103,6 +59,8 @@ enum Cause {
     PageTooLarge,
     /// Another erase of the node holds the bytes beyond the budget.
     ReserveLent,
+    /// The budget stands under too many others, so it admits nothing. A larger limit does not help.
+    TooManyLevels,
 }
 
 impl Refusal {
@@ -117,67 +75,51 @@ impl Refusal {
                 format!("A page of a file that an erase reads needs {bytes} bytes beside {retained}, and such a page may take {limit}")),
             Cause::ReserveLent => Anomaly::from_code(crate::errors::ERASE_RESERVE_LENT,
                 format!("An erase needs {bytes} bytes beyond the memory of the node, and another erase holds the reserve")),
+            Cause::TooManyLevels => Anomaly::from_code(crate::errors::TOO_MANY_BUDGET_LEVELS,
+                format!("Cannot reserve {bytes} bytes: this budget stands under too many others, and a chain has at most {MOST_LEVELS}")),
         }
     }
 }
 
 impl MemoryBudget {
-    fn with_parts(limit_bytes: usize, parent: Option<Arc<Self>>, funding: Option<PrepaidFunding>) -> Arc<Self> {
-        Arc::new(Self::parts(limit_bytes, parent, funding))
+    fn open(up: Up<Counts, TenantShare, Mutex<Beyond>, Lease>, limit_bytes: usize) -> Arc<Self> {
+        Arc::new(levels::level(up, limit_bytes, Counts::default()))
     }
 
-    fn parts(limit_bytes: usize, parent: Option<Arc<Self>>, funding: Option<PrepaidFunding>) -> Self {
-        Self {
-            limit_bytes,
-            used_bytes: AtomicUsize::new(0),
-            peak_bytes: AtomicUsize::new(0),
-            refused: AtomicU64::new(0),
-            parent,
-            funding,
-            fair: None,
-            beyond: None,
-            one_read: false,
-            reserve: OnceLock::new(),
+    /// A child for one database, which has `share` of what the databases of the node share.
+    pub(crate) fn scope_with_share(self: &Arc<Self>, share: TenantShare) -> Arc<Self> {
+        Self::open(Up::Shared(Arc::clone(self), share), self.limit)
+    }
+
+    fn parent(&self) -> Option<&Arc<Self>> {
+        match &self.up {
+            Up::Root | Up::TooDeep | Up::Prepaid(..) => None,
+            Up::Under(parent) | Up::Shared(parent, _) | Up::Beyond(parent, _) => Some(parent),
         }
-    }
-
-    pub(crate) fn scope_with_fair_hook(self: &Arc<Self>, hook: Arc<dyn FairShareHook>) -> Arc<Self> {
-        Arc::new(Self {
-            limit_bytes: self.limit_bytes,
-            used_bytes: AtomicUsize::new(0),
-            peak_bytes: AtomicUsize::new(0),
-            refused: AtomicU64::new(0),
-            parent: Some(Arc::clone(self)),
-            funding: None,
-            fair: Some(hook),
-            beyond: None,
-            one_read: false,
-            reserve: OnceLock::new(),
-        })
     }
 
     /// Creates a root budget with a byte limit; zero permits only zero-byte reservations.
     pub fn new(limit_bytes: usize) -> Arc<Self> {
-        Self::with_parts(limit_bytes, None, None)
+        Self::open(Up::Root, limit_bytes)
     }
 
     /// Tracks a region's retained and peak bytes while charging every reservation to the shared parent limit.
     /// Retained reservations keep both budgets alive after the region closes.
     pub fn scope(self: &Arc<Self>) -> Arc<Self> {
-        self.scope_with_limit(self.limit_bytes)
+        self.scope_with_limit(self.limit)
     }
 
     /// Opens a child with its own byte ceiling and the parent's existing admission limits.
     /// The effective ceiling cannot exceed this budget's byte limit.
     pub fn scope_with_limit(self: &Arc<Self>, limit_bytes: usize) -> Arc<Self> {
-        Self::with_parts(limit_bytes.min(self.limit_bytes), Some(Arc::clone(self)), None)
+        Self::open(Up::Under(Arc::clone(self)), limit_bytes.min(self.limit))
     }
 
     /// Opens a child for one read and nothing else, with its own byte ceiling. What the read holds in it adds up, so a refusal can
     /// tell whether the read alone needs more than there ever is.
     pub fn scope_of_read(self: &Arc<Self>, limit_bytes: usize) -> Arc<Self> {
-        let limit = limit_bytes.min(self.limit_bytes);
-        Arc::new(Self { one_read: true, ..Self::parts(limit, Some(Arc::clone(self)), None) })
+        let counts = Counts { one_read: true, ..Counts::default() };
+        Arc::new(levels::level(Up::Under(Arc::clone(self)), limit_bytes.min(self.limit), counts))
     }
 
     /// Opens a child for the reads of one erase, which other work of the node may not refuse. Its reservations count here while
@@ -203,12 +145,11 @@ impl MemoryBudget {
     /// page and not a history. It needs the turn of the node to go beyond its memory, which the erase may hold already.
     pub fn pages_of_erase(&self) -> Result<Option<Arc<Self>>> {
         let mut erase = self;
-        let beyond = loop {
-            if let Some(beyond) = &erase.beyond { break beyond; }
-            let Some(parent) = &erase.parent else { return Ok(None); };
+        let (node, beyond) = loop {
+            if let Up::Beyond(node, beyond) = &erase.up { break (node, beyond); }
+            let Some(parent) = erase.parent() else { return Ok(None); };
             erase = parent;
         };
-        let Some(node) = &erase.parent else { return Ok(None); };
         let mut beyond = beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if beyond.for_pages { return Ok(None); }
         if let Some(pages) = beyond.pages.upgrade() { return Ok(Some(pages)); }
@@ -223,53 +164,36 @@ impl MemoryBudget {
     fn reserve_turn(&self) -> Option<Arc<OwnedSemaphorePermit>> { self.root().turns().try_acquire_owned().ok().map(Arc::new) }
 
     fn overdraft_within(self: &Arc<Self>, limit_bytes: usize, beyond: Beyond) -> Arc<Self> {
-        Arc::new(Self {
-            limit_bytes,
-            used_bytes: AtomicUsize::new(0),
-            peak_bytes: AtomicUsize::new(0),
-            refused: AtomicU64::new(0),
-            parent: Some(Arc::clone(self)),
-            funding: None,
-            fair: None,
-            beyond: Some(Mutex::new(beyond)),
-            one_read: false,
-            reserve: OnceLock::new(),
-        })
+        Self::open(Up::Beyond(Arc::clone(self), Mutex::new(beyond)), limit_bytes)
     }
 
     /// Pays for a separate budget in full before it can admit work.
     /// Retained reservations keep the funding alive, even after the owner closes.
     pub fn prepay(self: &Arc<Self>, bytes: usize) -> Result<Arc<Self>> {
         let funding = self.reserve(bytes)?;
-        Ok(Self::with_parts(bytes, None, Some(PrepaidFunding::Fixed { _lease: funding })))
+        Ok(Self::open(Up::Prepaid(Arc::clone(self), Lease::Fixed(funding)), bytes))
     }
 
     /// Prepays a region until its work finishes. The region can then return unused credit
     /// while live allocations continue to charge the original budget for their actual lifetime.
     pub fn prepay_reclaimable(self: &Arc<Self>, bytes: usize) -> Result<Arc<Self>> {
-        let lease = self.lease(bytes).map_err(Refusal::into_anomaly)?;
-        let funding = PrepaidFunding::Reclaimable(Mutex::new(ReclaimableFunding { lease, settled: false }));
-        Ok(Self::with_parts(bytes, None, Some(funding)))
+        self.account(0).take(bytes).map_err(Refusal::into_anomaly)?;
+        let lease = Lease::Settling(Paid::new(Arc::clone(self), bytes));
+        Ok(Self::open(Up::Prepaid(Arc::clone(self), lease), bytes))
     }
 
-    pub fn settle_prepaid(&self) {
-        if let Some(PrepaidFunding::Reclaimable(funding)) = &self.funding {
-            let mut funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            funding.lease.keep(self.used_bytes());
-            funding.settled = true;
-        }
-    }
+    pub fn settle_prepaid(&self) { levels::settle_at(self, &mut Counters); }
 
-    pub fn is_prepaid(&self) -> bool { self.funding.is_some() }
+    pub fn is_prepaid(&self) -> bool { matches!(self.up, Up::Prepaid(..)) }
 
     /// Derived snapshot data can share ordinary reservations within the same root budget.
     pub fn snapshot_budget(self: &Arc<Self>) -> Option<&Arc<Self>> {
         let mut root = self;
-        while let Some(parent) = &root.parent {
-            if root.limit_bytes != parent.limit_bytes || root.fair.is_some() || root.beyond.is_some() { return None; }
+        while let Some(parent) = root.parent() {
+            if root.limit != parent.limit || !matches!(root.up, Up::Under(_)) { return None; }
             root = parent;
         }
-        (!root.is_prepaid() && root.fair.is_none()).then_some(root)
+        (!root.is_prepaid()).then_some(root)
     }
 
     /// Reserves bytes without waiting; release occurs when the last reservation handle drops.
@@ -286,7 +210,7 @@ impl MemoryBudget {
 
     fn lease(self: &Arc<Self>, bytes: usize) -> std::result::Result<MemoryReservation, Refusal> {
         let mut held = Held::nothing();
-        held.extend(bytes, &mut Chain(self))?;
+        held.extend(bytes, &mut self.account(0))?;
         Ok(MemoryReservation { budget: Arc::clone(self), held, backing: Box::default() })
     }
 
@@ -308,59 +232,24 @@ impl MemoryBudget {
 
     fn root(&self) -> &Self {
         let mut root = self;
-        while let Some(parent) = &root.parent { root = parent; }
+        while let Some(parent) = root.parent() { root = parent; }
         root
     }
 
-    fn turns(&self) -> Arc<Semaphore> { Arc::clone(self.reserve.get_or_init(|| AssertUnwindSafe(Arc::new(Semaphore::new(1))))) }
+    fn turns(&self) -> Arc<Semaphore> { Arc::clone(self.state.reserve.get_or_init(|| AssertUnwindSafe(Arc::new(Semaphore::new(1))))) }
 
-    /// Admits bytes at the root first and at this budget last. A refusal leaves every budget as it was (`levels`).
-    fn admit(&self, bytes: usize) -> std::result::Result<(), Refusal> {
-        if let Some(PrepaidFunding::Reclaimable(funding)) = &self.funding {
-            let mut funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let settled = funding.settled;
-            let lease = &mut funding.lease;
-            return levels::take_prepaid(&mut Counter(self), settled, &mut lease.held, &mut Chain(&lease.budget), bytes);
-        }
-        let mut own = Own(Counter(self));
-        match (&self.beyond, &self.fair, &self.parent) {
-            (Some(beyond), _, Some(parent)) =>
-                levels::take_beyond(&mut own, &mut Chain(parent), &mut Beside { budget: self, beyond }, bytes),
-            (_, Some(fair), Some(parent)) =>
-                Pair { first: Share { budget: self, fair: &**fair }, last: Pair { first: Chain(parent), last: own } }.take(bytes),
-            (_, Some(fair), None) => Pair { first: Share { budget: self, fair: &**fair }, last: own }.take(bytes),
-            (_, None, Some(parent)) => Pair { first: Chain(parent), last: own }.take(bytes),
-            (_, None, None) => own.take(bytes),
-        }
-    }
-
-    /// Gives back what [`Self::admit`] took, to the same budgets.
-    fn release(&self, bytes: usize) {
-        if let Some(PrepaidFunding::Reclaimable(funding)) = &self.funding {
-            let mut funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let settled = funding.settled;
-            let lease = &mut funding.lease;
-            levels::give_prepaid(&mut Counter(self), settled, &mut lease.held, &mut Chain(&lease.budget), bytes);
-            return;
-        }
-        let mut own = Own(Counter(self));
-        match (&self.beyond, &self.fair, &self.parent) {
-            (Some(beyond), _, Some(parent)) =>
-                levels::give_beyond(&mut own, &mut Chain(parent), &mut Beside { budget: self, beyond }, bytes),
-            (_, Some(fair), Some(parent)) =>
-                Pair { first: Share { budget: self, fair: &**fair }, last: Pair { first: Chain(parent), last: own } }.give_back(bytes),
-            (_, Some(fair), None) => Pair { first: Share { budget: self, fair: &**fair }, last: own }.give_back(bytes),
-            (_, None, Some(parent)) => Pair { first: Chain(parent), last: own }.give_back(bytes),
-            (_, None, None) => own.give_back(bytes),
-        }
+    /// The account of a reservation on this budget that holds `held` bytes.
+    fn account(&self, held: usize) -> Chain<'_, Counts, TenantShare, Mutex<Beyond>, Lease, Counters> {
+        levels::account(self, Counters, held)
     }
 
     /// Why this budget's own limit refuses.
     fn cause(&self) -> Cause {
-        match &self.beyond {
-            None => Cause::Full,
-            Some(beyond) if beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).for_pages => Cause::PageTooLarge,
-            Some(_) => Cause::EraseTooLong,
+        match &self.up {
+            Up::Beyond(_, beyond) if beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).for_pages => Cause::PageTooLarge,
+            Up::Beyond(..) => Cause::EraseTooLong,
+            Up::TooDeep => Cause::TooManyLevels,
+            Up::Root | Up::Under(_) | Up::Shared(..) | Up::Prepaid(..) => Cause::Full,
         }
     }
 
@@ -371,7 +260,7 @@ impl MemoryBudget {
     pub fn reservation_lease_count(&self) -> Result<usize> {
         let mut count = 1usize;
         let mut budget = self;
-        while let Some(parent) = &budget.parent {
+        while let Some(parent) = budget.parent() {
             count = rtdb_value::counter::next_usize(count, || Anomaly::from_code(crate::errors::RTDB_ALLOCATION_OVERFLOW, "Reservation ancestor count exceeds range"))?;
             budget = parent;
         }
@@ -379,18 +268,18 @@ impl MemoryBudget {
     }
 
     /// Counts a reservation this budget's own limit refused.
-    fn refuse(&self, refusal: Refusal) -> Refusal {
-        self.refused.fetch_add(1, Ordering::Relaxed);
-        refusal
+    fn refuse(&self, bytes: usize, retained: usize, cause: Cause) -> Refusal {
+        self.state.refused.fetch_add(1, Ordering::Relaxed);
+        Refusal { bytes, limit: self.limit, retained, cause }
     }
 
     /// Reservations this budget's own limit has refused; an ancestor's refusal is counted on that ancestor alone.
-    pub fn refused_count(&self) -> u64 { self.refused.load(Ordering::Relaxed) }
+    pub fn refused_count(&self) -> u64 { self.state.refused.load(Ordering::Relaxed) }
 
     /// Bytes retained by reservations on this budget and its descendants.
-    pub fn used_bytes(&self) -> usize { self.used_bytes.load(Ordering::Acquire) }
-    pub fn peak_bytes(&self) -> usize { self.peak_bytes.load(Ordering::Relaxed) }
-    pub fn limit_bytes(&self) -> usize { self.limit_bytes }
+    pub fn used_bytes(&self) -> usize { self.state.used_bytes.load(Ordering::Acquire) }
+    pub fn peak_bytes(&self) -> usize { self.state.peak_bytes.load(Ordering::Relaxed) }
+    pub fn limit_bytes(&self) -> usize { self.limit }
 
     /// Estimates the bytes available under this limit and all ancestor limits.
     /// A subsequent reservation still checks the shared limits.
@@ -398,90 +287,69 @@ impl MemoryBudget {
         let mut available = usize::MAX;
         let mut budget = Some(self);
         while let Some(current) = budget {
-            available = available.min(current.limit_bytes.saturating_sub(current.used_bytes()));
-            if let Some(fair) = &current.fair {
-                available = available.min(fair.available_bytes());
-            }
-            if let Some(PrepaidFunding::Reclaimable(funding)) = &current.funding {
-                let funding = funding.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                if funding.settled { available = available.min(funding.lease.budget.available_bytes()); }
-            }
-            // An overdraft goes beyond the room of the budgets above it.
-            if current.beyond.is_some() { break; }
-            budget = current.parent.as_deref();
+            available = available.min(current.limit.saturating_sub(current.used_bytes()));
+            budget = match &current.up {
+                // An overdraft goes beyond the room of the budgets above it.
+                Up::Root | Up::TooDeep | Up::Beyond(..) => None,
+                Up::Under(parent) => Some(parent),
+                Up::Shared(parent, share) => {
+                    available = available.min(share.available_bytes());
+                    Some(parent)
+                }
+                Up::Prepaid(payer, lease) => if lease.open().settled() { Some(payer) } else { None },
+            };
         }
         available
     }
 }
 
-/// The bytes that a budget and its descendants hold. The standard library's atomic numbers keep the promise of [`Count`]: an
-/// exchange stores the new number exactly where it answers `Ok`, and a subtraction takes off what it is told.
-struct Counter<'a>(&'a MemoryBudget);
+/// The counters and the locks of the budgets. What the proof believes of them ([`Books`]): an exchange stores the new number
+/// exactly where it answers `Ok`, a subtraction takes off what it is told, and a lock gives its holder the value alone.
+struct Counters;
 
-impl Count<Refusal> for Counter<'_> {
-    fn limit(&self) -> usize { self.0.limit_bytes }
-    fn shown(&self) -> usize { self.0.used_bytes.load(Ordering::Relaxed) }
-    fn raise(&mut self, from: usize, to: usize) -> std::result::Result<(), usize> {
-        self.0.used_bytes.compare_exchange_weak(from, to, Ordering::AcqRel, Ordering::Relaxed)?;
-        if to > self.0.peak_bytes.load(Ordering::Relaxed) { self.0.peak_bytes.fetch_max(to, Ordering::Relaxed); }
+impl<'a> Books<'a, Refusal, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
+    type Lease = Opened<'a>;
+
+    fn work_for(&mut self, _: &MemoryBudget, _: usize) {}
+    fn shown(&self, level: &MemoryBudget) -> usize { level.state.used_bytes.load(Ordering::Relaxed) }
+    fn raise(&mut self, level: &MemoryBudget, from: usize, to: usize) -> std::result::Result<(), usize> {
+        let counts = &level.state;
+        counts.used_bytes.compare_exchange_weak(from, to, Ordering::AcqRel, Ordering::Relaxed)?;
+        if to > counts.peak_bytes.load(Ordering::Relaxed) { counts.peak_bytes.fetch_max(to, Ordering::Relaxed); }
         Ok(())
     }
-    fn lower(&mut self, bytes: usize) -> usize { self.0.used_bytes.fetch_sub(bytes, Ordering::AcqRel) }
-    fn refused(&mut self, bytes: usize, shown: usize) -> Refusal {
-        self.0.refuse(Refusal { bytes, limit: self.0.limit_bytes, retained: shown, cause: self.0.cause() })
-    }
-}
+    fn lower(&mut self, level: &MemoryBudget, bytes: usize) -> usize { level.state.used_bytes.fetch_sub(bytes, Ordering::AcqRel) }
+    fn refused(&mut self, level: &MemoryBudget, bytes: usize, shown: usize) -> Refusal { level.refuse(bytes, shown, level.cause()) }
+    fn too_large(&mut self, level: &MemoryBudget, bytes: usize) -> Refusal { level.refuse(bytes, level.used_bytes(), Cause::Full) }
+    fn lent(&mut self, level: &MemoryBudget, bytes: usize) -> Refusal { level.refuse(bytes, level.used_bytes(), Cause::ReserveLent) }
 
-/// What an overdraft holds beyond its parent, under the lock of [`Beyond`].
-struct Beside<'a> {
-    budget: &'a MemoryBudget,
-    beyond: &'a Mutex<Beyond>,
-}
+    fn grant(&mut self, _: &MemoryBudget, share: &TenantShare, bytes: usize) -> bool { share.admit(bytes) }
+    fn give_share(&mut self, _: &MemoryBudget, share: &TenantShare, bytes: usize) { share.release(bytes); }
 
-impl Reserve<Refusal> for Beside<'_> {
-    fn hold(&mut self, bytes: usize) -> bool {
-        let mut beyond = self.beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if beyond.turn.is_none() { beyond.turn = beyond.lent.upgrade().or_else(|| self.budget.reserve_turn()); }
+    fn hold(&mut self, level: &MemoryBudget, excess: &Mutex<Beyond>, bytes: usize) -> bool {
+        let mut beyond = excess.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if beyond.turn.is_none() { beyond.turn = beyond.lent.upgrade().or_else(|| level.reserve_turn()); }
         if beyond.turn.is_none() { return false; }
         beyond.bytes += bytes;
         true
     }
-    fn repay(&mut self, bytes: usize) -> usize {
-        let mut beyond = self.beyond.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    fn repay(&mut self, _: &MemoryBudget, excess: &Mutex<Beyond>, bytes: usize) -> usize {
+        let mut beyond = excess.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let repaid = overdraft::repaid(beyond.bytes, bytes);
         beyond.bytes -= repaid;
         if !overdraft::keeps_turn(beyond.bytes, beyond.keeps_turn) { beyond.turn = None; }
         repaid
     }
-    fn refused(&mut self, bytes: usize) -> Refusal {
-        let budget = self.budget;
-        budget.refuse(Refusal { bytes, limit: budget.limit_bytes, retained: budget.used_bytes(), cause: Cause::ReserveLent })
-    }
+
+    fn lease_of(&mut self, _: &MemoryBudget, lease: &'a Lease) -> Opened<'a> { lease.open() }
+    fn set_lease(&mut self, _: &MemoryBudget, lease: &mut Opened<'a>, bytes: usize) { lease.set(bytes); }
 }
 
-/// The share of the tenant that a budget belongs to. Its refusal is one of the budget.
-struct Share<'a> {
-    budget: &'a MemoryBudget,
-    fair: &'a dyn FairShareHook,
-}
-
-impl Account<Refusal> for Share<'_> {
-    fn take(&mut self, bytes: usize) -> std::result::Result<(), Refusal> {
-        if !self.fair.admit(bytes) { return Err(self.refuse(bytes)); }
-        Ok(())
-    }
-    fn give_back(&mut self, bytes: usize) { self.fair.release(bytes); }
-    fn refuse(&mut self, bytes: usize) -> Refusal { Own(Counter(self.budget)).refuse(bytes) }
-}
-
-/// The counters of a budget and of every ancestor, as the account of the reservations on it.
-struct Chain<'a>(&'a MemoryBudget);
-
-impl Account<Refusal> for Chain<'_> {
-    fn take(&mut self, bytes: usize) -> std::result::Result<(), Refusal> { self.0.admit(bytes) }
-    fn give_back(&mut self, bytes: usize) { self.0.release(bytes); }
-    fn refuse(&mut self, bytes: usize) -> Refusal {
-        self.0.refuse(Refusal { bytes, limit: self.0.limit_bytes, retained: self.0.used_bytes(), cause: Cause::Full })
+impl Drop for Paid {
+    /// The region is gone, and its lease with it.
+    fn drop(&mut self) {
+        let bytes = self.funding.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).bytes;
+        self.payer.account(bytes).give_back(bytes);
     }
 }
 
@@ -506,23 +374,24 @@ impl MemoryReservation {
     /// Takes `more` bytes beside those it holds, before the caller allocates them.
     /// A refusal leaves every charge as it was; the peaks of ancestors may record what a refused claim held for a moment.
     pub fn extend(&mut self, more: usize) -> Result<()> {
-        self.held.extend(more, &mut Chain(&self.budget)).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
+        self.held.extend(more, &mut self.budget.account(self.held.bytes())).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
     }
 
     /// Holds at least `bytes`. It asks no budget where it holds them already.
     pub fn cover(&mut self, bytes: usize) -> Result<()> {
-        self.held.cover(bytes, &mut Chain(&self.budget)).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
+        self.held.cover(bytes, &mut self.budget.account(self.held.bytes())).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
     }
 
     /// Holds exactly `bytes`: what an estimate had too much goes back, and what it lacked is taken. The bytes must cover every
     /// allocation retained under this lease. A total within what is held is never refused, and the recorded peaks stay.
     pub fn settle_to(&mut self, bytes: usize) -> Result<()> {
-        self.held.settle(bytes, &mut Chain(&self.budget)).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
+        self.held.settle(bytes, &mut self.budget.account(self.held.bytes())).map_err(|refusal| self.budget.refused(refusal, self.held.bytes()))
     }
 
     /// Pays for `entries` of a container in `room`, and for `beside` more that they move from.
     pub(crate) fn make_room(&mut self, room: &mut Room, entries: usize, beside: usize, kind: Kind) -> Result<()> {
-        room.make(entries, beside, kind, &mut self.held, &mut Chain(&self.budget)).map_err(|short| match short {
+        let mut account = self.budget.account(self.held.bytes());
+        room.make(entries, beside, kind, &mut self.held, &mut account).map_err(|short| match short {
             Short::Refused(refusal) => self.budget.refused(refusal, self.held.bytes()),
             Short::TooLarge => Anomaly::from_code(crate::errors::RESERVATION_SIZE, "A container exceeds addressable memory"),
         })
@@ -530,7 +399,8 @@ impl MemoryReservation {
 
     /// Gives back what `entries` of a container do not need.
     pub(crate) fn trim_room(&mut self, room: &mut Room, entries: usize, kind: Kind) {
-        room.trim(entries, kind, &mut self.held, &mut Chain(&self.budget));
+        let mut account = self.budget.account(self.held.bytes());
+        room.trim(entries, kind, &mut self.held, &mut account);
     }
 
     /// Transfers part of this grant to an independently released reservation for storage with independent backing.
@@ -554,7 +424,7 @@ impl MemoryReservation {
         Ok(())
     }
 
-    fn keep(&mut self, bytes: usize) { self.held.keep(bytes, &mut Chain(&self.budget)); }
+    fn keep(&mut self, bytes: usize) { self.held.keep(bytes, &mut self.budget.account(self.held.bytes())); }
 }
 
 impl Drop for MemoryReservation {
@@ -694,4 +564,73 @@ fn replays_beyond_the_budget_take_turns_and_each_gets_one() {
     let third = turn(&mut third).unwrap();
     drop(third);
     assert!(node.overdraft().reserve(11).is_ok());
+}
+
+#[test]
+fn a_chain_that_is_too_long_says_so_by_name() {
+    let node = MemoryBudget::new(100);
+    let mut last = Arc::clone(&node);
+    for _ in 1..MOST_LEVELS { last = last.scope(); }
+    assert_eq!(last.reservation_lease_count().unwrap(), MOST_LEVELS);
+    let held = last.reserve(40).unwrap();
+    assert_eq!(node.used_bytes(), 40);
+
+    let too_deep = last.scope();
+    let refused = too_deep.reserve(1).unwrap_err();
+    assert_eq!(refused.code, crate::errors::TOO_MANY_BUDGET_LEVELS);
+    assert!(!refused.is_memory_exhausted(), "nobody waits for room or raises the limit");
+    for below in [too_deep.scope(), too_deep.overdraft(), last.overdraft()] {
+        assert_eq!(below.reserve(1).unwrap_err().code, crate::errors::TOO_MANY_BUDGET_LEVELS);
+    }
+    let region = last.prepay_reclaimable(10).unwrap();
+    assert_eq!(region.reserve(1).unwrap_err().code, crate::errors::TOO_MANY_BUDGET_LEVELS);
+    assert_eq!(node.used_bytes(), 40, "what the region paid came back at once");
+    drop(held);
+    assert_eq!(node.used_bytes(), 0);
+}
+
+/// The longest chain that the code opens today: a database of the node, the memory of its queries, one statement, one read, its
+/// cursor, one operator, the region for its sketches, a group of a scan, a page that is decoded and the scratch of a batch.
+#[test]
+fn the_longest_chain_of_today_fits_twice() {
+    let node = MemoryBudget::new(1 << 20);
+    let database = crate::fair::FairMemoryPool::new(node.scope()).tenant_budget(rtdb_value::coord::DatabaseId::from_log_number(1));
+    let cursor = database.scope().scope().scope_of_read(usize::MAX).scope();
+    let region = cursor.scope().prepay_reclaimable(1 << 19).unwrap();
+    let scratch = region.scope_with_limit(1 << 18).scope().scope_with_limit(1 << 17);
+    assert!(scratch.depth < MOST_LEVELS / 2, "{} budgets above it", scratch.depth);
+    drop(scratch.reserve(1 << 17).unwrap());
+    drop((region, scratch));
+    assert_eq!(node.used_bytes(), 0);
+}
+
+#[test]
+fn an_overdraft_that_is_too_large_asks_neither_its_parent_nor_the_turn() {
+    let node = MemoryBudget::new(100);
+    let erase = node.overdraft();
+    assert_eq!(erase.reserve(ERASE_READ_BYTES + 1).unwrap_err().code, crate::errors::ERASE_READS_TOO_LONG);
+    assert_eq!((node.used_bytes(), node.peak_bytes(), node.refused_count()), (0, 0, 0));
+    let other = node.overdraft();
+    let beyond = other.reserve(101).unwrap();
+    assert_eq!(erase.reserve(101).unwrap_err().code, crate::errors::ERASE_RESERVE_LENT);
+    assert_eq!((erase.used_bytes(), erase.peak_bytes()), (0, 0), "it counts itself last, so a refusal leaves no peak");
+    drop(beyond);
+}
+
+#[test]
+fn a_settled_region_takes_from_its_payer_first_and_a_refusal_changes_neither() {
+    let node = MemoryBudget::new(12);
+    let region = node.prepay_reclaimable(10).unwrap();
+    let held = region.reserve(4).unwrap();
+    region.settle_prepaid();
+    assert_eq!((region.used_bytes(), node.used_bytes()), (4, 4));
+    assert!(region.reserve(7).is_err(), "its own limit");
+    let other = node.reserve(5).unwrap();
+    assert!(region.reserve(4).is_err(), "the node has no room");
+    assert_eq!((region.used_bytes(), node.used_bytes()), (4, 9));
+    let more = region.reserve(3).unwrap();
+    assert_eq!((region.used_bytes(), node.used_bytes()), (7, 12));
+    drop((held, more));
+    assert_eq!((region.used_bytes(), node.used_bytes()), (0, 5));
+    drop(other);
 }

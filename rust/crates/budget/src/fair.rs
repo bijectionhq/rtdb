@@ -4,14 +4,17 @@
 //! of them, also while it holds nothing, and a database takes more only while the others could still have theirs. The last
 //! handle of a database takes its share away. [`shares`] decides, and the root judges every reservation by its own limit too.
 
+mod share_step;
 mod shares;
+mod tenant;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rtdb_value::coord::DatabaseId;
 
-use crate::memory::{FairShareHook, MemoryBudget};
+use crate::memory::MemoryBudget;
 use shares::MemoryShares;
+pub(crate) use tenant::TenantShare;
 
 /// The shares of the open databases in one root [`MemoryBudget`].
 #[derive(Debug)]
@@ -27,8 +30,7 @@ impl FairMemoryPool {
 
     /// A budget for `database`, which has a share until the budget and all that was reserved from it are gone.
     pub fn tenant_budget(self: &Arc<Self>, database: DatabaseId) -> Arc<MemoryBudget> {
-        self.shares().enter(database);
-        self.root.scope_with_fair_hook(Arc::new(TenantFairHook { pool: Arc::clone(self), database }))
+        self.root.scope_with_share(TenantShare::of(self, database))
     }
 
     /// How many databases have a share.
@@ -36,33 +38,6 @@ impl FairMemoryPool {
 
     /// The share of each open database.
     pub fn fair_share_bytes(&self) -> usize { self.shares().share(self.root.limit_bytes() as u64) as usize }
-}
-
-/// One handle of an open database. Its budget and each reservation from it hold this.
-#[derive(Debug)]
-struct TenantFairHook {
-    pool: Arc<FairMemoryPool>,
-    database: DatabaseId,
-}
-
-impl FairShareHook for TenantFairHook {
-    fn admit(&self, bytes: usize) -> bool {
-        let root = &self.pool.root;
-        let mut shares = self.pool.shares();
-        shares.take(self.database, bytes as u64, root.limit_bytes() as u64, root.used_bytes() as u64)
-    }
-
-    fn release(&self, bytes: usize) { self.pool.shares().give_back(self.database, bytes as u64); }
-
-    fn available_bytes(&self) -> usize {
-        let root = &self.pool.root;
-        let shares = self.pool.shares();
-        shares.available(self.database, root.limit_bytes() as u64, root.used_bytes() as u64) as usize
-    }
-}
-
-impl Drop for TenantFairHook {
-    fn drop(&mut self) { self.pool.shares().leave(self.database); }
 }
 
 #[cfg(test)]

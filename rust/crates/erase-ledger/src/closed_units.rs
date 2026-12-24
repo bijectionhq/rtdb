@@ -1,0 +1,353 @@
+//! The units that the settled erases of a ledger closed, in runs of pages in the bucket, with a small filter for each run.
+//!
+//! A closed unit is refused for ever, so every one of them has to be found for as long as the database lives. Two questions are
+//! enough for that: [`close`] writes what the settled entries closed, and [`ClosedUnits::is_closed`] asks for one unit. Only the
+//! filters are in memory, about ten bits for each unit. A filter that says no is always right, and otherwise one page is read.
+//! A page that cannot be read is an error, never a "no".
+//!
+//! A run is written whole under a name of its own: its pages and its filter, then their keys, then the copies for the recovery
+//! region. Only then an empty marker names it, with the entries that it holds. So a crash leaves objects that no marker names,
+//! and a retry takes another name. Nothing is changed or deleted until the disposal of the database sweeps the ledger. The runs
+//! that count are chosen from the markers ([`runs::cover`]).
+//!
+//! The runs end at the settled entries ([`crate::settled`]), whose rows and units no kept root shows any more.
+//!
+//! No opening leaves a unit out of memory yet, and no write asks here. The retirement of an entry does.
+
+use bytes::Bytes;
+use rtdb_blob::key::ObjectKey;
+use rtdb_format::{timeseries::PackedBits, trie::{read_filter, write_filter}};
+use rtdb_store::ObjectRead;
+use rtdb_unit_store::{keyrings::PublicationKeys, scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_value::{error::Result, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
+use uuid::Uuid;
+
+use crate::{erase_ledger::{corrupt, entry, put_once, put_unit, stored_positions}, retirement::window::following, settled::Settled};
+use pages::{Answer, Said, answer, asks_for, dealt, filter_of, gather, is_in, page_with, pages_for};
+use runs::{Cover, Span, cover, is_due, joined_from, may_leave};
+
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod pages;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod runs;
+
+const FILTER: &[u8] = format_tag::named(b"rtdb/closed-units-filter/v1\0");
+const PAGE: &[u8] = format_tag::named(b"rtdb/closed-units-page/v1\0");
+
+/// The directory of the markers of `issuer`'s runs in `domain`.
+pub(crate) fn markers(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
+    Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger/closed"), issuer)?)
+}
+
+/// The directory of the pages and filters of `issuer`'s runs in `domain`, apart from the markers, so that their listing is short.
+pub(crate) fn stored(domain: &str, issuer: Uuid) -> Result<ScopedObjectPath> {
+    Ok(ScopedObjectPath::new(format!("data/{domain}/erase-ledger/closed-pages"), issuer)?)
+}
+
+fn fresh() -> Uuid { Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()) }
+
+/// A run as its marker names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Run {
+    span: Span,
+    units: u64,
+    /// The name of its pages and its filter.
+    run: Uuid,
+    /// Tells two markers of one run apart.
+    marker: Uuid,
+}
+
+impl Run {
+    fn name(&self) -> String {
+        let Span { from, to, through } = self.span;
+        format!("{from:016x}.{to:016x}.{through:016x}.{:016x}.{}.{}", self.units, self.run.simple(), self.marker.simple())
+    }
+
+    fn parse(directory: &ScopedObjectPath, key: &ObjectKey) -> Result<Self> {
+        let read = |name: &str| {
+            let mut parts = name.split('.');
+            let mut number = || parse_u64_hex16(parts.next()?);
+            let span = Span { from: number()?, to: number()?, through: number()? };
+            let units = number()?;
+            let (run, marker) = (parse_simple_uuid(parts.next()?)?, parse_simple_uuid(parts.next()?)?);
+            parts.next().is_none().then_some(Run { span, units, run, marker })
+        };
+        directory.name(key.as_str()).and_then(read)
+            .ok_or_else(|| corrupt(format!("Unexpected name of a run of closed units {}", key.as_str())))
+    }
+
+    fn filter(&self, domain: &str, issuer: Uuid) -> Result<ObjectKey> {
+        Ok(stored(domain, issuer)?.object(format!("{}/filter", self.run.simple()))?)
+    }
+
+    fn page(&self, domain: &str, issuer: Uuid, page: u32) -> Result<ObjectKey> {
+        Ok(stored(domain, issuer)?.object(format!("{}/{page:08x}", self.run.simple()))?)
+    }
+
+    async fn read_page(&self, store: &UnitStore, domain: &str, issuer: Uuid, page: u32) -> Result<Vec<[u8; 32]>> {
+        let key = self.page(domain, issuer, page)?;
+        let bytes = store.read_object(&key, ObjectRead::Whole).await?;
+        match format_tag::body(PAGE, &bytes).map(|body| body.as_chunks::<32>()) {
+            Some((units, [])) => Ok(units.to_vec()),
+            _ => Err(corrupt(format!("{key} is no page of closed units"))),
+        }
+    }
+
+    async fn read_filter(&self, store: &UnitStore, domain: &str, issuer: Uuid) -> Result<PackedBits> {
+        let key = self.filter(domain, issuer)?;
+        let bytes = store.read_object(&key, ObjectRead::Whole).await?;
+        format_tag::body(FILTER, &bytes).and_then(|body| read_filter(body).ok())
+            .ok_or_else(|| corrupt(format!("{key} is no filter of closed units")))
+    }
+}
+
+/// The runs of one ledger that its markers name.
+struct Standing {
+    /// Every marker, a repeated one too.
+    named: Vec<Run>,
+    /// The runs that answer, in the order of their entries.
+    chosen: Vec<Run>,
+    /// The last entry that they hold.
+    reached: Option<Settled>,
+}
+
+/// No marker is opened, so one whose writer stopped before it published its key counts too: its run was complete.
+async fn standing(store: &UnitStore, domain: &str, issuer: Uuid) -> Result<Standing> {
+    let directory = markers(domain, issuer)?;
+    let mut named = Vec::new();
+    for object in store.list(Some(directory.key())).await? { named.push(Run::parse(&directory, &object.key)?); }
+    let spans: Vec<Span> = named.iter().map(|run| run.span).collect();
+    let Cover { runs, entries } = cover(&spans);
+    let chosen: Vec<Run> = runs.into_iter().filter_map(|at| named.get(at).copied()).collect();
+    let reached = chosen.last().map(|last| Settled { through: last.span.through, entries });
+    Ok(Standing { named, chosen, reached })
+}
+
+/// The closed units of one ledger through the last entry that its runs hold.
+pub struct ClosedUnits<'a> {
+    store: &'a UnitStore,
+    domain: &'a str,
+    issuer: Uuid,
+    standing: Standing,
+    filters: Vec<PackedBits>,
+}
+
+impl<'a> ClosedUnits<'a> {
+    /// Reads the markers and the filter of each run that counts. Refuses where a filter cannot be read.
+    pub async fn open(store: &'a UnitStore, domain: &'a str, issuer: Uuid) -> Result<Self> {
+        let standing = standing(store, domain, issuer).await?;
+        let mut filters = Vec::new();
+        for run in &standing.chosen { filters.push(run.read_filter(store, domain, issuer).await?); }
+        Ok(Self { store, domain, issuer, standing, filters })
+    }
+
+    /// Whether an erase through the last entry of the runs closed `unit`. An error says that a page could not be read and that
+    /// no other one holds the unit. Then nobody knows, and the caller refuses.
+    pub async fn is_closed(&self, unit: &[u8; 32]) -> Result<bool> {
+        let (mut said, mut unread) = (Vec::new(), None);
+        for (run, marks) in self.standing.chosen.iter().zip(&self.filters) {
+            if !asks_for(marks, unit) {
+                said.push(Said::NotAdmitted);
+                continue;
+            }
+            said.push(match run.read_page(self.store, self.domain, self.issuer, page_with(unit, pages_for(run.units))).await {
+                Ok(page) => Said::Read(is_in(&page, unit)),
+                Err(error) => {
+                    unread = Some(error);
+                    Said::Unread
+                }
+            });
+        }
+        match answer(&said) {
+            Answer::Closed => Ok(true),
+            Answer::Open => Ok(false),
+            Answer::NotKnown => Err(unread.unwrap_or_else(|| corrupt("A page of closed units was not read"))),
+        }
+    }
+}
+
+/// Writes the units of the entries that `settled` counts and no run holds yet, once enough of them stand there or an entry
+/// waits to leave the ledger (`awaited`). `marking` writes under the keyring `marks` of the issuer's family.
+pub async fn close(
+    store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, settled: Settled, awaited: bool,
+) -> Result<()> {
+    let Standing { chosen, reached, .. } = standing(store, domain, issuer).await?;
+    let held = reached.map_or(0, |reached| reached.entries);
+    if !is_due(held, settled.entries, awaited) { return Ok(()); }
+    let mut units = units_between(store, domain, issuer, reached, settled).await?;
+    let sizes: Vec<u64> = chosen.iter().map(|run| run.units).collect();
+    let joined: Vec<Run> = chosen.into_iter().skip(joined_from(&sizes, units.len() as u64)).collect();
+    for run in &joined {
+        for page in 0..pages_for(run.units) { gather(&mut units, &run.read_page(store, domain, issuer, page).await?); }
+    }
+    // No entry lies between the joined runs, so the new one holds each entry from the first of them on.
+    let from = joined.first().map_or(held + 1, |first| first.span.from);
+    let run = Run {
+        span: Span { from, to: settled.entries, through: settled.through }, units: units.len() as u64, run: fresh(), marker: fresh(),
+    };
+    let filter = run.filter(domain, issuer)?;
+    put_unit(marking, filter.clone(), Bytes::from([FILTER, &write_filter(&filter_of(&units))].concat())).await?;
+    let mut names = vec![filter];
+    for (page, units) in (0..).zip(dealt(&units, pages_for(run.units))) {
+        let key = run.page(domain, issuer, page)?;
+        put_unit(marking, key.clone(), Bytes::from([PAGE, units.as_flattened()].concat())).await?;
+        names.push(key);
+    }
+    marks.publish().await?;
+    store.publish_erase_closure(names).await?;
+    name_run(store, marks, marking, domain, issuer, run).await
+}
+
+/// Writes the marker of a complete `run`. From then on the run counts.
+async fn name_run(store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, run: Run) -> Result<()> {
+    let marker = markers(domain, issuer)?.object(run.name())?;
+    put_once(marking, &marker).await?;
+    marks.publish().await?;
+    Ok(store.publish_erase_closure([marker]).await?)
+}
+
+/// The units of the entries behind `reached` through `settled`, read from the ledger. Refuses where one of them is missing.
+async fn units_between(store: &UnitStore, domain: &str, issuer: Uuid, reached: Option<Settled>, settled: Settled) -> Result<Vec<[u8; 32]>> {
+    let mut last = reached.map(|reached| (reached.through, reached.entries));
+    let mut units = Vec::new();
+    for position in stored_positions(store, domain, issuer).await? {
+        if position > settled.through || reached.is_some_and(|reached| position <= reached.through) { continue; }
+        let entry = entry(store, domain, issuer, position).await?;
+        let Some((_, number)) = following(last, position, entry.number) else {
+            return Err(corrupt(format!("The ledger of {issuer} lacks a settled entry before {position}")));
+        };
+        gather(&mut units, &entry.units);
+        last = Some((position, number));
+    }
+    if last != Some((settled.through, settled.entries)) {
+        return Err(corrupt(format!("The ledger of {issuer} lacks its settled entry at {}", settled.through)));
+    }
+    Ok(units)
+}
+
+/// Whether the entry at `position`, which closed `units`, may leave the ledger: the runs hold it, each of its units is found
+/// there, and the markers of the runs are in the recovery region with their pages. A unit that is not found is an error.
+pub async fn outlives(
+    store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, position: u64, units: &[[u8; 32]],
+) -> Result<bool> {
+    let closed = ClosedUnits::open(store, domain, issuer).await?;
+    if !may_leave(closed.standing.reached.map(|reached| reached.through), position) { return Ok(false); }
+    for run in &closed.standing.chosen {
+        let mut shipped = false;
+        for named in closed.standing.named.iter().filter(|named| named.run == run.run) {
+            shipped |= store.publish_erase_closure([markers(domain, issuer)?.object(named.name())?]).await.is_ok();
+        }
+        // The writer of this marker may have stopped before it published the key, and then nobody opens or ships it any more.
+        if !shipped { name_run(store, marks, marking, domain, issuer, Run { marker: fresh(), ..*run }).await?; }
+    }
+    for unit in units {
+        if !closed.is_closed(unit).await? {
+            return Err(corrupt(format!("The runs of {issuer} lack a unit that its erase at {position} closed")));
+        }
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+
+    const DOMAIN: &str = "test";
+    const ISSUER: Uuid = Uuid::from_u128(1);
+
+    fn unit(number: u8) -> [u8; 32] { [number; 32] }
+
+    struct Ledger {
+        store: Arc<UnitStore>,
+        marks: Arc<PublicationKeys>,
+        marking: Arc<UnitStore>,
+    }
+
+    impl Ledger {
+        /// A ledger whose entry `n` stands at position `10 * n` and closed the unit `n`.
+        async fn of(entries: std::ops::RangeInclusive<u8>) -> Self {
+            let store = Arc::new(rtdb_unit_store::memory::units());
+            let marks = Arc::new(PublicationKeys::new(Arc::clone(store.keys()), rtdb_keys::names::LineageId(*ISSUER.as_bytes())));
+            let marking = store.sealing(Arc::clone(&marks), rtdb_unit_store::publication::UploadTag::erase_job(Arc::clone(&store), ISSUER, 0));
+            let ledger = Self { store, marks, marking };
+            for number in entries { ledger.enter(number).await; }
+            ledger
+        }
+
+        async fn enter(&self, number: u8) {
+            crate::erase_ledger::enter_units(&self.marking, DOMAIN, ISSUER, 10 * u64::from(number), number.into(), &[unit(number)]).await.unwrap();
+            self.marks.publish().await.unwrap();
+        }
+
+        async fn close(&self, entries: u8, awaited: bool) -> Result<()> {
+            let settled = Settled { through: 10 * u64::from(entries), entries: entries.into() };
+            close(&self.store, &self.marks, &self.marking, DOMAIN, ISSUER, settled, awaited).await
+        }
+
+        async fn opened(&self) -> ClosedUnits<'_> { ClosedUnits::open(&self.store, DOMAIN, ISSUER).await.unwrap() }
+
+        async fn outlives(&self, entry: u8) -> Result<bool> {
+            outlives(&self.store, &self.marks, &self.marking, DOMAIN, ISSUER, 10 * u64::from(entry), &[unit(entry)]).await
+        }
+    }
+
+    /// Unrun.
+    #[tokio::test]
+    async fn a_unit_of_a_settled_entry_is_closed_for_ever_and_no_other_unit_is() {
+        let ledger = Ledger::of(1..=5).await;
+        ledger.close(2, false).await.unwrap();
+        assert!(ledger.opened().await.standing.reached.is_none(), "two entries are too few for a run that nobody waits for");
+        for entries in [2, 2, 3] { ledger.close(entries, true).await.unwrap(); }
+        let closed = ledger.opened().await;
+        assert_eq!((closed.standing.named.len(), closed.standing.chosen.len()), (2, 2), "a repeat writes nothing");
+        assert_eq!(closed.standing.reached, Some(Settled { through: 30, entries: 3 }));
+        for number in 1..=3 { assert!(closed.is_closed(&unit(number)).await.unwrap(), "{number}"); }
+        for number in [4, 5, 9] { assert!(!closed.is_closed(&unit(number)).await.unwrap(), "{number} is not settled or not closed"); }
+        ledger.close(4, true).await.unwrap();
+        let closed = ledger.opened().await;
+        assert_eq!(closed.standing.chosen.len(), 1, "both runs are joined with the new unit");
+        for number in 1..=4 { assert!(closed.is_closed(&unit(number)).await.unwrap(), "{number}"); }
+        assert!(ledger.outlives(4).await.unwrap() && !ledger.outlives(5).await.unwrap());
+    }
+
+    /// Unrun. The filter and the page of a run stand, and its writer stopped before the marker.
+    #[tokio::test]
+    async fn a_run_without_a_marker_does_not_count_and_is_written_again() {
+        let ledger = Ledger::of(1..=2).await;
+        ledger.close(1, true).await.unwrap();
+        let unnamed = Run { run: Uuid::from_u128(7), ..ledger.opened().await.standing.chosen[0] };
+        put_unit(&ledger.marking, unnamed.page(DOMAIN, ISSUER, 0).unwrap(), Bytes::from([PAGE, &unit(2)].concat())).await.unwrap();
+        assert!(!ledger.opened().await.is_closed(&unit(2)).await.unwrap() && !ledger.outlives(2).await.unwrap());
+        ledger.close(2, true).await.unwrap();
+        assert!(ledger.opened().await.is_closed(&unit(2)).await.unwrap() && ledger.outlives(2).await.unwrap());
+    }
+
+    /// Unrun.
+    #[tokio::test]
+    async fn a_page_that_is_not_there_refuses_and_a_missing_entry_stops_the_runs() {
+        let ledger = Ledger::of(1..=2).await;
+        ledger.close(2, true).await.unwrap();
+        // The marker of a run whose page was lost, over the same entries and one more.
+        let lost = Run { span: Span { from: 1, to: 3, through: 30 }, run: Uuid::from_u128(7), ..ledger.opened().await.standing.chosen[0] };
+        let filter = Bytes::from([FILTER, &write_filter(&filter_of(&[unit(1), unit(3)]))].concat());
+        put_unit(&ledger.marking, lost.filter(DOMAIN, ISSUER).unwrap(), filter).await.unwrap();
+        name_run(&ledger.store, &ledger.marks, &ledger.marking, DOMAIN, ISSUER, lost).await.unwrap();
+        assert!(ledger.opened().await.is_closed(&unit(3)).await.is_err(), "a page that is not read is no answer");
+        assert!(ledger.outlives(3).await.is_err());
+
+        let gap = Ledger::of(1..=1).await;
+        gap.enter(3).await;
+        assert!(gap.close(3, true).await.is_err(), "entry 2 is missing");
+        assert!(gap.opened().await.standing.reached.is_none());
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_marker_says_the_same_again() {
+        let run = Run { span: Span { from: 1, to: 9, through: 70 }, units: 12, run: Uuid::from_u128(3), marker: Uuid::from_u128(4) };
+        let directory = markers(DOMAIN, ISSUER).unwrap();
+        assert_eq!(Run::parse(&directory, &directory.object(run.name()).unwrap()).unwrap(), run);
+        assert!(Run::parse(&directory, &directory.object(format!("{}.0", run.name())).unwrap()).is_err());
+    }
+}

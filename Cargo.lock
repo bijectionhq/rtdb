@@ -4155,6 +4155,7 @@ dependencies = [
  "rtdb-budget",
  "rtdb-effects",
  "rtdb-fold-core",
+ "rtdb-format",
  "rtdb-index",
  "rtdb-keys",
  "rtdb-layout",

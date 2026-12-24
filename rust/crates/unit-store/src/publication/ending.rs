@@ -133,7 +133,7 @@ mod tests {
     const DATABASE: Uuid = Uuid::from_u128(1);
     const OTHER: Uuid = Uuid::from_u128(2);
 
-    fn names(database: Uuid) -> [(WriterKind, ObjectKey); 6] {
+    fn names(database: Uuid) -> [(WriterKind, ObjectKey); 8] {
         let id = database.simple();
         [
             (WriterKind::Root, format!("db/{database}/roots/00000000000000000001")),
@@ -141,6 +141,8 @@ mod tests {
             (WriterKind::EraseLedger, format!("data/d/erase-ledger/pages/{id}/0000000000000001/00000001.00000001")),
             (WriterKind::EraseLedger, format!("data/d/erase-ledger/punctured/{id}/0000000000000001/{}", Uuid::from_u128(9).simple())),
             (WriterKind::EraseLedger, format!("data/d/erase-ledger/settled/{id}/fffffffffffffffe.0000000000000001")),
+            (WriterKind::EraseLedger, format!("data/d/erase-ledger/closed/{id}/0000000000000001")),
+            (WriterKind::EraseLedger, format!("data/d/erase-ledger/closed-pages/{id}/{}/filter", Uuid::from_u128(9).simple())),
             (WriterKind::EraseProgress, format!("data/d/erase-progress/{id}/0000000000000001/{}", "ab".repeat(32))),
         ].map(|(kind, name)| (kind, ObjectKey::new(name).unwrap()))
     }
