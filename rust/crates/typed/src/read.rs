@@ -70,6 +70,8 @@ mod held;
 mod minimum;
 #[cfg(any(test, feature = "test-support"))]
 pub mod operator_cases;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page_bytes;
 mod page_cuts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_room;
@@ -83,6 +85,7 @@ pub use first_expiry::ExpiryWindow;
 use held::{Held, Reads, Sought};
 pub(crate) use held::Reach;
 use minimum::{minimum_answer, ordered_minimum};
+use page_bytes::{PageBytes, Room};
 
 /// The caller's managed writer scope, when the request names an epoch.
 pub struct ReadIndexScope {
@@ -596,7 +599,7 @@ async fn unit_page<S: SectionSource>(
         unread = key_walk::after(false, unread, &index::units_key(unit, after), false);
     }
     let mut page = Vec::new();
-    let mut kept_page_bytes: u64 = 0;
+    let mut page_bytes = max_page_bytes.map(PageBytes::new);
     let mut emitted = 0;
     let mut last = None;
     loop {
@@ -620,28 +623,12 @@ async fn unit_page<S: SectionSource>(
                 return Ok(Answer::Rows { rows: page, resume: last });
             }
             let next_resume = Keyset(vec![TypedValue::Binary(key)]);
-            if let Some(cap) = max_page_bytes {
-                let mut key_bytes: u64 = 0;
-                for (row, _) in &slices {
-                    let rb = crate::query::checked_projected_hit_bytes(row, project)
-                        .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                    key_bytes = key_bytes
-                        .checked_add(rb)
-                        .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                }
-                let cursor_bytes = crate::query::checked_keyset_bytes(&next_resume)
-                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                let total = kept_page_bytes
-                    .checked_add(key_bytes)
-                    .and_then(|n| n.checked_add(cursor_bytes))
-                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                if total > cap {
-                    if page.is_empty() {
-                        return Err(crate::errors::first_row_exceeds_page(cap, total));
-                    }
+            if let Some(bytes) = &mut page_bytes {
+                let row_bytes = slices.iter()
+                    .try_fold(0u64, |sum, (row, _)| sum.checked_add(crate::query::checked_projected_hit_bytes(row, project)?));
+                if !page_takes(bytes, row_bytes, crate::query::checked_keyset_bytes(&next_resume))? {
                     return Ok(Answer::Rows { rows: page, resume: last });
                 }
-                kept_page_bytes = kept_page_bytes.saturating_add(key_bytes);
             }
             slices.sort_unstable_by_key(|(row, _)| row.valid.from);
             page.extend(slices.into_iter().map(|(row, origin)| (project.apply(row), origin)));
@@ -2996,7 +2983,7 @@ async fn ordered_answer<S: RankedPageSource>(
     let spans_places = boundary.spans_places(query);
     if let Some(work) = &mut work { work.path(AccessPath::OrderedIndexSeek, Some(&plan.index)); }
     let mut rows = Vec::new();
-    let mut kept_page_bytes: u64 = 0;
+    let mut page_bytes = max_page_bytes.map(PageBytes::new);
     let mut bounds = Vec::new();
     for bound in places.iter().flat_map(|place| plan.ranges(place)) {
         budget.charge((bound.range.0.capacity() + bound.range.1.capacity() + std::mem::size_of::<index::OrderedRun<'_>>()) as u64)?;
@@ -3080,27 +3067,15 @@ async fn ordered_answer<S: RankedPageSource>(
                                 return Ok((Answer::Rows { rows, resume: last }, footprint));
                             }
                             let next_key = Keyset::of_page(order, &row, spans_places, defined.def.valid_time());
-                            if let Some(cap) = max_page_bytes {
-                                let row_bytes = crate::query::checked_projected_hit_bytes(&row, project)
-                                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                                let cursor_bytes = crate::query::checked_keyset_bytes(&next_key)
-                                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                                let fp_base = crate::query::checked_footprint_bytes(&ReadFootprint::from(&query.predicate))
-                                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                                let total = kept_page_bytes
-                                    .checked_add(row_bytes)
-                                    .and_then(|n| n.checked_add(cursor_bytes))
-                                    .and_then(|n| n.checked_add(fp_base))
-                                    .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-                                if total > cap {
-                                    if rows.is_empty() {
-                                        return Err(crate::errors::first_row_exceeds_page(cap, total));
-                                    }
+                            if let Some(bytes) = &mut page_bytes {
+                                let beside = crate::query::checked_keyset_bytes(&next_key)
+                                    .zip(crate::query::checked_footprint_bytes(&ReadFootprint::from(&query.predicate)))
+                                    .and_then(|(cursor, footprint)| cursor.checked_add(footprint));
+                                if !page_takes(bytes, crate::query::checked_projected_hit_bytes(&row, project), beside)? {
                                     let footprint = observed(Some(&candidate));
                                     if let Some(work) = &mut work { work.section(work.index_entries > 0); }
                                     return Ok((Answer::Rows { rows, resume: last }, footprint));
                                 }
-                                kept_page_bytes = kept_page_bytes.saturating_add(row_bytes);
                             }
                             last = Some(next_key);
                             rows.push((project.apply(row), origin));
@@ -4071,6 +4046,16 @@ impl<R> Ord for ReplayRow<'_, '_, R> {
     fn cmp(&self, other: &Self) -> Ordering { Keyset::compare(self.order, &self.key, &other.key) }
 }
 
+/// Whether the page takes its next row. It refuses a first row that the caller's ceiling does not hold.
+fn page_takes(page: &mut PageBytes, row: Option<u64>, beside: Option<u64>) -> Result<bool> {
+    match page.take(row, beside) {
+        Room::Taken => Ok(true),
+        Room::Ends => Ok(false),
+        Room::TooLarge(needed) => Err(crate::errors::first_row_exceeds_page(page.cap(), needed)),
+        Room::Unmeasured => Err(crate::errors::read_page_bytes_exceeded(page.cap())),
+    }
+}
+
 /// One page of visible inputs. The cursor keys held while it is selected and the answer's copies of its rows are charged
 /// before they are kept. A refused page returns everything it charged.
 #[allow(clippy::too_many_arguments)]
@@ -4115,26 +4100,16 @@ fn select_page<'r, R: Clone + 'r>(
     if more && let Some(past) = first.pop() { budget.release(held(&past.key)); }
     let first = first.into_sorted_vec();
     let mut rows = Vec::with_capacity(first.len());
-    let mut kept_page_bytes: u64 = 0;
+    let mut page_bytes = max_page_bytes.map(PageBytes::new);
     let mut resume_key: Option<&Keyset> = None;
     for entry in &first {
-        if let Some(cap) = max_page_bytes {
-            let row_bytes = crate::query::checked_projected_hit_bytes(entry.row, project)
-                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-            let cursor_bytes = crate::query::checked_keyset_bytes(&entry.key)
-                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-            let total = kept_page_bytes
-                .checked_add(row_bytes)
-                .and_then(|n| n.checked_add(cursor_bytes))
-                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-            if total > cap {
-                if rows.is_empty() {
-                    return Err(crate::errors::first_row_exceeds_page(cap, total));
-                }
-                more = true;
-                break;
-            }
-            kept_page_bytes = kept_page_bytes.saturating_add(row_bytes);
+        if let Some(bytes) = &mut page_bytes
+            && !page_takes(
+                bytes, crate::query::checked_projected_hit_bytes(entry.row, project), crate::query::checked_keyset_bytes(&entry.key),
+            )?
+        {
+            more = true;
+            break;
         }
         budget.charge((project.held_bytes(entry.row) + std::mem::size_of::<R>()) as u64)?;
         rows.push((project.copy(entry.row), entry.extra.clone()));

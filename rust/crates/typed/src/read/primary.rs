@@ -28,8 +28,9 @@ use crate::{
 use super::page_room::most_edits;
 use super::{
     AccessPath, AdapterRow, QueryWork, SectionSource,
+    page_bytes::PageBytes,
     page_room::{WalkCount, history_cost},
-    primary_cmp,
+    page_takes, primary_cmp,
 };
 
 /// Metadata key tagging columns whose Arrow physical type alone does not name their RTDB typed type.
@@ -712,7 +713,7 @@ pub(super) async fn answer<S: SectionSource>(
         });
     }
     let mut page = Vec::new();
-    let mut kept_page_bytes: u64 = 0;
+    let mut page_bytes = max_page_bytes.map(PageBytes::new);
     let mut last = None;
     let mut erasure = AnswerErasure::default();
     let expiry = destinations.and_then(|_| candidates.iter()
@@ -739,25 +740,14 @@ pub(super) async fn answer<S: SectionSource>(
             return Ok((answer, expiry, erasure));
         }
         let next_key = keyset(&row);
-        if let Some(cap) = max_page_bytes {
+        if let Some(bytes) = &mut page_bytes {
             let row_bytes = crate::query::checked_projected_hit_bytes(&row, project)
-                .and_then(|n| n.checked_add(if system_from_out.is_some() { 8 } else { 0 }))
-                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-            let cursor_bytes = crate::query::checked_keyset_bytes(&next_key)
-                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-            let total = kept_page_bytes
-                .checked_add(row_bytes)
-                .and_then(|n| n.checked_add(cursor_bytes))
-                .ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?;
-            if total > cap {
-                if page.is_empty() {
-                    return Err(crate::errors::first_row_exceeds_page(cap, total));
-                }
+                .and_then(|n| n.checked_add(if system_from_out.is_some() { 8 } else { 0 }));
+            if !page_takes(bytes, row_bytes, crate::query::checked_keyset_bytes(&next_key))? {
                 let progress = PrimaryProgress::Successor(last.ok_or_else(|| unbounded("A nonempty row page has a last row"))?);
                 let (answer, erasure) = progress.project(page, erasure);
                 return Ok((answer, expiry, erasure));
             }
-            kept_page_bytes = kept_page_bytes.saturating_add(row_bytes);
         }
         last = Some(next_key);
         if let Some(times) = &mut system_from_out {
@@ -767,12 +757,10 @@ pub(super) async fn answer<S: SectionSource>(
     }
     let last = if more_keys {
         let looked = after_key(walk.frontier().ok_or_else(|| unbounded("An unresolved window needs a settled key"))?, temporal);
-        match max_page_bytes {
-            Some(cap) if crate::query::checked_keyset_bytes(&looked)
-                .and_then(|bytes| bytes.checked_add(kept_page_bytes)).is_none_or(|total| total > cap) =>
-            {
+        match &page_bytes {
+            Some(bytes) if !bytes.ends_with(crate::query::checked_keyset_bytes(&looked)) => {
                 // The last row was admitted with its own cursor.
-                Some(last.ok_or_else(|| crate::errors::read_page_bytes_exceeded(cap))?)
+                Some(last.ok_or_else(|| crate::errors::read_page_bytes_exceeded(bytes.cap()))?)
             }
             _ => Some(looked),
         }

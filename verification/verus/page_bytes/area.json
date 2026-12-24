@@ -1,0 +1,154 @@
+{
+  "summary": "A page of rows takes every next row that fits under the caller's ceiling together with the cursor that a page ending there carries. It ends only after a row that it holds, and names the needed bytes of a first row that does not fit.",
+  "caller_sources": [
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/typed/src/read/primary.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_bytes::PageBytes::new": "rust/crates/typed/src/read/page_bytes.rs",
+    "proof::page_bytes::PageBytes::cap": "rust/crates/typed/src/read/page_bytes.rs",
+    "proof::page_bytes::PageBytes::take": "rust/crates/typed/src/read/page_bytes.rs",
+    "proof::page_bytes::PageBytes::ends_with": "rust/crates/typed/src/read/page_bytes.rs"
+  },
+  "controls": {
+    "a_new_page_holds_a_row": {
+      "defect": "A page says from its start that it holds a row, so it ends empty where it has to refuse.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "Self { cap, kept: 0, holds_row: false }",
+          "replace": "Self { cap, kept: 0, holds_row: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_tells_no_ceiling": {
+      "defect": "The ceiling in a refusal is not that of the caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "-> u64 { self.cap }",
+          "replace": "-> u64 { self.kept }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_weighed_without_its_cursor": {
+      "defect": "A row is taken whose cursor no longer fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "if needed > self.cap {",
+          "replace": "if kept > self.cap {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_that_is_exactly_full_ends_early": {
+      "defect": "A row that fits exactly is left to the next page.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "if needed > self.cap {",
+          "replace": "if needed >= self.cap {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_page_ends": {
+      "defect": "A first row that is too large ends the page, and no cursor says where to go on.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "if self.holds_row { Room::Ends } else { Room::TooLarge(needed) }",
+          "replace": "Room::Ends"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bytes_of_a_row_are_forgotten": {
+      "defect": "A page does not count a row that it took.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "        self.kept = kept;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_forgets_its_row": {
+      "defect": "A page that holds a row says that it has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "        self.holds_row = true;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_late_cursor_is_not_weighed": {
+      "defect": "A page ends with a cursor that does not fit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "find": "self.kept <= self.cap && beside <= self.cap - self.kept",
+          "replace": "self.kept <= self.cap && beside <= self.cap"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/page_bytes.rs",
+          "function": "ends_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

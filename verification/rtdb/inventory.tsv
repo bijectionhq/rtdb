@@ -11480,3 +11480,10 @@ verification/verus/join_change/laws.rs	-	verus	keep	r-w1-core	JOIN-CHANGE-1..3: 
 verification/verus/join_change/laws.rs	join_change	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
 verification/verus/join_change/proof.rs	-	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
 verification/verus/join_change/proof.rs	join_change	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
+rust/crates/typed/src/read/page_bytes.rs	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
+rust/crates/typed/src/read.rs	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
+rust/crates/typed/src/read/primary.rs	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
+verification/verus/page_bytes/area.json	-	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
+verification/verus/page_bytes/area.json	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
+verification/verus/page_bytes/proof.rs	-	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
+verification/verus/page_bytes/proof.rs	page_bytes	verus	keep	r-w4-query	PAGE-BYTES-1: a page takes each row that fits with its cursor, and never ends without a row to go on from	design	active
