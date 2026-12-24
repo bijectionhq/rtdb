@@ -11108,3 +11108,14 @@ verification/verus/version_search/laws.rs	-	verus	keep	r-w1-core	The search for 
 verification/verus/version_search/laws.rs	version_search	verus	keep	r-w1-core	The search for the frame of a version	design	active
 verification/verus/version_search/proof.rs	-	verus	keep	r-w1-core	The search for the frame of a version	design	active
 verification/verus/version_search/proof.rs	version_search	verus	keep	r-w1-core	The search for the frame of a version	design	active
+rust/crates/format/src/batch.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+rust/crates/format/src/batch/layout.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+rust/crates/format/src/batch/legs.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+rust/crates/format/src/batch/page_rules.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+rust/crates/value/src/sequence.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+verification/verus/event_page_rules/area.json	-	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+verification/verus/event_page_rules/area.json	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+verification/verus/event_page_rules/laws.rs	-	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+verification/verus/event_page_rules/laws.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+verification/verus/event_page_rules/proof.rs	-	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active
+verification/verus/event_page_rules/proof.rs	event_page_rules	verus	keep	r-w1-core	the rules of an event page, for its writer and its reader	design	active

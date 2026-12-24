@@ -1,0 +1,176 @@
+{
+  "summary": "The writer and the reader of an event page judge it by the same rules: the legs of its operations, the evidence that an event may keep, what a redacted event must still say, and the order of its optional columns.",
+  "caller_sources": [
+    "rust/crates/format/src/batch.rs",
+    "rust/crates/format/src/batch/layout.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_rules::the_forms": "rust/crates/format/src/batch/page_rules.rs",
+    "proof::page_rules::has_put_leg": "rust/crates/format/src/batch/page_rules.rs",
+    "proof::page_rules::may_keep_admission": "rust/crates/format/src/batch/page_rules.rs",
+    "proof::page_rules::may_name_units": "rust/crates/format/src/batch/page_rules.rs",
+    "proof::page_rules::is_identified": "rust/crates/format/src/batch/page_rules.rs",
+    "proof::page_rules::may_stand": "rust/crates/format/src/batch/page_rules.rs",
+    "proof::page_rules::place_before": "rust/crates/format/src/batch/page_rules.rs",
+    "proof::laws::the_legs_have_the_tags_that_are_read": "verification/verus/event_page_rules/laws.rs",
+    "proof::laws::a_column_keeps_the_order_of_a_page": "verification/verus/event_page_rules/laws.rs"
+  },
+  "controls": {
+    "a_union_without_its_start_is_taken": {
+      "defect": "The second leg may have any tag.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "legs[1].0 != 1\n        || !matches!",
+          "replace": "!matches!"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "function": "has_put_leg",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_put_of_another_type_is_taken": {
+      "defect": "A put whose values are no struct is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "(legs[2].0 != 2 || matches!(legs[2].1, LegKind::OtherPut))",
+          "replace": "legs[2].0 != 2"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "function": "has_put_leg",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_leg_behind_the_last_is_taken": {
+      "defect": "Legs behind the redacted one are not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "(legs.len() > next + 1 || legs[next].0",
+          "replace": "(legs[next].0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "function": "has_put_leg",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_without_a_put_is_refused": {
+      "defect": "Every page must have a put leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "    let next = if put",
+          "replace": "    if !put { return Err(LegFault::Put); }\n    let next = if put"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "function": "has_put_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_redacted_event_keeps_its_admission": {
+      "defect": "The evidence of a redacted event stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "{ bytes > 0 && !matches!(leg, Leg::Redacted) }",
+          "replace": "{ bytes > 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "function": "may_keep_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_put_names_units": {
+      "defect": "An event that is no delete names the units it deleted from.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "{ matches!(leg, Leg::Delete) }",
+          "replace": "{ matches!(leg, Leg::Delete | Leg::Put) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "function": "may_name_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_event_without_identity_is_taken": {
+      "defect": "Only the position counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "{ positioned || originated }",
+          "replace": "{ positioned }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "function": "is_identified",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_redaction_of_no_time_stands": {
+      "defect": "A redacted event that covers no time is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": " && !covers_nothing)\n}",
+          "replace": ")\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "function": "may_stand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_column_goes_to_the_end": {
+      "defect": "A column goes behind those that follow it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "find": "{ return place; }",
+          "replace": "{ return columns; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch/page_rules.rs",
+          "function": "place_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -5,10 +5,10 @@
 
 use std::ops::Deref;
 
-use arrow_schema::{DataType, Schema, TimeUnit, UnionMode};
+use arrow_schema::{DataType, Field, Schema, TimeUnit, UnionMode};
 use rtdb_value::{error::Result, time::{EventOrigin, EventPosition}};
 
-use super::{find_field, reject_retired_event_fields};
+use super::{find_field, page_rules::{self, LegFault, LegKind}, reject_retired_event_fields};
 use crate::event::{
     COMMIT_POSITION_FIELD, DELETE_UNITS_FIELD, ENTITY_KEY_FIELD, EVENT_ORIGIN_FIELD, EVENT_POSITION_FIELD, RETRY_HORIZON_FIELD,
     WRITE_ADMISSION_FIELD, invalid,
@@ -107,23 +107,21 @@ fn has_put_leg(op: &DataType) -> Result<bool> {
     let DataType::Union(legs, UnionMode::Dense) = op else {
         return Err(invalid("Event operations must use a dense Arrow union"));
     };
-    let mut legs = legs.iter().peekable();
-    for (tag, name) in [(0, "delete"), (1, "erase")] {
-        if !legs.next().is_some_and(|(id, field)| id == tag && field.name() == name && field.data_type() == &DataType::Null) {
-            return Err(invalid("Event operation unions start with delete and erase"));
-        }
+    let kinds: Vec<_> = legs.iter().map(|(tag, field)| (tag, leg_kind(field))).collect();
+    page_rules::has_put_leg(&kinds).map_err(|fault| invalid(match fault {
+        LegFault::Start => "Event operation unions start with delete and erase",
+        LegFault::Put => "A put operation requires the canonical tag and a document struct",
+        LegFault::Last => "The final event operation must be redacted with a null payload",
+    }))
+}
+
+fn leg_kind(field: &Field) -> LegKind {
+    match (field.name().as_str(), field.data_type()) {
+        ("delete", DataType::Null) => LegKind::Delete,
+        ("erase", DataType::Null) => LegKind::Erase,
+        ("put", DataType::Struct(_)) => LegKind::Put,
+        ("put", _) => LegKind::OtherPut,
+        ("redacted", DataType::Null) => LegKind::Redacted,
+        _ => LegKind::Other,
     }
-    let put = legs.next_if(|(_, field)| field.name() == "put");
-    if let Some((id, field)) = put
-        && (id != 2 || !matches!(field.data_type(), DataType::Struct(_)))
-    {
-        return Err(invalid("A put operation requires the canonical tag and a document struct"));
-    }
-    let next_tag = if put.is_some() { 3 } else { 2 };
-    if let Some((id, field)) = legs.next()
-        && (id != next_tag || field.name() != "redacted" || field.data_type() != &DataType::Null || legs.next().is_some())
-    {
-        return Err(invalid("The final event operation must be redacted with a null payload"));
-    }
-    Ok(put.is_some())
 }

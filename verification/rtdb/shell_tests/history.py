@@ -299,7 +299,7 @@ class HistoryShellTests(ShellCase):
             ("the batch encodes every admission outside the application documents",
              "builder.append_option(event.admission_bytes());", "builder.append_null();"),
             ("decoding forbids bytes on a redacted event",
-             "admission.is_empty() || view.header(row)?.op == EventOp::Redacted", "admission.is_empty()"),
+             "!page_rules::may_keep_admission(op_leg(view.header(row)?.op), admission.len())", "admission.is_empty()"),
             ("internal event projection carries the admission column",
              "| EVENT_POSITION_FIELD | RETRY_HORIZON_FIELD | WRITE_ADMISSION_FIELD =>", "| EVENT_POSITION_FIELD | RETRY_HORIZON_FIELD  =>"),
             ("the event returned for an erased assertion contains no admission bytes",
@@ -864,9 +864,9 @@ class HistoryShellTests(ShellCase):
             ('both event readers decode null positions as absent',
              "column.filter(|positions| positions.is_valid(row)).map(|positions| {", "column.map(|positions| {"),
             ('a mixed row with an absent position requires an origin on read and write',
-             'positions.is_null(row) && origins.is_null(row)', 'false'),
+             '!page_rules::is_identified(positions.is_valid(row), origins.is_valid(row))', 'false'),
             ('a mixed row with an absent position requires an origin on read and write',
-             'if positions == Some(EventPositionLayout::Mixed) && header.position.is_none() && event.origin().is_none() {', 'if false {'),
+             'if positions == Some(EventPositionLayout::Mixed) && !page_rules::is_identified(header.position.is_some(), event.origin().is_some()) {', 'if false {'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -1123,10 +1123,10 @@ class HistoryShellTests(ShellCase):
              "EventMask::Redact => event.redact(data_digest, page),",
              "EventMask::Redact => event.mask_as(EventOp::Delete),"),
             ("captured-erasure", "redactions require their original position or origin and a nonempty slice",
-             "((origin.is_none() && position.is_none()) || valid.is_empty())",
+             "!page_rules::may_stand(op_leg(op), position.is_some(), origin.is_some(), valid.is_empty())",
              "valid.is_empty()"),
             ("captured-erasure", "redactions require their original position or origin and a nonempty slice",
-             "((origin.is_none() && position.is_none()) || valid.is_empty())",
+             "!page_rules::may_stand(op_leg(op), position.is_some(), origin.is_some(), valid.is_empty())",
              "(origin.is_none() && position.is_none())"),
             ("captured-erasure", "a redacted row can be disclosed only with table-wide row authority",
              "op == EventOp::Redacted && access != RowAccess::All", "op == EventOp::Redacted"),

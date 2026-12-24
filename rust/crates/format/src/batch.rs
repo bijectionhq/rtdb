@@ -3,6 +3,8 @@
 mod columns;
 mod layout;
 mod legs;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod page_rules;
 mod selected;
 
 use std::sync::Arc;
@@ -121,8 +123,9 @@ const OPTIONAL_COLUMNS: [&str; 5] =
 
 /// Where the optional column `name` goes: before the first one behind it that the page has.
 fn optional_column_place(schema: &Schema, name: &str) -> usize {
-    OPTIONAL_COLUMNS.iter().skip_while(|column| **column != name).skip(1)
-        .find_map(|later| find_field(schema, later)).unwrap_or(schema.fields().len())
+    let behind: Vec<_> = OPTIONAL_COLUMNS.iter().skip_while(|column| **column != name).skip(1)
+        .map(|later| find_field(schema, later)).collect();
+    page_rules::place_before(&behind, schema.fields().len())
 }
 
 impl EventBatch {
@@ -141,7 +144,7 @@ impl EventBatch {
             if positions.null_count() != 0
                 && (!schema.field(index).is_nullable() || origins.is_none_or(|origin| {
                     let origins = batch.column(origin);
-                    (0..batch.num_rows()).any(|row| positions.is_null(row) && origins.is_null(row))
+                    (0..batch.num_rows()).any(|row| !page_rules::is_identified(positions.is_valid(row), origins.is_valid(row)))
                 }))
             {
                 return Err(invalid("A missing event position in a mixed page requires an event origin"));
@@ -158,7 +161,7 @@ impl EventBatch {
         if let Some(admissions) = view.admissions() {
             for (row, admission) in admissions.iter().enumerate() {
                 if let Some(admission) = admission
-                    && (admission.is_empty() || view.header(row)?.op == EventOp::Redacted)
+                    && !page_rules::may_keep_admission(op_leg(view.header(row)?.op), admission.len())
                 {
                     return Err(invalid("Empty admission or evidence retained on a redacted event"));
                 }
@@ -167,7 +170,7 @@ impl EventBatch {
         if let Some(units) = view.units() {
             for (row, units) in units.iter().enumerate() {
                 if let Some(units) = units {
-                    if view.header(row)?.op != EventOp::Delete {
+                    if !page_rules::may_name_units(op_leg(view.header(row)?.op)) {
                         return Err(invalid("Only a delete carries delete units"));
                     }
                     DeleteUnits::from_encoded(units)?;
@@ -433,7 +436,7 @@ impl EventBatch {
     fn require_redacted_position(
         op: EventOp, origin: Option<EventOrigin>, position: Option<EventPosition>, valid: Interval,
     ) -> Result<()> {
-        if op == EventOp::Redacted && ((origin.is_none() && position.is_none()) || valid.is_empty()) {
+        if !page_rules::may_stand(op_leg(op), position.is_some(), origin.is_some(), valid.is_empty()) {
             return Err(invalid("A redacted assertion requires its original event identity and nonempty extent"));
         }
         Ok(())
@@ -940,7 +943,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
     let mut placed = Legs::new(has_put, events.len());
     let headers: Vec<EventHeader> = events.iter().map(EncodedEvent::header).collect();
     for (event, header) in events.iter().zip(&headers) {
-        if positions == Some(EventPositionLayout::Mixed) && header.position.is_none() && event.origin().is_none() {
+        if positions == Some(EventPositionLayout::Mixed) && !page_rules::is_identified(header.position.is_some(), event.origin().is_some()) {
             return Err(invalid("A missing event position in a mixed page requires an event origin"));
         }
         EventBatch::require_redacted_position(header.op, event.origin(), header.position, header.valid_time)?;
@@ -1010,7 +1013,7 @@ fn event_batch<E: EncodedEvent>(events: &[E], put_fields: Option<StructFields<Lo
 fn with_write_admissions<E: EncodedEvent>(batch: RecordBatch, events: &[E], memory: Option<&Arc<MemoryBudget>>) -> Result<RecordBatch> {
     let bytes = events.iter().try_fold(0usize, |total, event| {
         let Some(admission) = event.admission_bytes() else { return Ok(total) };
-        if admission.is_empty() || event.header().op == EventOp::Redacted {
+        if !page_rules::may_keep_admission(op_leg(event.header().op), admission.len()) {
             return Err(invalid("Empty admission or evidence retained on a redacted event"));
         }
         total.checked_add(admission.len()).ok_or_else(event_size)
@@ -1030,7 +1033,7 @@ fn with_write_admissions<E: EncodedEvent>(batch: RecordBatch, events: &[E], memo
 fn with_delete_units<E: EncodedEvent>(batch: RecordBatch, events: &[E], memory: Option<&Arc<MemoryBudget>>) -> Result<RecordBatch> {
     let bytes = events.iter().try_fold(0usize, |total, event| {
         let Some(units) = event.delete_units() else { return Ok(total) };
-        if event.header().op != EventOp::Delete { return Err(invalid("Only a delete carries delete units")); }
+        if !page_rules::may_name_units(op_leg(event.header().op)) { return Err(invalid("Only a delete carries delete units")); }
         total.checked_add(units.len()).ok_or_else(event_size)
     })?;
     if bytes == 0 { return Ok(batch); }

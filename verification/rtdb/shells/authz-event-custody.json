@@ -16,7 +16,7 @@
       ],
       "require": {
         "the batch encodes every admission outside the application documents": "(?s)let batch = with_event_positions\\(batch, headers\\.iter\\(\\)\\.map\\(\\|header\\| header\\.position\\), positions\\)\\?;\\s*with_write_admissions\\(batch, events, memory\\).*?for event in events \\{ builder\\.append_option\\(event\\.admission_bytes\\(\\)\\); \\}.*?fields\\.push\\(Arc::new\\(write_admission_field\\(\\)\\)\\);",
-        "decoding forbids bytes on a redacted event": "admission\\.is_empty\\(\\) \\|\\| view\\.header\\(row\\)\\?\\.op == EventOp::Redacted"
+        "decoding forbids bytes on a redacted event": "!page_rules::may_keep_admission\\(op_leg\\(view\\.header\\(row\\)\\?\\.op\\), admission\\.len\\(\\)\\)"
       }
     },
     {
