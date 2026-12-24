@@ -106,22 +106,26 @@ async fn uncorrelated_build_precedes_needle_and_correlated_build_follows_it() {
     assert_eq!(query("SELECT 1 IN (1,2,3,4,5,6,7,8,CASE WHEN 1/0=0 THEN 9 ELSE 10 END)", vec![]).await.unwrap_err().code.name, "rtdb.lang/division-by-zero");
 }
 
+/// A local time that no calendar date holds. It is a value, and every comparison that reads it is refused, so an answer
+/// says that no comparison did.
+fn outside_the_calendar() -> V { V::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: None } }
+
 #[tokio::test]
 async fn uncorrelated_marks_stop_comparison_but_correlated_values_project_the_whole_batch() {
-    let needle = V::list(vec![V::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: Some("UTC".into()) }]);
-    let later = V::list(vec![V::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: Some("UTC".into()) }]);
+    let needle = V::list(vec![V::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: None }]);
+    let later = V::list(vec![outside_the_calendar()]);
     assert_eq!(query("SELECT $1 IN ($1,$2,NULL,NULL,NULL,NULL,NULL,NULL,NULL)", vec![needle.clone(),later.clone()]).await.unwrap(), [vec![V::Bool(true)]]);
-    assert_eq!(query("SELECT x IN (x,$2,NULL,NULL,NULL,NULL,NULL,NULL,NULL) FROM (VALUES ($1)) t(x)", vec![needle,later]).await.unwrap_err().code.name, "rtdb.lang/overflow-error");
+    assert_eq!(query("SELECT x IN (x,$2,NULL,NULL,NULL,NULL,NULL,NULL,NULL) FROM (VALUES ($1)) t(x)", vec![needle,later]).await.unwrap_err().code.name, "rtdb.value/invalid-date");
 }
 
 #[tokio::test]
 async fn scalar_shared_marks_select_hash_candidates_before_temporal_comparison() {
-    let needle = V::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: Some("UTC".into()) };
-    let candidate = V::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: Some("UTC".into()) };
+    let needle = V::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: None };
+    let candidate = outside_the_calendar();
     assert_eq!(query("SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,$2)", vec![needle.clone(),candidate.clone()]).await.unwrap(), [vec![V::Bool(false)]]);
     assert_eq!(query("SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,NULL)", vec![needle.clone(),candidate.clone()]).await.unwrap(), [vec![V::Null]]);
-    assert_eq!(query("SELECT NULL IN ($1,$1,$1,$1,$1,$1,$1,$1,$1)", vec![needle.clone()]).await.unwrap(), [vec![V::Null]]);
-    assert_eq!(query("SELECT x IN ($2,$2,$2,$2,$2,$2,$2,$2,x) FROM (VALUES ($1)) t(x)", vec![needle,candidate]).await.unwrap_err().code.name, "rtdb.lang/overflow-error");
+    assert_eq!(query("SELECT NULL IN ($1,$1,$1,$1,$1,$1,$1,$1,$1)", vec![candidate.clone()]).await.unwrap(), [vec![V::Null]]);
+    assert_eq!(query("SELECT x IN ($2,$2,$2,$2,$2,$2,$2,$2,x) FROM (VALUES ($1)) t(x)", vec![needle,candidate]).await.unwrap_err().code.name, "rtdb.value/invalid-date");
 }
 
 #[tokio::test]
@@ -143,8 +147,8 @@ async fn spilled_scalar_shared_marks_select_hash_candidates_before_comparing() {
         rtdb_value::labels::ReaderScope::Unrestricted,
         QueryOptions { join_build_rows: 0, ..base.options.clone() }, &cancellation,
     ).unwrap();
-    let needle = V::Timestamp { value: i64::MAX, unit: TimeUnit::Second, timezone: Some("UTC".into()) };
-    let candidate = V::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: Some("UTC".into()) };
+    let needle = V::Timestamp { value: 0, unit: TimeUnit::Millisecond, timezone: None };
+    let candidate = outside_the_calendar();
     assert_eq!(query_at(Arc::clone(&spilled), "SELECT $1 IN ($2,$2,$2,$2,$2,$2,$2,$2,$2)", vec![needle,candidate]).await.unwrap(), [vec![V::Bool(false)]]);
     let needle = V::Uri("HTTP://EXAMPLE.com/%ab".into());
     let candidate = V::Uri("http://example.com/%AB".into());

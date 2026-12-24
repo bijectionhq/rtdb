@@ -216,6 +216,7 @@
 -- A comparison of a backfilled column with constants skips a page only where no stored value of it passes, and either the backfill fails the comparison or the counts of the page say that no row lacks a stored value. Any other test of it skips no page.
 -- EXPLAIN names such columns.
 -- Two dates, two local timestamps, or a date and a local timestamp compare as stored everywhere.
+-- Two instants in two units compare exactly, under `=` and `<>` as under `<`, also where one of them has no tick count in the unit of the other. No such pair is refused, so the answer does not depend on which rows a plan compares.
 -- Only a date or local timestamp beside a zoned one is placed in the session zone, and for that pair page bounds are wide enough for every zone offset.
 -- A list and a fixed-size list are equal when their elements are, in filters, joins, membership tests and set operations alike; a set never equals a list.
 -- A sort of a column that mixes them puts a local time that the zone skipped just before the transition that skipped it, so that local times stay in order.

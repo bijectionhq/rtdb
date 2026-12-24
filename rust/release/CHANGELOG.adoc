@@ -939,6 +939,8 @@ Both used to take another instant.
 * A percentile over intervals refuses an interval with months.
 * `GROUP BY`, `DISTINCT` and set operations keep a timestamp with a zone apart from a local one or a date.
 * Two local times compare as they are written, also where the session zone skips one of them.
+* `=` and `<>` between two instants of different units answer false and true where the instants are too far apart for one unit.
+They were refused with `rtdb.lang/overflow-error`, while `<`, `IN` over constants and a join over the same instants answered.
 
 Rows:
 
