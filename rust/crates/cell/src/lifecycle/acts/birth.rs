@@ -183,8 +183,8 @@ impl LifecycleActs {
             outlived = self.heads.birth_outlived() => return Err(outlived),
             attempted = attempt => attempted?,
         };
-        if takes_name && let Some(marker) = &unbound_due {
-            let _ = self.heads.clear_unbound_birth(marker).await;
+        if takes_name && let Some(armed) = &unbound_due {
+            let _ = self.heads.clear_unbound_birth(armed).await;
         }
         if is_created && born.birth_bytes.is_empty() {
             let _permit = self.residency.admit_wake(db)?;

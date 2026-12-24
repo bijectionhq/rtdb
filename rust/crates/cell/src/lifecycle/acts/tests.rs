@@ -614,11 +614,11 @@ impl HeadAuthority for Trace {
     async fn is_unopened(&self, _: Db) -> Result<bool> { Ok(*self.unopened.lock()) }
     async fn birth_evidence(&self, _: Db) -> Result<Option<Vec<u8>>> { Ok(None) }
     async fn retire_abandoned_unborn(&self, _: Db) -> Result<crate::lifecycle::acts::AbandonedUnborn> { Ok(crate::lifecycle::acts::AbandonedUnborn::Occupied) }
-    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>> {
+    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<rtdb_cell_due::due_queue::ArmedTimer>> {
         self.armed_births.lock().push(db);
         Ok(None)
     }
-    async fn clear_unbound_birth(&self, _: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> { Ok(()) }
+    async fn clear_unbound_birth(&self, _: &rtdb_cell_due::due_queue::ArmedTimer) -> Result<()> { Ok(()) }
     async fn birth_began(&self, _: Db) -> Result<bool> { Ok(true) }
     async fn arm_unborn_disposal(&self, _: Db) -> Result<()> { Ok(()) }
     async fn arm_lost_collection(&self, _: Db) -> Result<()> { Ok(()) }

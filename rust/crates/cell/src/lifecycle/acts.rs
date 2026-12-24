@@ -526,12 +526,12 @@ pub trait HeadAuthority: Send + Sync {
     /// Durably fences an abandoned unborn birth via `retire_unborn`, or reports `Occupied` if a head already exists.
     async fn retire_abandoned_unborn(&self, db: Db) -> Result<AbandonedUnborn>;
     /// Arms a durable `DueKind::Unbound` timer before a birth begins, paced by keeper time.
-    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<rtdb_cell_due::due_queue::DueMarker>>;
+    async fn arm_unbound_birth(&self, db: Db) -> Result<Option<rtdb_cell_due::due_queue::ArmedTimer>>;
     /// Ends when a birth attempt that began with this call has run for its whole bound, and answers why it is given up. A port
     /// without a bound never answers.
     async fn birth_outlived(&self) -> Anomaly;
-    /// Clears an armed `DueKind::Unbound` timer once the birth bound its name or completed.
-    async fn clear_unbound_birth(&self, marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()>;
+    /// Clears the `DueKind::Unbound` timer that this attempt armed, once the birth bound its name or completed.
+    async fn clear_unbound_birth(&self, armed: &rtdb_cell_due::due_queue::ArmedTimer) -> Result<()>;
     /// Whether an attempt to bear the headless `db` left anything in storage: a lineage manifest, a birth record of its
     /// secrets or a birth root. It writes nothing.
     async fn birth_began(&self, db: Db) -> Result<bool>;

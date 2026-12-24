@@ -45,6 +45,7 @@ pub(super) struct ArmedForkEdge {
     pub(super) parent: Db,
     pub(super) child: Db,
     pub(super) attempt: uuid::Uuid,
+    /// Its id names the attempt, so nobody else arms it.
     pub(super) marker: DueMarker,
 }
 

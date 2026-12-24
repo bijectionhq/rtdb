@@ -370,6 +370,14 @@ pub struct ListedDeadline {
     tag: Tag,
 }
 
+/// One arm of an unbound timer. Each arm of that kind is a generation of its own, so the clear of this one
+/// ([`DueRegisters::clear_armed`]) leaves the timer of a later attempt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ArmedTimer {
+    marker: DueMarker,
+    generation: uuid::Uuid,
+}
+
 /// What a subject index holds for one marker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Invitation {
@@ -772,15 +780,28 @@ impl DueRegisters<'_> {
         self.arm_in_pool(marker, armed_by, name).await
     }
 
+    /// Arms the timer of one attempt to bear `db`. An attempt that meets the timer of another one takes it over, so that one
+    /// does not clear it.
+    pub async fn arm_unbound(&self, pool: &Pool, at: Millis, db: Db, armed_by: &str, name: &str) -> Result<ArmedTimer> {
+        let marker = DueMarker::of_db(pool.clone(), at, DueKind::Unbound, db);
+        let body = MarkerBody::new(&marker, armed_by, Some(name.to_owned()));
+        self.arm_indexed(&marker, body, ArmSchedule::Keep, None).await
+    }
+
+    /// Clears the timer that `armed` stands for. One that was claimed, re-timed or armed again since stays.
+    pub async fn clear_armed(&self, armed: &ArmedTimer) -> Result<()> {
+        self.clear_exactly(&armed.marker, armed.generation, Clearing::Clear).await
+    }
+
     /// Writes the invitation in the pool that `marker` names, whoever runs it there.
     pub(crate) async fn arm_in_pool(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>) -> Result<()> {
-        self.arm_indexed(marker, MarkerBody::new(marker, armed_by, name.map(str::to_owned)), ArmSchedule::Keep, None).await
+        self.arm_indexed(marker, MarkerBody::new(marker, armed_by, name.map(str::to_owned)), ArmSchedule::Keep, None).await.map(drop)
     }
 
     /// The write of [`crate::due_store::DueStore::arm_database_dues`], which reads the route on both sides of it.
     pub(crate) async fn arm_database_due(&self, pool: &Pool, due: &DatabaseDue) -> Result<()> {
         let marker = DueMarker { pool: pool.clone(), ..due.marker.clone() };
-        self.arm_indexed(&marker, due.body.clone(), due.schedule, None).await
+        self.arm_indexed(&marker, due.body.clone(), due.schedule, None).await.map(drop)
     }
 
     /// The due that a fire holds as `claimed`, as its database's pool has to get it. `None` when a renewal moved the claim.
@@ -794,7 +815,7 @@ impl DueRegisters<'_> {
 
     pub(crate) async fn arm_at_move(&self, marker: &DueMarker, armed_by: &str, name: Option<&str>, guard: &SelectedMove<'_>) -> Result<()> {
         let body = MarkerBody::new(marker, armed_by, name.map(str::to_owned));
-        self.arm_indexed(marker, body, ArmSchedule::Keep, Some(guard)).await
+        self.arm_indexed(marker, body, ArmSchedule::Keep, Some(guard)).await.map(drop)
     }
 
     /// Arms `marker` in one CAS of its subject's index, unless the index already holds the item
@@ -802,10 +823,11 @@ impl DueRegisters<'_> {
     /// claim re-armed in that CAS. An arm of a row deadline writes the register even where the item stands, so that a
     /// clear judged before it finds another write ([`Self::clear_listed`]). An ordinary report never changes the scheduled
     /// instant. A scope advance can replace an unclaimed invitation with an earlier one in the same index CAS, and so can an
-    /// arm for now that meets a time which an act of its kind asked for: what is owed now is newer than that act.
+    /// arm for now that meets a time which an act of its kind asked for: what is owed now is newer than that act. An unbound
+    /// timer that nobody claimed gets a new generation at the time it stands at, for [`Self::clear_armed`].
     async fn arm_indexed(
         &self, marker: &DueMarker, body: MarkerBody, schedule: ArmSchedule, guard: Option<&SelectedMove<'_>>,
-    ) -> Result<()> {
+    ) -> Result<ArmedTimer> {
         let key = subject_key(&marker.pool, marker.subject())?;
         let item = marker.index_key();
         loop {
@@ -822,8 +844,15 @@ impl DueRegisters<'_> {
                 if brings_forward(schedule == ArmSchedule::Advance, owes_now, as_asked, entry.body.claim.is_some(), marker.at < armed.at) {
                     let work = DueWork { marker: armed, shard: entry.shard, generation: entry.generation };
                     entry.body.deadline = entry.body.deadline.min(marker.at);
-                    if self.replace_occurrence(&key, index.clone(), &work, marker.at, entry.body).await?.is_some() {
-                        return Ok(());
+                    if let Some(work) = self.replace_occurrence(&key, index.clone(), &work, marker.at, entry.body).await? {
+                        return Ok(ArmedTimer { marker: work.marker, generation: work.generation });
+                    }
+                    continue;
+                }
+                if marker.kind == DueKind::Unbound && entry.body.claim.is_none() {
+                    let work = DueWork { marker: armed, shard: entry.shard, generation: entry.generation };
+                    if let Some(work) = self.replace_occurrence(&key, index.clone(), &work, work.marker.at, entry.body).await? {
+                        return Ok(ArmedTimer { marker: work.marker, generation: work.generation });
                     }
                     continue;
                 }
@@ -840,7 +869,9 @@ impl DueRegisters<'_> {
                         continue;
                     }
                 }
-                return self.enqueue(&armed, entry).await.map(drop);
+                let generation = entry.generation;
+                self.enqueue(&armed, entry).await?;
+                return Ok(ArmedTimer { marker: armed, generation });
             }
             let topology = self.bucket_map(&marker.pool).await?;
             let shard = topology.as_ref().map_or_else(|| marker.prefix(), |map| map.value.route(marker));
@@ -848,7 +879,9 @@ impl DueRegisters<'_> {
             let (mut index, tag) = observed.map_or_else(|| (MarkerIndex::new(), None), |index| (index.value, Some(index.tag)));
             index.insert(item.clone(), entry.clone());
             if let CasOutcome::Applied(_) = cas_env(self.store, &key, tag.as_ref(), &index, DUE_FORMAT).await? {
-                return self.enqueue(marker, entry).await.map(drop);
+                let generation = entry.generation;
+                self.enqueue(marker, entry).await?;
+                return Ok(ArmedTimer { marker: marker.clone(), generation });
             }
         }
     }
@@ -1557,9 +1590,15 @@ impl DueRegisters<'_> {
 
     async fn clear_marker(&self, marker: &DueMarker, disposing: bool) -> Result<()> {
         let clearing = if disposing { Clearing::Dispose } else { Clearing::Clear };
-        if let Some(entry) = self.entry(marker).await?
-            && let Cleared::Removed(shard) = self.clear_generation(marker, entry.generation, clearing).await?
-            && (disposing || shard.parent().is_some())
+        match self.entry(marker).await? {
+            Some(entry) => self.clear_exactly(marker, entry.generation, clearing).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn clear_exactly(&self, marker: &DueMarker, generation: uuid::Uuid, clearing: Clearing) -> Result<()> {
+        if let Cleared::Removed(shard) = self.clear_generation(marker, generation, clearing).await?
+            && (clearing == Clearing::Dispose || shard.parent().is_some())
         {
             self.refresh_summary(&marker.pool, &shard, marker.at.max(0)).await?;
         }
@@ -1914,6 +1953,21 @@ mod tests {
         assert_eq!(timers.markers_of(&pool, &marker.id).await.unwrap(), [marker.clone()]);
         timers.clear(&marker).await.unwrap();
         assert!(timers.markers_of(&pool, &marker.id).await.unwrap().is_empty());
+    }
+
+    /// Two nodes can arm the timer of one id for the same instant.
+    #[tokio::test]
+    async fn an_attempt_clears_its_own_unbound_timer_and_not_that_of_a_later_one() {
+        let registers = DueStore::in_memory();
+        let (pool, timers) = (Pool::new("p"), registers.timers());
+        let first = timers.arm_unbound(&pool, 20, db(1), "a", "20000").await.unwrap();
+        let second = timers.arm_unbound(&pool, 20, db(1), "b", "20000").await.unwrap();
+        timers.clear_armed(&first).await.unwrap();
+        let left = timers.markers_of(&pool, &db(1).to_string()).await.unwrap();
+        assert_eq!(left.iter().map(|marker| (marker.kind, marker.at)).collect::<Vec<_>>(), [(DueKind::Unbound, 20)]);
+        assert_eq!(timers.due(&pool, &left[0].prefix(), 20, 8).await.unwrap().len(), 1, "it is still due, once");
+        timers.clear_armed(&second).await.unwrap();
+        assert!(timers.markers_of(&pool, &db(1).to_string()).await.unwrap().is_empty());
     }
 
     #[tokio::test]

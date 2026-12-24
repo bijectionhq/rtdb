@@ -149,26 +149,19 @@ impl Seats {
 
     /// Arms a durable `DueKind::Unbound` timer before a birth begins, with a keeper-witnessed expiry deadline so an
     /// abandoned admitted birth (whether or not its head was created) is fenced unborn or dropped and disposed.
-    pub(crate) async fn arm_unbound_birth(&self, db: Db) -> Result<rtdb_cell_due::due_queue::DueMarker> {
-        use rtdb_cell_due::due_queue::{DueKind, DueMarker};
+    pub(crate) async fn arm_unbound_birth(&self, db: Db) -> Result<rtdb_cell_due::due_queue::ArmedTimer> {
         const UNBOUND_BIRTH_BOUND: std::time::Duration = super::BIRTH_BOUND;
 
         let hi = self.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?.hi_micros();
         let bound_micros = i64::try_from(UNBOUND_BIRTH_BOUND.as_micros()).unwrap_or(i64::MAX);
         let expires_at = hi.saturating_add(bound_micros);
         let wall = self.databases.opener().settings().wall.now().as_millis().max(0);
-        let marker = DueMarker::of_db(
-            self.pool.clone(),
-            super::fork::cleanup_at(wall, hi, UNBOUND_BIRTH_BOUND),
-            DueKind::Unbound,
-            db,
-        );
-        self.registers.timers().arm_named(&marker, self.node.as_str(), Some(&expires_at.to_string())).await?;
-        Ok(marker)
+        let at = super::fork::cleanup_at(wall, hi, UNBOUND_BIRTH_BOUND);
+        self.registers.timers().arm_unbound(&self.pool, at, db, self.node.as_str(), &expires_at.to_string()).await
     }
 
-    pub(crate) async fn clear_unbound_birth(&self, marker: &rtdb_cell_due::due_queue::DueMarker) -> Result<()> {
-        let _ = self.registers.timers().clear(marker).await;
+    pub(crate) async fn clear_unbound_birth(&self, armed: &rtdb_cell_due::due_queue::ArmedTimer) -> Result<()> {
+        let _ = self.registers.timers().clear_armed(armed).await;
         Ok(())
     }
 
