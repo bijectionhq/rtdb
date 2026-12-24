@@ -23,7 +23,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::routes::RouteState;
-use super::{ReceiptLeader, drop_row_run::{self, Act, Dropped, Tally, Told}, receipt_clock::Publication};
+use super::{Disorder, KeyPage, ReceiptLeader, drop_row_run::{self, Act, Dropped, Tally, Told}, receipt_clock::Publication};
 use super::{
     Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Duration, ForkDisposition,
     LifecycleOutcome, Pool, ReceiptRecord, Register, RegisterKey, Tag, Uuid,
@@ -378,25 +378,9 @@ impl ControlRecords {
             };
             let after = cursor_state.cursor.as_deref();
             let keys = self.store().list(prefix.as_str(), after, remaining).await?;
-            let mut prev_key: Option<&str> = None;
-            for key in &keys {
-                if let Some(after_key) = after
-                    && key.as_str() <= after_key
-                {
-                    return Err(Anomaly::from_code(
-                        rtdb_store::errors::STORE,
-                        "Pool backlog listing cursor did not advance strictly",
-                    ));
-                }
-                if let Some(prev) = prev_key
-                    && key.as_str() <= prev
-                {
-                    return Err(Anomaly::from_code(
-                        rtdb_store::errors::STORE,
-                        "Pool backlog listing returned out-of-order keys",
-                    ));
-                }
-                prev_key = Some(key.as_str());
+            let mut walk = KeyPage::begin(after, &keys, remaining);
+            while let Some(next) = walk.asks() {
+                let key = next.map_err(|Disorder| Anomaly::from_code(rtdb_store::errors::STORE, "The pool backlog listing gave its keys out of order"))?;
                 if let Some(name) = key.strip_prefix(prefix.as_str())
                     && !name.is_empty()
                     && !name.contains('/')
@@ -404,9 +388,10 @@ impl ControlRecords {
                 {
                     selected.insert(Pool::new(name));
                 }
+                walk.take();
             }
-            if keys.len() >= remaining {
-                cursor_state.cursor = keys.last().cloned();
+            if !walk.is_last() {
+                cursor_state.cursor = walk.into_place();
                 break;
             } else {
                 let wrapped = cursor_state.phase == PoolBacklogPhase::Tracked;
@@ -650,31 +635,14 @@ impl ControlRecords {
         let mut tally = Tally::resumed(
             lease.pass.as_ref().is_some_and(|pass| pass.incomplete), lease.pass.as_ref().is_some_and(|pass| pass.had_live_retained),
         );
-        let mut last_processed: Option<String> = None;
         let mut reached_watermark = false;
-        let mut stopped_early = false;
+        let mut walk = KeyPage::begin(lease.cursor(), &page, page_limit);
 
-        for full in &page {
-            if let Some(prev_cursor) = lease.cursor()
-                && full.as_str() <= prev_cursor
-            {
-                return Err(Anomaly::from_code(
-                    rtdb_store::errors::STORE,
-                    "Lifecycle receipt listing cursor did not advance strictly",
-                ));
-            }
-            if let Some(prev) = last_processed.as_deref()
-                && full.as_str() <= prev
-            {
-                return Err(Anomaly::from_code(
-                    rtdb_store::errors::STORE,
-                    "Lifecycle receipt listing returned out-of-order keys",
-                ));
-            }
-
+        while let Some(next) = walk.asks() {
+            let full = next.map_err(|Disorder| Anomaly::from_code(rtdb_store::errors::STORE, "The lifecycle receipt listing gave its keys out of order"))?;
             let Some((parts, key_issued_millis)) = full.strip_prefix(prefix.as_str()).and_then(receipt_parts) else {
                 tally = tally.with(Dropped::Unreadable);
-                last_processed = Some(full.clone());
+                walk.take();
                 continue;
             };
             // Keys are ordered by 20-digit zero-padded issued_at_millis; stop once strictly above watermark.
@@ -683,7 +651,6 @@ impl ControlRecords {
                 break;
             }
             if tally.deleted >= delete_limit {
-                stopped_early = true;
                 break;
             }
             let how = match ControlFamily::Receipt.key(lease.pool.as_str(), &parts) {
@@ -698,17 +665,17 @@ impl ControlRecords {
                 Err(_) => Dropped::Unreadable,
             };
             if how == Dropped::Fenced {
-                return Ok(receipt_page(tally, last_processed.or_else(|| lease.cursor().map(str::to_owned)), true, true));
+                return Ok(receipt_page(tally, walk.into_place(), true, true));
             }
             tally = tally.with(how);
-            last_processed = Some(full.clone());
+            walk.take();
         }
 
         if !self.receipt_authority_matches(cell, lease.tenure.authority).await {
-            return Ok(receipt_page(tally, last_processed.or_else(|| lease.cursor().map(str::to_owned)), true, true));
+            return Ok(receipt_page(tally, walk.into_place(), true, true));
         }
 
-        let reached_end = reached_watermark || (!stopped_early && page.len() < page_limit);
+        let reached_end = reached_watermark || walk.is_last();
         let (next_pass, next_swept_wm, more) = if reached_end {
             let swept = swept_through(
                 lease.swept_watermark_millis, pass_watermark_millis, !tally.incomplete && !tally.live,
@@ -720,7 +687,7 @@ impl ControlRecords {
             let more = tally.incomplete || watermark.value > pass_watermark_millis;
             (None, swept, more)
         } else {
-            let cursor = last_processed.or_else(|| lease.cursor().map(str::to_owned));
+            let cursor = walk.into_place();
             let pass = cursor.map(|cursor| PoolReceiptSweepPass {
                 cursor,
                 pass_watermark_millis,

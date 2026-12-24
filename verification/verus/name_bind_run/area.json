@@ -1,0 +1,91 @@
+{
+  "summary": "How a name of the cell is bound to a database. The name's register decides. It is reserved, the database gets its route, and the name is bound over the reservation that was read. The caller hears of a binding only once the register holds it, and a name whose pool takes no route is given back.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/names.rs"
+  ],
+  "required_functions": {
+    "proof::name_bind_run::begin": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+    "proof::name_bind_run::BindRun::on": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+    "proof::name_bind_run::BindRun::step": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+    "proof::laws::a_binding_stands_on_its_reservation": "verification/verus/name_bind_run/laws.rs",
+    "proof::laws::a_lost_binding_is_not_told": "verification/verus/name_bind_run/laws.rs",
+    "proof::laws::a_sent_reservation_is_read_again": "verification/verus/name_bind_run/laws.rs"
+  },
+  "controls": {
+    "a_free_name_is_claimed_unreserved": {
+      "defect": "Two databases get their routes for one name, and the caller of the loser is told that it serves.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "find": "Next::Ask(Act::Reserve(held), BindRun { stage: Stage::Reserving })",
+          "replace": "Next::Ask(Act::Claim(held), BindRun { stage: Stage::Claiming })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_route_is_told_before_the_name": {
+      "defect": "The caller hears that the name serves its database while another writer can still take it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "find": "Next::Ask(Act::Bind(held, route), BindRun { stage: Stage::Binding })",
+          "replace": "Next::Done(Ok(route))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_closed_pool_keeps_the_name": {
+      "defect": "The pool takes no route, and the name stays reserved for a database that never serves it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "find": "Next::Ask(Act::Release(held), BindRun { stage: Stage::Releasing(why) })",
+          "replace": "Next::Done(Err(Unfinished::Failed(why)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_binding_counts_as_taken": {
+      "defect": "A name that only moved once is refused as another's for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "find": "(Stage::Binding, Told::Moved) => Next::Done(Err(Unfinished::Again))",
+          "replace": "(Stage::Binding, Told::Moved) => Next::Done(Err(Unfinished::Taken))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/names/name_bind_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

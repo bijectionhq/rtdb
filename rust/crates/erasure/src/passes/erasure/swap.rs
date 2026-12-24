@@ -1,14 +1,15 @@
 use rtdb_store::ObjectRead;
-use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, num::NonZeroU64, sync::Arc};
 
 use rtdb_catalog::proto::publication;
 use rtdb_catalog::{CatalogTrie, NoSuccessors};
 use crate::footprint::{PageKind, Reach, Site, footprint};
 use rtdb_blob::{key::ObjectKey, error::SUCCESSOR_MOVED};
-use rtdb_unit_store::{publication::{LandedSwaps, UploadTag}, unit_store::UnitStore};
+use rtdb_unit_store::{publication::{LandedSwaps, UploadTag, claims::ClaimName}, unit_store::UnitStore};
 use rtdb_unit_store::page_view::{PageView, PatchPage};
 use rtdb_unit_store::keyrings::{KeptRing, KeyringCommit, KeyringRegions, LeafPuncture, NonEmptySuccessors, ObjectChange, ObjectErasure, PageSuccessor, PublicationKeys, Successor};
 use {rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, id::TableRef, lapse::WitnessedUpper, timestamp::Timestamp}, rtdb_keys::names::KeyringId, rtdb_keys::names::UnitSeal};
+use rtdb_effects::plan::{drive, lent};
 use rtdb_log::{KeeperTime, WitnessedDeadline};
 use rtdb_reclaim::{DeadlineVerdict, IncidentKind, NameEvidence, PuncturePlan, PunctureScope, RingClaims, RingKept, Witness, classify_deadline_incident, judge_deadline};
 use rtdb_reclaim_ledger::collection::{CollectionRecords, LeaseScope};
@@ -21,12 +22,14 @@ use super::{
     patch::{FileView, Patcher, PublishedDependencies, WrittenPatch, published_dependencies},
     plan::{ErasePlan, Erased, Member, PassCoverage, SegmentPages, SourceCuts, in_subtree},
 };
-use crate::ErasureStorage;
+use crate::{ErasureStorage, passes::collection::DiscardedRings};
 use crate::progress::{EraseProgress, EraseProgressRecords};
 
+mod upload_discard_run;
 mod floor;
 
 pub(super) use floor::MOVED_REBUILDS;
+use upload_discard_run::{Fate, fate};
 use floor::SwapFloor;
 
 #[derive(Default)]
@@ -251,7 +254,7 @@ fn can_rebuild(moved: &Anomaly, rebuilds: usize) -> bool {
 /// All discardable names have been closed against new uploads. Retirement
 /// also requires that every name on this exact revision belongs to the discard, and that no other claim names the ring.
 async fn retire_discarded(
-    units: &UnitStore, ring: KeyringId, claims: &[rtdb_unit_store::publication::claims::ClaimName], others: RingClaims,
+    units: &UnitStore, ring: KeyringId, claims: &[ClaimName], others: RingClaims,
 ) -> Result<()> {
     let Some(inventory) = units.keys().inventory(ring).await? else { return Ok(()) };
     let given_up = claims.iter().filter(|claim| claim.ring == Some(ring))
@@ -358,23 +361,77 @@ impl<'a> EraseSwap<'a> {
     /// lease deadline is recorded before retirement (`F13-Q13`), retired and settled across both regions, and refreshed
     /// monotonically before objects and claims leave: whatever copy remains no longer opens.
     async fn discard(&self, issuer: Uuid, uploads: &UploadTag) -> Result<()> {
-        let claimed = uploads.claimed()?;
-        if claimed.is_empty() {
-            return Ok(());
-        }
-        let reserved = crate::Reclamation::over(self.storage, self.time.clone())
-            .reserve_swap_discard(issuer, &claimed).await?;
-        let rings: BTreeSet<_> = claimed.iter().filter_map(|claim| claim.ring).collect();
-        if !rings.is_empty() {
-            // F13-Q13: record L_KEY lease before retiring any upload keyring so a crash cannot hide it.
-            self.record_unbounded_key_lease(issuer).await?;
-            for &ring in &rings {
-                retire_discarded(self.storage.units(), ring, &claimed, reserved.claims_on(ring)).await?;
-                self.require_ring_settled(ring, false).await?;
+        self.discard_claims(issuer, uploads, uploads.claimed()?, &BTreeSet::new()).await
+    }
+
+    /// Destroys the uploads of `claims` and releases those claims. [`upload_discard_run`] decides each step. A keyring of `live` also
+    /// seals uploads that stay, so it is not retired, and the uploads that it seals are punctured one by one.
+    async fn discard_claims(
+        &self, issuer: Uuid, uploads: &UploadTag, claims: Vec<ClaimName>, live: &BTreeSet<KeyringId>,
+    ) -> Result<()> {
+        if claims.is_empty() { return Ok(()); }
+        let rings: BTreeSet<_> = claims.iter().filter_map(|claim| claim.ring).filter(|ring| !live.contains(ring)).collect();
+        // The run takes its work from the back.
+        let shared: Vec<_> = claims.iter().rev()
+            .filter_map(|claim| claim.ring.filter(|ring| live.contains(ring)).map(|ring| (ring, claim.object.clone()))).collect();
+        let unsealed: Vec<_> = claims.iter().filter(|claim| claim.ring.is_none()).map(|claim| claim.object.clone()).collect();
+        let claims = &claims;
+        let port = |(act, mut reserved): (_, Option<DiscardedRings>)| async move {
+            let told = self.discard_act(issuer, uploads, claims, &mut reserved, act).await.unwrap_or_else(upload_discard_run::Told::Failed);
+            Ok::<_, Infallible>((told, reserved))
+        };
+        let Ok((end, _)) = drive(lent(upload_discard_run::begin(rings.into_iter().rev().collect(), shared, unsealed), None), port).await;
+        end.map_err(|unfinished| match unfinished {
+            upload_discard_run::Unfinished::Failed(error) => error,
+            upload_discard_run::Unfinished::Mismatch => super::corrupt("An answer of the discard belongs to another act"),
+        })
+    }
+
+    /// Carries out one act of [`upload_discard_run`] on `claims`. `reserved` holds what the reservation said of their keyrings. An error
+    /// says nothing of whether a write landed.
+    async fn discard_act(
+        &self, issuer: Uuid, uploads: &UploadTag, claims: &[ClaimName], reserved: &mut Option<DiscardedRings>,
+        act: upload_discard_run::Act<KeyringId, (KeyringId, ObjectKey), ObjectKey>,
+    ) -> Result<upload_discard_run::Told<ObjectKey, Anomaly>> {
+        use upload_discard_run::{Act, Told};
+        Ok(match act {
+            Act::Reserve => {
+                *reserved = Some(crate::Reclamation::over(self.storage, self.time.clone()).reserve_swap_discard(issuer, claims).await?);
+                Told::Reserved
             }
-            self.record_unbounded_key_lease(issuer).await?;
-        }
-        self.retire_uploads(uploads, &claimed.into_iter().map(|claim| claim.object).collect()).await
+            // F13-Q13: the lease stands before a key goes, so a crash cannot hide it, and is refreshed after the last one.
+            Act::Lease | Act::LeaseAgain => {
+                self.record_unbounded_key_lease(issuer).await?;
+                Told::Leased
+            }
+            Act::Retire(ring) => {
+                let others = reserved.as_ref().ok_or_else(|| super::corrupt("A discard retires a keyring without a reservation"))?
+                    .claims_on(ring);
+                retire_discarded(self.storage.units(), ring, claims, others).await?;
+                self.require_ring_settled(ring, false).await?;
+                Told::Retired(claims.iter().filter(|claim| claim.ring == Some(ring)).map(|claim| claim.object.clone()).collect())
+            }
+            Act::Puncture((ring, object)) => match self.storage.units().seal_of(&object).await {
+                Ok(seal) => {
+                    if seal.ring() != ring { return Err(super::corrupt("Discard claim names a different physical ring")); }
+                    self.storage.units().keys().puncture_object(&object, seal).await?;
+                    self.require_ring_settled(ring, true).await?;
+                    Told::Punctured(object)
+                }
+                Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {
+                    self.require_ring_settled(ring, true).await?;
+                    Told::Punctured(object)
+                }
+                // A missing object sharing a still-live upload keyring keeps its claim until
+                // either it lands and is punctured or the keyring retires (X08-3).
+                Err(rtdb_blob::error::Error::MissingObject(_)) => Told::Missing,
+                Err(error) => return Err(error.into()),
+            },
+            Act::Remove(objects) => {
+                self.retire_uploads(uploads, &objects.into_iter().collect()).await?;
+                Told::Removed
+            }
+        })
     }
 
     /// Deletes `objects` and then releases this attempt's claims on them, and on no other object: a claim that the attempt
@@ -412,68 +469,16 @@ impl<'a> EraseSwap<'a> {
         landed: &LandedSwaps,
         ambiguous_objects: &BTreeSet<ObjectKey>,
     ) -> Result<()> {
-        let claimed = uploads.claimed()?;
         let landed_objects = landed.objects();
-        let live_upload_rings: BTreeSet<_> = claimed.iter()
-            .filter(|claim| landed_objects.contains(&claim.object) || ambiguous_objects.contains(&claim.object))
-            .filter_map(|claim| claim.ring)
-            .collect();
+        let (discardable, kept): (Vec<_>, Vec<_>) = uploads.claimed()?.into_iter().partition(|claim| {
+            fate(landed_objects.contains(&claim.object), ambiguous_objects.contains(&claim.object)) == Fate::Discarded
+        });
         if !landed_objects.is_empty() {
             // A shared dependency keeps its claim until the ambiguous target is reconciled.
             uploads.release_landed(landed, ambiguous_objects).await?;
         }
-        let discardable: Vec<_> = claimed.into_iter()
-            .filter(|claim| !landed_objects.contains(&claim.object) && !ambiguous_objects.contains(&claim.object))
-            .collect();
-        if discardable.is_empty() {
-            return Ok(());
-        }
-        let reserved = crate::Reclamation::over(self.storage, self.time.clone())
-            .reserve_swap_discard(issuer, &discardable).await?;
-        let retire_rings: BTreeSet<_> = discardable.iter()
-            .filter_map(|claim| claim.ring)
-            .filter(|ring| !live_upload_rings.contains(ring))
-            .collect();
-        let has_sealed_discard = discardable.iter().any(|claim| claim.ring.is_some());
-        if has_sealed_discard {
-            // F13-Q13: record L_KEY lease before retiring or puncturing any upload keyring.
-            self.record_unbounded_key_lease(issuer).await?;
-        }
-        for &ring in &retire_rings {
-            retire_discarded(self.storage.units(), ring, &discardable, reserved.claims_on(ring)).await?;
-            self.require_ring_settled(ring, false).await?;
-        }
-        let mut key_retired = !retire_rings.is_empty();
-        let mut releasable = BTreeSet::new();
-        for claim in &discardable {
-            if let Some(ring) = claim.ring && !retire_rings.contains(&ring) {
-                match self.storage.units().seal_of(&claim.object).await {
-                    Ok(seal) => {
-                        if seal.ring() != ring { return Err(super::corrupt("Discard claim names a different physical ring")); }
-                        self.storage.units().keys().puncture_object(&claim.object, seal).await?;
-                        self.require_ring_settled(ring, true).await?;
-                        key_retired = true;
-                        releasable.insert(claim.object.clone());
-                    }
-                    Err(rtdb_blob::error::Error::KeyPunctured { .. }) => {
-                        self.require_ring_settled(ring, true).await?;
-                        key_retired = true;
-                        releasable.insert(claim.object.clone());
-                    }
-                    Err(rtdb_blob::error::Error::MissingObject(_)) => {
-                        // A missing object sharing a still-live upload keyring keeps its claim until
-                        // either it lands and is punctured or the keyring retires (X08-3).
-                    }
-                    Err(error) => return Err(error.into()),
-                }
-            } else {
-                releasable.insert(claim.object.clone());
-            }
-        }
-        if key_retired {
-            self.record_unbounded_key_lease(issuer).await?;
-        }
-        self.retire_uploads(uploads, &releasable).await
+        let live = kept.iter().filter_map(|claim| claim.ring).collect();
+        self.discard_claims(issuer, uploads, discardable, &live).await
     }
 
     /// One erase of `issuer`'s, admitted at `subjects.t_e`, across the issuer and every descendant of it in `members`

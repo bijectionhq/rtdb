@@ -21,7 +21,8 @@
     "proof::laws::an_arm_is_answered_only_by_its_own_obligation": "verification/verus/due_kind/laws.rs",
     "proof::laws::no_due_fails_for_a_day_in_silence": "verification/verus/due_kind/laws.rs",
     "proof::laws::an_attempt_in_between_loses_no_telling": "verification/verus/due_kind/laws.rs",
-    "proof::laws::one_time_is_told_once": "verification/verus/due_kind/laws.rs"
+    "proof::laws::one_time_is_told_once": "verification/verus/due_kind/laws.rs",
+    "proof::laws::a_disposal_keeps_its_own_work": "verification/verus/due_kind/laws.rs"
   },
   "controls": {
     "an_index_expiry_loses_its_token": {
@@ -122,6 +123,23 @@
         {
           "file": "rust/crates/cell-due/src/due_kind.rs",
           "function": "tells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_register_disposal_clears_itself": {
+      "defect": "A disposal of registers takes its own work item first. If it stops there, nobody comes back for the rest.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "find": "            Self::ForkStaging | Self::ForkEdge | Self::LateBirth | Self::RegisterDisposal => true,\n            Self::Awake |",
+          "replace": "            Self::ForkStaging | Self::ForkEdge | Self::LateBirth => true,\n            Self::RegisterDisposal | Self::Awake |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_kind.rs",
+          "function": "outlives_disposal",
           "category": "postcondition not satisfied"
         }
       ]

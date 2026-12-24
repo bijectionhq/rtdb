@@ -1,0 +1,144 @@
+{
+  "summary": "How the uploads of an erase attempt that no root will name are destroyed. Their names are closed and the readers of their keys are counted before a key goes. The claims go last, once no key opens the uploads and the leases were written again. An upload that a swap of unknown outcome can name stays.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/swap.rs"
+  ],
+  "required_functions": {
+    "proof::upload_discard_run::begin": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+    "proof::upload_discard_run::DiscardRun::on": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+    "proof::upload_discard_run::DiscardRun::step": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+    "proof::upload_discard_run::fate": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+    "proof::upload_discard_run::DiscardRun::next_key": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+    "proof::laws::a_key_goes_after_the_reservation_and_the_lease": "verification/verus/upload_discard_run/laws.rs",
+    "proof::laws::a_claim_goes_last": "verification/verus/upload_discard_run/laws.rs",
+    "proof::laws::an_unknown_swap_keeps_its_uploads": "verification/verus/upload_discard_run/laws.rs"
+  },
+  "controls": {
+    "a_key_goes_without_a_lease": {
+      "defect": "A crash after the key went leaves no word of its readers, and the receipt is given while one of them can still open a copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "Next::Ask(Act::Lease, DiscardRun { stage: Stage::Leasing, rings, shared, closed, took_key })",
+          "replace": "DiscardRun { stage: Stage::Leasing, rings, shared, closed, took_key }.next_key()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_keyring_is_forgotten": {
+      "defect": "An upload under a keyring that stays keeps its key, and its claim goes.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "if rings.len() == 0 && shared.len() == 0 {",
+          "replace": "if rings.len() == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retired_keyring_is_not_remembered": {
+      "defect": "The leases are not written again after the last key went, and a late reader is not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "DiscardRun { stage: Stage::Retiring, rings, shared, closed, took_key: true }.next_key()",
+          "replace": "DiscardRun { stage: Stage::Retiring, rings, shared, closed, took_key }.next_key()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_punctured_key_is_not_remembered": {
+      "defect": "The leases are not written again after the last key went, and a late reader is not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "DiscardRun { stage: Stage::Puncturing, rings, shared, closed, took_key: true }.next_key()",
+          "replace": "DiscardRun { stage: Stage::Puncturing, rings, shared, closed, took_key }.next_key()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_lease_is_left_out": {
+      "defect": "The claims go while the leases do not cover the readers of the last key.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "        if took_key {\n            return Next::Ask(Act::LeaseAgain, DiscardRun { stage: Stage::LeasingAgain, rings, shared, closed, took_key });\n        }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "function": "next_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_step_counts_as_done": {
+      "defect": "A key that could not be destroyed is told as destroyed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "(_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why)))",
+          "replace": "(_, Told::Failed(_)) => Next::Done(Ok(()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_upload_counts_as_held": {
+      "defect": "The claim of an upload goes although the swap that names it may never land.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "find": "    if ambiguous {\n        Fate::Kept",
+          "replace": "    if ambiguous {\n        Fate::Held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/upload_discard_run.rs",
+          "function": "fate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

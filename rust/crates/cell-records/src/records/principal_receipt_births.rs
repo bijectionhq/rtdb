@@ -35,7 +35,7 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
-use super::{ReceiptLeader, drop_row_run::{self, Act, Dropped, Tally, Told}, receipt_clock::Publication};
+use super::{Disorder, KeyPage, ReceiptLeader, drop_row_run::{self, Act, Dropped, Tally, Told}, receipt_clock::Publication};
 use super::{
     CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, RegisterKey,
     Tag, Uuid,
@@ -573,39 +573,21 @@ impl ControlRecords {
 
         let pass_floor_micros = pass_bound(lease.pass.as_ref().map(|pass| pass.pass_floor_micros), lease.floor.as_micros());
         let mut tally = Tally::resumed(lease.pass.as_ref().is_some_and(|pass| pass.incomplete), false);
-        let mut last_processed: Option<String> = None;
-        let mut stopped_early = false;
+        let mut walk = KeyPage::begin(lease.cursor(), &page, page_limit);
 
-        for full in &page {
-            if let Some(after) = lease.cursor()
-                && full.as_str() <= after
-            {
-                return Err(Anomaly::from_code(
-                    rtdb_store::errors::STORE,
-                    "Receipt birth listing cursor did not advance strictly",
-                ));
-            }
-            if let Some(prev) = last_processed.as_deref()
-                && full.as_str() <= prev
-            {
-                return Err(Anomaly::from_code(
-                    rtdb_store::errors::STORE,
-                    "Receipt birth listing returned out-of-order keys",
-                ));
-            }
-
+        while let Some(next) = walk.asks() {
+            let full = next.map_err(|Disorder| Anomaly::from_code(rtdb_store::errors::STORE, "The receipt birth listing gave its keys out of order"))?;
             let Some((parts, key_horizon)) = full.strip_prefix(prefix.as_str()).and_then(birth_parts) else {
                 tally = tally.with(Dropped::Unreadable);
-                last_processed = Some(full.clone());
+                walk.take();
                 continue;
             };
             if !lapsed(key_horizon, Some(lease.floor)) {
                 tally = tally.with(Dropped::Kept);
-                last_processed = Some(full.clone());
+                walk.take();
                 continue;
             }
             if tally.deleted >= delete_limit {
-                stopped_early = true;
                 break;
             }
             let how = match family.key(cell.as_str(), &parts) {
@@ -622,21 +604,21 @@ impl ControlRecords {
             if how == Dropped::Fenced { return Ok(birth_page(tally, true, true)); }
             // A successor of a contested row stays, and the page goes on, so later expired keys do not starve behind it.
             tally = tally.with(how);
-            last_processed = Some(full.clone());
+            walk.take();
         }
 
         if !self.authority_matches(cell, lease.tenure.authority).await {
             return Ok(birth_page(tally, true, true));
         }
 
-        let reached_end = !stopped_early && page.len() < page_limit;
+        let reached_end = walk.is_last();
         let (next_pass, next_swept_through, more) = if reached_end {
             let swept = swept_through(lease.swept_through.map(WitnessedLower::as_micros), pass_floor_micros, !tally.incomplete)
                 .map(|micros| WitnessedLower::from_persisted_widened(Timestamp(micros)));
             let needs_another_pass = tally.incomplete || swept.is_none_or(|done| done < lease.floor);
             (None, swept, needs_another_pass)
         } else {
-            let cursor = last_processed.or_else(|| lease.cursor().map(str::to_owned));
+            let cursor = walk.into_place();
             let pass = cursor.map(|cursor| ReceiptBirthSweepPass {
                 cursor,
                 pass_floor_micros,

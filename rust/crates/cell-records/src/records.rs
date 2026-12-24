@@ -65,6 +65,8 @@ pub use founder_authority::{ControlStatementCheck, FounderRaise, OpenedFounder};
 mod history_window;
 mod domain_media;
 mod keeper_release;
+mod key_page;
+use key_page::{Disorder, KeyPage};
 pub use keeper_release::{DestroyedKeeperStore, HeldPoolSegments, MAX_DESTROYED_STORE_STATEMENT, PoolSegmentHold};
 mod exit_limit;
 mod loss;

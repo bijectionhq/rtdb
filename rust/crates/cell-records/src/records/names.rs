@@ -2,9 +2,10 @@
 //! declared loss's successor or moves out, and the cell route follows a pool move. Each is idempotent against the
 //! record it finds, so a retried act finishes what an earlier attempt began.
 
-use std::num::NonZeroU64;
+use std::{convert::Infallible, num::NonZeroU64};
 
 use logkeeper_contract::{Head, Versioned};
+use rtdb_effects::plan::drive;
 use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::{removable_family, register::{CasOutcome, Register, RegisterKey, RemovableRegister, Tagged}};
@@ -18,6 +19,8 @@ use crate::departure::{DepartureStep, Routed, departure_step};
 use crate::gone_answer::{GoneAnswer, HeadSeen, gone_answer};
 use crate::standing::ReceiptKey;
 use super::{ControlFamily, ControlRecords, NameRecord, RouteGeneration, RouteRecord};
+
+mod name_bind_run;
 
 /// How many losses in a row are followed from a lost database to the pool of its history.
 const MAX_FOLLOWED_LOSSES: usize = 64;
@@ -115,6 +118,16 @@ enum NameAuthority {
     Local { vacant: bool },
     Succession { lost: Db },
     Directory,
+}
+
+/// What one binding of a name is asked for.
+struct NameBinding<'a> {
+    cell: &'a Cell,
+    pool: &'a Pool,
+    name: &'a str,
+    db: Db,
+    authority: NameAuthority,
+    key: RegisterKey,
 }
 
 /// A node's control-role port for publishing a database's cell route.
@@ -434,75 +447,102 @@ impl ControlRecords {
     async fn bind_route_name(
         &self, cell: &Cell, pool: &Pool, name: &str, db: Db, authority: NameAuthority,
     ) -> Result<RouteRecord> {
-        let key = self.route_name_key(cell, name)?;
+        let place = &NameBinding { cell, pool, name, db, authority, key: self.route_name_key(cell, name)? };
         for _ in 0..NAME_BIND_BUDGET {
-            let current = self.route_names().read(&key).await?;
-            match current.as_ref().map(|current| &current.value) {
-                None | Some(RouteNameBinding::Vacant { .. }) => {
-                    self.require_name_publication_pool(cell, pool, db).await?;
-                    let generation = match current.as_ref().map(|value| &value.value) {
-                        Some(RouteNameBinding::Vacant { generation }) => next_name_generation(*generation)?,
-                        _ => first_name_generation(),
-                    };
-                    let record = RouteNameBinding::Claiming { database: db, pool: pool.clone(), generation };
-                    self.route_names().cas(&key, current.as_ref().map(|current| &current.tag), &record).await?;
-                }
-                Some(RouteNameBinding::Bound { database, .. }) if *database == db => {
-                    return match authority {
-                        NameAuthority::Directory => self.move_registered_route(cell, None, pool, db).await,
-                        NameAuthority::Local { .. } | NameAuthority::Succession { .. } => {
-                            match self.claim_database_route(cell, pool, db).await {
-                                Err(error) if error.code == crate::errors::MOVE_CONFLICT => Err(name_taken(name)),
-                                result => result,
-                            }
-                        }
-                    };
-                }
-                Some(RouteNameBinding::Bound { database, generation }) => {
-                    let old = self.read_route(cell, *database).await?;
-                    let old_pool = old.as_ref().map(|route| &route.value.pool);
-                    let can_replace = match authority {
-                        NameAuthority::Local { vacant } => match old_pool {
-                            None => true,
-                            Some(old) => (!vacant && old == pool) || self.ended_unbound(old, name, *database).await?,
-                        },
-                        NameAuthority::Succession { lost } => *database == lost && old_pool.is_none_or(|old| old == pool),
-                        NameAuthority::Directory => true,
-                    };
-                    if !can_replace {
-                        return Err(name_taken(name));
+            let port = |act| async move {
+                Ok::<_, Infallible>(self.bind_act(place, act).await.unwrap_or_else(name_bind_run::Told::Failed))
+            };
+            let Ok(end) = drive(name_bind_run::begin(), port).await;
+            match end {
+                Ok(route) => return Ok(route),
+                Err(name_bind_run::Unfinished::Again) => {}
+                Err(name_bind_run::Unfinished::Taken) => return Err(name_taken(name)),
+                Err(name_bind_run::Unfinished::Failed(error)) => return Err(error),
+                Err(name_bind_run::Unfinished::Mismatch) => break,
+            }
+        }
+        Err(move_conflict(name))
+    }
+
+    /// Carries out one act of [`name_bind_run`]. An error says nothing of whether a write landed.
+    async fn bind_act(
+        &self, place: &NameBinding<'_>, act: name_bind_run::Act<Option<Tagged<RouteNameBinding>>, RouteRecord>,
+    ) -> Result<name_bind_run::Told<Option<Tagged<RouteNameBinding>>, RouteRecord, Anomaly>> {
+        use name_bind_run::{Act, Told};
+        let &NameBinding { cell, pool, name, db, authority, ref key } = place;
+        Ok(match act {
+            Act::Read => {
+                let current = self.route_names().read(key).await?;
+                match current.as_ref().map(|current| &current.value) {
+                    None | Some(RouteNameBinding::Vacant { .. }) => Told::Free(current),
+                    Some(RouteNameBinding::Bound { database, .. }) if *database == db => Told::Serving,
+                    Some(RouteNameBinding::Bound { database, .. }) => {
+                        let old = self.read_route(cell, *database).await?;
+                        let old_pool = old.as_ref().map(|route| &route.value.pool);
+                        let can_replace = match authority {
+                            NameAuthority::Local { vacant } => match old_pool {
+                                None => true,
+                                Some(old) => (!vacant && old == pool) || self.ended_unbound(old, name, *database).await?,
+                            },
+                            NameAuthority::Succession { lost } => *database == lost && old_pool.is_none_or(|old| old == pool),
+                            NameAuthority::Directory => true,
+                        };
+                        if can_replace { Told::Free(current) } else { Told::Taken }
                     }
-                    self.require_name_publication_pool(cell, pool, db).await?;
-                    let predecessor = match authority {
-                        NameAuthority::Local { .. } | NameAuthority::Directory => Predecessor::Retained,
-                        NameAuthority::Succession { .. } => Predecessor::Lost,
-                    };
-                    let record = RouteNameBinding::Replacing {
-                        previous: *database, successor: db, pool: pool.clone(), predecessor,
-                        previous_generation: *generation, generation: next_name_generation(*generation)?,
-                    };
-                    self.route_names().cas(&key, current.as_ref().map(|current| &current.tag), &record).await?;
+                    Some(RouteNameBinding::Claiming { database, pool: reserved, .. }
+                        | RouteNameBinding::Replacing { successor: database, pool: reserved, .. })
+                        if *database == db && reserved == pool => Told::Reserved(current),
+                    Some(RouteNameBinding::Claiming { database: ended, pool: claimed, .. }
+                        | RouteNameBinding::Replacing { successor: ended, pool: claimed, .. })
+                        if matches!(authority, NameAuthority::Local { .. }) && *ended != db
+                            && self.ended_unbound(claimed, name, *ended).await? => Told::Free(current),
+                    Some(_) => Told::Taken,
                 }
-                Some(RouteNameBinding::Claiming { database, pool: reserved, generation }) if *database == db && reserved == pool => {
-                    let tag = current.as_ref().map(|current| &current.tag);
-                    let route = match self.claim_database_route(cell, pool, db).await {
-                        Err(error) if error.code.is_one_of(&[crate::errors::POOL_CLOSED, crate::errors::MOVE_CONFLICT]) => {
-                            self.route_names().cas(&key, tag, &RouteNameBinding::Vacant { generation: *generation }).await?;
-                            return Err(error);
-                        }
+            }
+            Act::Reserve(current) => {
+                self.require_name_publication_pool(cell, pool, db).await?;
+                let held = current.as_ref().map(|current| &current.value);
+                let next = match held {
+                    None => Some(RouteNameBinding::Claiming { database: db, pool: pool.clone(), generation: first_name_generation() }),
+                    Some(RouteNameBinding::Vacant { generation }) => Some(RouteNameBinding::Claiming {
+                        database: db, pool: pool.clone(), generation: next_name_generation(*generation)?,
+                    }),
+                    Some(RouteNameBinding::Bound { database, generation }) => {
+                        let predecessor = match authority {
+                            NameAuthority::Local { .. } | NameAuthority::Directory => Predecessor::Retained,
+                            NameAuthority::Succession { .. } => Predecessor::Lost,
+                        };
+                        Some(RouteNameBinding::Replacing {
+                            previous: *database, successor: db, pool: pool.clone(), predecessor,
+                            previous_generation: *generation, generation: next_name_generation(*generation)?,
+                        })
+                    }
+                    Some(RouteNameBinding::Claiming { .. } | RouteNameBinding::Replacing { .. }) =>
+                        self.next_create_name(cell, pool, name, db, held).await?,
+                };
+                if let Some(next) = next {
+                    self.route_names().cas(key, current.as_ref().map(|current| &current.tag), &next).await?;
+                }
+                Told::Sent
+            }
+            Act::Route => Told::Routed(match authority {
+                NameAuthority::Directory => self.move_registered_route(cell, None, pool, db).await?,
+                NameAuthority::Local { .. } | NameAuthority::Succession { .. } => {
+                    match self.claim_database_route(cell, pool, db).await {
+                        Err(error) if error.code == crate::errors::MOVE_CONFLICT => return Ok(Told::Failed(name_taken(name))),
                         result => result?,
-                    };
-                    let bound = RouteNameBinding::Bound { database: db, generation: *generation };
-                    if self.route_names().cas(&key, tag, &bound).await?.applied().is_some() {
-                        return Ok(route);
                     }
                 }
-                Some(RouteNameBinding::Replacing { previous, successor, pool: reserved, predecessor, previous_generation, generation })
-                    if *successor == db && reserved == pool =>
-                {
-                    if *predecessor == Predecessor::Lost {
-                        self.retire_lost_route(cell, *previous, pool, db).await?;
-                    }
+            }),
+            Act::Claim(current) => match current.as_ref().map(|current| &current.value) {
+                Some(RouteNameBinding::Claiming { .. }) => match self.claim_database_route(cell, pool, db).await {
+                    Err(error) if error.code.is_one_of(&[crate::errors::POOL_CLOSED, crate::errors::MOVE_CONFLICT]) =>
+                        Told::Closed(current, error),
+                    result => Told::Claimed(current, result?),
+                },
+                Some(RouteNameBinding::Replacing { previous, predecessor, .. }) => {
+                    let (previous, lost) = (*previous, *predecessor == Predecessor::Lost);
+                    if lost { self.retire_lost_route(cell, previous, pool, db).await?; }
                     let result = match authority {
                         NameAuthority::Directory if self.read_route(cell, db).await?.is_some() => {
                             self.move_registered_route(cell, None, pool, db).await
@@ -510,36 +550,32 @@ impl ControlRecords {
                         _ => self.claim_database_route(cell, pool, db).await,
                     };
                     let route = match result {
-                        Err(error) if error.code == crate::errors::POOL_CLOSED && *predecessor == Predecessor::Retained => {
-                            let original = RouteNameBinding::Bound { database: *previous, generation: *previous_generation };
-                            self.route_names().cas(&key, current.as_ref().map(|current| &current.tag), &original).await?;
-                            return Err(error);
-                        }
+                        Err(error) if error.code == crate::errors::POOL_CLOSED && !lost => return Ok(Told::Closed(current, error)),
                         result => result?,
                     };
-                    if *predecessor == Predecessor::Lost {
-                        self.release_route_replacement(cell, *previous, db).await?;
-                    }
-                    let bound = RouteNameBinding::Bound { database: db, generation: *generation };
-                    if self.route_names().cas(&key, current.as_ref().map(|current| &current.tag), &bound).await?.applied().is_some() {
-                        return Ok(route);
-                    }
+                    if lost { self.release_route_replacement(cell, previous, db).await?; }
+                    Told::Claimed(current, route)
                 }
-                Some(RouteNameBinding::Claiming { database: ended, pool: claimed, .. }
-                    | RouteNameBinding::Replacing { successor: ended, pool: claimed, .. })
-                    if matches!(authority, NameAuthority::Local { .. }) && *ended != db
-                        && self.ended_unbound(claimed, name, *ended).await? =>
-                {
-                    self.require_name_publication_pool(cell, pool, db).await?;
-                    let held = current.as_ref().map(|current| &current.value);
-                    if let Some(next) = self.next_create_name(cell, pool, name, db, held).await? {
-                        self.route_names().cas(&key, current.as_ref().map(|current| &current.tag), &next).await?;
-                    }
-                }
-                Some(_) => return Err(name_taken(name)),
+                None | Some(RouteNameBinding::Vacant { .. } | RouteNameBinding::Bound { .. }) => return Err(move_conflict(name)),
+            },
+            Act::Release(current) => {
+                let former = match current.as_ref().map(|current| &current.value) {
+                    Some(RouteNameBinding::Claiming { generation, .. }) => RouteNameBinding::Vacant { generation: *generation },
+                    Some(RouteNameBinding::Replacing { previous, previous_generation, .. }) =>
+                        RouteNameBinding::Bound { database: *previous, generation: *previous_generation },
+                    None | Some(RouteNameBinding::Vacant { .. } | RouteNameBinding::Bound { .. }) => return Err(move_conflict(name)),
+                };
+                self.route_names().cas(key, current.as_ref().map(|current| &current.tag), &former).await?;
+                Told::Released
             }
-        }
-        Err(move_conflict(name))
+            Act::Bind(current, route) => {
+                let Some(RouteNameBinding::Claiming { generation, .. } | RouteNameBinding::Replacing { generation, .. }) =
+                    current.as_ref().map(|current| &current.value) else { return Err(move_conflict(name)) };
+                let bound = RouteNameBinding::Bound { database: db, generation: *generation };
+                let sent = self.route_names().cas(key, current.as_ref().map(|current| &current.tag), &bound).await?;
+                if sent.applied().is_some() { Told::Bound(route) } else { Told::Moved }
+            }
+        })
     }
 
     async fn require_name_publication_pool(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {

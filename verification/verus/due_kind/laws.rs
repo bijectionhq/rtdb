@@ -12,6 +12,15 @@ pub fn what_outlives_the_disposal_does_not_move(kind: DueKind) {
     assert(!(follows && outlives));
 }
 
+/// A disposal clears the dues of its database by the index and takes each invitation back first. If it stops there, only its own
+/// work item brings it back. The registers go by a `RegisterDisposal`, which is never among the dues that it clears.
+pub fn a_disposal_keeps_its_own_work(kind: DueKind)
+    requires kind is RegisterDisposal,
+{
+    let kept = kind.outlives_disposal();
+    assert(kept);
+}
+
 /// The queue writes a retimed due under an id that it reads again: no other token takes the place of one that it checks.
 pub fn a_retimed_due_can_be_read_again(kind: DueKind)
     requires named_by_token(kind),

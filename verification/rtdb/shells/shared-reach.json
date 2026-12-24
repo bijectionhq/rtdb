@@ -70,7 +70,7 @@
         "rust/crates/erasure/src/passes/erasure/swap.rs"
       ],
       "require": {
-        "failed and partial swap cleanup reserve before destructive ring work": "(?s)async fn discard.*?let reserved = [^;]*?reserve_swap_discard\\(issuer, &claimed\\)\\.await\\?;.*?retire_discarded\\(self\\.storage\\.units\\(\\), ring, &claimed, reserved\\.claims_on\\(ring\\)\\).*?async fn try_settle_partial_swap.*?let reserved = [^;]*?reserve_swap_discard\\(issuer, &discardable\\)\\.await\\?;.*?retire_discarded\\(self\\.storage\\.units\\(\\), ring, &discardable, reserved\\.claims_on\\(ring\\)\\)"
+        "failed and partial swap cleanup reserve before destructive ring work": "(?s)async\\s*fn\\s*discard\\([\\s\\S]*?self\\.discard_claims\\(issuer,\\s*uploads,\\s*uploads\\.claimed\\(\\)\\?,\\s*&BTreeSet::new\\(\\)\\)\\.await[\\s\\S]*?drive\\(lent\\(upload_discard_run::begin\\([\\s\\S]*?\\*reserved\\s*=\\s*Some\\(crate::Reclamation::over\\(self\\.storage,\\s*self\\.time\\.clone\\(\\)\\)\\.reserve_swap_discard\\(issuer,\\s*claims\\)\\.await\\?\\);[\\s\\S]*?retire_discarded\\(self\\.storage\\.units\\(\\),\\s*ring,\\s*claims,\\s*others\\)\\.await\\?;[\\s\\S]*?async\\s*fn\\s*try_settle_partial_swap[\\s\\S]*?self\\.discard_claims\\(issuer,\\s*uploads,\\s*discardable,\\s*&live\\)\\.await"
       }
     },
     {

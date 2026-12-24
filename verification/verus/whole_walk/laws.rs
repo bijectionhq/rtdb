@@ -1,6 +1,7 @@
 //! What a reader holds who followed a walk to its end.
 
 use crate::{listing::ListContinuation, listing_walk::*, span_walk::*};
+use crate::key_page::{KeyPage, text};
 use vstd::prelude::*;
 
 verus! {
@@ -105,6 +106,85 @@ fn a_walk_over_a_span_leaves_no_position_out(first: u64, last: u64, found: &Vec<
         i += 1;
     }
     if walk.asks().is_some() { None } else { Some(done) }
+}
+
+/// A store that gives the keys of one listing in order, at most `limit` at once and as many as there are.
+pub trait Ordered {
+    spec fn listing(&self) -> Seq<Seq<char>>;
+
+    /// How many keys do not come after `key`.
+    spec fn before(&self, key: Option<Seq<char>>) -> int;
+
+    proof fn places(&self)
+        ensures
+            self.before(None) == 0,
+            forall|i: int| 0 <= i < self.listing().len() ==> #[trigger] self.before(Some(self.listing()[i])) == i + 1,
+    ;
+
+    fn page(&self, after: Option<&str>, limit: usize) -> (out: Vec<String>)
+        requires
+            0 <= self.before(match after { Some(after) => Some(after@), None => None::<Seq<char>> }) <= self.listing().len(),
+        ensures
+            ({
+                let start = self.before(match after { Some(after) => Some(after@), None => None::<Seq<char>> });
+                let left = self.listing().len() - start;
+                &&& out@.len() == if left < limit { left } else { limit as int }
+                &&& forall|i: int| 0 <= i < out@.len() ==> (#[trigger] out@[i])@ == self.listing()[start + i]
+            }),
+    ;
+}
+
+/// **A sweep skips nothing.** It takes as many keys of each page as it likes, saves the last one that it took, and may stop
+/// there and come back. Once it hears that its listing is over, it took every key once and in order. `stops` says how many
+/// keys it takes at each coming.
+fn a_sweep_that_saves_its_place_leaves_no_key_out<S: Ordered>(store: &S, limit: usize, stops: &Vec<usize>) -> (out: Option<Vec<String>>)
+    ensures out matches Some(done) ==> done@.len() == store.listing().len()
+        && forall|i: int| 0 <= i < done@.len() ==> (#[trigger] done@[i])@ == store.listing()[i],
+{
+    let mut saved: Option<String> = None;
+    let mut done: Vec<String> = Vec::new();
+    proof { store.places(); }
+    let mut round: usize = 0;
+    while round < stops.len()
+        invariant
+            round <= stops.len(),
+            done@.len() <= store.listing().len(),
+            store.before(text(saved)) == done@.len(),
+            forall|i: int| 0 <= i < done@.len() ==> (#[trigger] done@[i])@ == store.listing()[i],
+        decreases stops.len() - round,
+    {
+        let after: Option<&str> = match &saved { Some(key) => Some(key.as_str()), None => None };
+        let keys = store.page(after, limit);
+        let ghost start = done@.len() as int;
+        let mut walk = KeyPage::begin(after, &keys, limit);
+        let mut left = stops[round];
+        while left > 0
+            invariant
+                walk.valid(), walk.keys() == keys@, walk.limit() == limit,
+                0 <= start, 0 <= walk.taken() <= keys@.len(),
+                done@.len() == start + walk.taken(),
+                start + keys@.len() <= store.listing().len(),
+                store.before(walk.last()) == done@.len(),
+                forall|i: int| 0 <= i < keys@.len() ==> (#[trigger] keys@[i])@ == store.listing()[start + i],
+                forall|i: int| 0 <= i < done@.len() ==> (#[trigger] done@[i])@ == store.listing()[i],
+            decreases left,
+        {
+            let Some(next) = walk.asks() else { break; };
+            let Ok(key) = next else { return None; };
+            proof {
+                store.places();
+                assert(key@ == keys@[walk.taken()]@);
+                assert(key@ == store.listing()[start + walk.taken()]);
+            }
+            done.push(key.to_owned());
+            walk.take();
+            left -= 1;
+        }
+        if walk.is_last() { return Some(done); }
+        saved = walk.into_place();
+        round += 1;
+    }
+    None
 }
 
 }

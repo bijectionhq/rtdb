@@ -846,6 +846,7 @@ pub mod keeper_release;
 use keeper_release::{DropsCompleted, journal_settles_log};
 mod late_key;
 mod late_writes;
+mod lease_edit_run;
 pub use late_writes::LateWrites;
 mod loss_holds;
 mod loss_step;
@@ -1971,7 +1972,11 @@ impl<'a> CollectionRecords<'a> {
     pub async fn segment_lease_page(
         &self, after: Option<&rtdb_blob::ListContinuation>,
     ) -> Result<(Vec<Result<Uuid>>, Option<rtdb_blob::ListContinuation>)> {
-        let page = self.store.list_page(&CollectionKind::SegmentDemand.directory()?, after, 16).await?;
+        let directory = CollectionKind::SegmentDemand.directory()?;
+        // The pass keeps its place in a register between two pages, so this walk knows that one place alone.
+        let mut walk = rtdb_blob::ListingWalk::resume(after.cloned()).map_err(|_| bad_key(&directory, "empty place of the lease pass"))?;
+        let page = self.store.list_page(&directory, after, 16).await?;
+        walk.advance(page.next.clone(), Some(&directory))?;
         let databases = page.entries.into_iter().map(|entry| {
             match CollectionKind::read(&entry.key) {
                 Some((CollectionKind::SegmentDemand, database, None)) => Ok(database),
@@ -2196,29 +2201,46 @@ impl<'a> CollectionRecords<'a> {
     async fn update_key_leases(
         &self, database: Uuid, update: impl Fn(&mut RetiredKeyLeases) -> Result<()>,
     ) -> Result<()> {
-        let key = CollectionKey::RetiredKeyLeases { database }.encode()?;
+        let key = &CollectionKey::RetiredKeyLeases { database }.encode()?;
+        let update = &update;
         let mut backoff = self.store.cas_backoff();
         for _ in 0..MAX_KEY_SWEEP_CAS_ATTEMPTS {
             backoff.wait().await;
-            let (row, tag) = self.tagged_lease_row(&key).await?;
-            let LeaseRow::Open(current) = row else {
-                return Err(rtdb_log::log_error(Refusal::Busy));
+            let port = |act| async move {
+                Ok::<_, Infallible>(self.lease_edit_act(database, key, update, act).await.unwrap_or_else(lease_edit_run::Told::Failed))
             };
-            let mut next = current.clone();
-            update(&mut next)?;
-            if next == current {
-                return Ok(());
-            }
-            if current.pending_segments.is_empty() && !next.pending_segments.is_empty()
-                && !self.advertise_segment_demand(database).await?
-            {
-                continue;
-            }
-            if self.publish_lease_row(&key, tag.as_ref(), LeaseRow::Open(next)).await? {
-                return Ok(());
+            let Ok(end) = drive(lease_edit_run::begin(), port).await;
+            match end {
+                Ok(()) => return Ok(()),
+                Err(lease_edit_run::Unfinished::Moved) => {}
+                Err(lease_edit_run::Unfinished::Sealed) => break,
+                Err(lease_edit_run::Unfinished::Mismatch) => return Err(malformed_retirement()),
+                Err(lease_edit_run::Unfinished::Failed(error)) => return Err(error),
             }
         }
         Err(rtdb_log::log_error(Refusal::Busy))
+    }
+
+    /// Carries out one act of [`lease_edit_run`] on the row at `key`. An error says nothing of whether a write landed.
+    async fn lease_edit_act(
+        &self, database: Uuid, key: &ObjectKey, update: &impl Fn(&mut RetiredKeyLeases) -> Result<()>,
+        act: lease_edit_run::Act<(RetiredKeyLeases, Option<Tag>)>,
+    ) -> Result<lease_edit_run::Told<(RetiredKeyLeases, Option<Tag>), Anomaly>> {
+        use lease_edit_run::{Act, Told};
+        Ok(match act {
+            Act::Read => {
+                let (row, tag) = self.tagged_lease_row(key).await?;
+                let LeaseRow::Open(current) = row else { return Ok(Told::Sealed) };
+                let mut next = current.clone();
+                update(&mut next)?;
+                if next == current { return Ok(Told::Same); }
+                let first = current.pending_segments.is_empty() && !next.pending_segments.is_empty();
+                Told::Changed { first, row: (next, tag) }
+            }
+            Act::Hint(row) => if self.advertise_segment_demand(database).await? { Told::Hinted(row) } else { Told::Moved },
+            Act::Store((next, tag)) =>
+                if self.publish_lease_row(key, tag.as_ref(), LeaseRow::Open(next)).await? { Told::Stored } else { Told::Moved },
+        })
     }
 
     // --- FinalRetirement (create-only, one per database, Disposer::Retire only) ---

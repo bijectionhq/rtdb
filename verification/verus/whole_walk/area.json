@@ -1,5 +1,5 @@
 {
-  "summary": "A walk over all pages of a listing, and one over all positions of a span of the log, as values. A walk is over only where the provider named no further place, or where the last position was taken. A place or position that comes again is refused, and so is one that is left out. So a reader that follows a walk to its end holds the whole listing: nothing skipped, nothing twice, however long the pages are and whether one of them is empty.",
+  "summary": "A walk over all pages of a listing, and one over all positions of a span of the log, as values. A walk is over only where the provider named no further place, or where the last position was taken. A place or position that comes again is refused, and so is one that is left out. So a reader that follows a walk to its end holds the whole listing: nothing skipped, nothing twice, however long the pages are and whether one of them is empty. A sweep that takes the keys of a page one by one, saves the last one and comes back later takes every key once too: its listing is over only after a page with room that it took to its end.",
   "caller_sources": [
     "rust/crates/azure/src/blob_store.rs",
     "rust/crates/blob/src/object.rs",
@@ -9,6 +9,8 @@
     "rust/crates/cell-records/src/fences.rs",
     "rust/crates/cell-records/src/fences/rebuild.rs",
     "rust/crates/cell-records/src/records.rs",
+    "rust/crates/cell-records/src/records/principal_receipt_births.rs",
+    "rust/crates/cell-records/src/records/receipt_reclamation.rs",
     "rust/crates/cell-records/src/records/terminal_evidence_cutover.rs",
     "rust/crates/cell-records/src/records/terminal_principal_revocations.rs",
     "rust/crates/erasure/src/passes/collection.rs",
@@ -51,7 +53,13 @@
     "proof::span_walk::SpanWalk::asks": "rust/crates/value/src/span_walk.rs",
     "proof::span_walk::SpanWalk::take": "rust/crates/value/src/span_walk.rs",
     "proof::laws::a_walk_to_its_end_tells_the_whole_listing": "verification/verus/whole_walk/laws.rs",
-    "proof::laws::a_walk_over_a_span_leaves_no_position_out": "verification/verus/whole_walk/laws.rs"
+    "proof::laws::a_walk_over_a_span_leaves_no_position_out": "verification/verus/whole_walk/laws.rs",
+    "proof::key_page::KeyPage::begin": "rust/crates/cell-records/src/records/key_page.rs",
+    "proof::key_page::KeyPage::asks": "rust/crates/cell-records/src/records/key_page.rs",
+    "proof::key_page::KeyPage::take": "rust/crates/cell-records/src/records/key_page.rs",
+    "proof::key_page::KeyPage::is_last": "rust/crates/cell-records/src/records/key_page.rs",
+    "proof::key_page::KeyPage::into_place": "rust/crates/cell-records/src/records/key_page.rs",
+    "proof::laws::a_sweep_that_saves_its_place_leaves_no_key_out": "verification/verus/whole_walk/laws.rs"
   },
   "controls": {
     "a_place_is_read_again": {
@@ -288,6 +296,91 @@
         {
           "file": "rust/crates/value/src/span_walk.rs",
           "function": "over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_left_early_ends_the_sweep": {
+      "defect": "A sweep that stopped at its limit counts the listing as over, and what follows is never swept.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/key_page.rs",
+          "find": "self.taken >= self.keys.len() && self.keys.len() < self.limit }",
+          "replace": "self.keys.len() < self.limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/key_page.rs",
+          "function": "is_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_page_ends_the_sweep": {
+      "defect": "A page as long as asked for counts as the last one, and the keys behind it are never swept.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/key_page.rs",
+          "find": "self.keys.len() < self.limit }",
+          "replace": "self.keys.len() <= self.limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/key_page.rs",
+          "function": "is_last",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_taken_key_is_not_saved": {
+      "defect": "The sweep saves an older place and takes the same keys for ever.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/key_page.rs",
+          "find": "        self.last = Some(self.keys[self.taken].clone());\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/key_page.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeated_key_is_taken": {
+      "defect": "The store gives the saved key again, and the sweep takes it twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/key_page.rs",
+          "find": "if *last >= *key =>",
+          "replace": "if *last > *key =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/key_page.rs",
+          "function": "asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_forgets_where_it_began": {
+      "defect": "A page that is left before its first key saves no place, and the next pass begins at the start.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/key_page.rs",
+          "find": "            Some(after) => Some(after.to_owned()),\n",
+          "replace": "            Some(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/key_page.rs",
+          "function": "begin",
           "category": "postcondition not satisfied"
         }
       ]

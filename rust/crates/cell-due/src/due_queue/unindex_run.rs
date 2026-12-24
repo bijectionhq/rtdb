@@ -1,8 +1,9 @@
 //! One attempt to take a due item off its subject's index, without its I/O.
 //!
 //! The subject's index decides whether an item is owed, and its invitation is how a runner finds it. An item that is indexed
-//! without an invitation is not fired until a repair finds it, and an erase or an expiry waits that long. So the invitation goes
-//! only after the index let the item go. Disposal turns this round: it has work of its own that brings it back.
+//! without an invitation is not fired until it is armed again, and an erase or an expiry waits that long. So the invitation goes
+//! only after the index let the item go. Disposal turns this round. Its own work item brings it back, and it then finds the item
+//! by the index. It never takes that work item with it (the law `a_disposal_keeps_its_own_work` of `due_kind`).
 //! `verification/verus/unindex_run` mounts this file.
 
 #![allow(unexpected_cfgs)]

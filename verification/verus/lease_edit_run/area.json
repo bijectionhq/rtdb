@@ -1,0 +1,91 @@
+{
+  "summary": "How the row of a database's key leases is changed. The hint by which a collector finds the row is written before the row gets its first segment, so a cleaner that took an older hint has moved the row first, and the registration starts anew. Nobody hears of a change before the row holds it.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection.rs"
+  ],
+  "required_functions": {
+    "proof::lease_edit_run::begin": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+    "proof::lease_edit_run::LeaseEditRun::on": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+    "proof::lease_edit_run::LeaseEditRun::step": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+    "proof::laws::a_first_segment_follows_its_hint": "verification/verus/lease_edit_run/laws.rs",
+    "proof::laws::a_lost_hint_stores_no_row": "verification/verus/lease_edit_run/laws.rs",
+    "proof::laws::a_row_that_moved_is_read_again": "verification/verus/lease_edit_run/laws.rs"
+  },
+  "controls": {
+    "a_first_segment_has_no_hint": {
+      "defect": "A segment waits for collection in a row that no collector finds.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "Next::Ask(Act::Hint(row), LeaseEditRun { stage: Stage::Hinting })",
+          "replace": "Next::Ask(Act::Store(row), LeaseEditRun { stage: Stage::Storing })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_hint_is_enough": {
+      "defect": "Another writer changed the hint, and the caller hears that its change stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "(Stage::Hinting, Told::Moved) => Next::Done(Err(Unfinished::Moved))",
+          "replace": "(Stage::Hinting, Told::Moved) => Next::Done(Ok(()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_store_counts_as_stored": {
+      "defect": "A lease is told as recorded although another writer won the row, and a reader's key goes too early.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "(Stage::Storing, Told::Moved) => Next::Done(Err(Unfinished::Moved))",
+          "replace": "(Stage::Storing, Told::Moved) => Next::Done(Ok(()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sealed_row_takes_a_lease": {
+      "defect": "A disposal closed the row, and a late lease is told as recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "find": "(Stage::Reading, Told::Sealed) => Next::Done(Err(Unfinished::Sealed))",
+          "replace": "(Stage::Reading, Told::Sealed) => Next::Done(Ok(()))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
