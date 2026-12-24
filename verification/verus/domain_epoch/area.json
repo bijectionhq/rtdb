@@ -1,0 +1,774 @@
+{
+  "summary": "A dependency domain and its epochs: which names, columns and buckets a declaration has, the string that a bucket hashes, how one advance moves the epochs of a domain, and which entries of an expectation differ from what was observed. A row never shares its string with a value, an advance of the other shape moves every epoch, and an epoch that was not observed is no change. Which entry of a record advances what is proved in area epoch_step.",
+  "caller_sources": [
+    "rust/crates/value/src/domain.rs",
+    "rust/crates/value/src/epochs.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::declared::DomainName::admitted": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainName::as_str": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainName::into_text": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::is_well_formed": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::is_name_byte": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainDecl::shape": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainDecl::partition_columns": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::are_distinct": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainBucket::new": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainBucket::index": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainBucket::number": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainBucket::of_row": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainBucket::of_partition": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::DomainBucket::placed": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::step": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::mixed": "rust/crates/value/src/domain/declared.rs",
+    "proof::declared::tagged": "rust/crates/value/src/domain/declared.rs",
+    "proof::domain_epoch::DomainEpoch::zero": "rust/crates/value/src/epochs/domain_epoch.rs",
+    "proof::domain_epoch::DomainEpoch::shape": "rust/crates/value/src/epochs/domain_epoch.rs",
+    "proof::domain_epoch::DomainEpoch::whole": "rust/crates/value/src/epochs/domain_epoch.rs",
+    "proof::domain_epoch::DomainEpoch::bucket": "rust/crates/value/src/epochs/domain_epoch.rs",
+    "proof::domain_epoch::DomainEpoch::advance": "rust/crates/value/src/epochs/domain_epoch.rs",
+    "proof::domain_epoch::epoch_of": "rust/crates/value/src/epochs/domain_epoch.rs",
+    "proof::expected::in_force": "rust/crates/value/src/epochs/expected.rs",
+    "proof::expected::differs": "rust/crates/value/src/epochs/expected.rs",
+    "proof::expected::EpochExpectation::domains": "rust/crates/value/src/epochs/expected.rs",
+    "proof::expected::EpochExpectation::changes": "rust/crates/value/src/epochs/expected.rs",
+    "proof::expected::EpochExpectation::checks": "rust/crates/value/src/epochs/expected.rs",
+    "proof::expected::EpochExpectation::answerable": "rust/crates/value/src/epochs/expected.rs",
+    "proof::expected::EpochChange::is_empty": "rust/crates/value/src/epochs/expected.rs",
+    "proof::advance_step::DomainAdvance::all": "rust/crates/value/src/epochs/domain_epoch.rs",
+    "proof::advance_step::DomainAdvance::bucket": "rust/crates/value/src/epochs/domain_epoch.rs",
+    "proof::advance_step::DomainAdvance::shape": "rust/crates/value/src/epochs/domain_epoch.rs",
+    "proof::advance_step::DomainAdvance::buckets": "rust/crates/value/src/epochs/domain_epoch.rs",
+    "proof::advance_step::DomainAdvance::union": "rust/crates/value/src/epochs/domain_epoch.rs",
+    "proof::advance_step::DomainAdvance::without": "rust/crates/value/src/epochs/domain_epoch.rs",
+    "proof::laws::a_row_shares_no_string_with_a_value": "verification/verus/domain_epoch/laws.rs",
+    "proof::laws::a_written_row_moves_its_bucket": "verification/verus/domain_epoch/laws.rs",
+    "proof::laws::a_mismatched_advance_moves_all": "verification/verus/domain_epoch/laws.rs",
+    "proof::laws::a_moved_entry_is_named": "verification/verus/domain_epoch/laws.rs",
+    "proof::declared::DomainDecl::well_partitioned": "rust/crates/value/src/domain/declared.rs"
+  },
+  "controls": {
+    "a_malformed_name_is_admitted": {
+      "defect": "A name is taken without a look at its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "if is_well_formed(name.as_str().as_bytes()) { Ok(Self(name)) } else { Err(DomainFault::Name) }",
+          "replace": "Ok(Self(name))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_may_hold_a_slash": {
+      "defect": "A name may hold a slash.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "| b'_' | b'.' | b'-')",
+          "replace": "| b'_' | b'.' | b'-' | b'/')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "is_name_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_may_start_with_a_digit": {
+      "defect": "A name may start with a digit.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "!matches!(name[0], b'a'..=b'z')",
+          "replace": "!matches!(name[0], b'a'..=b'z' | b'0'..=b'9')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "is_well_formed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_declared_partition_is_whole": {
+      "defect": "A partitioned domain is taken as a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "if self.partition.is_some() { DomainShape::Partitioned } else { DomainShape::Whole }",
+          "replace": "DomainShape::Whole"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "columns_are_lost": {
+      "defect": "A partitioned domain names no column.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "Some(columns) => columns.as_slice(),",
+          "replace": "Some(_) => &[],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "partition_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fifth_column_is_taken": {
+      "defect": "A domain partitions by five columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "columns.len() > MAX_PARTITION_COLUMNS",
+          "replace": "columns.len() > MAX_PARTITION_COLUMNS + 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "well_partitioned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_neighbours_are_compared": {
+      "defect": "A column named twice is found only at the first place.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "let mut first: usize = 0;",
+          "replace": "let mut first: usize = later;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "are_distinct",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_repeated_column_is_taken": {
+      "defect": "A column named twice is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "        if !are_distinct(columns) { return Err(DomainFault::RepeatedColumn); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "well_partitioned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bucket_64_exists": {
+      "defect": "The number of buckets is a bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "if index < 64 { Some",
+          "replace": "if index <= 64 { Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_hashes_as_a_value": {
+      "defect": "The string of a row begins with the tag of a value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "mixed(step(FNV1A_OFFSET_BASIS, 0), key)",
+          "replace": "mixed(step(FNV1A_OFFSET_BASIS, 1), key)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "of_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_text_hashes_as_bytes": {
+      "defect": "A text and a binary value of the same bytes share their string.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "tagged(named, 1, text.as_bytes())",
+          "replace": "tagged(named, 2, text.as_bytes())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "of_partition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_byte_is_left_out": {
+      "defect": "The hash skips a byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "        hash = step(hash, bytes[at]);\n",
+          "replace": "        if at != 0 { hash = step(hash, bytes[at]); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "mixed",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_new_domain_has_an_epoch": {
+      "defect": "A domain starts at epoch 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "Box::new([0u64; 64])",
+          "replace": "Box::new([1u64; 64])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "zero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_partitioned_epoch_reads_as_whole": {
+      "defect": "A partitioned domain answers an epoch for the whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "if let Self::Whole(epoch) = self { Some(*epoch) } else { None }",
+          "replace": "if let Self::Whole(epoch) = self { Some(*epoch) } else { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_bucket_is_read": {
+      "defect": "The first bucket answers for every one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "{ buckets[bucket.index()] }",
+          "replace": "{ buckets[0] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "epoch_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mismatched_advance_moves_nothing": {
+      "defect": "An advance of the whole moves no bucket.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "            Self::Whole => u64::MAX,",
+          "replace": "            Self::Whole => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "buckets",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_domain_stands_still": {
+      "defect": "A whole domain keeps its epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "next_epoch(*epoch, true)",
+          "replace": "next_epoch(*epoch, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_union_forgets_one_side": {
+      "defect": "A union keeps the first advance only.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "joined(buckets, other.buckets())",
+          "replace": "joined(buckets, buckets)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "union",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fresh_advance_is_dropped": {
+      "defect": "What is new beside an earlier advance is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "if fresh != 0 { Some(Self::Partitioned { buckets: fresh }) } else { None }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "without",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exhausted_epoch_holds": {
+      "defect": "An epoch at its limit certifies freshness.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "find": "Compared::Exhausted => None,",
+          "replace": "Compared::Exhausted => Some(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "function": "in_force",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unseen_epoch_stands_still": {
+      "defect": "An epoch that nobody observed is taken as unmoved.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "find": "let Some(have) = observed else { return None; };",
+          "replace": "let Some(have) = observed else { return Some(false); };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "function": "differs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_entry_is_not_listed": {
+      "defect": "An entry that moved is not listed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "find": "                domains.push(at as u32);\n",
+          "replace": "                if at != 0 { domains.push(at as u32); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "function": "changes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "only_intrinsic_epochs_are_checked": {
+      "defect": "An expectation of domains alone counts as an observation.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "find": "            if self.domains[at].epoch.is_some() {",
+          "replace": "            if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "function": "checks",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_ancestor_answers_an_erasure_epoch": {
+      "defect": "A database with ancestors answers an erasure expectation.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "find": "if self.erasure.is_none() || complete_erasure { Some(()) } else { None }",
+          "replace": "Some(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "function": "answerable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_domain_is_no_change": {
+      "defect": "A change of domains alone counts as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "find": "{ !self.catalog && !self.erasure && self.domains.is_empty() }",
+          "replace": "{ !self.catalog && !self.erasure }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "function": "is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_value_string_has_the_tag_of_a_row": {
+      "defect": "The stated string of a value begins with the tag of a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "    seq![1u8] + big_endian::bytes32(column.len() as u32)",
+          "replace": "    seq![0u8] + big_endian::bytes32(column.len() as u32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/domain_epoch/laws.rs",
+          "function": "a_row_shares_no_string_with_a_value",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_bucket_advance_names_no_bucket": {
+      "defect": "The rule does not say which bucket an advance names.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "(#[trigger] reaches(Some(out), at) <==> at == bucket.at())",
+          "replace": "(#[trigger] reaches(Some(out), at) ==> at == bucket.at())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/domain_epoch/laws.rs",
+          "function": "a_written_row_moves_its_bucket",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_mismatch_may_move_less": {
+      "defect": "The rule lets an advance of the other shape move nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "raise(epoch_at(*old(self), at) as nat, *old(self) is Whole || reaches(Some(advance), at))",
+          "replace": "raise(epoch_at(*old(self), at) as nat, *old(self) is Whole || (advance is Partitioned && reaches(Some(advance), at)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "advance",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/domain_epoch/laws.rs",
+          "function": "a_mismatched_advance_moves_all",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_list_may_leave_out_an_entry": {
+      "defect": "The rule lets a change leave out an entry that moved.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "find": "    &&& forall|i: int| 0 <= i < upto && #[trigger] entry_moved(entries, observed, i) ==> listed.contains(i as u32)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/domain_epoch/laws.rs",
+          "function": "a_moved_entry_is_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_first_bucket_is_every_index": {
+      "defect": "Every bucket has the index 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "        self.0 as usize\n",
+          "replace": "        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_bucket_is_every_number": {
+      "defect": "Every bucket has the number 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "        proof! { use_type_invariant(&self); }\n        self.0\n",
+          "replace": "        proof! { use_type_invariant(&self); }\n        0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "half_of_the_buckets_are_used": {
+      "defect": "A hash is placed among 32 buckets.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "{ Self((hash % 64) as u8) }",
+          "replace": "{ Self((hash % 32) as u8) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_reads_as_empty": {
+      "defect": "A name is shown as an empty text.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "-> &str { self.0.as_str() }",
+          "replace": "-> &str { \"\" }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "as_str",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_is_stored_as_empty": {
+      "defect": "A name is written as an empty text.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "-> String { self.0 }",
+          "replace": "-> String { String::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "into_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hash_step_adds": {
+      "defect": "A step of the hash joins the byte with an or.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "{ (hash ^ (byte as u64)).wrapping_mul(0x0000_0100_0000_01b3) }",
+          "replace": "{ (hash | (byte as u64)).wrapping_mul(0x0000_0100_0000_01b3) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tag_is_left_out": {
+      "defect": "The tag of a value is not hashed.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "find": "    mixed(step(start, tag), bytes)\n",
+          "replace": "    mixed(start, bytes)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/domain/declared.rs",
+          "function": "tagged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_advance_is_whole": {
+      "defect": "The advance of all of a partitioned domain is a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "every(matches!(shape, DomainShape::Partitioned))",
+          "replace": "every(false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_advance_names_every_bucket": {
+      "defect": "The advance of one bucket names them all.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "{ buckets: single(bucket.number()) }",
+          "replace": "{ buckets: u64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_partitioned_advance_looks_whole": {
+      "defect": "An advance of buckets has the shape of a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "            Self::Partitioned { .. } => DomainShape::Partitioned,",
+          "replace": "            Self::Partitioned { .. } => DomainShape::Whole,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_partitioned_domain_looks_whole": {
+      "defect": "The epochs of a partitioned domain have the shape of a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "            Self::Partitioned(_) => DomainShape::Partitioned,",
+          "replace": "            Self::Partitioned(_) => DomainShape::Whole,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bucket_has_no_epoch": {
+      "defect": "No bucket of a partitioned domain has an epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "find": "{ Some(epoch_of(buckets, bucket)) } else { None }",
+          "replace": "{ let _ = buckets; None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/domain_epoch.rs",
+          "function": "bucket",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expectation_shows_no_entry": {
+      "defect": "An expectation shows no domain entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "find": "{ self.domains.as_slice() }",
+          "replace": "{ &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/epochs/expected.rs",
+          "function": "domains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

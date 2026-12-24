@@ -1,0 +1,21 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+mod big_endian;
+#[path = "../../../rust/crates/value/src/cut_selection.rs"]
+mod cut_selection;
+#[path = "../../../rust/crates/value/src/domain/declared.rs"]
+mod declared;
+mod domain { pub use crate::declared::*; }
+#[path = "../../../rust/crates/value/src/epochs/advance_step.rs"]
+mod advance_step;
+#[path = "../../../rust/crates/value/src/epochs/compare_step.rs"]
+mod compare_step;
+#[path = "../../../rust/crates/value/src/epochs/domain_epoch.rs"]
+mod domain_epoch;
+#[path = "../../../rust/crates/value/src/epochs/expected.rs"]
+mod expected;
+
+mod laws;
+
+fn main() {}

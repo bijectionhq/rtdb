@@ -11,13 +11,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod advance_step;
 mod compare_step;
+#[allow(clippy::indexing_slicing, reason = "A `DomainBucket` is below `DOMAIN_BUCKETS` however it is made.")]
+mod domain_epoch;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod expected;
 pub use advance_step::{DomainAdvance, Entry};
-use advance_step::{advance_buckets, beyond, domain_advance, every, joined, moves_catalog, moves_erasure, next_epoch, single};
-use compare_step::{Compared, all_hold, compare};
+use advance_step::{domain_advance, moves_catalog, moves_erasure, next_epoch};
+use compare_step::all_hold;
+pub use domain_epoch::DomainEpoch;
+use domain_epoch::epoch_of;
+use expected::in_force;
+pub use expected::{DomainExpectation, EpochChange, EpochExpectation, ObservedEpochs};
 
 use crate::{
-    cut_selection::{CutSelection, select_epoch},
-    domain::{DOMAIN_BUCKETS, DomainBucket, DomainDecl, DomainName, DomainShape},
+    domain::{DomainBucket, DomainDecl, DomainName, DomainShape},
     error::Anomaly,
     lookup,
 };
@@ -25,86 +32,8 @@ use crate::{
 /// The most entries one expectation names.
 pub const MAX_EXPECTED_DOMAINS: usize = 256;
 
-/// The epochs of one domain.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DomainEpoch {
-    Whole(u64),
-    Partitioned(Box<[u64; DOMAIN_BUCKETS]>),
-}
-
-impl DomainEpoch {
-    fn zero(shape: DomainShape) -> Self {
-        match shape {
-            DomainShape::Whole => Self::Whole(0),
-            DomainShape::Partitioned => Self::Partitioned(Box::new([0; DOMAIN_BUCKETS])),
-        }
-    }
-
-    pub fn shape(&self) -> DomainShape {
-        match self {
-            Self::Whole(_) => DomainShape::Whole,
-            Self::Partitioned(_) => DomainShape::Partitioned,
-        }
-    }
-
-    /// A whole domain's epoch; `None` for a partitioned one.
-    pub fn whole(&self) -> Option<u64> { if let Self::Whole(epoch) = self { Some(*epoch) } else { None } }
-
-    /// A partitioned domain's epoch of `bucket`; `None` for a whole one.
-    pub fn bucket(&self, bucket: DomainBucket) -> Option<u64> {
-        if let Self::Partitioned(buckets) = self { Some(epoch_of(buckets, bucket)) } else { None }
-    }
-
-    /// Advances what `advance` names. An advance of the other shape, which the decision's declaration check rules out,
-    /// advances the whole domain, so a mismatch can only invalidate more.
-    fn advance(&mut self, advance: DomainAdvance) {
-        match (self, advance) {
-            (Self::Whole(epoch), _) => *epoch = next_epoch(*epoch, true),
-            (Self::Partitioned(buckets), DomainAdvance::Partitioned { buckets: moved }) => advance_buckets(buckets, moved),
-            (Self::Partitioned(buckets), DomainAdvance::Whole) => advance_buckets(buckets, u64::MAX),
-        }
-    }
-}
-
-#[allow(clippy::indexing_slicing, reason = "A `DomainBucket` is below `DOMAIN_BUCKETS` however it is made.")]
-fn epoch_of(buckets: &[u64; DOMAIN_BUCKETS], bucket: DomainBucket) -> u64 { buckets[bucket.index()] }
-
 impl DomainAdvance {
     pub const EVERY_BUCKET: Self = Self::Partitioned { buckets: u64::MAX };
-
-    /// The advance of every epoch of a domain of `shape`.
-    pub fn all(shape: DomainShape) -> Self {
-        every(shape == DomainShape::Partitioned)
-    }
-
-    pub fn bucket(bucket: DomainBucket) -> Self { Self::Partitioned { buckets: single(bucket.number()) } }
-
-    pub fn shape(self) -> DomainShape {
-        match self {
-            Self::Whole => DomainShape::Whole,
-            Self::Partitioned { .. } => DomainShape::Partitioned,
-        }
-    }
-
-    fn union(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Partitioned { buckets: left }, Self::Partitioned { buckets: right }) => Self::Partitioned { buckets: joined(left, right) },
-            // Shapes never differ for one domain; a whole advance covers every bucket.
-            _ => if self.shape() == DomainShape::Whole { self } else { Self::EVERY_BUCKET },
-        }
-    }
-
-    /// What `self` advances that `other` did not already, `None` when nothing.
-    fn without(self, other: Self) -> Option<Self> {
-        match (self, other) {
-            (Self::Partitioned { buckets: left }, Self::Partitioned { buckets: right }) => {
-                let fresh = beyond(left, right);
-                (fresh != 0).then_some(Self::Partitioned { buckets: fresh })
-            }
-            (_, Self::Whole) => None,
-            (Self::Whole, Self::Partitioned { .. }) => Some(self),
-        }
-    }
 }
 
 /// The structural epochs in force at one cut.
@@ -163,12 +92,8 @@ impl StructuralEpochs {
     /// Whether the epoch in force is the expected one, where one is expected.
     // MAX remains observable for diagnostics, but cannot distinguish a further write.
     fn held(expected: Option<u64>, observed: u64) -> Result<bool, EpochRefusal> {
-        match compare(expected, observed) {
-            Compared::Holds => Ok(true),
-            Compared::Moved => Ok(false),
-            Compared::Exhausted => Err(EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_EXHAUSTED,
-                "A saturated structural epoch cannot certify freshness"))),
-        }
+        in_force(expected, observed).ok_or_else(|| EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_EXHAUSTED,
+            "A saturated structural epoch cannot certify freshness")))
     }
 
     /// Whether every epoch that `expected` names is the one in force: the one verdict of [`Self::require`] and [`Self::check`].
@@ -302,24 +227,6 @@ impl StructuralMask {
     }
 }
 
-/// One entry of an expectation: the epoch of a whole domain (no bucket) or of one bucket of a partitioned domain.
-/// Without an epoch the entry observes the domain and checks nothing: a domain not declared there observes no epoch.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DomainExpectation {
-    pub domain: DomainName,
-    pub bucket: Option<DomainBucket>,
-    pub epoch: Option<u64>,
-}
-
-/// A caller's expectation of the structural epochs a read or a fresh write decision is judged under: each epoch it
-/// names must equal the epoch in force, and each domain it names an epoch of must be declared there.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EpochExpectation {
-    pub catalog: Option<u64>,
-    pub erasure: Option<u64>,
-    domains: Vec<DomainExpectation>,
-}
-
 impl EpochExpectation {
     /// An expectation of the intrinsic epochs and the domain entries, in their order; `None` when it names nothing, more
     /// than [`MAX_EXPECTED_DOMAINS`] entries, or one domain and bucket twice.
@@ -330,70 +237,13 @@ impl EpochExpectation {
         well_formed.then_some(Self { catalog, erasure, domains })
     }
 
-    pub fn domains(&self) -> &[DomainExpectation] { &self.domains }
-
-    /// Reconstructs the exact changed entries from an aligned observation.
-    /// Missing checked coordinates are unsupported, never evidence of a change.
-    pub fn changes(&self, observed: &ObservedEpochs) -> Option<EpochChange> {
-        if self.domains.len() != observed.domains.len() {
-            return None;
-        }
-        let differs = |want, have| !matches!(select_epoch(want, have), CutSelection::Admitted);
-        let mut changed = EpochChange {
-            catalog: self.catalog.is_some_and(|want| differs(want, observed.catalog)),
-            erasure: match self.erasure {
-                Some(want) => differs(want, observed.erasure?),
-                None => false,
-            },
-            domains: Vec::new(),
-        };
-        for (index, (entry, &have)) in self.domains.iter().zip(&observed.domains).enumerate() {
-            if let Some(want) = entry.epoch {
-                if differs(want, have?) {
-                    changed.domains.push(index as u32);
-                }
-            }
-        }
-        Some(changed)
-    }
-
-    /// Whether it checks an epoch. One that checks none only observes, and no epoch can refuse it.
-    pub fn checks(&self) -> bool {
-        self.catalog.is_some() || self.erasure.is_some() || self.domains.iter().any(|entry| entry.epoch.is_some())
-    }
-
     /// Refuses an erasure expectation, Unsupported, on a database whose erasure epoch is not complete: an ancestor's mask
     /// can change it without a local commit, so only an independent root answers one.
     pub fn require_complete_erasure(&self, complete_erasure: bool) -> std::result::Result<(), EpochRefusal> {
-        if self.erasure.is_none() || complete_erasure {
-            return Ok(());
-        }
-        Err(EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_ANCESTRY,
+        self.answerable(complete_erasure).ok_or_else(|| EpochRefusal::Refused(Anomaly::from_code(crate::errors::STRUCTURAL_EPOCHS_ANCESTRY,
             "An erasure epoch expectation requires an independent root")
             .with_context("feature", serde_json::Value::String("structural-epochs.ancestor-erasure".into()))))
     }
-}
-
-/// The epochs a checked expectation observed: the intrinsic epochs, and one per domain entry in its order.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ObservedEpochs {
-    pub catalog: u64,
-    /// `None` on a database with ancestors, whose erasure epoch an ancestor's mask can change without a local commit.
-    pub erasure: Option<u64>,
-    /// `None` for an observe-only entry naming a domain no table declares at the cut.
-    pub domains: Vec<Option<u64>>,
-}
-
-/// The epochs of an expectation that differed: the intrinsic flags and the indexes of its differing domain entries.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EpochChange {
-    pub catalog: bool,
-    pub erasure: bool,
-    pub domains: Vec<u32>,
-}
-
-impl EpochChange {
-    pub fn is_empty(&self) -> bool { !self.catalog && !self.erasure && self.domains.is_empty() }
 }
 
 /// Why an expectation did not hold.
