@@ -9,7 +9,8 @@
 //! past the last erase. A lost database has none, nor has one that was dropped in quarantine or that no writer could park. The
 //! roots of any ended database can also leave before a pass ran.
 
-use super::{*, searched_step::{Relative, by_own_entry, nothing_left}};
+use super::{*, searched_step::{Judged, Relative, by_own_entry, issuer_is_over, nothing_left}};
+use rtdb_unit_store::publication::ending::{EndMark, is_closed};
 use crate::{passes::collection::current_roots_unbounded, progress::{EraseEvidence, EraseProgress, EraseProgressRecords}};
 
 impl Collector {
@@ -42,11 +43,12 @@ impl Collector {
         &self, issuer: Uuid, position: u64, entry: &erase_ledger::Entry, evidence: EraseEvidence,
     ) -> Result<Option<BTreeSet<[u8; 16]>>> {
         // The issuer is read before its relatives. Without a root no database is born of it any more, so the scope that is read
-        // afterwards names each one that reads its files.
+        // afterwards names each one that reads its files or a parent that such a one is being born of.
         let now = self.time.witness_scope().await?;
+        let claims_closed = is_closed(self.storage.store().as_ref(), issuer, EndMark::Writers).await?;
         let open_upload = self.images_through(issuer, issuer, position, now, &entry.units).await?.is_err();
         let roots = self.roots_left(issuer).await?;
-        if !nothing_left(true, roots, open_upload, &[]) { return Ok(None); }
+        if !issuer_is_over(true, claims_closed, open_upload, roots) { return Ok(None); }
 
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
         let (_, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
@@ -59,20 +61,22 @@ impl Collector {
         // What was read clean is kept, also where a later relative failed.
         content.checkpoint().await?;
         let judged = judged?;
-        let relatives: Vec<_> = judged.values().copied().collect();
-        Ok(nothing_left(true, roots, open_upload, &relatives).then(|| {
-            judged.into_iter().filter(|(_, relative)| *relative == Relative::Searched).map(|(database, _)| database.into_bytes()).collect()
+        // A fork that linked during the search is in none of the judgements. Its parent may have lost the root that it was born
+        // on since, and then counts as gone. Read after the last judgement, the scope names the fork, and the next pass judges it.
+        let again: Vec<_> = ErasePlan::over(&self.storage).scope(issuer).await?.iter().map(Uuid::as_u128).collect();
+        Ok(nothing_left(true, issuer.as_u128(), &judged, &again).then(|| {
+            judged.iter().filter(|judged| judged.relative == Relative::Searched).map(|judged| judged.database.to_be_bytes()).collect()
         }))
     }
 
     /// How each relative of the issuer stands to its files. A row that the unit index missed is an incident and fails.
     async fn relatives_searched(
         &self, erased: &Erased<'_>, auditor: &ErasureAudit<'_>, content: &mut audit::ContentAudit<'_>,
-    ) -> Result<BTreeMap<Uuid, Relative>> {
+    ) -> Result<Vec<Judged>> {
         let (store, domain) = (self.storage.store().as_ref(), self.storage.domain_name());
         let plan = ErasePlan::over(&self.storage);
         let records = EraseProgressRecords::new(store, domain);
-        let mut judged = BTreeMap::new();
+        let mut judged = Vec::new();
         for database in plan.scope(erased.issuer).await?.into_iter().filter(|database| *database != erased.issuer) {
             let settled = CollectionRecords::new(store).disposal_settled(database).await?.is_some();
             let relative = if settled || (self.ended(database).await? && self.roots_left(database).await? == 0) {
@@ -91,7 +95,7 @@ impl Collector {
                     None => Relative::Unsearched,
                 }
             };
-            judged.insert(database, relative);
+            judged.push(Judged { database: database.as_u128(), relative });
         }
         Ok(judged)
     }

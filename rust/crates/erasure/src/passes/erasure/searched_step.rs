@@ -73,31 +73,96 @@ pub(crate) fn by_own_entry(closes: bool, owed: bool) -> Relative {
     if closes && !owed { Relative::Searched } else { Relative::Unsearched }
 }
 
-/// Whether nothing is left to search for an erase whose issuer published no root at or past it. The issuer `ended`, none of
-/// its `roots` is left, no upload of it is open, and no relative reads files that were not searched. A relative that is
-/// searched later than the others counts alike, since no row of a closed unit is written after the erase.
-///
-/// The caller reads the issuer before its relatives: without a root it bears no further fork.
+/// A database of the first reading of the scope, and how it stands to the files of the issuer.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) struct Judged {
+    pub(crate) database: u128,
+    pub(crate) relative: Relative,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn is_judged(judged: Seq<Judged>, database: u128) -> bool {
+    exists|i: int| 0 <= i < judged.len() && (#[trigger] judged[i]).database == database
+}
+
+}
+
+/// Whether the issuer itself stores nothing more and opens none of its files: it `ended`, its writers can claim no further
+/// upload, none is open, and none of its `roots` is left. A lost database whose legal holds are undecided keeps its claims, so a
+/// writer that was cut off can still store a file after a reading that found no upload.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == (ended && roots == 0 && !open_upload
-        && forall|i: int| 0 <= i < relatives@.len() ==> !((#[trigger] relatives@[i]) is Unsearched)),
+    ensures out == (ended && claims_closed && !open_upload && roots == 0),
 ))]
-pub(crate) fn nothing_left(ended: bool, roots: usize, open_upload: bool, relatives: &[Relative]) -> bool {
-    if !ended || roots > 0 || open_upload { return false; }
+pub(crate) fn issuer_is_over(ended: bool, claims_closed: bool, open_upload: bool, roots: usize) -> bool {
+    ended && claims_closed && !open_upload && roots == 0
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_judged(judged@, database)))]
+fn was_judged(judged: &[Judged], database: u128) -> bool {
     let mut next: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            next <= relatives@.len(),
-            forall|i: int| 0 <= i < next ==> !((#[trigger] relatives@[i]) is Unsearched),
-        decreases relatives@.len() - next,
+            next <= judged@.len(),
+            forall|i: int| 0 <= i < next ==> (#[trigger] judged@[i]).database != database,
+        decreases judged@.len() - next,
     ))]
-    while next < relatives.len() {
-        if let Relative::Unsearched = relatives[next] {
+    while next < judged.len() {
+        if judged[next].database == database {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(relatives@[next as int] is Unsearched); }
+            proof! { assert(judged@[next as int].database == database); }
+            return true;
+        }
+        next += 1;
+    }
+    false
+}
+
+/// Whether nothing is left to search for an erase whose issuer published no root at or past it. The issuer is over
+/// ([`issuer_is_over`]), and no relative reads files that were not searched. A relative that is searched later than the others
+/// counts alike, since no row of a closed unit is written after the erase.
+///
+/// The fact is permanent, so it takes the scope twice. `judged` holds the first reading and `again` the one after the last
+/// judgement. A fork can link while its relatives are searched and read the files over a root that its parent loses right after:
+/// the parent then counts as gone, and only the second reading names the fork. The caller reads the issuer before both.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (over
+        && (forall|i: int| 0 <= i < judged@.len() ==> !((#[trigger] judged@[i]).relative is Unsearched))
+        && (forall|i: int| 0 <= i < again@.len() ==> (#[trigger] again@[i]) == issuer || is_judged(judged@, again@[i]))),
+))]
+pub(crate) fn nothing_left(over: bool, issuer: u128, judged: &[Judged], again: &[u128]) -> bool {
+    if !over { return false; }
+    let mut next: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= judged@.len(),
+            forall|i: int| 0 <= i < next ==> !((#[trigger] judged@[i]).relative is Unsearched),
+        decreases judged@.len() - next,
+    ))]
+    while next < judged.len() {
+        if let Relative::Unsearched = judged[next].relative {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(judged@[next as int].relative is Unsearched); }
             return false;
         }
         next += 1;
+    }
+    let mut named: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            named <= again@.len(),
+            forall|i: int| 0 <= i < named ==> (#[trigger] again@[i]) == issuer || is_judged(judged@, again@[i]),
+        decreases again@.len() - named,
+    ))]
+    while named < again.len() {
+        if again[named] != issuer && !was_judged(judged, again[named]) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(again@[named as int] != issuer && !is_judged(judged@, again@[named as int])); }
+            return false;
+        }
+        named += 1;
     }
     true
 }
@@ -118,12 +183,19 @@ mod tests {
 
     #[test]
     fn nothing_is_left_only_without_a_root_an_upload_and_an_unsearched_relative() {
-        let relatives = [Relative::Gone, Relative::Searched];
-        assert!(nothing_left(true, 0, false, &relatives) && nothing_left(true, 0, false, &[]));
-        assert!(!nothing_left(false, 0, false, &relatives), "the issuer can still publish");
-        assert!(!nothing_left(true, 1, false, &relatives), "a root is listed");
-        assert!(!nothing_left(true, 0, true, &relatives), "an upload is open");
-        assert!(!nothing_left(true, 0, false, &[Relative::Searched, Relative::Unsearched]), "a fork reads files that nobody searched");
+        assert!(issuer_is_over(true, true, false, 0));
+        assert!(!issuer_is_over(false, true, false, 0), "the issuer can still publish");
+        assert!(!issuer_is_over(true, false, false, 0), "a writer that was cut off can still claim an upload");
+        assert!(!issuer_is_over(true, true, true, 0), "an upload is open");
+        assert!(!issuer_is_over(true, true, false, 1), "a root is listed");
+        let judged = |relatives: &[Relative]| -> Vec<Judged> {
+            (2..).zip(relatives).map(|(database, &relative)| Judged { database, relative }).collect()
+        };
+        let searched = judged(&[Relative::Gone, Relative::Searched]);
+        assert!(nothing_left(true, 1, &searched, &[1, 2, 3]) && nothing_left(true, 1, &[], &[1]));
+        assert!(!nothing_left(false, 1, &searched, &[1, 2, 3]));
+        assert!(!nothing_left(true, 1, &searched, &[1, 2, 3, 4]), "a fork was born meanwhile");
+        assert!(!nothing_left(true, 1, &judged(&[Relative::Searched, Relative::Unsearched]), &[1, 2, 3]), "nobody searched its files");
         assert_eq!(by_own_entry(true, false), Relative::Searched);
         assert_eq!(by_own_entry(true, true), Relative::Unsearched, "the fork's own search is missing");
         assert_eq!(by_own_entry(false, false), Relative::Unsearched, "its entry leaves a unit out");
