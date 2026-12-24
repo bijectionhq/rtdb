@@ -33,6 +33,42 @@ macro_rules! buggify {
     };
 }
 
+/// One of `options`, of which zero is the calm one: a site that says how it fires, at a rate out of a million.
+#[cfg(feature = "buggify")]
+#[macro_export]
+macro_rules! buggify_pick {
+    ($site:expr, $options:expr, $prob_ppm:expr) => {
+        $crate::buggify::fault_sites::pick!($site, $options, $prob_ppm)
+    };
+}
+
+/// One of `options`, of which zero is the calm one: always that one, in this build.
+#[cfg(not(feature = "buggify"))]
+#[macro_export]
+macro_rules! buggify_pick {
+    ($site:expr, $options:expr, $prob_ppm:expr) => {
+        0u32
+    };
+}
+
+/// Whether this run switched on the named mistake, which shows that a law of a simulation can fail.
+#[cfg(feature = "buggify")]
+#[macro_export]
+macro_rules! planted {
+    ($mistake:expr) => {
+        $crate::buggify::fault_sites::planted!($mistake)
+    };
+}
+
+/// Whether this run switched on the named mistake: never, in this build.
+#[cfg(not(feature = "buggify"))]
+#[macro_export]
+macro_rules! planted {
+    ($mistake:expr) => {
+        false
+    };
+}
+
 /// Whether the named site fires, at a rate out of a million: never, in this build.
 #[cfg(not(feature = "buggify"))]
 #[macro_export]
