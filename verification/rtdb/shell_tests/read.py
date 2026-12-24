@@ -870,7 +870,9 @@ class ReadShellTests(ShellCase):
     def test_a_series_feed_does_not_pass_an_erased_sample(self):
         self.check_rejected_replacements(
             "sealed-changes", "the feed of an instant series ends at an erase of a sample the reader may hold",
-            "mark.filter(|at| includes(at.0))", ("mark.filter(|_| false)",),
+            "marks.newest_within(after, request.after_event.is_some(), through)",
+            ("marks.newest_within(after, false, through)",
+             "Some(marks.newest()).filter(|at| (after + 1..=through).contains(at))"),
         )
 
     def test_a_reader_of_labels_is_not_told_why_its_feed_ended(self):
@@ -903,7 +905,7 @@ class ReadShellTests(ShellCase):
             ("(cap + 1..=mark.at).contains(at)", "*at > mark.at"),
             ("Ok(IntervalErases::whole(cap, mark.at, erases))",
              "Ok(IntervalErases::whole(cap, mark.at, Vec::new()))"),
-            ("mark_counts_at(at.0, mark.at, matches!(follows, Follows::Rows(_)))", "mark_counts_at(at.0, mark.at, true)"),
+            ("marks.newest_within(cap, false, mark.at)", "Some(marks.newest()).filter(|at| (cap + 1..=mark.at).contains(at))"),
         ):
             self.check_rejected_replacements(
                 "sealed-changes", "a restore's marker is given only where the erases of its interval were judged",

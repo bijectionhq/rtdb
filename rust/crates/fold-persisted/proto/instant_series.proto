@@ -51,12 +51,21 @@ message InstantSeriesManifest {
   repeated FeedEdit events = 9;
   // Base masks and packed creation times are exact only from this cut onward.
   uint64 retained_floor = 10;
+  // An erase, or neighbouring ones that were joined to keep the record small. No erase of the table lies outside its spans.
+  // They rise and are apart, and a table has at least one and at most 64.
+  message EraseSpan {
+    uint64 first = 1;
+    uint64 last = 2;
+  }
   message ErasedTable {
     string schema = 1;
     string table = 2;
-    uint64 erased_at = 3;
+    // `uint64 erased_at = 3` named the newest erase alone.
+    reserved 3;
+    reserved "erased_at";
+    repeated EraseSpan spans = 4;
   }
-  // The tables an erase at or above the feed floor removed a sample of, each with the newest such erase.
+  // The tables an erase at or above the feed floor removed a sample of, each with every such erase.
   // A place can name a person, so no mark holds one.
   repeated ErasedTable erased = 11;
   message EditTime {

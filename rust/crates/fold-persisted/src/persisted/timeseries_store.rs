@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::{collections::BTreeMap, sync::Arc};
 
 use arrow_array::RecordBatch;
+use rtdb_typed::changes::{EraseMarks, EraseSpan};
 use rtdb_typed::instant::{Edit, Op, Reduction, Sample};
 use rtdb_typed::read::series::range::Index;
 use rtdb_format::timeseries::{TimeSeriesColumn, TimeSeriesValueRef, TimeSeriesValueType};
@@ -1004,10 +1005,10 @@ pub struct InstantSeriesManifest {
     /// Ordered transaction edits at or above the feed floor. Purging never renumbers a surviving event.
     pub events: BTreeMap<Version, Vec<(u64, rtdb_typed::instant::Edit)>>,
     pub series: BTreeMap<InstantSeriesKey, PersistedTimeSeriesStore>,
-    /// The newest erase at or above the feed floor that removed a sample of the table. No event tells of it, so the feed of
-    /// a reader who may hold the sample ends there. The mark names no place, because a place can name a person. So the feed of
-    /// another place of the table ends as well.
-    pub erased: BTreeMap<TableRef, Version>,
+    /// Every erase at or above the feed floor that removed a sample of the table. No event tells of it, so the feed of a reader
+    /// who may hold the sample ends there. A mark names no place, because a place can name a person. So the feed of another
+    /// place of the table ends as well.
+    pub erased: BTreeMap<TableRef, EraseMarks>,
     /// The system time of each commit in `events` that a head folded. The read floor is a time, and this says which of the
     /// commits it has passed.
     edit_times: BTreeMap<Version, Timestamp>,
@@ -1149,7 +1150,7 @@ impl InstantSeriesManifest {
             return Err(invalid("Instant series checkpoint registration or event outside selected history"));
         }
         // A restore undoes the batch of an erase and not the erase, so its mark may lie in an undone interval.
-        if self.erased.values().any(|&at| at > head) {
+        if self.erased.values().any(|marks| marks.newest() > head.0) {
             return Err(invalid("Instant series erase above the head"));
         }
         // A series can disappear entirely after erasure, leaving point edits.
@@ -1216,7 +1217,7 @@ impl InstantSeriesManifest {
     }
 
     /// The newest erase at or above the feed floor that took a sample of `table`.
-    pub fn erased_at(&self, table: &TableRef) -> Option<Version> { self.erased.get(table).copied() }
+    pub fn erased_at(&self, table: &TableRef) -> Option<Version> { self.erased.get(table).map(|marks| Version(marks.newest())) }
 
     pub fn is_instant_series_table(&self, table: &TableRef) -> bool {
         self.registered_tables.contains_key(table)
@@ -1339,8 +1340,14 @@ impl InstantSeriesManifest {
         let mut capped = self.clone();
         capped.rewind(cut)?;
         // The child's own cursors begin with its birth, and no cut of it shows a sample erased before.
-        capped.erased.retain(|_, at| *at <= cut);
+        capped.keep_marks(0, cut.0);
         Ok(capped)
+    }
+
+    /// The marks from `from` through `to`, and no table without one.
+    fn keep_marks(&mut self, from: u64, to: u64) {
+        self.erased = std::mem::take(&mut self.erased).into_iter()
+            .filter_map(|(table, marks)| Some((table, marks.kept(from, to)?))).collect();
     }
 
     /// The restore to `cut`. An erase above it stays applied, and so does its mark.
@@ -1381,7 +1388,7 @@ impl InstantSeriesManifest {
         // A feed page may have stopped inside the floor commit. Its event
         // anchor still selects the rest of that commit after a restart.
         self.events.retain(|at, _| *at >= floor);
-        self.erased.retain(|_, at| *at >= floor);
+        self.keep_marks(floor.0, u64::MAX);
         self.edit_times.retain(|at, _| *at >= floor);
         Ok(())
     }
@@ -1558,8 +1565,9 @@ fn encode_manifest_proto(manifest: &InstantSeriesManifest) -> Result<proto::Inst
     let events = manifest.events.iter().flat_map(|(at, edits)| edits.iter().map(move |(ordinal, edit)| {
         manifest_wire::FeedEdit { version: at.0, ordinal: *ordinal, edit: Some(encode_edit(edit)) }
     })).collect();
-    let erased = manifest.erased.iter().map(|(table, at)| manifest_wire::ErasedTable {
-        schema: table.schema.clone(), table: table.table.clone(), erased_at: at.0,
+    let erased = manifest.erased.iter().map(|(table, marks)| manifest_wire::ErasedTable {
+        schema: table.schema.clone(), table: table.table.clone(),
+        spans: marks.spans().iter().map(|span| manifest_wire::EraseSpan { first: span.first, last: span.last }).collect(),
     }).collect();
     let edit_times = manifest.edit_times.iter()
         .map(|(at, time)| manifest_wire::EditTime { version: at.0, time: time.0 }).collect();
@@ -1602,10 +1610,12 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
     };
     for mark in msg.erased {
         let table = decode_table_ref(mark.schema, mark.table)?;
-        let at = Version(mark.erased_at);
-        if mark.erased_at == 0 || mark.erased_at < msg.retained_floor
-            || manifest.registered_tables.get(&table).is_none_or(|registered| *registered > at)
-            || manifest.erased.insert(table, at).is_some()
+        let spans = mark.spans.iter().map(|span| EraseSpan { first: span.first, last: span.last }).collect::<Vec<_>>();
+        let oldest = spans.first().map_or(0, |span| span.first);
+        let Some(marks) = EraseMarks::read(spans) else { return Err(invalid("Invalid instant series erase marks")) };
+        if oldest == 0 || oldest < msg.retained_floor
+            || manifest.registered_tables.get(&table).is_none_or(|registered| registered.0 > oldest)
+            || manifest.erased.insert(table, marks).is_some()
         {
             return Err(invalid("Invalid instant series erase mark"));
         }

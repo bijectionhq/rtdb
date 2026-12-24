@@ -85,7 +85,7 @@ The gain is a restart that some readers of a fork do not need, and the price is 
 **Today.** The batch of the erasing commit names the labels of the samples, by their digests, since `edeeae8418`.
 So the projected position of a reader moves when its samples go.
 The notice of the erase does not use that yet: an older build wrote batches that do not name them, and nothing in the batch says which build wrote it.
-The manifest of the series keeps a mark per table, `ErasedTable`, with the newest version at which the table lost a sample. It names neither the place nor a label, because each can name a person.
+The manifest of the series keeps the marks of each table, `ErasedTable`, with the versions at which the table lost a sample. It names neither the place nor a label, because each can name a person.
 
 **What a reader learns.** Every reader of labels that follows the place is told of the erase, also when all samples that went had labels that it does not read.
 

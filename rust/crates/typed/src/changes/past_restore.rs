@@ -33,8 +33,7 @@ pub struct IntervalErase {
 }
 
 /// Every erase of `(cap, at]` that removed a row the reader follows. Whoever lists the interval states with
-/// [`IntervalErases::whole`] that it left none out: the listing of a part ends in an error and never in this value. The one
-/// exception is an erase of a sample with a newer one after `at`: the feed that resumes there ends at that one.
+/// [`IntervalErases::whole`] that it left none out: the listing of a part ends in an error and never in this value.
 pub struct IntervalErases {
     cap: u64,
     at: u64,

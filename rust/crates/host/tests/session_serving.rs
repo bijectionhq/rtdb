@@ -5617,6 +5617,56 @@ async fn a_series_reader_at_the_cap_passes_a_restore_before_an_erase() {
     assert!(matches!(ended, AdapterChanges::Expired { end: FeedEnd::Cut { head }, .. } if head == erased), "{ended:?}");
 }
 
+/// A page that ends below the newest erase ends at an older one in its window, and a page between the two goes on. (Unrun.)
+#[tokio::test]
+async fn a_series_page_below_the_newest_erase_ends_at_an_older_one() {
+    use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest};
+    use rtdb_typed::{instant::{Edit, Op, Sample}, model::{ColumnDef, ColumnType}, submit::Mutation};
+
+    let (cell, clock) = HostedClock::new(100);
+    let id = Uuid::from_u128(1);
+    cell.create(id).await;
+    let writer = cell.writer(id, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let Mutation::Define(mut def) = notes_definition() else { unreachable!() };
+    def.valid_mode = rtdb_typed::model::ValidMode::Instant;
+    def.columns = ["value", "label"].into_iter().map(|name| ColumnDef {
+        name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+    }).collect();
+    submit_typed!(&writer, epoch, 9, vec![Mutation::Define(def)]);
+    let put = |series: &[u8], unit: &[u8]| Mutation::InstantSeries(Edit {
+        table: notes(), place: b"public".to_vec(), series_id: series.to_vec(), key_payload: series.to_vec(),
+        label: b"public".to_vec(), op: Op::Put(Sample {
+            at_micros: 10, value: vec![1], label: b"public".to_vec(), units: [unit.to_vec()].into(),
+            expires_micros: None, accepted_micros: None, expires_after_micros: None,
+        }),
+    });
+    let erase = |unit: &[u8]| Mutation::Erase(rtdb_typed::submit::EraseUnits {
+        units: [unit.to_vec()].into(), permit: [7; 32], hold: None, requested_at: None,
+    });
+    cell.pass_writes();
+    let mut at = Vec::new();
+    for (request, edits) in [
+        (1, vec![put(b"a", b"unit/a"), put(b"b", b"unit/b")]), (2, vec![erase(b"unit/a")]), (3, vec![put(b"c", b"unit/c")]),
+        (4, vec![erase(b"unit/b")]),
+    ] {
+        clock.advance_by(10);
+        at.push(submit_typed!(&writer, epoch, request, edits).basis.position());
+    }
+
+    let seat = Seat::new(writer);
+    let driver = HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory));
+    let cancel = CancellationToken::new();
+    for (after, through, ends) in [(at[0], at[1], true), (at[0], at[2], true), (at[1], at[2], false), (at[1], at[3], true)] {
+        let answer = driver.adapter_changes(AdapterChangesRequest {
+            columns: None, table: notes().table_ref(), ranges: Vec::new(), after, through: Some(through), after_event: None,
+            pinned_rows: Default::default(), scan_events: None, holds_nothing_at: None,
+            scope: rtdb_value::labels::ReaderScope::Unrestricted,
+        }, &cancel).await.unwrap();
+        assert_eq!(matches!(answer, AdapterChanges::Expired { .. }), ends, "{after} to {through}: {answer:?}");
+    }
+}
+
 /// A reader who held nothing at its opening lists every kept version of a sample past an erase of another one.
 #[tokio::test]
 async fn a_series_feed_opened_empty_passes_the_erases_before_its_opening() {

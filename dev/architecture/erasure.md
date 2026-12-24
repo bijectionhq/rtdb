@@ -1463,8 +1463,9 @@ One decision, `changes::edit_keeps`, says for both stores what such an edit keep
 The embedded store does the same to its retained cuts (`SeriesInstants::forget`), because a snapshot stores their changes.
 Its feed orders the edits of a series by the submission, not by the series, so no ordinal moves when an edit loses its address.
 The feed has no key to tell such a change with, and no event stands at the version of the erase.
-`InstantSeriesManifest::erased` marks each table that lost a sample with the version of the newest erase instead, and names no place.
-A feed whose page reaches the mark ends, in whatever place it reads, and the reader takes a new read.
+`InstantSeriesManifest::erased` marks each table that lost a sample with the version of each such erase instead, and names no place.
+A table keeps at most 64 marks (`EraseMarks`). Above that the two oldest are joined into one span, which can end a page too much and hides no erase.
+A feed whose page reaches a mark ends, in whatever place it reads, and the reader takes a new read.
 A read taken at the newest erase or after it goes on from there. If erases of the table follow each other faster than a reader reads the table and its first page, its feed ends again each time.
 A page that reads such an edit gives an `erased_address` in its place, which has the table and the receipt and no key (`names_series`).
 An edit without a place can be of any place. So each unrestricted reader of the table is told of it, whatever part they follow, and the feed of a reader of labels ends there.

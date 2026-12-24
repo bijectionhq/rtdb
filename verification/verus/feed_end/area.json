@@ -1,5 +1,5 @@
 {
-  "summary": "Why a feed ends (spec/read.allium). A reader of every row is told one of three causes. The history is retired only where the cursor lies below the readable floor, so an erase or a head never passes for a lost history. An erase cuts the feed at the head, and the versions after the cursor stand. A change that no page can tell sends the reader back to a read. A reader of labels gets one end for every cause, made of the cursor and the head alone. A reader who drops what it holds and opens again passes each erase up to the head of the cut, so a further cut names a later head. An erase of a sample above a restore leaves the marker to a reader at the cap, and the feed ends at the erase. Believed of the callers: that they give the floor from which the history is whole, the head that holds the erase, and the true reader, and that a page of rows asks for the mark of its table.",
+  "summary": "Why a feed ends (spec/read.allium). A reader of every row is told one of three causes. The history is retired only where the cursor lies below the readable floor, so an erase or a head never passes for a lost history. An erase cuts the feed at the head, and the versions after the cursor stand. A change that no page can tell sends the reader back to a read. A reader of labels gets one end for every cause, made of the cursor and the head alone. A reader who drops what it holds and opens again passes each erase up to the head of the cut, so a further cut names a later head. Each erase of a sample keeps its mark until the floor passes it, so a page that does not end tells a reader of rows that no such erase lies in its window. Two marks may be joined, and a joined one covers what each covered. An erase of a sample above a restore leaves the marker to a reader at the cap, and the feed ends at the erase. Believed of the callers: that they give the floor from which the history is whole, the head that holds the erase, and the true reader, that each page asks for the marks of its table, and that the store records each erase and states its floor.",
   "flags": [
     "--no-external-by-default",
     "--triggers-mode",
@@ -7,13 +7,14 @@
     "--verify-module",
     "feed_end",
     "--verify-module",
-    "laws"
+    "laws",
+    "--verify-module",
+    "erase_marks"
   ],
   "required_functions": {
     "proof::feed_end::FeedEnd::at": "rust/crates/typed/src/changes/feed_end.rs",
     "proof::feed_end::feed_end": "rust/crates/typed/src/changes/feed_end.rs",
     "proof::feed_end::holds_nothing_of": "rust/crates/typed/src/changes/feed_end.rs",
-    "proof::feed_end::mark_counts_at": "rust/crates/typed/src/changes/feed_end.rs",
     "proof::laws::lost_history_is_said_only_below_the_floor": "verification/verus/feed_end/laws.rs",
     "proof::laws::a_reader_of_labels_cannot_tell_the_causes": "verification/verus/feed_end/laws.rs",
     "proof::laws::who_opens_again_empty_passes_every_erase_up_to_the_cut": "verification/verus/feed_end/laws.rs",
@@ -21,7 +22,17 @@
     "proof::laws::each_end_lies_after_the_cursor": "verification/verus/feed_end/laws.rs",
     "proof::laws::an_edit_without_a_name_cuts_no_reader_of_every_row": "verification/verus/feed_end/laws.rs",
     "proof::laws::an_erase_above_a_restore_leaves_the_marker_and_ends_the_feed_after_it": "verification/verus/feed_end/laws.rs",
-    "proof::laws::a_feed_without_rows_gets_no_marker_below_the_newest_mark": "verification/verus/feed_end/laws.rs"
+    "proof::erase_marks::joined_oldest": "rust/crates/typed/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::of": "rust/crates/typed/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::read": "rust/crates/typed/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::spans": "rust/crates/typed/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::newest": "rust/crates/typed/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::recorded": "rust/crates/typed/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::kept": "rust/crates/typed/src/changes/erase_marks.rs",
+    "proof::erase_marks::EraseMarks::newest_within": "rust/crates/typed/src/changes/erase_marks.rs",
+    "proof::laws::a_page_over_an_erase_that_its_reader_may_hold_ends": "verification/verus/feed_end/laws.rs",
+    "proof::laws::an_older_mark_stays_until_the_floor_passes_it": "verification/verus/feed_end/laws.rs",
+    "proof::laws::an_erase_in_the_undone_interval_keeps_the_marker": "verification/verus/feed_end/laws.rs"
   },
   "controls": {
     "an_erase_told_as_lost_history": {
@@ -177,40 +188,6 @@
         }
       ]
     },
-    "an_erase_above_the_restore_counts_into_the_interval": {
-      "defect": "An erase above a restore keeps its marker from a reader at the cap, although the feed that goes on ends at the erase.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
-          "find": "    if told_later || newest < marker { newest } else { marker }\n}",
-          "replace": "    if newest < marker { newest } else { marker }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
-          "function": "mark_counts_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_replaced_mark_is_forgotten": {
-      "defect": "A feed that names no rows passes a restore over an erase whose mark a newer one replaced, and never hears of it.",
-      "mutate": [
-        {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
-          "find": "    if told_later || newest < marker { newest } else { marker }\n}",
-          "replace": "    newest\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
-          "function": "mark_counts_at",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_end_promises_nothing": {
       "defect": "The decision promises nothing.",
       "mutate": [
@@ -277,19 +254,131 @@
           "file": "verification/verus/feed_end/laws.rs",
           "function": "an_erase_above_a_restore_leaves_the_marker_and_ends_the_feed_after_it",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "a_page_over_an_erase_that_its_reader_may_hold_ends",
+          "category": "assertion failed"
         }
       ]
     },
-    "the_mark_promises_nothing": {
-      "defect": "Where the mark counts is not promised.",
+    "an_older_mark_is_dropped": {
+      "defect": "A new erase takes the marks of the older ones, and a page that ends below it passes them in silence.",
       "mutate": [
         {
-          "file": "rust/crates/typed/src/changes/feed_end.rs",
-          "find": "    out == (if told_later || newest < marker { newest } else { marker }),",
-          "replace": "    true,"
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "find": "        spans.push(joined);\n",
+          "replace": "        spans = Vec::new();\n        spans.push(joined);\n"
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "function": "recorded",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_join_hides_an_erase": {
+      "defect": "The two oldest marks are joined and the span ends at the first of them, so the second erase has no mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "find": "last: spans[1].last }",
+          "replace": "last: spans[0].last }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "function": "joined_oldest",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_floor_takes_a_joined_mark": {
+      "defect": "A floor inside a joined span takes the whole span, with the erases above the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "find": "if first <= last { spans.push",
+          "replace": "if span.first == first && first <= last { spans.push"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "function": "kept",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_page_asks_for_the_newest_mark_alone": {
+      "defect": "A page asks for the newest mark alone, so one that ends below it passes an older erase in its window.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "find": "let mut found: Option<u64> = None;\n        let mut next: usize = 0;",
+          "replace": "let mut found: Option<u64> = None;\n        let mut next: usize = held.len() - 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "function": "newest_within",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_page_passes_a_joined_mark_that_ends_above_it": {
+      "defect": "A page that ends inside a joined span takes its window for free of erases.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "find": "if reaches && span.first <= through { found",
+          "replace": "if reaches && span.last <= through { found"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "function": "newest_within",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_record_out_of_order_is_read": {
+      "defect": "A stored list of marks that overlap or fall is taken as sound.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "find": "            if next > 0 && spans[next - 1].last >= spans[next].first { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_marks_promise_nothing": {
+      "defect": "What a page learns of the marks is not promised.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/changes/erase_marks.rs",
+          "find": "            forall|at: u64| #[trigger] is_within(at, after, through, inside) && self.covers(at as int) ==>\n                (out matches Some(newest) && at <= newest),\n            out matches Some(newest) ==> self.covers(newest as int),\n            out is Some ==> exists|at: u64| #[trigger] is_within(at, after, through, inside) && self.covers(at as int),\n",
+          "replace": "            true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/feed_end/laws.rs",
+          "function": "a_page_over_an_erase_that_its_reader_may_hold_ends",
+          "category": "assertion failed"
+        },
         {
           "file": "verification/verus/feed_end/laws.rs",
           "function": "an_erase_above_a_restore_leaves_the_marker_and_ends_the_feed_after_it",
@@ -297,7 +386,7 @@
         },
         {
           "file": "verification/verus/feed_end/laws.rs",
-          "function": "a_feed_without_rows_gets_no_marker_below_the_newest_mark",
+          "function": "an_erase_in_the_undone_interval_keeps_the_marker",
           "category": "assertion failed"
         }
       ]

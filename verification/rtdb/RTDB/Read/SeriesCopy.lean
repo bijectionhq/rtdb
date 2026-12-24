@@ -8,16 +8,16 @@ set_option autoImplicit false
 See spec/read.allium.
 
 What a reader holds who follows a table of instant series. An erase of a sample leaves no marker with a key, as it does for a
-row. Two things stand for it. The table has one mark, the version of the newest erase that took a sample of it, and a page that
-would pass the mark ends the feed (`erase_notice`). An edit over an erased sample is told as an address without a key
+row. Two things stand for it. The table has a mark at the version of each erase that took a sample of it, and a page that would
+pass a mark ends the feed (`erase_notice`). An edit over an erased sample is told as an address without a key
 (`names_series`), and then the reader compares his copy with a read.
 
 * `a_copy_is_exact_or_the_reader_reads_again`: at each address of a sample he holds the sample of the table, or he was told to
-  compare, or the mark lies above the head of his last read, and his feed ends there.
+  compare, or a mark lies above the head of his last read, and his feed ends there.
 * `a_reader_past_the_mark_is_exact_or_compares`: so once his pages reach the head that served them, the feed has ended or only
   the first two are left.
-* `one_mark_covers_each_erase`: the table keeps no mark of an older erase, and a page can pass its version in silence. The
-  newest mark lies at or above it and ends the feed later.
+* `a_mark_tells_of_each_erase`: an erase above his last read has a mark of its own. So a reader who stops at a page below the
+  newest erase was not passed over an older one in silence.
 * `a_reader_compares_only_beside_an_erase`: a page that no erase touched gives a copy without a second read.
 * `a_named_edit_beside_an_erase_has_a_standing_sample`: so a series is named beside an erase only where a sample of it is still
   there to read.
@@ -31,10 +31,10 @@ would pass the mark ends the feed (`erase_notice`). An edit over an erased sampl
   the label of each edit. An edit takes samples under its own label only, because the judge refuses any other
   (`require_series_labels`), so no edit that he is not told of takes a sample that he reads.
   A reader of labels gets no address without a key: his feed ends there, and he reads again.
-* A read starts the copy over (`old` and `m`). It follows each end of a feed: the mark, an expired cursor, a restore, and
-  a cursor that names an edit by its address, as an earlier build wrote it. A mark between the cap of a
+* A read starts the copy over (`old` and `m`). It follows each end of a feed: a mark, an expired cursor and a
+  restore. A mark between the cap of a
   restore and its marker ends the feed of a reader at the cap. A mark above the marker ends it once the pages after the marker
-  reach it (`one_mark_covers_each_erase`, and Verus `feed_end`). The judge refuses a drop of such a table. A reader who starts empty has `old = []`, and `m` is the head of his first page. The mark does not end that
+  reach it (`a_mark_tells_of_each_erase`, and Verus `feed_end`). The judge refuses a drop of such a table. A reader who starts empty has `old = []`, and `m` is the head of his first page. The mark does not end that
   page, because each of its edits is served by a head that holds the erase.
 * A reader who opens a feed at any cursor and holds nothing (`ChangesOpen.holds_nothing`) has `old = []` too, and `m` is the head
   that the server saw when the feed opened. A mark at or below `m` ends no page, and a mark above it ends the feed (`open_`).
@@ -48,10 +48,10 @@ would pass the mark ends the feed (`erase_notice`). An edit over an erased sampl
 | Premise | Where it comes from |
 | --- | --- |
 | `rising`, `bound` | As in `Read.FeedCopy`: a page is served by a head at or above its end, and a later page by the same head or a later one. |
-| `marked` | Read: each erase of a sample moves the mark of its table to its version (`InstantSeriesManifest::erased_at`). A mark never falls, and it goes only when the floor of the feed has passed it, and then each cursor below it has expired. |
+| `marked` | Read: each erase of a sample puts a mark of its table at its version (`InstantSeriesManifest::close_at`). A mark goes only when the floor of the feed has passed it, and then each cursor below it has expired. Where the two oldest are joined, `marks` also holds between them (Verus `feed_end`). |
 | the edits | Read: `collect_touches` gives each edit of `manifest.events` in the window, in the order of the submission, and refuses a cursor below the oldest one. |
 | what an edit sees | Read: `altered`, `erased` and `stands` are of the head that serves the page (`RemovalSeen`), and an edit that is not named gives an address without a key. |
-| `asked`, `holder` | Read: a page that would pass the mark asks `erase_notice` with no name of a row, and ends on its answer. A reader who can have read a sample of the table reads its label or may have read it (`reads_erased_sample`). |
+| `asked`, `holder` | Read: a page that would pass a mark asks `erase_notice` with no name of a row, and ends on its answer. A reader who can have read a sample of the table reads its label or may have read it (`reads_erased_sample`). |
 | an erased put | Read: a sample that an erase took does not uncover the one that it had replaced. |
 -/
 
@@ -167,37 +167,37 @@ theorem exact_or_compares_or_lost (old : List (Edit V)) (m : Nat) : ∀ (events 
       · exact Or.inr (Or.inr lost)
     · exact Or.inr (Or.inr (lost_later high lost))
 
-/-- **The newest mark of the table covers each erase of a sample.** An older erase needs none of its own. -/
-theorem one_mark_covers_each_erase {log : List (Edit V)} {m n mark : Nat}
-    (marked : ∀ v g, Edit.put v (some g) ∈ log → g ≤ n → g ≤ mark ∧ mark ≤ n) (lost : Lost m n log) : m < mark ∧ mark ≤ n := by
+/-- **Each erase of a sample since the last read has a mark there.** -/
+theorem a_mark_tells_of_each_erase {log : List (Edit V)} {m n : Nat} {marks : Nat → Prop}
+    (marked : ∀ v g, Edit.put v (some g) ∈ log → g ≤ n → marks g) (lost : Lost m n log) : ∃ e, marks e ∧ m < e ∧ e ≤ n := by
   obtain ⟨v, g, inside, above, within⟩ := lost
-  obtain ⟨least, held⟩ := marked v g inside within
-  exact ⟨Nat.lt_of_lt_of_le above least, held⟩
+  exact ⟨g, marked v g inside within, above, within⟩
 
-/-- **A reader holds the sample of the table, or was told to compare, or his feed ends at the mark.** `m` is the head of his last
-read, `n` the head of his last page, and `mark` the mark of the table there. -/
-theorem a_copy_is_exact_or_the_reader_reads_again {old : List (Edit V)} {events : List (Nat × Edit V)} {m n mark : Nat}
-    (rising : events.Pairwise fun a b => b.1 ≤ a.1) (bound : ∀ x, x ∈ events → m ≤ x.1 ∧ x.1 ≤ n) (le : m ≤ n)
-    (marked : ∀ v g, Edit.put v (some g) ∈ events.map Prod.snd ++ old → g ≤ n → g ≤ mark ∧ mark ≤ n) :
+/-- **A reader holds the sample of the table, or was told to compare, or his feed ends at a mark.** `m` is the head of his last
+read, `n` the head of his last page, and `marks` the marks of the table there. -/
+theorem a_copy_is_exact_or_the_reader_reads_again {old : List (Edit V)} {events : List (Nat × Edit V)} {m n : Nat}
+    {marks : Nat → Prop} (rising : events.Pairwise fun a b => b.1 ≤ a.1) (bound : ∀ x, x ∈ events → m ≤ x.1 ∧ x.1 ≤ n)
+    (le : m ≤ n) (marked : ∀ v g, Edit.put v (some g) ∈ events.map Prod.snd ++ old → g ≤ n → marks g) :
     (follow (stands m old) events).2 = true ∨ (follow (stands m old) events).1 = stands n (events.map Prod.snd ++ old) ∨
-      (m < mark ∧ mark ≤ n) := by
+      ∃ e, marks e ∧ m < e ∧ e ≤ n := by
   rcases exact_or_compares_or_lost old m events n rising bound le with compares | exact_ | lost
   · exact Or.inl compares
   · exact Or.inr (Or.inl exact_)
-  · exact Or.inr (Or.inr (one_mark_covers_each_erase marked lost))
+  · exact Or.inr (Or.inr (a_mark_tells_of_each_erase marked lost))
 
 /-- **A feed that reached its head and did not end** leaves an exact copy, or a reader who compares. `asked` says that a page
-passes the mark only where `erase_notice` does not end the feed, and `holder` that the reader may hold a sample. -/
-theorem a_reader_past_the_mark_is_exact_or_compares {old : List (Edit V)} {events : List (Nat × Edit V)} {m n mark : Nat}
-    (rising : events.Pairwise fun a b => b.1 ≤ a.1) (bound : ∀ x, x ∈ events → m ≤ x.1 ∧ x.1 ≤ n) (le : m ≤ n)
-    (marked : ∀ v g, Edit.put v (some g) ∈ events.map Prod.snd ++ old → g ≤ n → g ≤ mark ∧ mark ≤ n)
-    {reads mayRead : Bool} (asked : m < mark → mark ≤ n → EraseNotice.notice reads mayRead false false ≠ .ended)
+passes a mark only where `erase_notice` does not end the feed, and `holder` that the reader may hold a sample. -/
+theorem a_reader_past_the_mark_is_exact_or_compares {old : List (Edit V)} {events : List (Nat × Edit V)} {m n : Nat}
+    {marks : Nat → Prop} (rising : events.Pairwise fun a b => b.1 ≤ a.1) (bound : ∀ x, x ∈ events → m ≤ x.1 ∧ x.1 ≤ n)
+    (le : m ≤ n) (marked : ∀ v g, Edit.put v (some g) ∈ events.map Prod.snd ++ old → g ≤ n → marks g)
+    {reads mayRead : Bool}
+    (asked : ∀ e, marks e → m < e → e ≤ n → EraseNotice.notice reads mayRead false false ≠ .ended)
     (holder : EraseNotice.mayHold reads mayRead false = true) :
     (follow (stands m old) events).2 = true ∨ (follow (stands m old) events).1 = stands n (events.map Prod.snd ++ old) := by
-  rcases a_copy_is_exact_or_the_reader_reads_again rising bound le marked with compares | exact_ | ends
+  rcases a_copy_is_exact_or_the_reader_reads_again rising bound le marked with compares | exact_ | ⟨e, mark, above, within⟩
   · exact Or.inl compares
   · exact Or.inr exact_
-  · exact (asked ends.1 ends.2 (by simp [EraseNotice.notice, EraseNotice.shows, holder])).elim
+  · exact (asked e mark above within (by simp [EraseNotice.notice, EraseNotice.shows, holder])).elim
 
 theorem an_edit_beside_no_erase_is_named {seen : Seen} (kept : seen.altered = false) (none_ : seen.erased = false) :
     seen.told = true := by
@@ -247,7 +247,7 @@ theorem without_the_mark_an_erase_is_silent :
   decide
 
 #print axioms a_copy_is_exact_or_the_reader_reads_again
-#print axioms one_mark_covers_each_erase
+#print axioms a_mark_tells_of_each_erase
 #print axioms a_reader_past_the_mark_is_exact_or_compares
 #print axioms a_named_edit_beside_an_erase_has_a_standing_sample
 #print axioms a_reader_compares_only_beside_an_erase

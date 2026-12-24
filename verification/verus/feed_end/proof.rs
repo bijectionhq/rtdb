@@ -3,6 +3,9 @@
 #[path = "../../../rust/crates/typed/src/changes/delivery.rs"]
 mod delivery;
 
+#[path = "../../../rust/crates/typed/src/changes/erase_marks.rs"]
+mod erase_marks;
+
 #[path = "../../../rust/crates/typed/src/changes/erase_notice.rs"]
 mod erase_notice;
 

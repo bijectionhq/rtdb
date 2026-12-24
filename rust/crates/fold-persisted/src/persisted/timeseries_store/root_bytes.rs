@@ -17,6 +17,8 @@ const BLOCK_BYTES: usize = 256;
 const MASK_BYTES: usize = 32;
 /// The numbers and field headers of an edit.
 const EDIT_BYTES: usize = 192;
+/// The two numbers and the header of a span of erase marks.
+const SPAN_BYTES: usize = 32;
 /// The header of a name or of a value.
 const FIELD_BYTES: usize = 16;
 /// The numbers and the header of an entry that holds names besides.
@@ -50,7 +52,8 @@ impl InstantSeriesManifest {
         });
         let edits = self.events.values().flatten().map(|(_, edit)| edit_bytes(edit));
         let times = self.edit_times.len().saturating_mul(ENTRY_BYTES);
-        tables.chain(series).chain(edits).fold(ENTRY_BYTES.saturating_add(times), usize::saturating_add)
+        let marks = self.erased.values().map(|marks| marks.spans().len().saturating_mul(SPAN_BYTES));
+        tables.chain(series).chain(edits).chain(marks).fold(ENTRY_BYTES.saturating_add(times), usize::saturating_add)
     }
 
     /// Refuses a decision that puts samples where these series, which hold its `edits` already, take more than `limit` bytes of

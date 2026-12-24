@@ -135,14 +135,3 @@ pub fn holds_nothing_of(after: u64, inside: bool, opened: Option<u64>, at: u64) 
         None => false,
     }
 }
-
-/// The version at which the newest erase of a sample counts for a reader at the cap of the restore that `marker` records. A table
-/// keeps one mark, so an erase above the marker can stand for an earlier one that the restore undid the batch of. `told_later`:
-/// the feed that goes on after the marker ends at the mark, whichever sample was taken. Then an erase above the marker is no
-/// erase of the undone interval. A feed that names no rows has no such end, and there the mark counts into the interval.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out == (if told_later || newest < marker { newest } else { marker }),
-))]
-pub fn mark_counts_at(newest: u64, marker: u64, told_later: bool) -> u64 {
-    if told_later || newest < marker { newest } else { marker }
-}

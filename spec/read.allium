@@ -1688,10 +1688,11 @@ entity TypedFeedPage {
     -- An edit that an erase took the place from is told to every unrestricted reader of the table, whatever places or keys they follow. The feed of a reader of labels ends there.
     -- The receipt of an edit of a series names its position in the commit, and neither its place nor its series. So an erase changes no receipt, and a cursor inside the commit goes on over it.
     -- Both engines give the edits of a series in the order of the submission, so the order says nothing of a series that an erase takes.
-    -- A cursor that names an edit by its place or its series, as an earlier build wrote it, ends the feed, which is then to be reread, because the order of the receipts of that edit can have changed.
     -- A reader who gets an erased address for a series compares his copy of the table with a read. An erased put can have replaced a sample that he was given before, and no other event says that it is gone.
     -- A follower whose cursor is at or after the first commit and before the erase, and who may hold the sample, is not left to that address: his feed ends at the mark of the erase.
-    -- So a follower of a series holds each sample of the table, or he was told to compare, or his feed ends at the newest mark, which covers every earlier erase (`RTDB.Read.SeriesCopy`).
+    -- So a follower of a series holds each sample of the table, or he was told to compare, or his feed ends at the mark of an erase (`RTDB.Read.SeriesCopy`).
+    -- Each erase of a sample keeps its mark until the floor of the feed passes it. So a page that gives its edits and does not end tells a reader of rows that no erase of a sample lies in its window, also where a later erase lies above it.
+    -- A table keeps at most 64 marks. Above that the two oldest are joined, and a page between them can end without an erase. None hides one.
     -- A sample leaves the history only when the floor passes the edit that removed it, and a cursor before that edit has expired by then.
     -- A put whose new image an interest does not select still ends the selected image that it replaced.
     -- If that image expired before the put and no sweep had removed it, the interest gets a delete without a before-image.

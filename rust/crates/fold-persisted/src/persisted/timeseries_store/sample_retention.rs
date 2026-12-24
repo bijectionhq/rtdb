@@ -3,7 +3,7 @@
 
 use super::{InstantSeriesKey, InstantSeriesManifest, PersistedTimeSeriesBlock, SlotEnd, held_by_the_head, invalid};
 use rtdb_format::timeseries::{RoaringBitmap, VersionedRetractions};
-use rtdb_typed::{changes::EditSeen, instant::{Edit, Op, Sample}};
+use rtdb_typed::{changes::{EditSeen, EraseMarks}, instant::{Edit, Op, Sample}};
 use rtdb_value::{coord::Version, error::Result, unit_digest::UnitDigest};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -233,7 +233,10 @@ impl InstantSeriesManifest {
             lost.places.insert((key.table.clone(), key.place.clone()));
             if !lost.labels.contains(label) { lost.labels.insert(label.to_vec()); }
         })?;
-        next.erased.extend(lost.places.iter().map(|(table, _)| (table.clone(), version)));
+        for table in lost.places.iter().map(|(table, _)| table).collect::<BTreeSet<_>>() {
+            let marks = next.erased.get(table).map_or_else(|| EraseMarks::of(version.0), |marks| marks.recorded(version.0));
+            next.erased.insert(table.clone(), marks);
+        }
         Ok((next, lost))
     }
 
@@ -752,6 +755,21 @@ mod tests {
         assert_eq!(marked(&raised), mark);
         raised.compact_through(Version(4))?;
         assert_eq!(marked(&raised), None);
+        // A second erase leaves the first mark in place, also over a checkpoint, a restore and a fork. (Unrun.)
+        let (twice, _) = replica.close_at(Version(6), &[UnitDigest::of(&[2; 8])].into())?;
+        let within = |manifest: &InstantSeriesManifest, after, through| manifest.erased.get(&key.table)
+            .and_then(|marks| marks.newest_within(after, false, through));
+        let again = InstantSeriesManifest::decode_standalone(&twice.encode_standalone()?)?;
+        assert_eq!(again, twice);
+        let mut restored = twice.clone();
+        restored.rewind(Version(2))?;
+        for manifest in [&twice, &restored] {
+            assert_eq!((within(manifest, 2, 5), within(manifest, 3, 5), within(manifest, 3, 6)), (Some(3), None, Some(6)));
+        }
+        assert_eq!(within(&twice.through(Version(4))?, 2, 9), Some(3));
+        let mut raised = twice.clone();
+        raised.compact_through(Version(4))?;
+        assert_eq!((within(&raised, 0, 5), within(&raised, 4, 9)), (None, Some(6)));
         // The displaced sample of instant 2 is what a reader at 1 holds, also after a restore below its displacement.
         assert_eq!(marked(&before.close_at(Version(3), &[UnitDigest::of(&[2; 8])].into())?.0), mark);
         assert_eq!(replica.live_samples(&key, Version(1), |_| false)?[&2].1.label, vec![2]);

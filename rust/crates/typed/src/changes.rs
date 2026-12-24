@@ -25,7 +25,10 @@ pub mod envelope;
 mod erase_notice;
 pub use erase_notice::{EraseNotice, ErasedRow, Reader, Remains, erase_notice, reaches_table, read_erased};
 mod feed_end;
-pub use feed_end::{FeedEnd, WhyEnded, feed_end, holds_nothing_of, mark_counts_at};
+pub use feed_end::{FeedEnd, WhyEnded, feed_end, holds_nothing_of};
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod erase_marks;
+pub use erase_marks::{EraseMarks, EraseSpan, MAX_ERASE_SPANS};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod past_restore;
 pub use past_restore::{IntervalErase, IntervalErases, PastRestore};
