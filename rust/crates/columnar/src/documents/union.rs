@@ -161,7 +161,7 @@ fn copy_children(target: &Field, picks: &mut [(usize, usize)], sources: &[Child]
     let output = copy_selected_cells(&arrays, picks)?;
     let retained = output.get_array_memory_size();
     let owner = crate::memory::sole_charge(&mut reservation)?;
-    if retained > owner.bytes() { owner.grow_to(retained)?; } else { owner.shrink_to(retained)?; }
+    owner.settle_to(retained)?;
     Ok(Arc::clone(FundedColumn::admit_transport(output, reservation, None)?.array()))
 }
 

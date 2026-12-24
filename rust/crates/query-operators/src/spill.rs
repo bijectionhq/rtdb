@@ -348,7 +348,7 @@ fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Ar
                 let spans = PageSpans::new(count, nonempty.clone().map(|source| source.len), reservation)?;
                 expansion.insert(RowExpansion::PageSpans(Arc::new(spans))).clone()
             };
-            lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
+            lease.extend(bytes)?;
             let mut vectors_out = Vec::with_capacity(count);
             for vector in vectors {
                 let Some(vector) = vector else { return Err(crate::broken("A spill fragment has no full vector")); };
@@ -369,7 +369,7 @@ fn reassemble_fragments(mut sources: Vec<ColumnBatch>, width: usize, memory: &Ar
             #[allow(clippy::indexing_slicing, reason = "`cells` numbers the pages of `sources`.")]
             let source = |index: usize| &sources[index];
             let (column, _scratch) = gather_column_cells(source, cells, rows, position, false, memory)?;
-            lease.grow_to(lease.bytes().checked_add(column.retained_bytes()?).ok_or_else(size_error)?)?;
+            lease.extend(column.retained_bytes()?)?;
             columns.push(column);
         }
     }
@@ -510,7 +510,7 @@ impl BlockingReader {
         let _total = data_bytes.checked_add(schema).ok_or_else(overflow)?;
         let schema_reservation = self.memory.reserve(schema)?;
         let lease = crate::sole(&mut reservation)?;
-        if data_bytes > lease.bytes() { lease.grow_to(data_bytes)?; } else { lease.shrink_to(data_bytes)?; }
+        lease.settle_to(data_bytes)?;
         Ok(Some(FundedBatch::admit_transport(batch, reservation, None)?.with_schema_reservation(schema_reservation)))
     }
 

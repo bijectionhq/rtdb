@@ -12,7 +12,9 @@ The read-only query allocates nothing and changes no counters; callers can combi
 It does not specify allocator-exact control sizes or change the requested-byte accounting contract.
 Exclusive `shrink_to` releases excess bytes from that chain without lowering peaks; attempts to grow the lease fail before changing counters.
 Exclusive `grow_to` admits only the additional bytes through the same budget chain before the caller expands its allocation.
-The requested total must be at least the current lease size; rejected growth preserves every retained charge and lease size.
+`extend` takes bytes beside those held, `cover` holds at least a total and `settle_to` exactly one; new callers use these three.
+A growing vector, hash set or ordered set is a `paid::PaidVec`, `PaidHashSet` or `PaidTreeSet`, which claims before an entry goes in.
+The requested total of `grow_to` must be at least the current lease size; rejected growth preserves every retained charge and lease size.
 Ancestor peak counters may include temporary admission during a failed attempt.
 Neither operation resizes allocations, and shared lease handles prevent either operation until exclusive access is recovered.
 Columnar allocation owners re-export these same types and retain their leases through Arrow slices and clones.

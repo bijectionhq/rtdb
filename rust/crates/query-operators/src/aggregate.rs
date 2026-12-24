@@ -477,8 +477,7 @@ impl<W: AggregateWork> AggregateCursor<W> {
             for (row, state) in states.values.iter().enumerate() {
                 context.check_cancelled_at(row)?;
                 let value = state.finish(aggregate, types.output_type(), &scope)?;
-                lease.grow_to(lease.bytes().checked_add(value.retained_bytes()?)
-                    .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Aggregate output exceeds addressable memory"))?)?;
+                lease.extend(value.retained_bytes()?)?;
                 values.push(value);
                 scope.reset()?;
             }
@@ -929,8 +928,7 @@ impl CollectionVectors {
                 let selected = read(lower)?;
                 let value = selected.as_ref();
                 let lease = crate::sole(&mut reservation)?;
-                lease.grow_to(lease.bytes().checked_add(value.retained_bytes()?)
-                    .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Percentile output overflow"))?)?;
+                lease.extend(value.retained_bytes()?)?;
                 values.push(value.clone());
             }
         }

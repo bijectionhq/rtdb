@@ -12,4 +12,5 @@ rust/crates/maintenance/src/compact/decision_step.rs	erase_masks	unshipped	66f9b
 rust/crates/maintenance/src/compact/decision_step.rs	retains_cell	unshipped	c7a0e56aeef4	A reference decision of the `compaction_step` laws and of the differential tests of the merge, which does not call it. It never ships.
 rust/crates/reclaim-ledger/src/collection/codec.rs	word	import	d6db3b1db28b	Both paths name one source file, `big_endian.rs`: the unit has it under another module path.
 rust/crates/reclaim-ledger/src/collection/validation.rs	word	import	d6db3b1db28b	Both paths name one source file, `big_endian.rs`: the unit has it under another module path.
+rust/crates/value/src/budget.rs	count_admits	unshipped	8d4b5300e893	The standalone unit restates the Logkeeper rule. Cargo calls the pinned one, which Logkeeper proves.
 rust/crates/value/src/budget.rs	count_admits_one	unshipped	013f1541e247	The standalone unit restates the Logkeeper rule. Cargo calls the pinned one, which Logkeeper proves.

@@ -480,7 +480,7 @@ impl SelectedColumn {
             for (_, _, charge) in &mut legs {
                 lease.absorb(sole_charge(charge)?)?;
             }
-            if retained > lease.bytes() { lease.grow_to(retained)?; } else { lease.shrink_to(retained)?; }
+            lease.settle_to(retained)?;
             Ok((array, field, reservation))
         }
 
@@ -749,7 +749,7 @@ impl ColumnBatch {
             .and_then(|bytes| bytes.checked_add(size_of::<Column>() + size_of::<Arc<MemoryReservation>>() + 256))
             .ok_or_else(size_error)?;
         let lease = sole_charge(&mut reservation)?;
-        if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
+        lease.settle_to(bytes)?;
         self.append_funded_column(column, reservation, memory)
     }
 
@@ -798,7 +798,7 @@ impl ColumnBatch {
         let base = columns.capacity().checked_mul(std::mem::size_of::<Column>()).and_then(|bytes| bytes.checked_add(256)).ok_or_else(size_error)?;
         let bytes = columns.iter().try_fold(base, |bytes, column| bytes.checked_add(column.retained_bytes()?).ok_or_else(size_error))?;
         let lease = Arc::get_mut(&mut reservation).ok_or_else(|| invalid(crate::errors::COLUMN_SIZE, "A column page's charge is shared"))?;
-        if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
+        lease.settle_to(bytes)?;
         Ok(Self { columns, len, reservation, appended: Vec::new() })
     }
     pub fn try_clone(&self, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -1175,7 +1175,7 @@ pub fn gather_nullable_column_iter<'a>(
     let (column, mut reservation) = gather_column_cells(source, rows, count, position, true, memory)?;
     let bytes = column.retained_bytes()?;
     let lease = sole_charge(&mut reservation)?;
-    if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
+    lease.settle_to(bytes)?;
     Ok((column, reservation))
 }
 
@@ -1200,7 +1200,7 @@ pub fn gather_join_probe(
         };
         let bytes = column.retained_bytes()?;
         let charge = sole_charge(&mut charge)?;
-        if bytes <= charge.bytes() { charge.shrink_to(bytes)?; } else { charge.grow_to(bytes)?; }
+        charge.settle_to(bytes)?;
         lease.absorb(charge)?;
         columns.push(column);
     }
@@ -1693,7 +1693,7 @@ impl SelectedColumn {
                 let reserve_relayout = |scratch: &mut Arc<MemoryReservation>, array: &dyn Array| -> Result<bool> {
                     let bound = crate::arrow_relayout_bound(array, source, field)?;
                     let lease = sole_charge(scratch)?;
-                    Ok(lease.grow_to(lease.bytes().checked_add(bound).ok_or_else(size_error)?).is_ok())
+                    Ok(lease.extend(bound).is_ok())
                 };
                 let missing = self.vector(position).is_none();
                 let compact = (compact_sources || allow_encoded && has_run_end_child(source)) && !missing;
@@ -2049,7 +2049,7 @@ pub fn finish_expression_page(
         bytes.checked_add(owned_projection_bytes(column)?).ok_or_else(size_error)
     })?;
     let lease = sole_charge(&mut reservation)?;
-    if bytes <= lease.bytes() { lease.shrink_to(bytes)?; } else { lease.grow_to(bytes)?; }
+    lease.settle_to(bytes)?;
 
     let mut appended = Vec::with_capacity(columns.len());
     for (column, owner) in columns.iter().zip(owners) {
@@ -2201,7 +2201,7 @@ fn pack_evaluated_cells<T: Borrow<Value>>(
     let column = Column::Selected(SelectedColumn::new(sources, Arc::new(cells)));
     let bytes = column.retained_bytes()?.checked_add(256).ok_or_else(size_error)?;
     let lease = sole_charge(&mut inventory)?;
-    if bytes > lease.bytes() { lease.grow_to(bytes)?; } else { lease.shrink_to(bytes)?; }
+    lease.settle_to(bytes)?;
     Ok((column, inventory))
 }
 

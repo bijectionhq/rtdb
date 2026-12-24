@@ -108,7 +108,7 @@ pub async fn collect_list_pages<W: BatchWork + Send + 'static>(
     while let Some(batch) = input.next_batch().await? {
         rows = rows.checked_add(batch.len).ok_or_else(size_error)?;
         let lease = crate::sole(&mut inventory)?;
-        lease.grow_to(lease.bytes().checked_add(256).ok_or_else(size_error)?)?;
+        lease.extend(256)?;
         pages.push(batch);
         rtdb_effects::yield_now().await;
     }

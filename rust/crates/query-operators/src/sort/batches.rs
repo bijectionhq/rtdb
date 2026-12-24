@@ -480,7 +480,7 @@ impl Block {
             .and_then(|size| size.checked_add(256))
             .ok_or_else(sort_size_error)?;
         let scratch = crate::sole(&mut self.scratch)?;
-        scratch.grow_to(scratch.bytes().checked_add(base).ok_or_else(sort_size_error)?)?;
+        scratch.extend(base)?;
         observe_scalar_keys(&batch, columns, shape, types, plan)?;
         self.positions.reserve_exact(batch.len);
         let source = self.batches.len();
@@ -536,11 +536,7 @@ impl Block {
             .saturating_add(batches.capacity().saturating_mul(size_of::<Option<Source>>()))
             .saturating_add(256);
         let scratch_size = crate::sole(&mut scratch)?;
-        if bytes > scratch_size.bytes() {
-            scratch_size.grow_to(bytes)?;
-        } else {
-            scratch_size.shrink_to(bytes)?;
-        }
+        scratch_size.settle_to(bytes)?;
         Ok(MemoryRun {
             batches,
             positions,

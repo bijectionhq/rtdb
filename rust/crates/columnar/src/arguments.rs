@@ -185,11 +185,7 @@ impl ParameterTypes {
             |bytes, ty| checked_add(bytes, ty.retained_bytes()?),
         )?;
         let grant = crate::memory::sole_charge(&mut self.reservation)?;
-        if retained <= grant.bytes() {
-            grant.shrink_to(retained)
-        } else {
-            grant.grow_to(retained)
-        }
+        grant.settle_to(retained)
     }
 
     pub fn as_slice(&self) -> &[LogicalType] {

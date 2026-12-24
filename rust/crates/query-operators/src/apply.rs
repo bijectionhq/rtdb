@@ -29,7 +29,7 @@ use crate::invalid;
 
 fn admit(reservation: &mut Arc<MemoryReservation>, bytes: usize) -> Result<()> {
     let lease = crate::sole(reservation)?;
-    lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)
+    lease.extend(bytes)
 }
 
 pub fn document_batch(

@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use bytes::Bytes;
 use rtdb_blob::key::ObjectKey;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::{memory::MemoryBudget, paid::PaidTreeSet};
 use rtdb_index::section::{Section, Sign, SignedEntry};
 use rtdb_index::section::SectionKey;
 use rtdb_fold_persisted::index::{FileSection, file_section, read_section};
@@ -356,23 +356,14 @@ pub(crate) async fn put_section_object(
 /// The events one merge output holds, by iid, system time, version and ordinal: tracked where a merge splits rows over several
 /// outputs and carries index sections, so each entry goes with the output holding the event that wrote it.
 pub(crate) struct Written {
-    events: BTreeSet<(Iid, i64, u64, u64)>,
-    charge: Arc<MemoryReservation>,
+    events: PaidTreeSet<(Iid, i64, u64, u64)>,
 }
 
-/// The bytes one tracked event is charged.
-const WRITTEN_EVENT_BYTES: usize = 64;
-
 impl Written {
-    pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { events: BTreeSet::new(), charge: memory.reserve(4096)? })
-    }
+    pub(crate) fn new(memory: &Arc<MemoryBudget>) -> Self { Self { events: PaidTreeSet::new(memory, 64) } }
 
     pub(crate) fn insert(&mut self, event: &PageEvent) -> Result<()> {
-        if !self.events.insert((event.iid, event.system_from.0, event.header().version().transaction_version().0, event.header().ordinal())) { return Ok(()); }
-        let bytes = self.events.len().saturating_mul(WRITTEN_EVENT_BYTES);
-        let charge = Arc::get_mut(&mut self.charge).ok_or_else(|| crate::invalid("A merge output's written events are shared"))?;
-        if bytes > charge.bytes() { charge.grow_to(bytes.max(charge.bytes().saturating_mul(2)))?; }
+        self.events.insert((event.iid, event.system_from.0, event.header().version().transaction_version().0, event.header().ordinal()))?;
         Ok(())
     }
 
@@ -423,10 +414,9 @@ mod tests {
 
     fn written(events: &[(u8, i64, u64, u64)]) -> Option<Written> {
         let memory = MemoryBudget::new(1 << 20);
-        Some(Written {
-            events: events.iter().map(|(iid, time, version, ordinal)| (Iid([*iid; 16]), *time, *version, *ordinal)).collect(),
-            charge: memory.reserve(0).unwrap(),
-        })
+        let mut written = Written::new(&memory);
+        for (iid, time, version, ordinal) in events { written.events.insert((Iid([*iid; 16]), *time, *version, *ordinal)).unwrap(); }
+        Some(written)
     }
 
     fn entry(iid: u8, version: i64, time: i64, sign: Sign) -> SignedEntry {

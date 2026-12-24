@@ -1,33 +1,14 @@
 use std::sync::Arc;
 use async_trait::async_trait;
-use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_budget::paid::PaidVec;
 use rtdb_value::error::Result;
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, ColumnBatch, RowExpansion, expanded_column, poll_nested_batch, size_error as column_size_error};
 
 use crate::invalid;
 
-struct LeftPages { pages: Vec<ColumnBatch>,capacity: usize,_reservation: Arc<MemoryReservation> }
-impl LeftPages {
-    fn new(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { pages: Vec::new(),capacity: 0,_reservation: memory.reserve(256)? })
-    }
-    fn push(&mut self,page: ColumnBatch,memory: &Arc<MemoryBudget>) -> Result<()> {
-        if self.pages.len() == self.capacity {
-            let capacity = self.capacity.checked_mul(2).map(|capacity|capacity.max(1)).ok_or_else(size_error)?;
-            let bytes = capacity.checked_mul(std::mem::size_of::<ColumnBatch>()).and_then(|bytes|bytes.checked_add(256)).ok_or_else(size_error)?;
-            let reservation = memory.reserve(bytes)?;
-            self.pages.reserve_exact(capacity - self.pages.len());
-            self.capacity = capacity;
-            self._reservation = reservation;
-        }
-        self.pages.push(page);
-        Ok(())
-    }
-}
-
 enum State {
     Pending { left: BoxBatchCursor,right: BoxBatchCursor },
-    Ready { left: LeftPages,right: BoxBatchCursor,current: Option<ColumnBatch>,next_left: usize },
+    Ready { left: PaidVec<ColumnBatch>,right: BoxBatchCursor,current: Option<ColumnBatch>,next_left: usize },
     Done,
 }
 
@@ -45,22 +26,22 @@ impl<W: BatchWork + Send> BatchCursor for CrossBatchJoin<W> {
         self.work.check_cancelled()?;
         let state = std::mem::replace(&mut self.state,State::Done);
         if let State::Pending { mut left,right } = state {
-            let mut pages = LeftPages::new(self.work.memory())?;
+            let mut pages = PaidVec::new(self.work.memory());
             while let Some(page) = poll_nested_batch(left.as_mut()).await? {
                 self.work.check_cancelled()?;
-                pages.push(page,self.work.memory())?;
+                pages.push(page)?;
             }
             self.state = State::Ready { left: pages,right,current: None,next_left: 0 };
         } else {
             self.state = state;
         }
         let State::Ready { left,right,current,next_left } = &mut self.state else { return Ok(None); };
-        if current.is_none() || *next_left == left.pages.len() {
+        if current.is_none() || *next_left == left.len() {
             *current = None;
             *current = poll_nested_batch(right.as_mut()).await?;
             *next_left = 0;
         }
-        let (Some(left),Some(right)) = (left.pages.get(*next_left),current.as_ref()) else { self.state = State::Done;return Ok(None); };
+        let (Some(left),Some(right)) = (left.get(*next_left),current.as_ref()) else { self.state = State::Done;return Ok(None); };
         let output = cross_batch(left, right, product(left.len, right.len)?, &self.work)?;
         *next_left += 1;
         Ok(Some(output))
@@ -92,6 +73,7 @@ fn size_error() -> rtdb_value::error::Anomaly { invalid(crate::errors::CROSS_JOI
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_budget::memory::MemoryBudget;
     use std::{collections::VecDeque, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
     use rtdb_value::{error::Anomaly, value::Value};
 

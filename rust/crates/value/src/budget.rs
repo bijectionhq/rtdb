@@ -33,8 +33,8 @@
 #[cfg(not(verus_keep_ghost))]
 pub use logkeeper_law::{BoundedVec, Budget, ByteBudget, Fuel, budget_admits, count_admits, count_admits_one, slot_admits};
 
-// Foreign contract logkeeper-count-admits-one. Only the standalone proof
-// harness needs the model. Cargo always calls the pinned Logkeeper rule.
+// Foreign contracts logkeeper-count-admits-one and logkeeper-count-admits. Only the standalone proof
+// harness needs the models. Cargo always calls the pinned Logkeeper rules.
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -49,5 +49,11 @@ pub fn count_admits_one(held: usize, limit: usize) -> (out: bool)
     ensures out == count_admits_one_spec(held, limit),
 {
     held < limit
+}
+
+pub fn count_admits(held: usize, ask: usize, limit: usize) -> (out: bool)
+    ensures out == (held + ask <= limit),
+{
+    ask <= limit && held <= limit - ask
 }
 }

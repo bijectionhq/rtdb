@@ -70,7 +70,7 @@ fn select_key_span(batch: &ColumnBatch, positions: Option<&[usize]>, rows: Range
         metadata = metadata.checked_add(logical_bytes).ok_or_else(size_error)?;
         descriptors = descriptors.checked_add(if whole { 0 } else { descriptor }).ok_or_else(size_error)?;
         let scratch = descriptor.checked_mul(4).and_then(|bytes| bytes.checked_add(logical_bytes)).ok_or_else(size_error)?;
-        lease.grow_to(lease.bytes().checked_add(scratch).ok_or_else(size_error)?)?;
+        lease.extend(scratch)?;
         let view = if whole { Arc::clone(array) } else { array.slice(span.start, span.len()) };
         views.push(Arc::clone(&view));
         appended.push(Arc::clone(owner));

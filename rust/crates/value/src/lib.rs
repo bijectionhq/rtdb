@@ -32,6 +32,7 @@ pub mod compat;
 pub mod claim;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod codec;
+pub mod container_bytes;
 pub mod coord;
 pub mod counter;
 pub mod cut_selection;

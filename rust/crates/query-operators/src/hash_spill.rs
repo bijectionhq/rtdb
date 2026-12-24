@@ -249,7 +249,7 @@ impl HashWriter {
         let at = self.writer.position()?;
         let estimate = self.layout.cost(&batch, memory)?;
         let reservation = crate::sole(&mut self.manifest.reservation)?;
-        reservation.grow_to(reservation.bytes().checked_add(2 * size_of::<SpillPosition>()).ok_or_else(rtdb_columnar::size_error)?)?;
+        reservation.extend(2 * size_of::<SpillPosition>())?;
         if rtdb_effects::buggify!("query_operators::delay_partition_write") {
             rtdb_effects::yield_now().await;
         }

@@ -54,7 +54,7 @@ fn physical_record(batch: &ColumnBatch, schema: &rtdb_plan::Schema, memory: &Arc
             }
             RecordCustody::Owned => array.get_array_memory_size().checked_add(field.size()).ok_or_else(size_error)?,
         };
-        lease.grow_to(lease.bytes().checked_add(bytes).ok_or_else(size_error)?)?;
+        lease.extend(bytes)?;
         fields.push(field.as_ref().clone().with_name(output.name.clone()));
         arrays.push(array);
     }

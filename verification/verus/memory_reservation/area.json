@@ -1,0 +1,451 @@
+{
+  "summary": "One reservation of memory. Over any uses of its holders, refused ones included, what was taken less what was given back is what they hold, and the account never passes its limit. A refusal changes nothing, and a split and a join lose nothing. A container that makes room before its entries come is paid for at every length, by the bound that is stated for its kind: a vector, a hash table with the one it moves from, or an ordered tree. That those bounds cover what the standard library asks of its allocator is an assumption, which a test with a counting allocator checks. That the shared counters keep the contract of the account is read off the caller, as is that a container inserts only within its room.",
+  "caller_sources": [
+    "rust/crates/budget/src/memory.rs",
+    "rust/crates/budget/src/paid.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "foreign_contracts": [
+    "logkeeper-count-admits"
+  ],
+  "required_functions": {
+    "proof::budget::count_admits": "rust/crates/value/src/budget.rs",
+    "proof::held::admitted": "rust/crates/budget/src/memory/held.rs",
+    "proof::held::Held::nothing": "rust/crates/budget/src/memory/held.rs",
+    "proof::held::Held::bytes": "rust/crates/budget/src/memory/held.rs",
+    "proof::held::Held::extend": "rust/crates/budget/src/memory/held.rs",
+    "proof::held::Held::cover": "rust/crates/budget/src/memory/held.rs",
+    "proof::held::Held::keep": "rust/crates/budget/src/memory/held.rs",
+    "proof::held::Held::settle": "rust/crates/budget/src/memory/held.rs",
+    "proof::held::Held::split": "rust/crates/budget/src/memory/held.rs",
+    "proof::held::Held::join": "rust/crates/budget/src/memory/held.rs",
+    "proof::room::Kind::claim": "rust/crates/budget/src/memory/room.rs",
+    "proof::room::Room::none": "rust/crates/budget/src/memory/room.rs",
+    "proof::room::Room::entries": "rust/crates/budget/src/memory/room.rs",
+    "proof::room::Room::make": "rust/crates/budget/src/memory/room.rs",
+    "proof::room::Room::trim": "rust/crates/budget/src/memory/room.rs",
+    "proof::room::grown": "rust/crates/budget/src/memory/room.rs",
+    "proof::container_bytes::slots_never_fall": "rust/crates/value/src/container_bytes.rs",
+    "proof::container_bytes::fewer_entries_need_no_more_slots": "rust/crates/value/src/container_bytes.rs",
+    "proof::container_bytes::a_table_pays_for_fewer_entries": "rust/crates/value/src/container_bytes.rs",
+    "proof::container_bytes::a_tree_pays_for_fewer_entries": "rust/crates/value/src/container_bytes.rs",
+    "proof::container_bytes::vector": "rust/crates/value/src/container_bytes.rs",
+    "proof::container_bytes::hash_table": "rust/crates/value/src/container_bytes.rs",
+    "proof::container_bytes::ordered_tree": "rust/crates/value/src/container_bytes.rs",
+    "proof::laws::every_use_keeps_the_account": "verification/verus/memory_reservation/laws.rs",
+    "proof::laws::a_part_comes_back_whole": "verification/verus/memory_reservation/laws.rs",
+    "proof::laws::what_is_held_is_paid_for": "verification/verus/memory_reservation/laws.rs"
+  },
+  "controls": {
+    "a_taken_byte_is_not_held": {
+      "defect": "A reservation that takes more forgets that it did, so the bytes never come back.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "                self.bytes = bytes;\n                Ok(())",
+          "replace": "                Ok(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_claim_is_held": {
+      "defect": "A refused claim is held all the same, so bytes come back that were never taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "            Err(refusal) => Err(refusal),\n        }\n    }\n\n    /// Holds at least",
+          "replace": "            Err(refusal) => { self.bytes = bytes; Err(refusal) }\n        }\n    }\n\n    /// Holds at least"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "extend",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cover_takes_the_whole_again": {
+      "defect": "A claim for a larger total takes the total beside what is held.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "if bytes > self.bytes { self.extend(bytes - self.bytes, account) } else { Ok(()) }",
+          "replace": "if bytes > self.bytes { self.extend(bytes, account) } else { Ok(()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "cover",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rest_is_not_given_back": {
+      "defect": "A reservation that shrinks, or ends, leaks what it held.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "            account.give_back(rest);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rest_is_given_back_twice": {
+      "defect": "A reservation that shrinks, or ends, gives back twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "            account.give_back(rest);\n",
+          "replace": "            account.give_back(rest);\n            account.give_back(rest);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_total_keeps_its_estimate": {
+      "defect": "An estimate that was too large stays held.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "            self.keep(bytes, account);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "settle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_split_part_is_held_twice": {
+      "defect": "The bytes of a split part stay with the first owner too.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "        self.bytes -= bytes;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_joined_part_stays_with_its_owner": {
+      "defect": "Joined bytes stay with their old owner too.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "                other.bytes = 0;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "join",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admitted_claim_is_not_counted": {
+      "defect": "The counter admits bytes and does not count them, so it passes its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "{ Some(used + bytes) }",
+          "replace": "{ Some(used) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entries_count_as_paid_before_the_claim": {
+      "defect": "Room is made for entries, and only the old buffer is claimed.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "match held.cover(bytes, account)",
+          "replace": "match held.cover(beside, account)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "function": "make",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_trimmed_container_keeps_its_room": {
+      "defect": "The claim goes back and the entries still count as paid.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "            if claim.entries < self.entries { self.entries = claim.entries; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "function": "trim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hash_table_is_priced_as_a_vector": {
+      "defect": "A hash table is paid for as its entries alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "container_bytes::hash_table(entries, entry)",
+          "replace": "container_bytes::vector(entries, entry)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "function": "claim",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_container_asks_for_too_little": {
+      "defect": "A container grows to twice its size where more entries come.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "if more < needed { needed } else { more }",
+          "replace": "more"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "function": "grown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moving_table_is_forgotten": {
+      "defect": "The table that the entries move from is not paid for.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/container_bytes.rs",
+          "find": "slots.checked_add(slots / 2)",
+          "replace": "slots.checked_add(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/container_bytes.rs",
+          "function": "hash_table",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "tree_nodes_are_thought_fuller": {
+      "defect": "A tree is priced as if each node held six entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/container_bytes.rs",
+          "find": "let nodes = 1 + entries / 5;",
+          "replace": "let nodes = 1 + entries / 6;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/container_bytes.rs",
+          "function": "ordered_tree",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_new_reservation_holds_a_byte": {
+      "defect": "A new reservation says that it holds a byte, which nobody took.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "Self { bytes: 0 }",
+          "replace": "Self { bytes: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reservation_hides_its_amount": {
+      "defect": "A reservation says that it holds nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "find": "pub(crate) fn bytes(&self) -> usize { self.bytes }",
+          "replace": "pub(crate) fn bytes(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/held.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_container_has_a_free_place": {
+      "defect": "A new container has a place that nobody paid for.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "Self { entries: 0 }",
+          "replace": "Self { entries: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "half_the_room_is_hidden": {
+      "defect": "A container is told that half of its places are paid for.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "find": "pub(crate) fn entries(&self) -> usize { self.entries }",
+          "replace": "pub(crate) fn entries(&self) -> usize { self.entries / 2 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/room.rs",
+          "function": "entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_vector_is_priced_by_its_count": {
+      "defect": "A vector is paid for as if each entry had one byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/container_bytes.rs",
+          "find": "Some(bytes) => Some(Claim { entries, bytes }),",
+          "replace": "Some(_) => Some(Claim { entries, bytes: entries }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/container_bytes.rs",
+          "function": "vector",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_forgets_the_ask": {
+      "defect": "The rule admits whatever is asked while the limit is not passed yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/budget.rs",
+          "find": "ask <= limit && held <= limit - ask",
+          "replace": "held <= limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/budget.rs",
+          "function": "count_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_holder_is_never_dropped": {
+      "defect": "One of the holders ends without giving back.",
+      "mutate": [
+        {
+          "file": "verification/verus/memory_reservation/laws.rs",
+          "find": "    one.keep(0, &mut account);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/memory_reservation/laws.rs",
+          "function": "every_use_keeps_the_account",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_is_lost": {
+      "defect": "A split part is not joined again.",
+      "mutate": [
+        {
+          "file": "verification/verus/memory_reservation/laws.rs",
+          "find": "        let _ = held.join(&mut part);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/memory_reservation/laws.rs",
+          "function": "a_part_comes_back_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_comes_before_its_room": {
+      "defect": "An entry goes in where only the entries before it are paid for.",
+      "mutate": [
+        {
+          "file": "verification/verus/memory_reservation/laws.rs",
+          "find": "room.make(len + 1, 0,",
+          "replace": "room.make(len, 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/memory_reservation/laws.rs",
+          "function": "what_is_held_is_paid_for",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}
