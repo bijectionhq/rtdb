@@ -8,7 +8,7 @@ use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::Version;
 use rtdb_store::register::Db;
 use rtdb_lineage::lineage::ChildBirth;
-use rtdb_value::error::{Anomaly, ConflictKind, Kind, MovedHead, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, FaultKind, Kind, MovedHead, NotFoundKind, Result};
 
 use super::{Seats, head_moved};
 use crate::decide::{self, terminal_step::{ends_past_cut, expected_time_holds, forks_at}};
@@ -19,10 +19,12 @@ fn terminal_cut_at(observed: &HeadObservation, line: FrameCoordinates, expected:
 }
 
 /// Whether a later read of the owner counters can still answer. It can not where the failure says that the history is lost or
-/// damaged. Every other failure refuses a Drop that does not give the counters up, also one that lasts, as wrong credentials of
-/// the store do. The order can be repeated with that statement, so no such failure keeps a database from its end.
+/// damaged. A fault that says neither proves nothing, since keepers that are down can be behind it. Every other failure refuses
+/// a Drop that does not give the counters up, also one that lasts, as wrong credentials of the store do. The order can be
+/// repeated with that statement, so no such failure keeps a database from its end.
 pub(in crate::lifecycle) fn can_pass(kind: &Kind) -> bool {
-    !matches!(kind, Kind::Fault(_) | Kind::NotFound(NotFoundKind::MissingObject))
+    !matches!(kind, Kind::NotFound(NotFoundKind::MissingObject)
+        | Kind::Fault(FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::PlainCommitment | FaultKind::Regressed))
 }
 
 pub(in crate::lifecycle) fn counters_pending(db: Db) -> Anomaly {
@@ -200,10 +202,10 @@ mod tests {
 
     #[test]
     fn a_drop_loses_its_counters_unasked_only_where_their_history_is_lost_or_damaged() {
-        use rtdb_value::error::{BusyKind, FaultKind, UnavailableKind};
+        use rtdb_value::error::{BusyKind, UnavailableKind};
 
         for passes in [Kind::Busy(BusyKind::Busy), Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Conflict(ConflictKind::HeadMoved),
-            Kind::Conflict(ConflictKind::Conflict)]
+            Kind::Conflict(ConflictKind::Conflict), Kind::Fault(FaultKind::Internal)]
         {
             assert!(can_pass(&passes), "{passes:?}");
         }
@@ -211,11 +213,13 @@ mod tests {
             assert!(can_pass(&refused.kind), "{refused:?}");
         }
         for lasts in [
-            Kind::Fault(FaultKind::Internal), Kind::Fault(FaultKind::CorruptObject), Kind::NotFound(NotFoundKind::MissingObject),
+            Kind::Fault(FaultKind::CorruptObject), Kind::Fault(FaultKind::KeyLost), Kind::Fault(FaultKind::PlainCommitment),
+            Kind::Fault(FaultKind::Regressed), Kind::NotFound(NotFoundKind::MissingObject),
         ] {
             assert!(!can_pass(&lasts), "{lasts:?}");
         }
-        assert!(!can_pass(&rtdb_erase_ledger::errors::ERASE_LEDGER.kind), "a lost entry of an erase ledger never comes back");
+        // A lost entry of an erase ledger is told before the counters are read (`PoolHeads::never_opens`).
+        assert!(can_pass(&rtdb_erase_ledger::errors::ERASE_LEDGER.kind));
     }
 
     #[test]
