@@ -5412,6 +5412,7 @@ verification/verus/effect_kind/proof.rs	-	verus	keep	r-w1-core	Record effects (n
 verification/verus/effect_kind/proof.rs	effect_kind	verus	keep	r-w1-core	Record effects (no Lean rule): which row change, erase, count and signed address an effect stands for is one total decision of its kind [spec/transaction.allium; rtdb-tx]	design	active
 rust/crates/log/src/lost_end/evidence.rs	loss_evidence	verus	keep	r-w1-core	What the record of a declared loss must show	design	active
 rust/crates/log/src/lost_end/link.rs	loss_evidence	verus	keep	r-w1-core	Whether a new database continues a lost one	design	active
+rust/crates/log/src/seat.rs	loss_evidence	verus	keep	r-w1-core	The first seat asks the link over the checked heads and takes its evidence	design	active
 verification/verus/loss_evidence/area.json	-	verus	keep	r-w1-core	What the record of a declared loss must show	design	active
 verification/verus/loss_evidence/area.json	loss_evidence	verus	keep	r-w1-core	What the record of a declared loss must show	design	active
 verification/verus/loss_evidence/laws.rs	-	verus	keep	r-w1-core	What the record of a declared loss must show	design	active

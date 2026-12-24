@@ -1,5 +1,5 @@
 {
-  "summary": "What the control record of a declared loss must show before the segment it gives up is read or destroyed, and which loss extends a chain of losses. The history that survives ends at or below the End, and an End without an image needs an account of all that is given up. A new database takes its first seat over a lost one only if the End of the lost one declares the loss, names this successor and ends at the cut that it was born on. The signatures, the genesis and the identity of each keeper are checked by the caller.",
+  "summary": "What the control record of a declared loss must show before the segment it gives up is read or destroyed, and which loss extends a chain of losses. The history that survives ends at or below the End, and an End without an image needs an account of all that is given up. A new database whose birth names one lost in this Cell takes its first seat only if the End of the lost one declares the loss, names this successor and ends at the cut that it was born on. The signatures, the genesis and the identity of each keeper are checked by the caller.",
   "caller_sources": [
     "rust/crates/log/src/lost_end.rs",
     "rust/crates/log/src/seat.rs"

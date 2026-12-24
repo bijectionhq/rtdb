@@ -33,7 +33,8 @@ fn an_unread_loss_extends_no_chain(succeeds_itself: bool, named_before: bool) {
     assert(!extended);
 }
 
-/// LOSS-LINK-1: whatever the birth of a new database says, a head without a declared loss admits nobody.
+/// LOSS-LINK-1: whatever the birth of a new database says, a head without a declared loss admits nobody. It speaks of a lost
+/// database whose head this Cell reads. A birth that names no lost one never asks ([`Linked::no_loss`]).
 fn no_database_continues_a_history_without_its_declared_loss(child: u128, lost: u128, birth: Birth) {
     let admitted = link(child, lost, Declared::Nothing, birth);
     assert(!(admitted is Some));

@@ -46,7 +46,9 @@ pub struct Named {
 pub enum Declared {
     /// It has not ended, or it ended without a loss.
     Nothing,
-    /// `database` ended in a declared loss.
+    /// `database` ended in a declared loss. The caller names here the database whose log it read, and not one that the End
+    /// tells. In production that is always the one that [`link`] is asked about, so comparing the two shows nothing about the
+    /// head. That it is the head of that database is the caller's to check, and no part of this contract.
     Loss { database: u128, successor: Option<Named>, cut: Cut },
 }
 
@@ -56,7 +58,7 @@ pub enum Declared {
 pub struct Linked(());
 
 impl Linked {
-    /// For a database whose birth names no lost one.
+    /// For a database whose birth names no lost one. Only `Seat::seal_hot` says so (shell `terminal-successor`).
     pub fn no_loss() -> Self { Self(()) }
 }
 

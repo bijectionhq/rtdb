@@ -386,6 +386,51 @@
       "require": {
         "only the one record of a restore that ended with the database may lie past its end": "let\\s*stored_through\\s*=\\s*end\\.saturating_add\\(u64::from\\(inquiry\\.over_restore\\)\\);\\s*let\\s*Some\\(uncovered\\)\\s*=\\s*generations\\.uncovered\\(end,\\s*stored_through,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/log/src/seat.rs"
+      ],
+      "forbid": {
+        "only the first seat says that a birth names no lost database": "\\bLinked::no_loss\\b(?!`)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/*/src/**/tests.rs",
+        "rust/crates/*/src/**/tests/**/*.rs",
+        "rust/crates/*/src/**/test_support/**/*.rs",
+        "rust/crates/log/src/seat.rs",
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "forbid": {
+        "production seals a decided head only through the seat, which takes the evidence of the link": "[.:]seal_hot_decided\\b(?!`)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/pool_heads.rs"
+      ],
+      "forbid": {
+        "the pool heads seal a decided head only in their tests": "\\A(?:(?!^mod tests \\{)[\\s\\S])*?[.:]seal_hot_decided\\b(?!`)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/seat.rs"
+      ],
+      "forbid": {
+        "the seat has one place without a loss and one that seals": "\\bLinked::no_loss\\b[\\s\\S]*?\\bLinked::no_loss\\b|\\.seal_hot_decided\\b[\\s\\S]*?\\.seal_hot_decided\\b"
+      },
+      "require": {
+        "a birth that names no lost database is the only way past the link": "\\} else \\{\\s*Linked::no_loss\\(\\)\\s*\\};\\s*Ok\\(Self::seal_linked\\(log, decided, linked\\)\\.await\\)\\s*\\}\\s*async fn seal_linked\\(log: &DatabaseLog, decided: &Versioned<Head>, _linked: Linked\\) -> WriteResult<Sealed> \\{\\s*log\\.seal_hot_decided\\(decided\\)\\.await\\s*\\}"
+      }
     }
   ]
 }

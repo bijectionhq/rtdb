@@ -4949,8 +4949,30 @@ class ControlPlaneShellTests(ShellCase):
              "let _ = crate::head_annex::HeadAnnex::decode(&head.annex);"),
             ("the link of a loss is asked over one checked head of the lost database, whose annex and envelope are read too",
              "    predecessor.require_end_envelope(&head).await.map_err(crate::log_error)?;\n    Ok(linked)", "    Ok(linked)"),
+            ("a birth that names no lost database is the only way past the link",
+             "Ok(Self::seal_linked(log, decided, linked).await)", "Ok(log.seal_hot_decided(decided).await)"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
+        for law, original, replacement in (
+            ("only the first seat says that a birth names no lost database",
+             "    pub fn no_loss() -> Self { Self(()) }\n}\n",
+             "    pub fn no_loss() -> Self { Self(()) }\n}\n\nfn unasked() -> Linked { Linked::no_loss() }\n"),
+            ("production seals a decided head only through the seat, which takes the evidence of the link",
+             "    pub async fn seal_hot_decided(&self, decided: &Versioned<Head>) -> WriteResult<Sealed> {",
+             "    pub async fn seal_unasked(&self, decided: &Versioned<Head>) -> WriteResult<Sealed> {\n"
+             "        self.seal_hot_decided(decided).await\n    }\n\n"
+             "    pub async fn seal_hot_decided(&self, decided: &Versioned<Head>) -> WriteResult<Sealed> {"),
+            ("the pool heads seal a decided head only in their tests",
+             "#[cfg(test)]\nmod tests {",
+             "async fn seal_unasked(log: &DatabaseLog, head: &Versioned<Head>) { let _ = log.seal_hot_decided(head).await; }\n\n"
+             "#[cfg(test)]\nmod tests {"),
+            ("the seat has one place without a loss and one that seals",
+             "            Linked::no_loss()\n", "            let _ = Linked::no_loss();\n            Linked::no_loss()\n"),
+            ("the seat has one place without a loss and one that seals",
+             "        log.seal_hot_decided(decided).await\n",
+             "        let _ = log.seal_hot_decided(decided).await;\n        log.seal_hot_decided(decided).await\n"),
+        ):
+            self.check_forbidden_replacements("terminal-successor", law, original, (replacement,))
 
     def test_inherited_rewind_uses_the_reported_floor_and_persisted_proof(self):
         inherited_floor = ("return Ok(RestorableFloor::default());\n        }\n"
