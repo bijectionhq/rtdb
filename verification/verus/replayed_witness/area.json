@@ -1,5 +1,5 @@
 {
-  "summary": "The lower bound on now that a writer goes on from after a replay. A replay from a later root reads fewer frames, so the newest fact that it keeps may be older or missing, while the bound that the head folded is the same. The writer takes the later of the two (floor), so the end of a lapsed turn and the refusal of a late append are the same wherever the replay began (no_decision_depends_on_what_a_replay_may_miss), and no bound is forgotten (a_takeover_forgets_no_time). That the head folds every fact that the replay keeps is read in the source and not proved here.",
+  "summary": "The lower bound on now that a writer goes on from after a replay. A replay from a later root reads fewer frames, so the newest fact that it keeps may be older or missing, while the bound that the head folded is the same. Each witness of a frame is folded into both by one function (fold), so no kept fact is later than the bound of the head, in a replay (a_replay_keeps_no_fact_beyond_its_head) and in the promotion of a writer's own group (a_promoted_group_keeps_no_fact_beyond_its_head). The writer takes the later of the two (floor), so the end of a lapsed turn and the refusal of a late append are the same wherever the replay began (no_decision_depends_on_what_a_replay_may_miss), and no bound is forgotten (a_takeover_forgets_no_time). Named and not proved here: every head that takes another's place keeps its bound (the contract of rtdb_tx::transact::held, area decided_once), and DurableTimeFact::max_floor keeps the later lower bound (its contract in Logkeeper's law/src/clock.rs). Read in the source: a refused frame gives back the fact with the head (ApplyCandidate).",
   "flags": [
     "--edition",
     "2024",
@@ -8,12 +8,17 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/log/src/signed_time.rs"
+    "rust/crates/log/src/signed_time.rs",
+    "rust/crates/tx/src/replay.rs"
   ],
   "required_functions": {
     "proof::replayed::floor": "rust/crates/log/src/signed_time/replayed.rs",
     "proof::laws::no_decision_depends_on_what_a_replay_may_miss": "verification/verus/replayed_witness/laws.rs",
-    "proof::laws::a_takeover_forgets_no_time": "verification/verus/replayed_witness/laws.rs"
+    "proof::laws::a_takeover_forgets_no_time": "verification/verus/replayed_witness/laws.rs",
+    "proof::newest_fact::fold": "rust/crates/tx/src/replay/newest_fact.rs",
+    "proof::witness::HeadWitness::witness": "rust/crates/fold-persisted/src/history/witness.rs",
+    "proof::laws::a_replay_keeps_no_fact_beyond_its_head": "verification/verus/replayed_witness/laws.rs",
+    "proof::laws::a_promoted_group_keeps_no_fact_beyond_its_head": "verification/verus/replayed_witness/laws.rs"
   },
   "controls": {
     "the_bound_of_the_head_is_left_out": {
@@ -63,6 +68,57 @@
         {
           "file": "rust/crates/log/src/signed_time/replayed.rs",
           "function": "floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_witness_does_not_reach_the_head": {
+      "defect": "The replay keeps a fact, and the bound of its head stays below it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/newest_fact.rs",
+          "find": "        _ => Timestamp(low),",
+          "replace": "        Some(held) => held,\n        None => Timestamp(low),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/newest_fact.rs",
+          "function": "fold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lagging_witness_lowers_the_head": {
+      "defect": "The bound of the head follows the newest witness, so a lagging one takes time back below a kept fact.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/newest_fact.rs",
+          "find": "        Some(held) if held.0 >= low => held,\n        _ => Timestamp(low),",
+          "replace": "        _ => Timestamp(low),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/newest_fact.rs",
+          "function": "fold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_kept_fact_is_replaced": {
+      "defect": "The replay keeps the newest witness and not the latest time.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/newest_fact.rs",
+          "find": "        Some(held) => later(held, fact),",
+          "replace": "        Some(_) => fact,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/newest_fact.rs",
+          "function": "fold",
           "category": "postcondition not satisfied"
         }
       ]
