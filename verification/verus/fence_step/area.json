@@ -101,6 +101,11 @@
           "file": "verification/verus/fence_step/laws.rs",
           "function": "after_rebuild",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/fence_step/laws.rs",
+          "function": "rebuilds_end_with_the_highest_epoch",
+          "category": "assertion failed"
         }
       ]
     }

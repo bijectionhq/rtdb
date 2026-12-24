@@ -98,7 +98,7 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `register/membership-view` | deleted | Checkpoint of the membership | 64 changes | `retire_membership`, below the published summary |
 | `register/membership-summary` | overwritten | Head of the membership | One per pool | Never |
 | `register/member-account` | overwritten | Account that issues certificates of members | One per cell account | Never |
-| `register/due-report` | deleted | What a database last reported as due | One per pool and database, written again with each report | At disposal, in its last pool and in each former pool that a name of it leads to. A move leaves the row until then. |
+| `register/due-report` | deleted | What a database last reported as due | One per pool and database, written again with each report | At disposal, in its last pool and in each former pool that a name of it leads to. A move leaves the row until then. A report that was sent before the end can land after the deletion, and then one small row stays, unless a report comes again. Nothing decides by it. It holds ids, times and log positions, and no name or value of the customer. |
 | `register/due-time` | deleted | Dues by time | Reported due | The due runner, once the report has moved past it |
 | `register/due-shards` | overwritten | Division of the dues | One per pool | Never |
 | `register/due-item` | deleted | A due that is being worked on | Fired due | The due runner, once the due is done |

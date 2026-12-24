@@ -1,5 +1,5 @@
 {
-  "summary": "Which writes a register family admits after the create. Premise: Register::require_replace and Register::require_delete stand before every such send.",
+  "summary": "Which writes a register family admits after the create. Premise: Register::require_replace stands before every replacement, and only a family that removable_family! made has a typed deletion. RegisterStore::delete and delete_tagged, by a key text, ask no declaration.",
   "caller_sources": [
     "rust/crates/store/src/register.rs",
     "rust/crates/deploy/src/iam/register_access.rs"
