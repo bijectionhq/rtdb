@@ -2138,8 +2138,9 @@ class WriterShellTests(ShellCase):
              ("false",)),
             ("a Publish takes the earliest deadline", "if earliest.is_some() && parts.values().any(|part| part.lease_until.is_none()) {",
              ("if false {", "if earliest.is_some() && parts.values().all(|part| part.lease_until.is_none()) {")),
-            ("a decision is refused unless", "&& census_moment.is_none_or(|at| at >= live_until)",
-             ("&& census_moment.is_none_or(|at| at > live_until)", "&& census_moment.is_some_and(|at| at >= live_until)")),
+            ("a decision is refused unless", "if !is_leg_live(adapter.publication_live_until.map(|until| until.0), census_moment.map(|at| at.0)) {",
+             ("if !is_leg_live(adapter.publication_live_until.map(|until| until.0), Some(now.0)) {",
+              "if census_moment.is_some() && !is_leg_live(adapter.publication_live_until.map(|until| until.0), census_moment.map(|at| at.0)) {")),
         ):
             law = next(law for law in laws if law.startswith(prefix))
             self.check_rejected_replacements(shell, law, original, mutants)

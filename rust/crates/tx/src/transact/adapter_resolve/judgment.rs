@@ -1,10 +1,10 @@
 //! Order a typed submission against its predecessor and interpret its verdict.
 
-use rtdb_fold_persisted::history::held_copies_step::{HeldCopies as Phase, HeldCopiesStep};
+use rtdb_fold_persisted::history::held_copies_step::HeldCopiesStep;
 use rtdb_typed::client_write;
 use rtdb_value::coord::HOME_OWNER;
 use super::super::decide::author::Author;
-use super::*;
+use super::{*, closing_step::{Ahead, Closing, closing, is_leg_live, runs_from}};
 
 /// An answer that records nothing: a replay, a validation or an unrecorded refusal, at the decision's head.
 pub(in crate::transact) fn answer(key: &RetryIdentity, cut: Cut, evidence: Evidence) -> Receipt {
@@ -86,9 +86,7 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
     if adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() {
         return Err(invalid_record());
     }
-    if let Some(live_until) = adapter.publication_live_until
-        && census_moment.is_none_or(|at| at >= live_until)
-    {
+    if !is_leg_live(adapter.publication_live_until.map(|until| until.0), census_moment.map(|at| at.0)) {
         return Err(Anomaly::publication_moved(
             rtdb_value::error::PublicationMoveCause::Lease,
             "A staged leg is no longer live at the Publish grant",
@@ -306,13 +304,17 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             if *rows_owed != 0 { decided.effects.push(Effect::RowsOwed { subjects: 3 * *rows_owed as u64 }); }
             // The copies that stand already are of the one open preparation, and this record names all of them or closes nothing:
             // a copy that it did not count was to be taken by an erase before it, and one that it misses was never written.
-            match (view.meta().open_held_copies(), adapter.held_copies) {
-                (None, None) if *copies_ahead == 0 => {}
+            let open = view.meta().open_held_copies();
+            let (ahead, unit) = match adapter.held_copies {
+                None => (Ahead::Unsaid, None),
+                Some(HeldCopiesAhead::Planned) => (Ahead::Planned, None),
+                Some(HeldCopiesAhead::Written(unit)) => (Ahead::Written { is_open: open.is_some_and(|open| open.unit == unit) }, Some(unit)),
+            };
+            match (closing(open.map(|open| open.state), ahead, *copies_ahead), unit) {
                 // The writer asks before it writes the copies, and appends nothing of this.
-                (None, Some(crate::transact::HeldCopiesAhead::Planned)) => {}
-                (Some(open), Some(crate::transact::HeldCopiesAhead::Written(unit))) if open.unit == unit && open.state == (Phase::Writing { copies: *copies_ahead }) => {
-                    decided.effects.push(Effect::HeldCopies { unit, step: HeldCopiesStep::Finished { copies: *copies_ahead } });
-                }
+                (Closing::Bare | Closing::Asked, _) => {}
+                (Closing::Finishes, Some(unit)) =>
+                    decided.effects.push(Effect::HeldCopies { unit, step: HeldCopiesStep::Finished { copies: *copies_ahead } }),
                 _ => return Err(Anomaly::from_code(crate::errors::HELD_COPIES_UNFINISHED,
                     "The held copies ahead of this erase are not the ones it keeps. It closes nothing, and they are removed before a retry")),
             }
@@ -350,8 +352,8 @@ pub(in crate::transact) fn resolve_adapter<'v>(view: &View<'v>, vacant: Vacant<'
             BatchOutcome::Writes { branch, .. } => submit.selected_ops(*branch).and_then(rtdb_typed::submit::erase_requested),
             BatchOutcome::Refused(_) => None,
         };
-        let from = requested.map_or(cut.system_time, |requested| requested.min(cut.system_time));
-        Some(crate::time_window::erase_by(from, legal_erasure_bound)?)
+        let from = runs_from(requested.map(|asked| asked.0), cut.system_time.0);
+        Some(crate::time_window::erase_by(Timestamp(from), legal_erasure_bound)?)
     } else {
         None
     };

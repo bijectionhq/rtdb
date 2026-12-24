@@ -8910,3 +8910,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Read, not tested: that a parked database gets a new image after the receipt.
 - **What a node's handle may do to its logs, and which seal asks for the mark of a head, are proved steps (log, 2026-12-25, by reading).** `node_heads/reach.rs`, and `ownership::leave` for `ScopedHeadRegisters::release`. Answers are the same as before. An uncontrolled seal now decodes the annex once more.
   Owes the new area `node_reach` with five controls, two more controls of `seat_ownership`, the shell `seal-evidence` with its planted errors, and the build and tests of `rtdb-log` and `rtdb-cell`.
+- **What the record of an erase does with the copies ahead of it, how long a staged leg is live and from when a deadline runs are decided under contract (tx, 2026-12-25, by reading).** New area `closing_step`, nine controls. No behaviour changes.

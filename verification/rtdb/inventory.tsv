@@ -11361,3 +11361,12 @@ verification/verus/node_reach/laws.rs	-	verus	keep	r-w1-core	What a node's handl
 verification/verus/node_reach/laws.rs	node_reach	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
 verification/verus/node_reach/proof.rs	-	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
 verification/verus/node_reach/proof.rs	node_reach	verus	keep	r-w1-core	What a node's handle may do to its logs	design	active
+rust/crates/tx/src/transact/adapter_resolve/closing_step.rs	closing_step	verus	keep	r-w1-core	An erase closes over exactly the copies that it counted, at a deadline that runs from its request (closing_step)	design	active
+rust/crates/fold-persisted/src/history/held_copies_step.rs	closing_step	verus	keep	r-w1-core	An erase closes over exactly the copies that it counted, at a deadline that runs from its request (closing_step)	design	active
+verification/verus/closing_step/area.json	-	verus	keep	r-w1-core	An erase closes over exactly the copies that it counted, at a deadline that runs from its request (closing_step)	design	active
+verification/verus/closing_step/area.json	closing_step	verus	keep	r-w1-core	An erase closes over exactly the copies that it counted, at a deadline that runs from its request (closing_step)	design	active
+verification/verus/closing_step/laws.rs	-	verus	keep	r-w1-core	An erase closes over exactly the copies that it counted, at a deadline that runs from its request (closing_step)	design	active
+verification/verus/closing_step/laws.rs	closing_step	verus	keep	r-w1-core	An erase closes over exactly the copies that it counted, at a deadline that runs from its request (closing_step)	design	active
+verification/verus/closing_step/proof.rs	-	verus	keep	r-w1-core	An erase closes over exactly the copies that it counted, at a deadline that runs from its request (closing_step)	design	active
+verification/verus/closing_step/proof.rs	closing_step	verus	keep	r-w1-core	An erase closes over exactly the copies that it counted, at a deadline that runs from its request (closing_step)	design	active
+rust/crates/tx/src/transact/adapter_resolve/judgment.rs	closing_step	verus	keep	r-w1-core	An erase closes over exactly the copies that it counted, at a deadline that runs from its request (closing_step)	design	active
