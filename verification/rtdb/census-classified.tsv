@@ -1124,7 +1124,6 @@ rust/crates/fold-persisted/src/history/reservation.rs	encode	shell	gives back wh
 rust/crates/fold-persisted/src/history/reservation.rs	hold	shell	gives back what `insert` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/reservation.rs	receipt	shell	gives back what `get` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/reservation.rs	turn	shell	gives back what `get` answers for its own arguments and fields
-rust/crates/fold-persisted/src/history/restore.rs	feed_restored	shell	words an error; open callees: with_context (value/src/error.rs)
 rust/crates/fold-persisted/src/history/restore.rs	link	shell	gives back what `mark`, `link` answer for its own arguments and fields
 rust/crates/fold-persisted/src/history/restore.rs	named	shell	gives back what `link` answers for its own arguments and fields
 rust/crates/fold-persisted/src/history/restore.rs	newest	shell	gives back what `newest` answers for its own arguments and fields
@@ -1318,7 +1317,6 @@ rust/crates/fold-persisted/src/sections/rows.rs	encoded_len	shell	gives back wha
 rust/crates/fold-persisted/src/sections/rows.rs	try_decode	shell	hands the bytes to the decoder and names its error; the decoder decides what is refused
 rust/crates/fold-persisted/src/sections/text_erase.rs	tables	shell	gives back a field, or the same view of each entry of a field
 rust/crates/fold-persisted/src/snapshot/drops.rs	at	shell	asks shown_definition for one table
-rust/crates/fold-persisted/src/snapshot/mod.rs	history_window	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	admits_index_version	shell	ReadCaps::admits decides
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	applied_segments	shell	gives back what `table_segments` answers for its own arguments and fields
 rust/crates/fold-persisted/src/snapshot/snapshot.rs	check_system_time_cap	shell	check_time decides; names its refusal
@@ -1904,7 +1902,6 @@ rust/crates/session/src/connection/attached_connection.rs	commit_transaction	she
 rust/crates/session/src/connection/attached_connection.rs	database	shell	passes the placement to attached_database, which decides; open callees: attached_database (this file), placement (this file)
 rust/crates/session/src/connection/attached_connection.rs	database_id	shell	takes the id of the database that database gives
 rust/crates/session/src/connection/attached_connection.rs	fresh_query_instant	shell	gives back what it holds
-rust/crates/session/src/connection/attached_connection.rs	lost_placement	shell	puts one fixed error and its text together; its caller has already refused
 rust/crates/session/src/connection/attached_connection.rs	open	shell	admitted decides; the session is built over its answer
 rust/crates/session/src/connection/attached_connection.rs	open_transaction	shell	passes the call to open_write with the session's identity and placement; open callees: open_write (this file), placement (this file)
 rust/crates/session/src/connection/attached_connection.rs	placed_floor	shell	takes the floor of the database that database gives
@@ -1985,7 +1982,6 @@ rust/crates/session/src/scoped_writer.rs	from_request	shell	wraps the answer of 
 rust/crates/session/src/scoped_writer.rs	reads_rows	shell	passes the call on with its own arguments
 rust/crates/session/src/scoped_writer.rs	tx_status	shell	passes the call on with its own arguments; open callees: receipt (this file)
 rust/crates/session/src/scoped_writer.rs	uses_erasure	shell	passes the call on with its own arguments
-rust/crates/session/src/scoped_writer.rs	uses_other_writes	shell	passes the call on with its own arguments
 rust/crates/session/src/serving/held_query_delivery.rs	new	shell	builds the value from its own arguments
 rust/crates/session/src/serving/held_query_delivery.rs	still_reads	shell	passes the call on with its own arguments; open callees: still_reads (session/src/restart.rs), delivering (this file)
 rust/crates/session/src/serving/multi.rs	admit	shell	passes the call to admit_query; open callees: admit_query (this file)
@@ -2377,8 +2373,6 @@ rust/crates/writer/src/pipeline.rs	history_window	shell	passes the call on with 
 rust/crates/writer/src/pipeline.rs	masked	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline.rs	pinned_floor_time	shell	passes the call on with its own arguments; open callees: floor_time (writer/src/pipeline/read_pins.rs)
 rust/crates/writer/src/pipeline.rs	read_head	shell	masks the head and hands the masks of the answer to for_readers; open callees: masked (writer/src/pipeline/erasure.rs)
-rust/crates/writer/src/pipeline.rs	retained_floor	shell	gives back what it holds; open callees: prefix (writer/src/pipeline/seat.rs)
-rust/crates/writer/src/pipeline.rs	retained_log_bytes	shell	gives back what it holds; open callees: prefix (writer/src/pipeline/seat.rs)
 rust/crates/writer/src/pipeline.rs	watch_applied	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline.rs	watch_restorable_floor	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/cut_evidence.rs	archive_account	shell	passes the call on with its own arguments
@@ -2403,7 +2397,6 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	descendant_hold_gate	shell	build
 rust/crates/writer/src/pipeline/erasure/hold.rs	family_ancestors	shell	builds the value from its own arguments; open callees: durable_transactions (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/erasure/hold.rs	family_hold_mask_read	shell	copies the mark of the held reading, or passes its refusal on; open callees: require_reading (erase-ledger/src/erase_ledger.rs)
 rust/crates/writer/src/pipeline/erasure/hold.rs	family_lineage	shell	builds the value from its own arguments
-rust/crates/writer/src/pipeline/erasure/hold.rs	seated_hold_gate	shell	gives back what it holds
 rust/crates/writer/src/pipeline/erasure/hold.rs	settle_fenced_family_hold	shell	passes the call on with its own arguments; open callees: settle_family_hold_below (this file)
 rust/crates/writer/src/pipeline/expiry/invitation.rs	forget	shell	writes its arguments into the fields that they name; open callees: invited (this file)
 rust/crates/writer/src/pipeline/expiry/owner.rs	claim_invitation	shell	passes the call on with its own arguments; open callees: claim (writer/src/pipeline/expiry/invitation.rs)
@@ -2429,17 +2422,13 @@ rust/crates/writer/src/pipeline/quarantine.rs	require_quarantine_clear	shell	req
 rust/crates/writer/src/pipeline/replay.rs	applied_prefix	shell	passes the call on with its own arguments; open callees: require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/replay.rs	catch_up	shell	passes the call on with its own arguments; open callees: replay (this file)
 rust/crates/writer/src/pipeline/replay.rs	prefix_at	shell	passes the call on with its own arguments
-rust/crates/writer/src/pipeline/replay.rs	wal_batch_codec	shell	passes the call on with its own arguments; open callees: prefix (writer/src/pipeline/seat.rs)
 rust/crates/writer/src/pipeline/restore.rs	admit_restored_head	shell	admit_park decides; open callees: admit_park (reclaim-ledger/src/collection.rs)
 rust/crates/writer/src/pipeline/restore.rs	recorded_restore	shell	passes the call on with its own arguments; open callees: saved_restore (this file)
 rust/crates/writer/src/pipeline/restore.rs	restore_cap_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs), require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/restore.rs	seal_restore_entry	shell	passes the call on with its own arguments; open callees: require_prefix (writer/src/pipeline.rs)
-rust/crates/writer/src/pipeline/seat.rs	epoch	shell	gives back what it holds
 rust/crates/writer/src/pipeline/seat.rs	fenced_claim	shell	puts one fixed error and its text together; its caller has already refused; open callees: segment_log_error (log/src/segment_log.rs)
 rust/crates/writer/src/pipeline/seat.rs	hand_off	shell	passes the call on with its own arguments; open callees: leave_seat (this file)
 rust/crates/writer/src/pipeline/seat.rs	roll_due	shell	gives back what it holds
-rust/crates/writer/src/pipeline/seat.rs	serves_now	shell	gives back what it holds; open callees: occupant (this file)
-rust/crates/writer/src/pipeline/seat.rs	writer	shell	gives back what it holds; open callees: occupant (this file)
 rust/crates/writer/src/pipeline/suspension.rs	page_kept_records	shell	passes the earliest owed deadline, if there is one, to the page; open callees: earliest_owed_deadline (writer/src/pipeline/erasure.rs), keeper_time_source (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/turns.rs	require_keyed_turn	shell	require_current_turn decides; open callees: require_current_turn (this file)
 rust/crates/writer/src/pipeline/turns.rs	reservation_limits	shell	passes the call on with its own arguments

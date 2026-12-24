@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 from gate import ERRORS, HERE, ROOT
-from run_area import area_inputs, manifests
+from run_area import PINS, area_inputs, manifests
 
 MODEL_ROOTS = (
     "verification/verus",
@@ -46,7 +46,9 @@ def tracked_paths(*roots):
 def model_inputs():
     paths = {(path, "-") for path in tracked_paths(*MODEL_ROOTS)}
     for area, manifest in manifests().items():
-        paths.update((str(path.relative_to(ROOT)), area) for path in area_inputs(manifest))
+        inputs = {str(path.relative_to(ROOT)) for path in area_inputs(manifest)}
+        # A pinned revision is an input of a cached proof, not a model.
+        paths.update((path, area) for path in inputs - PINS)
     return paths
 
 

@@ -8404,6 +8404,7 @@ verification/verus/text_lookup/proof.rs	-	verus	keep	r-w1-core	The order of text
 verification/verus/text_lookup/proof.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
 rust/crates/value/src/lex.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
 rust/crates/value/src/text_order.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
+rust/crates/value/src/text_lookup.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
 rust/crates/log/src/seat/claims.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/held_votes/ledger.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
 rust/crates/log/src/held_votes/quorum_step.rs	seat_custody	verus	keep	r-w1-core	What a seat keeps until its appends are settled: the packets that owe an answer and the latest votes of each segment (seat_custody)	design	active
@@ -8450,6 +8451,7 @@ verification/verus/bitmap_layout/laws.rs	-	verus	keep	r-w1-core	Layout of a seri
 verification/verus/bitmap_layout/laws.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
 verification/verus/bitmap_layout/proof.rs	-	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
 verification/verus/bitmap_layout/proof.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
+rust/crates/format/src/bloom.rs	bitmap_layout	verus	keep	r-w1-core	Layout of a serialized bitmap and the bytes of its containers (bitmap_layout)	design	active
 rust/crates/format/src/zone_map/lattice.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 rust/crates/format/src/zone_map/entry.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 rust/crates/format/src/label_slots.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
@@ -8465,6 +8467,7 @@ verification/verus/label_lattice/laws.rs	-	verus	keep	r-w1-core	Stored labels of
 verification/verus/label_lattice/laws.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 verification/verus/label_lattice/proof.rs	-	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 verification/verus/label_lattice/proof.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+rust/crates/format/src/zone_map.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 rust/crates/value/src/lex.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/lex_native.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
 rust/crates/value/src/big_endian.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
