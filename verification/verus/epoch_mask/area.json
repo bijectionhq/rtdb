@@ -137,6 +137,11 @@
           "file": "verification/verus/epoch_mask/laws.rs",
           "function": "a_domain_is_something",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/epoch_mask/laws.rs",
+          "function": "both_domains_are_advanced",
+          "category": "postcondition not satisfied"
         }
       ]
     },

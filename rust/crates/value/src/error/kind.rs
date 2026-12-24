@@ -10,6 +10,7 @@ use crate::outcome::{OutcomeEffect, Retry};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -20,6 +21,7 @@ pub enum ReservationStock {
     LeaseTime,
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -30,6 +32,7 @@ pub struct ReservationStockExhaustion {
 
 /// The top level of `Kind`: a view derived by `Kind::category()`, never stored in an `Anomaly` and never an input to
 /// building one.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -63,6 +66,7 @@ impl AnomalyCategory {
 }
 
 /// Closed enum of resource and structural limits (Amendment 9: no limit meaning carried in free strings).
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -91,6 +95,7 @@ pub enum LimitKind {
     PinAccount,
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -139,6 +144,7 @@ pub enum IncorrectKind {
     ClientAdmissionTagTooLarge,
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -151,6 +157,7 @@ pub enum UnsupportedKind {
     ReservationDisabled,
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -181,6 +188,7 @@ pub enum NotFoundKind {
     NoHead,
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -214,6 +222,7 @@ pub enum ForbiddenKind {
     ConfigurationDrift,
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -333,6 +342,7 @@ pub enum ConflictKind {
     FenceRebuildConflict,
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -372,6 +382,7 @@ pub enum BusyKind {
     NoBirthPool,
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -395,6 +406,7 @@ pub enum UnavailableKind {
     SegmentExpired,
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -410,6 +422,7 @@ pub enum InterruptedKind {
     Equivocated,
 }
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]
@@ -455,6 +468,7 @@ pub enum RouteRefusal {
 
 /// The dimension of the one overload class (Logkeeper endgame SPEC §11.1): which admission limit refused.
 /// Each admitting owner raises its own dimension; the dimension, not the code text, names it to every reader.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(verus_keep_ghost, derive(Structural))]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, serde::Serialize, serde::Deserialize))]

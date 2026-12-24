@@ -72,7 +72,7 @@ proof fn values_are_ordered()
 }
 
 /// The order of positions, for a position of any type `K` that shows its values.
-pub open spec fn listing<K>(shown: spec_fn(K) -> Seq<Key>, keys: Keys<Key>) -> First<K> {
+pub(crate) open spec fn listing<K>(shown: spec_fn(K) -> Seq<Key>, keys: Keys<Key>) -> First<K> {
     |a: K, b: K| comes_first(keys, shown(a), shown(b))
 }
 
@@ -96,7 +96,7 @@ proof fn the_subject_pages_have_one_order<K>(shown: spec_fn(K) -> Seq<Key>, keys
 
 pub open spec fn shown(position: Seq<Scalar<'_>>) -> Seq<Key> { position.map_values(|scalar: Scalar<'_>| key(scalar)) }
 
-pub open spec fn directions(down: Seq<bool>) -> Keys<Key> {
+pub(crate) open spec fn directions(down: Seq<bool>) -> Keys<Key> {
     Keys { ord: values(), down: |i: int| i < down.len() && down[i], len: down.len() as int }
 }
 
