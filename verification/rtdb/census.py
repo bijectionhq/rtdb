@@ -416,13 +416,9 @@ def impl_trait(code: str, pos: int) -> str:
     return m.group(1) if m else ""
 
 
-HELD = re.compile(r"\s*(?:pub\s*(?:\([^)]*\))?\s*)?(?:(?:default|const|async|unsafe|extern)\s+)*(?:impl|fn|trait|struct|enum|union|mod)\b")
-
-
-def hidden_from_verus(tree: Layout, code: str) -> list[tuple[int, int]]:
+def hidden_from_verus(tree: Layout) -> list[tuple[int, int]]:
     """The parts of a file that a Verus build does not compile: under a `cfg` that is false there,
-    or in a `macro_rules!`. `code` is the blanked source: the runner ends an item at the first comma of
-    its head, which can stand in `impl<K, V>`, so an item with a head ends where `item_end` says."""
+    or in a `macro_rules!`."""
     source, hidden = tree.source, []
     for index, word in enumerate(source.words):
         inner = word == "#" and source.word(index + 1) == "!"
@@ -434,12 +430,6 @@ def hidden_from_verus(tree: Layout, code: str) -> list[tuple[int, int]]:
               and source.configuration(group + 3, source.pairs[group + 2], True) is False):
             # An inner attribute speaks for its whole file.
             first, last = index, len(source.words) - 1 if inner else source.item_end(index, len(source.words)) - 1
-            item = index
-            while source.word(item) == "#" and item + 1 in source.pairs:
-                item = source.pairs[item + 1] + 1
-            if not inner and item < len(source.words) and (head := HELD.match(code, source.tokens[item].start)):
-                hidden.append((source.tokens[first].start, item_end(code, head.end())[1] + 1))
-                continue
         else:
             continue
         hidden.append((source.tokens[first].start, source.tokens[last].end))
@@ -581,7 +571,7 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
             })
     if "verus" in code:
         tree = layout(text)
-        hidden = hidden_from_verus(tree, code)
+        hidden = hidden_from_verus(tree)
         for item in items:  # its inline modules within the file, or None where Verus sees no such item
             unseen = any(first <= item["at"] < last for first, last in hidden)
             item["inside"] = None if unseen else tree.inline(item["at"])
