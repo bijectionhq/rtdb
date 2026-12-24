@@ -6,6 +6,9 @@ use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind, Result};
 
 use crate::derived::KindId;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod frame;
+
 pub const SPATIAL_KIND: KindId = KindId::literal("spatial");
 pub const TAGGED_WKB_V1: &str = "tagged-wkb-v1";
 
@@ -28,25 +31,14 @@ impl SpatialSpec {
     }
 
     pub fn encode(&self) -> Result<Vec<u8>> {
-        let bytes = self.encoding.as_bytes();
-        let length = u8::try_from(bytes.len())
-            .map_err(|_| Anomaly::from_code(INVALID_SPEC, "A spatial encoding name exceeds 255 bytes"))?;
-        let mut out = Vec::with_capacity(2 + bytes.len());
-        out.push(1);
-        out.push(length);
-        out.extend_from_slice(bytes);
-        Ok(out)
+        frame::write(self.encoding.as_bytes())
+            .ok_or_else(|| Anomaly::from_code(INVALID_SPEC, "A spatial encoding name exceeds 255 bytes"))
     }
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let [1, len, encoding @ ..] = bytes else {
-            return Err(Anomaly::from_code(INVALID_SPEC, "Malformed spatial index specification"));
-        };
-        if encoding.len() != usize::from(*len) {
-            return Err(Anomaly::from_code(INVALID_SPEC, "Truncated spatial encoding specification"));
-        }
-        let encoding = std::str::from_utf8(encoding)
-            .map_err(|_| Anomaly::from_code(INVALID_SPEC, "Spatial encoding is not UTF-8"))?
+        let name = frame::read(bytes).map_err(|why| Anomaly::from_code(INVALID_SPEC, why.reason()))?;
+        let encoding = std::str::from_utf8(name)
+            .map_err(|error| Anomaly::from_code(INVALID_SPEC, format!("Spatial encoding is not UTF-8: {error}")))?
             .to_owned();
         Ok(Self { encoding })
     }
@@ -63,5 +55,8 @@ mod tests {
         assert_eq!(spec.encoding, TAGGED_WKB_V1);
         assert_eq!(spec.encode().unwrap(), bytes);
         assert!(SpatialSpec { encoding: "a".repeat(256) }.encode().is_err());
+        for refused in [&b""[..], b"\x01", b"\x02\x00", b"\x01\x02a", b"\x01\x01ab", b"\x01\x01\xff"] {
+            assert!(SpatialSpec::decode(refused).is_err(), "{refused:?}");
+        }
     }
 }

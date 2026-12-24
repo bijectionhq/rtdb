@@ -149,14 +149,16 @@ fn decode_allocation(bytes: &[u8]) -> Result<PhysicalObjectName> {
     Ok(address(&reference::open_allocation(bytes).map_err(invalid_reference)?))
 }
 
-fn invalid_reference(error: Invalid) -> Anomaly {
-    invalid(match error {
+fn invalid_reference(error: Invalid) -> Anomaly { invalid(reason(error)) }
+
+fn reason(error: Invalid) -> &'static str {
+    match error {
         Invalid::Magic => "Invalid root encoding",
         Invalid::AddressWidth => "Invalid page allocation address width",
         Invalid::Database => "Invalid page allocation database id",
         Invalid::Truncated => "Truncated page reference",
         Invalid::Limits => "Page reference exceeds the tree limits",
-    })
+    }
 }
 
 fn validate_reference(height: u8, length: u64) -> Result<()> {
@@ -262,7 +264,7 @@ pub fn encode(page: &Page, height: u8) -> Result<(PageDescriptor, Bytes)> {
             let mut digests = FixedSizeBinaryBuilder::with_capacity(children.len(), 32);
             let mut allocations = BinaryBuilder::new();
             for child in children {
-                digests.append_value(child.root.digest.0).map_err(invalid)?;
+                digests.append_value(child.root.digest.0).map_err(|error| invalid(error.to_string()))?;
                 allocations.append_value(image(&allocation(child.root.address)));
             }
             vec![
@@ -280,12 +282,12 @@ pub fn encode(page: &Page, height: u8) -> Result<(PageDescriptor, Bytes)> {
         }
     };
     let schema = Arc::clone(schema(height));
-    let batch = RecordBatch::try_new(schema.clone(), columns).map_err(invalid)?;
+    let batch = RecordBatch::try_new(schema.clone(), columns).map_err(|error| invalid(error.to_string()))?;
     let mut bytes = Vec::new();
     {
-        let mut writer = FileWriter::try_new(&mut bytes, &schema).map_err(invalid)?;
-        writer.write(&batch).map_err(invalid)?;
-        writer.finish().map_err(invalid)?;
+        let mut writer = FileWriter::try_new(&mut bytes, &schema).map_err(|error| invalid(error.to_string()))?;
+        writer.write(&batch).map_err(|error| invalid(error.to_string()))?;
+        writer.finish().map_err(|error| invalid(error.to_string()))?;
     }
     Ok((PageDescriptor::of(&bytes, height)?, bytes.into()))
 }
@@ -372,9 +374,9 @@ impl BranchRows {
 }
 
 fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
-    let place = footer_in(&bytes).map_err(invalid)?;
+    let place = footer_in(&bytes).map_err(|error| invalid(error.to_string()))?;
     let footer_start = place.start;
-    let footer = arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| invalid("Arrow footer passes its file"))?).map_err(invalid)?;
+    let footer = arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| invalid("Arrow footer passes its file"))?).map_err(|error| invalid(error.to_string()))?;
     let ipc_schema = footer
         .schema()
         .ok_or_else(|| invalid("Arrow footer has no schema"))?;
@@ -397,12 +399,12 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
     }
     let block = blocks.get(0);
     let (metadata, body) = file_block(block, 8..footer_start as u64)
-        .map_err(invalid)?
+        .map_err(|error| invalid(error.to_string()))?
         .within(bytes.len())
         .ok_or_else(|| invalid("Arrow block passes its file"))?;
     let metadata = bytes.get(metadata).ok_or_else(|| invalid("Arrow block passes its file"))?;
-    let header = metadata.get(block_header(metadata).map_err(invalid)?).ok_or_else(|| invalid("Arrow block passes its file"))?;
-    let message = arrow_ipc::root_as_message(header).map_err(invalid)?;
+    let header = metadata.get(block_header(metadata).map_err(|error| invalid(error.to_string()))?).ok_or_else(|| invalid("Arrow block passes its file"))?;
+    let message = arrow_ipc::root_as_message(header).map_err(|error| invalid(error.to_string()))?;
     if (footer.version() != MetadataVersion::V1 && message.version() != footer.version())
         || usize::try_from(message.bodyLength()).ok() != Some(body.len())
     {
@@ -419,8 +421,8 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
         return Err(invalid("Invalid Arrow page rows"));
     }
     for buffer in batch.buffers().into_iter().flatten() {
-        let offset = usize::try_from(buffer.offset()).map_err(invalid)?;
-        let length = usize::try_from(buffer.length()).map_err(invalid)?;
+        let offset = usize::try_from(buffer.offset()).map_err(|error| invalid(error.to_string()))?;
+        let length = usize::try_from(buffer.length()).map_err(|error| invalid(error.to_string()))?;
         field::span(offset, length, body.len()).map_err(|_| invalid("Arrow buffer exceeds its message body"))?;
     }
     let body = bytes.slice_with_length(body.start, body.len());
@@ -432,7 +434,7 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
         None,
         &message.version(),
     )
-    .map_err(invalid)
+    .map_err(|error| invalid(error.to_string()))
 }
 
 fn decode(bytes: Bytes, height: u8) -> Result<DecodedPage> {
@@ -521,8 +523,8 @@ pub fn digest(bytes: &[u8]) -> PageDigest {
     PageDigest(Sha256::digest(bytes).into())
 }
 
-fn invalid(message: impl std::fmt::Display) -> Anomaly {
-    Anomaly::from_code(crate::errors::COW_TREE, message.to_string())
+fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
+    Anomaly::from_code(crate::errors::COW_TREE, message)
 }
 
 #[cfg(test)]

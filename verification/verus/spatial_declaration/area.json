@@ -1,0 +1,51 @@
+{
+  "summary": "The declaration of a spatial index reads back the name of its encoding, two names have different bytes, and every other byte string is refused.",
+  "caller_sources": [
+    "rust/crates/format/src/spatial_index_spec.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::frame::write": "rust/crates/format/src/spatial_index_spec/frame.rs",
+    "proof::frame::read": "rust/crates/format/src/spatial_index_spec/frame.rs",
+    "proof::laws::bytes_name_one_encoding": "verification/verus/spatial_declaration/laws.rs",
+    "proof::laws::a_name_reads_back": "verification/verus/spatial_declaration/laws.rs"
+  },
+  "controls": {
+    "a_long_name_is_stored": {
+      "defect": "A name whose length does not fit one byte is stored with a shorter length.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "find": "name.len() > 255 { return None; }",
+          "replace": "name.len() > 256 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bytes_behind_the_name_are_ignored": {
+      "defect": "Bytes behind the name are taken for a part of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "find": "if bytes.len() - 2 != bytes[1] as usize",
+          "replace": "if bytes.len() - 2 < bytes[1] as usize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/spatial_index_spec/frame.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
