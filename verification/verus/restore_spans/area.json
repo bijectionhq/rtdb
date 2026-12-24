@@ -1163,6 +1163,11 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
+          "function": "keep",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
           "function": "valid",
           "category": "postcondition not satisfied"
         }
@@ -2212,6 +2217,11 @@
         {
           "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
           "function": "before_birth",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
+          "function": "before_birth",
           "category": "postcondition not satisfied"
         }
       ]
@@ -2229,7 +2239,7 @@
         {
           "file": "rust/crates/fold-persisted/src/history/restore/chain.rs",
           "function": "keep",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

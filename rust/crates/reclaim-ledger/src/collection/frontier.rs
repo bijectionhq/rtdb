@@ -275,6 +275,7 @@ pub(super) open spec fn sound_index(
     &&& row.predecessor == parent
 }
 
+#[verifier::opaque]
 pub(super) open spec fn follows(
     links: Seq<Link>, start: Option<u64>, order: Seq<usize>,
 ) -> bool {
@@ -345,6 +346,8 @@ pub(super) fn linked_indices<R: Fn(usize) -> Link + Copy>(
     #[cfg(verus_keep_ghost)] links: Ghost<Seq<Link>>,
 ) -> Option<Vec<usize>> {
     let next = successor_index(count, link_at, #[cfg(verus_keep_ghost)] links)?;
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(follows); }
     let mut order = Vec::new();
     let mut parent = None;
     let mut expected = start;
@@ -358,6 +361,8 @@ pub(super) fn linked_indices<R: Fn(usize) -> Link + Copy>(
         decreases count - order@.len(),
     ))]
     while order.len() < count {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(follows); }
         let Some(index) = lookup(&next, parent) else {
             #[cfg(verus_keep_ghost)]
             proof! {
@@ -434,6 +439,7 @@ where
             let order = match chain { Some(o) => o, None => Vec::new() };
             #[cfg(verus_keep_ghost)]
             proof! {
+                reveal(follows);
                 assert(follows(links@, Some(base), order@));
                 assert(walked(links@, base, order@));
             }
@@ -543,6 +549,8 @@ where
 {
     let order = linked_indices(count, None, link_at, #[cfg(verus_keep_ghost)] links)?;
     if order.is_empty() { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(order@[order@.len() - 1] < links@.len()) by { reveal(follows); } }
     let last = link_at(order[order.len() - 1]);
     if !complete_tail(order.len(), count, last, terminal, end) { return None; }
     settled_deadline(count, settlement, #[cfg(verus_keep_ghost)] deadlines)

@@ -642,7 +642,7 @@ proof fn ten_frames()
     let order = seq![0usize];
     assert(links[0].begins_log && links[0].base == 1);
     assert(first_in(links, 1, Some(1)));
-    assert(follows(links, Some(1), order));
+    assert(follows(links, Some(1), order)) by { reveal(follows); }
     assert(frontier::walked(links, 1, order));
     assert(frontier::last_end(links, order) == Some(10));
     assert(laws::released(rows()[0].1, past));

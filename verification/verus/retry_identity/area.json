@@ -1129,6 +1129,11 @@
         {
           "file": "rust/crates/tx/src/publication/address.rs",
           "function": "span",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/tx/src/publication/address.rs",
+          "function": "span",
           "category": "postcondition not satisfied"
         }
       ]

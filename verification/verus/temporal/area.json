@@ -565,6 +565,11 @@
           "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
           "function": "merge_equal_boundary",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "function": "merge_equal_boundary",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -582,6 +587,11 @@
           "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
           "function": "normalize_boundary",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-core/src/temporal/ceiling_step.rs",
+          "function": "normalize_boundary",
+          "category": "precondition not satisfied"
         }
       ]
     },

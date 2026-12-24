@@ -73,7 +73,7 @@
         {
           "file": "rust/crates/fold-persisted/src/sections/fields.rs",
           "function": "last",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -372,7 +372,7 @@
         {
           "file": "rust/crates/fold-persisted/src/history/index_rows/record.rs",
           "find": "Ok(Self(Some(whole)))",
-          "replace": "Ok(Self(None))"
+          "replace": "Ok(Self(if false { Some(whole) } else { None }))"
         }
       ],
       "expect": [
@@ -668,6 +668,11 @@
         {
           "file": "rust/crates/fold-persisted/src/sections/fields.rs",
           "function": "read_two",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "read_two",
           "category": "postcondition not satisfied"
         }
       ]
@@ -682,6 +687,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/fields.rs",
+          "function": "read_three",
+          "category": "assertion failed"
+        },
         {
           "file": "rust/crates/fold-persisted/src/sections/fields.rs",
           "function": "read_three",
