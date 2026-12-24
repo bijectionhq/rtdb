@@ -293,6 +293,32 @@ async fn a_correlated_subquery_computes_nothing_over_the_rows_that_its_filters_e
 }
 
 #[tokio::test]
+async fn a_correlated_filter_keeps_what_stood_above_it_from_the_rows_that_it_leaves_out() {
+    let outer = "(VALUES (1)) AS l(k)";
+    for (sql, expected) in [
+        // A sum of a group that no outer row has.
+        (format!("SELECT x.n FROM {outer} LEFT JOIN LATERAL (SELECT r.k, SUM(r.v) AS n FROM \
+            (VALUES (1, 5), (9, 9223372036854775807), (9, 1)) AS r(k, v) WHERE r.k = l.k GROUP BY r.k) x ON TRUE"), vec![5]),
+        // A selection above the correlated one.
+        (format!("SELECT x.b FROM {outer} LEFT JOIN LATERAL (SELECT s.b FROM (SELECT * FROM \
+            (VALUES (1, 1), (9, 0)) AS r(k, b) WHERE r.k = l.k) s WHERE 1 / s.b > 0) x ON TRUE"), vec![1]),
+        (format!("SELECT l.k FROM {outer} WHERE EXISTS (SELECT 1 FROM (SELECT * FROM \
+            (VALUES (1, 1), (9, 0)) AS r(k, b) WHERE r.k = l.k) s WHERE 1 / s.b > 0)"), vec![1]),
+        // The correlated one is unknown for the row that fails.
+        (format!("SELECT x.b FROM {outer}, LATERAL (SELECT s.b FROM (SELECT * FROM \
+            (VALUES (NULL, 0), (2, 1)) AS r(k, b) WHERE r.k > l.k) s WHERE 1 / s.b > 0) x"), vec![1]),
+        // The condition of a join above it.
+        (format!("SELECT x.b FROM {outer}, LATERAL (SELECT s.b FROM (SELECT * FROM (VALUES (1, 1), (9, 0)) AS r(k, b) WHERE r.k = l.k) s \
+            LEFT JOIN (VALUES (1)) AS u(w) ON u.w < 1 / s.b) x"), vec![1]),
+        // A value computed from the elements of a list that the subquery leaves out.
+        ("SELECT (SELECT SUM(10 / u.v) FROM UNNEST(t.xs) AS u(v) WHERE u.v <> 0) AS n FROM (VALUES (ARRAY[5, 0])) AS t(xs)".to_owned(), vec![2]),
+    ] {
+        let rows = query(&sql, vec![]).await.unwrap_or_else(|error| panic!("{sql}: {error:?}"));
+        assert_eq!(rows, expected.into_iter().map(|value| vec![Value::I64(value)]).collect::<Vec<_>>(), "{sql}");
+    }
+}
+
+#[tokio::test]
 async fn captured_unnest_holds_its_list_and_preserves_external_parameter_ids() {
     let sql = "SELECT v, n FROM (VALUES (?)) AS t(k), UNNEST(ARRAY[k, k+?]) WITH ORDINALITY AS u(v,n)";
     let context = context();

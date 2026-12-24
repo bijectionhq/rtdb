@@ -1,7 +1,7 @@
 //! Which expressions can fail for a row, and predicates that keep one from failing for a row that another left out.
 
 use rtdb_value::{logical::{LogicalType, ScalarType}, value::Value};
-use crate::{BinaryOp, Expr, UnaryOp};
+use crate::{AggregateExpr, AggregateFunction, BinaryOp, Expr, UnaryOp};
 
 /// Whether `expression` has a value for every row. False where that is not known.
 ///
@@ -32,6 +32,24 @@ pub(crate) fn infallible(expression: &Expr) -> bool {
         Expr::Call { dispatch, args, .. } if dispatch.is_total() => args.iter().all(text),
         _ => crate::backfill::shows_backfill(expression),
     })
+}
+
+/// Whether `aggregate` has a value for every group. False where that is not known: a sum can leave the range of its type.
+pub(crate) fn aggregates_infallibly(aggregate: &AggregateExpr) -> bool {
+    use AggregateFunction as A;
+    let mut operands = aggregate.argument.iter().chain(&aggregate.filter).chain(aggregate.order_by.iter().map(|order| &order.expr));
+    let holds = |scalars: fn(&ScalarType) -> bool| aggregate.argument.as_ref().is_some_and(|argument| {
+        let legs = argument.data_type().legs();
+        let mut kinds = legs.iter().filter(|leg| !matches!(leg, LogicalType::Null));
+        !open(argument) && kinds.next().is_none_or(|leg| matches!(leg, LogicalType::Scalar(scalar) if scalars(scalar))) && kinds.next().is_none()
+    });
+    !aggregate.distinct && operands.all(infallible) && match aggregate.function {
+        A::Count | A::CountStar | A::ArrayAgg => true,
+        A::Min | A::Max => holds(|scalar| matches!(scalar, ScalarType::Bool | ScalarType::I8 | ScalarType::I16 | ScalarType::I32
+            | ScalarType::I64 | ScalarType::F32 | ScalarType::F64 | ScalarType::Utf8 | ScalarType::Uuid | ScalarType::DateDay)),
+        A::Every | A::Any => holds(|scalar| *scalar == ScalarType::Bool),
+        _ => false,
+    }
 }
 
 /// Whether `operand` compares with each of `others` for every row. Only a comparison of two intervals can fail. A type that
@@ -91,6 +109,24 @@ fn then(first: Expr, next: Expr) -> Expr {
 /// One predicate that passes the rows that pass each of `conjuncts`, and fails for no row that an earlier one leaves out.
 pub fn tested_in_order(conjuncts: impl IntoIterator<Item = Expr>) -> Option<Expr> {
     conjuncts.into_iter().reduce(then)
+}
+
+/// `tests`, and behind them the conjuncts of `predicate`, which stood above them. The answer may be tested in any order, and
+/// each of it on its own: a conjunct that can fail holds the tests that must pass before it. A row passes all of the answer
+/// where it passes `tests` and `predicate`, and no conjunct fails for a row that a test before it leaves out.
+pub(crate) fn tested_after(tests: Vec<Expr>, predicate: Expr) -> Vec<Expr> {
+    let mut tested: Vec<(usize, Expr)> = tests.into_iter().map(|test| (0, test)).collect();
+    for (stage, conjunct) in staged_conjuncts(predicate) {
+        // Stage 0 is that of `tests`.
+        let stage = stage.saturating_add(1);
+        let before: Vec<Expr> = if infallible(&conjunct) { Vec::new() } else {
+            tested.iter().filter(|(earlier, _)| *earlier < stage).map(|(_, test)| test.clone()).collect()
+        };
+        let conjunct = if before.is_empty() { Some(conjunct) }
+            else { tested_in_order(before.into_iter().chain([conjunct])).map(|guarded| Expr::unary(UnaryOp::IsTrue, guarded)) };
+        tested.extend(conjunct.map(|conjunct| (stage, conjunct)));
+    }
+    tested.into_iter().map(|(_, test)| test).collect()
 }
 
 /// The conjuncts of a selection, each with its stage. A conjunct that can fail must be tested after those of an earlier
@@ -178,7 +214,12 @@ mod tests {
         let guarded = Expr::binary(BinaryOp::And, Expr::unary(UnaryOp::IsTrue, positive(0)), divides(1));
         assert_eq!(tested_in_order([positive(0), divides(1)]), Some(guarded.clone()));
         assert_eq!(tested_in_order([positive(0), positive(1)]), Some(Expr::binary(BinaryOp::And, positive(0), positive(1))));
-        assert_eq!(staged_conjuncts(guarded), [(0, positive(0)), (1, divides(1))]);
+        assert_eq!(staged_conjuncts(guarded.clone()), [(0, positive(0)), (1, divides(1))]);
+        // A conjunct that stood above another one holds it, and one of the same selection does not.
+        let holds = Expr::unary(UnaryOp::IsTrue, guarded);
+        assert_eq!(tested_after(vec![positive(0)], divides(1)), [positive(0), holds]);
+        assert_eq!(tested_after(vec![positive(0)], positive(1)), [positive(0), positive(1)]);
+        assert_eq!(tested_after(Vec::new(), Expr::binary(BinaryOp::And, positive(0), divides(1))), [positive(0), divides(1)]);
         assert_eq!(staged_conjuncts(Expr::binary(BinaryOp::And, positive(0), divides(1))), [(0, positive(0)), (0, divides(1))]);
     }
 }
