@@ -16,6 +16,7 @@ mod content;
 mod deadline;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod drops;
+mod ended_issuer;
 mod extent;
 mod fold;
 mod frame_bound;
@@ -34,6 +35,7 @@ pub(crate) mod plan;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod retained;
 mod retractions;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod searched_step;
 mod swap;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -1167,6 +1169,10 @@ impl Collector {
             None => None,
         };
         let Some((own, own_meta)) = resolved else {
+            // Its error must not hide what the next line says of the issuer.
+            if let Err(error) = self.end_searches(issuer, inventory.keys().copied()).await {
+                tracing::warn!(%issuer, code = %error.code, "Whether anything is left to search for the erases of an ended issuer is not known yet");
+            }
             plan.unresolved_issuer(issuer, inventory.keys().copied().collect(), &self.time).await?;
             self.discharge_issuer(issuer, inventory.keys().copied()).await?;
             return Ok(outcomes);

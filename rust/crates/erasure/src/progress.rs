@@ -125,6 +125,12 @@ pub enum EraseProgress {
     /// It proves that no reader opens such a row in those files. It does not prove that the row is absent: a page whose key was
     /// destroyed counts as clean.
     Searched { through: u64 },
+    /// Nothing is left to search by unit for the issuer. It ended without a searched root at or past the erase, none of its
+    /// roots is left, no upload of it is open, and each of `relatives`, which can still read its files, had them searched.
+    ///
+    /// It is no search. It says nothing of the end of the disposal either, which can wait for each living fork
+    /// ([`Self::Disposed`]).
+    NothingLeftToSearch { relatives: BTreeSet<[u8; 16]> },
     /// An audit found a row of the erase still reachable after a pass. It is recorded before the pass goes on and never
     /// withdrawn: an upload of that pass, or of a later erase planned after it, can hold the row. It names its pass, so a
     /// second failure is a record of its own. Only a pass that began after it and whose audit passed answers it
@@ -195,6 +201,8 @@ pub struct EraseEvidence {
     pub judged_roots: BTreeMap<Uuid, BTreeSet<(u64, [u8; 32])>>,
     /// The newest root over which the erase was searched by unit ([`EraseProgress::Searched`]).
     pub searched: Option<u64>,
+    /// The issuer ended, and no reader is left whose files were not searched ([`EraseProgress::NothingLeftToSearch`]).
+    pub nothing_left_to_search: bool,
     /// The work each pass recorded, by the pass: patched, punctured, sketch pages and index sections.
     pub swept_by_pass: BTreeMap<[u8; 16], RewriteWork>,
 }
@@ -244,10 +252,12 @@ impl EraseEvidence {
         roots.iter().map(|root| judged.is_some_and(|judged| judged.contains(root))).collect()
     }
 
-    /// Whether the erase at `position` of `issuer` still waits for an audit that reads a root at or past it by unit.
+    /// Whether the erase at `position` of `issuer` still waits for an audit that reads a root at or past it by unit. An issuer
+    /// that ended is searched no more once its disposal settled or nothing is left to search.
     pub(crate) fn owes_search(&self, issuer: Uuid, position: u64, entry: &rtdb_erase_ledger::erase_ledger::Entry) -> bool {
         crate::passes::erasure::searched_step::search_owed(
-            entry.units.len(), entry.rows_owed, position, self.searched, self.disposed.contains_key(issuer.as_bytes()),
+            entry.units.len(), entry.rows_owed, position, self.searched,
+            self.nothing_left_to_search || self.disposed.contains_key(issuer.as_bytes()),
         )
     }
 
@@ -686,6 +696,7 @@ impl<'a> EraseProgressRecords<'a> {
                     out.judged_roots.entry(Uuid::from_bytes(db)).or_default().extend(roots);
                 }
                 EraseProgress::Searched { through } => { out.searched = out.searched.max(Some(through)); }
+                EraseProgress::NothingLeftToSearch { .. } => { out.nothing_left_to_search = true; }
                 EraseProgress::AuditFailed { pass, .. } => { out.audits.record_failed(pass); }
             }
         }
@@ -737,6 +748,7 @@ impl<'a> EraseProgressRecords<'a> {
                 | EraseProgress::RootOwed { .. }
                 | EraseProgress::RootsJudged { .. }
                 | EraseProgress::Searched { .. }
+                | EraseProgress::NothingLeftToSearch { .. }
                 | EraseProgress::AuditFailed { .. }
                 | EraseProgress::Disposed { .. } => {}
             }
@@ -1223,6 +1235,12 @@ mod tests {
         for through in [9, 8] { writer.write(issuer, 7, &EraseProgress::Searched { through }).await.unwrap(); }
         keys.publish().await.unwrap();
         assert_eq!(reader.evidence(issuer, 7).await.unwrap().searched, Some(9));
+
+        writer.write(issuer, 8, &EraseProgress::Covered { db: *issuer.as_bytes(), through: 7 }).await.unwrap();
+        writer.write(issuer, 8, &EraseProgress::NothingLeftToSearch { relatives: BTreeSet::from([[2; 16]]) }).await.unwrap();
+        keys.publish().await.unwrap();
+        let ended = reader.evidence(issuer, 8).await.unwrap();
+        assert!(ended.nothing_left_to_search && ended.searched.is_none() && ended.disposed.is_empty(), "it is neither a search nor an end");
     }
 
     #[tokio::test]

@@ -1,4 +1,4 @@
-use crate::{searched_step, unnamed_step::{self, missed, CarryingRow}};
+use crate::{searched_step::{self, Relative}, unnamed_step::{self, missed, CarryingRow}};
 use vstd::prelude::*;
 
 verus! {
@@ -73,6 +73,45 @@ fn one_root_past_the_erase_ends_the_search(units: usize, before: Option<u64>, pa
     let read = searched_step::read_through(read, after, erased_at);
     let owed = searched_step::search_owed(units, false, erased_at, read, false);
     assert(!owed);
+}
+
+/// UNNAMED-9: while a root of the issuer is listed or an upload of it is open, something is left to search, however its
+/// relatives stand.
+fn a_listed_root_or_an_open_upload_keeps_the_search_owed(roots: usize, open_upload: bool, relatives: &[Relative])
+    requires roots > 0 || open_upload,
+{
+    let left = searched_step::nothing_left(true, roots, open_upload, relatives);
+    assert(!left);
+}
+
+/// UNNAMED-10: the search never ends over a file that somebody still reads and nobody searched. `reads[i]` are the files of
+/// the issuer that relative `i` can open. One that is gone opens none, and one that counts as searched only searched files.
+fn no_file_that_somebody_reads_escapes_its_search(
+    roots: usize, open_upload: bool, relatives: &[Relative], Ghost(reads): Ghost<Seq<Set<int>>>, Ghost(searched): Ghost<Set<int>>,
+    Ghost(who): Ghost<int>, Ghost(file): Ghost<int>,
+)
+    requires
+        reads.len() == relatives@.len(),
+        forall|i: int| 0 <= i < relatives@.len() ==> match #[trigger] relatives@[i] {
+            Relative::Gone => reads[i] == Set::<int>::empty(),
+            Relative::Searched => reads[i].subset_of(searched),
+            Relative::Unsearched => true,
+        },
+        0 <= who < reads.len(), reads[who].contains(file), !searched.contains(file),
+{
+    let left = searched_step::nothing_left(true, roots, open_upload, relatives);
+    proof { assert(relatives@[who] is Unsearched); }
+    assert(!left);
+}
+
+/// UNNAMED-11: a fork whose own search is missing, or whose entry leaves out a unit of the erase, keeps the search owed.
+fn a_fork_without_its_own_search_keeps_the_search_owed(closes: bool, owed: bool)
+    requires !closes || owed,
+{
+    let relatives = [searched_step::by_own_entry(closes, owed)];
+    let left = searched_step::nothing_left(true, 0, false, &relatives);
+    proof { assert(relatives@[0] is Unsearched); }
+    assert(!left);
 }
 
 }

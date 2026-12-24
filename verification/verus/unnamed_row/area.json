@@ -1,8 +1,9 @@
 {
-  "summary": "Which stored row of a closed unit the unit index missed: one that stands in the history of the issuer and that no ledger entry names. The audit of an erase reads every file that may hold one and does not pass while one is stored. Only a root at or past the erase is asked, and the search stays owed until an audit that passed has read one. Which rows a file holds, what the ledger names and which roots the audit read stay with the caller.",
+  "summary": "Which stored row of a closed unit the unit index missed: one that stands in the history of the issuer and that no ledger entry names. The audit of an erase reads every file that may hold one and does not pass while one is stored. Only a root at or past the erase is asked, and the search stays owed until an audit that passed has read one. An issuer that ended without such a root is searched no more once no root of it is left, no upload of it is open and each relative that can read its files had them searched. Which rows a file holds, what the ledger names and which roots the audit read stay with the caller.",
   "caller_sources": [
     "rust/crates/erasure/src/passes/erasure.rs",
     "rust/crates/erasure/src/passes/erasure/audit.rs",
+    "rust/crates/erasure/src/passes/erasure/ended_issuer.rs",
     "rust/crates/erasure/src/progress.rs"
   ],
   "flags": [
@@ -22,7 +23,12 @@
     "proof::searched_step::search_owed": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
     "proof::laws::no_receipt_without_a_search_past_the_erase": "verification/verus/unnamed_row/laws.rs",
     "proof::laws::a_pass_over_older_roots_leaves_the_search_owed": "verification/verus/unnamed_row/laws.rs",
-    "proof::laws::one_root_past_the_erase_ends_the_search": "verification/verus/unnamed_row/laws.rs"
+    "proof::laws::one_root_past_the_erase_ends_the_search": "verification/verus/unnamed_row/laws.rs",
+    "proof::searched_step::by_own_entry": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::searched_step::nothing_left": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+    "proof::laws::a_listed_root_or_an_open_upload_keeps_the_search_owed": "verification/verus/unnamed_row/laws.rs",
+    "proof::laws::no_file_that_somebody_reads_escapes_its_search": "verification/verus/unnamed_row/laws.rs",
+    "proof::laws::a_fork_without_its_own_search_keeps_the_search_owed": "verification/verus/unnamed_row/laws.rs"
   },
   "controls": {
     "an_unnamed_row_passes": {
@@ -174,6 +180,74 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
           "function": "read_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_listed_root_ends_the_search": {
+      "defect": "The search ends while a root of the ended issuer is still listed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "if !ended || roots > 0 || open_upload {",
+          "replace": "if !ended || open_upload {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "nothing_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_upload_ends_the_search": {
+      "defect": "The search ends while an upload of the ended issuer can still arrive.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "if !ended || roots > 0 || open_upload {",
+          "replace": "if !ended || roots > 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "nothing_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsearched_relative_ends_the_search": {
+      "defect": "The search ends although a living fork reads files that nobody searched.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "            return false;\n        }\n        next += 1;",
+          "replace": "            return true;\n        }\n        next += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "nothing_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_counts_before_its_own_search": {
+      "defect": "A fork that resolved the erase counts as searched before a pass searched its files.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "find": "if closes && !owed {",
+          "replace": "if closes {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/searched_step.rs",
+          "function": "by_own_entry",
           "category": "postcondition not satisfied"
         }
       ]

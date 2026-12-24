@@ -5,6 +5,10 @@
 //! neither passed nor failed. Its rewrite counts, and the search stays owed until an audit has read a root that late. The
 //! receipt, the review of a published receipt and the due item of the erase ask here.
 //!
+//! An issuer that ended may never publish such a root. Then the search ends once nothing is left to search ([`nothing_left`]).
+//! That is another fact than a search: it says that no root of the issuer opens a file, and that each relative which can still
+//! read one searched it.
+//!
 //! `verification/verus/unnamed_row` mounts this file. The caller says which roots its audit read, and that it passed.
 #![allow(unexpected_cfgs)]
 
@@ -35,7 +39,7 @@ pub(crate) fn read_through(before: Option<u64>, covers: u64, erased_at: u64) -> 
 }
 
 /// Whether an erase still waits for its search. `searched` is the newest root that an audit read which passed, and `gone` says
-/// that the disposal of the issuer settled, so that none of its files is left.
+/// that the disposal of the issuer settled, so that none of its files is left, or that [`nothing_left`] was recorded.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (units > 0 && !rows_owed && !gone && !(searched matches Some(through) && through >= erased_at)),
 ))]
@@ -45,6 +49,57 @@ pub(crate) fn search_owed(units: usize, rows_owed: bool, erased_at: u64, searche
         Some(through) => !is_asked(through, erased_at),
         None => true,
     }
+}
+
+/// What a relative of an issuer that ended reads of the issuer's files.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(crate) enum Relative {
+    /// It ended too and has no root, so it opens no file.
+    Gone,
+    /// It can read them, and its files were searched for the units of the erase: with its own entry, or under the entry of the
+    /// issuer where its history holds that entry.
+    Searched,
+    /// It can read them, and that search is missing.
+    Unsearched,
+}
+
+/// How a relative stands that resolved the erase with an entry of its own. `closes` says that this entry closes each unit of
+/// the erase, and `owed` that it still waits for its own search.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures (out is Searched) == (closes && !owed), !(out is Gone),
+))]
+pub(crate) fn by_own_entry(closes: bool, owed: bool) -> Relative {
+    if closes && !owed { Relative::Searched } else { Relative::Unsearched }
+}
+
+/// Whether nothing is left to search for an erase whose issuer published no root at or past it. The issuer `ended`, none of
+/// its `roots` is left, no upload of it is open, and no relative reads files that were not searched. A relative that is
+/// searched later than the others counts alike, since no row of a closed unit is written after the erase.
+///
+/// The caller reads the issuer before its relatives: without a root it bears no further fork.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (ended && roots == 0 && !open_upload
+        && forall|i: int| 0 <= i < relatives@.len() ==> !((#[trigger] relatives@[i]) is Unsearched)),
+))]
+pub(crate) fn nothing_left(ended: bool, roots: usize, open_upload: bool, relatives: &[Relative]) -> bool {
+    if !ended || roots > 0 || open_upload { return false; }
+    let mut next: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= relatives@.len(),
+            forall|i: int| 0 <= i < next ==> !((#[trigger] relatives@[i]) is Unsearched),
+        decreases relatives@.len() - next,
+    ))]
+    while next < relatives.len() {
+        if let Relative::Unsearched = relatives[next] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(relatives@[next as int] is Unsearched); }
+            return false;
+        }
+        next += 1;
+    }
+    true
 }
 
 #[cfg(test)]
@@ -59,6 +114,19 @@ mod tests {
         assert!(search_owed(1, false, 5, None, false) && search_owed(1, false, 5, Some(4), false));
         assert!(!search_owed(1, false, 5, Some(5), false));
         assert!(!search_owed(1, false, 5, None, true), "a disposed issuer keeps no file");
+    }
+
+    #[test]
+    fn nothing_is_left_only_without_a_root_an_upload_and_an_unsearched_relative() {
+        let relatives = [Relative::Gone, Relative::Searched];
+        assert!(nothing_left(true, 0, false, &relatives) && nothing_left(true, 0, false, &[]));
+        assert!(!nothing_left(false, 0, false, &relatives), "the issuer can still publish");
+        assert!(!nothing_left(true, 1, false, &relatives), "a root is listed");
+        assert!(!nothing_left(true, 0, true, &relatives), "an upload is open");
+        assert!(!nothing_left(true, 0, false, &[Relative::Searched, Relative::Unsearched]), "a fork reads files that nobody searched");
+        assert_eq!(by_own_entry(true, false), Relative::Searched);
+        assert_eq!(by_own_entry(true, true), Relative::Unsearched, "the fork's own search is missing");
+        assert_eq!(by_own_entry(false, false), Relative::Unsearched, "its entry leaves a unit out");
     }
 
     #[test]
