@@ -106,7 +106,7 @@ pub(super) struct NodeRow {
     pub(super) node: NodeId,
 }
 
-impl rtdb_log::row_first::OwnLogsRow for NodeRow {
+impl rtdb_log::node_heads::OwnLogsRow for NodeRow {
     fn write(&self) -> BoxFuture<'_, Result<()>> {
         Box::pin(async move { self.records.record_served_log(&self.pool, &self.node).await })
     }

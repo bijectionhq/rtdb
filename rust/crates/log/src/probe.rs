@@ -16,6 +16,7 @@ use logkeeper_contract::{Birth, CellId, DbRef, HeadReads, Heads, Lsn, Next, Node
 use rtdb_effects::HeldSince;
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::node_heads::NodeHeads;
 use crate::served::Revocations;
 use pace::{LastRoll, Reply, reply};
 
@@ -37,33 +38,31 @@ pub(crate) fn node_probe_log(cell: CellId, pool: PoolId, node: NodeId) -> DbRef 
 
 /// Passive Object: the probe log of one node. It keeps no writer between two rolls.
 pub struct ProbeLog {
-    heads: Arc<dyn Heads>,
+    heads: Arc<NodeHeads>,
     reads: Arc<dyn HeadReads>,
-    db: DbRef,
 }
 
 impl ProbeLog {
-    /// The probe log of `node`. `heads` places its segments as it places those of the node's served log, so both ask keepers
-    /// in the same zones.
-    pub fn of(heads: Arc<dyn Heads>, reads: Arc<dyn HeadReads>, cell: CellId, pool: PoolId, node: NodeId) -> Self {
-        Self { heads, reads, db: node_probe_log(cell, pool, node) }
-    }
+    /// The probe log of the node of `heads`. The same handle places the segments of the node's served log, so both ask
+    /// keepers in the same zones.
+    pub fn of(heads: Arc<NodeHeads>, reads: Arc<dyn HeadReads>) -> Self { Self { heads, reads } }
 
     /// Places one new empty segment on the pool's keepers, and answers its ID once a quorum of them created it and the head
     /// names it. The log is born on first use. An error says that the keepers, the key home or the register did not do their
     /// part this time.
     pub async fn roll(&self) -> Result<SegmentId> {
-        let head = match self.reads.head(&self.db).await.map_err(crate::log_error)? {
+        let db = self.heads.probe();
+        let head = match self.reads.head(db).await.map_err(crate::log_error)? {
             Some(head) => head,
-            None => match self.heads.birth(&self.db, Birth::empty(self.db.db, Bytes::from_static(PROBE_ROOT))).await {
+            None => match self.heads.birth(db, Birth::empty(db.db, Bytes::from_static(PROBE_ROOT))).await {
                 Ok(head) => head,
                 // Another roll can have won the birth, or this one landed without an answer.
-                Err(error) => self.reads.head(&self.db).await.map_err(crate::log_error)?
+                Err(error) => self.reads.head(db).await.map_err(crate::log_error)?
                     .ok_or_else(|| crate::write_error(error))?,
             },
         };
         let empty = Next::Hot { checkpoint: None, last_allowed: Some(Lsn(0)) };
-        let sealed = self.heads.seal(SealEnvelope::new(&self.db, head.version, empty)).await.map_err(crate::write_error)?;
+        let sealed = self.heads.seal(SealEnvelope::new(db, head.version, empty)).await.map_err(crate::write_error)?;
         let (installed, writer) = sealed.into_parts();
         let named = installed.value.segment().map(|segment| segment.id);
         match writer {

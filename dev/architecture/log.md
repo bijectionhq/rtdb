@@ -218,7 +218,7 @@ An asked node answers only while its own served log works. It rolls its probe lo
 Then the node has to win the row `served-exit` of its pool, which one node gets in ten minutes, by its own clock. If nobody knows who won, it stays.
 If its log is still broken, it logs an incident, hands its databases over as in a normal stop, and ends. ECS starts a task with a new node ID, and so with a new served log.
 The only node of a pool never ends itself, and neither does one whose pool can't show that the keepers work.
-Before the first of a node's two own logs is born, the register row `served-log/<node>` is written (`log/src/row_first.rs`). It stays when the node ends, so that what the node left on the keepers can be found.
+Before the first of a node's two own logs is born, the register row `served-log/<node>` is written (`log/src/node_heads.rs`). It stays when the node ends, so that what the node left on the keepers can be found.
 Both rows are in the grant class `pool-mutable`, which a pool's nodes may write already, so no AWS policy changes.
 Such a process starts only after a node of its pool opened its served log for it (`OpenServedClaims`), and refuses to start after 60 seconds without one.
 Such a process starts no retirement worker.

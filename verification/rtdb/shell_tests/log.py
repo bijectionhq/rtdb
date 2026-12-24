@@ -10,6 +10,18 @@ from shell_tests.base import ShellCase
 
 
 class LogShellTests(ShellCase):
+    def test_a_nodes_handle_reaches_only_its_own_logs(self):
+        for law, original, replacement in (
+            ("a node's handle reaches only the two logs of that node", "self.require_own(db)?;", ""),
+            ("a node's handle reaches only the two logs of that node", "self.require_own(envelope.db())?;", ""),
+            ("a node's handle reaches only the two logs of that node",
+             "if *db == self.served || *db == self.probe { Ok(()) }", "if db.cell == self.served.cell { Ok(()) }"),
+            ("a running node's log is only rolled", "if !matches!(envelope.next(), Next::Hot { .. }) {", "if false {"),
+            ("no log is born before the row of its node",
+             "return Err(WriteError::Definite(Refusal::Unreachable));\n            }", "}"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
+
     def test_held_sender_binds_the_original_descriptors_and_ceiling(self):
         law = "the held sender binds the checked group and ceiling before accepting the writer claim"
         for original, replacement in (

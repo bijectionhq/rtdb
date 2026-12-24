@@ -1094,7 +1094,7 @@ rule DeclaredLossRestsOnItsCertificate {
     -- A second binding fails even when the replacement presents the same node.
     -- Only empty birth and Hot continuation are admitted there, without private Restore, Park or imported cuts.
     -- The same holds for the node's probe log (log/src/probe.rs ProbeLog), whose id has another hash domain; each of its segments also has base 1 and last_allowed 0 (scoped_head/own_log.rs admits), so its keepers refuse every record.
-    -- Both logs are born through log/src/row_first.rs RowFirst: the register row served-log/<node> is written before the first birth, and a birth without it is refused with nothing sent.
+    -- Both logs are born and rolled through log/src/node_heads.rs NodeHeads, which reaches no other database: the register row served-log/<node> is written before the first birth, and a birth without it is refused with nothing sent.
     -- Reopening it fences the predecessor and replays ServedRecord entries without deriving an RTDB frame digest or time.
     -- Every other database on the same frame-aware client requires checked frame openings when deriving its fenced cut.
     -- A nonempty served history carried through empty rolls supplies no frame opening to a replacement node.
