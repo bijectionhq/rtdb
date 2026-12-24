@@ -82,7 +82,7 @@ def run_case_with_timeout(command, directory, evidence, case, env, timeout):
 
 
 def rust_function_at(source, line):
-    signature = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(?:const\s+|proof\s+)?fn (\w+)\s*[<(]")
+    signature = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?(?:(?:const|async|unsafe|proof)\s+)*fn (\w+)\s*[<(]")
     local_header = re.compile(r"^(?:(?:'\w+:\s*)?(?:for|loop|while)\b|(?:move\s+)?\|)")
     function = None
     contract_indent = None
@@ -706,6 +706,16 @@ def verus_coverage_selftest():
                     "pub const fn later(a: u64, b: u64) -> bool {\n    a < b\n}\n"
                 )
                 self.assertEqual(rust_function_at(source, 6), "later")
+
+        def test_a_contract_diagnostic_names_its_async_function(self):
+            with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
+                source = Path(temp) / "step.rs"
+                source.write_text(
+                    "#[cfg_attr(verus_keep_ghost, verus_spec(out =>\n    ensures out,\n))]\n"
+                    "pub async fn drive<Q>(first: Q) -> bool {\n    true\n}\n"
+                )
+                self.assertEqual(rust_function_at(source, 2), "drive")
+                self.assertEqual(rust_function_at(source, 5), "drive")
 
         def test_closure_contract_diagnostic_names_its_owning_function(self):
             with tempfile.TemporaryDirectory(prefix="rtdb-coverage-") as temp:
