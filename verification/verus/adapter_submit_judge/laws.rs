@@ -39,7 +39,6 @@ pub fn typed_total(
     sums: &[SumColumn],
 )
     requires
-        coverage::column_order(),
         vstd::std_specs::btree::btree_set_inv(uncovered),
         sums.len() == names.len(),
         forall|i: int| 0 <= i < names.len() ==> sum_name(#[trigger] sums@[i]) == names@[i]@,
@@ -66,7 +65,6 @@ pub fn projection_inputs(
     uncovered: &BTreeSet<String>, partitions: &[String], groups: &[String], filters: &[String], sums: &[SumColumn],
 )
     requires
-        coverage::column_order(),
         vstd::std_specs::btree::btree_set_inv(uncovered),
 {
     let erased = ErasedColumns::Except(uncovered);

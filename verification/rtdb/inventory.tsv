@@ -8514,3 +8514,5 @@ rust/crates/value/src/lex.rs	entry	verus	keep	r-w1-core	Shared input of entry: b
 rust/crates/value/src/text_order.rs	entry	verus	keep	r-w1-core	Shared input of entry: the order of texts	inferred	active
 rust/crates/value/src/lex.rs	own_cut	verus	keep	r-w1-core	Shared input of own_cut: byte order	inferred	active
 rust/crates/value/src/text_order.rs	own_cut	verus	keep	r-w1-core	Shared input of own_cut: the order of texts	inferred	active
+rust/crates/value/src/lex.rs	adapter_submit_judge	verus	keep	r-w1-core	Shared input of adapter_submit_judge: byte order	inferred	active
+rust/crates/value/src/text_order.rs	adapter_submit_judge	verus	keep	r-w1-core	Shared input of adapter_submit_judge: the order of texts	inferred	active
