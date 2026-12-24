@@ -31,7 +31,8 @@ type) gets exactly one status:
                 model or the cancellation test of its order (scope `schedule`), or says "none".
                 In an open function only the text is read, which does not see a second write
   shell         a reviewed shell: census-classified.tsv records the review, but
-                glue.py rejects its body (in scope, not covered)
+                glue.py rejects its body (in scope, not covered). Also the port of a plan
+                over methods that are not covered: glue.py holds its names, without a review
   out-of-scope  a scope entry or test code, with its reason, or a function that
                 census-test-only.tsv names and that no release build contains (scope
                 `never_shipped`): release_gate.py reads its `cfg` gate and refuses the
@@ -76,7 +77,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from census_cache import Results, Sources, engine_digest, identities  # noqa: E402  (same directory)
-from glue import STEPS_PROVED, certify  # noqa: E402  (same directory)
+from glue import PORT_BASIS, STEPS_PROVED, certify  # noqa: E402  (same directory)
 try:  # only a repository with a list of functions for tests has it
     import release_gate  # noqa: E402  (same directory)
 except ModuleNotFoundError:
@@ -415,9 +416,13 @@ def impl_trait(code: str, pos: int) -> str:
     return m.group(1) if m else ""
 
 
-def hidden_from_verus(tree: Layout) -> list[tuple[int, int]]:
+HELD = re.compile(r"\s*(?:pub\s*(?:\([^)]*\))?\s*)?(?:(?:default|const|async|unsafe|extern)\s+)*(?:impl|fn|trait|struct|enum|union|mod)\b")
+
+
+def hidden_from_verus(tree: Layout, code: str) -> list[tuple[int, int]]:
     """The parts of a file that a Verus build does not compile: under a `cfg` that is false there,
-    or in a `macro_rules!`."""
+    or in a `macro_rules!`. `code` is the blanked source: the runner ends an item at the first comma of
+    its head, which can stand in `impl<K, V>`, so an item with a head ends where `item_end` says."""
     source, hidden = tree.source, []
     for index, word in enumerate(source.words):
         inner = word == "#" and source.word(index + 1) == "!"
@@ -429,6 +434,12 @@ def hidden_from_verus(tree: Layout) -> list[tuple[int, int]]:
               and source.configuration(group + 3, source.pairs[group + 2], True) is False):
             # An inner attribute speaks for its whole file.
             first, last = index, len(source.words) - 1 if inner else source.item_end(index, len(source.words)) - 1
+            item = index
+            while source.word(item) == "#" and item + 1 in source.pairs:
+                item = source.pairs[item + 1] + 1
+            if not inner and item < len(source.words) and (head := HELD.match(code, source.tokens[item].start)):
+                hidden.append((source.tokens[first].start, item_end(code, head.end())[1] + 1))
+                continue
         else:
             continue
         hidden.append((source.tokens[first].start, source.tokens[last].end))
@@ -471,30 +482,6 @@ def trait_contracts(code: str, inside) -> tuple[dict[str, list[str]], list[tuple
             if re.search(r"verus_spec\s*\(", said) and CONTRACT.search(said) or within and CONTRACT.search(signature):
                 methods.add(fn[1])
     return {name: sorted(methods) for name, methods in declares.items()}, impls, unread
-    for m in re.finditer(r"\b(trait|impl)\b", code):
-        start, attrs = attributes_before(code, m.start())
-        within = any(r.verus for r in inside(m.start()))
-        if not (within or re.search(r"\bverus_verify\b", attrs)):
-            continue
-        brace, end = item_end(code, m.end())
-        if brace < 0:
-            continue
-        if m[1] == "impl":
-            if trait := impl_trait(code, m.end()):
-                impls.append((brace, end, trait))
-            continue
-        name, methods = re.match(r"\s*(\w+)", code[m.end():])[1], []
-        for fn in FN.finditer(code, brace, end):
-            at, said = attributes_before(code, fn.start())
-            if modifiers_before(code, at, fn.start()) & {"spec", "proof"}:
-                continue
-            body, stop = item_end(code, fn.end())
-            signature = code[fn.end():body if body >= 0 else stop]
-            if re.search(r"verus_spec\s*\(", said) and CONTRACT.search(said) or within and CONTRACT.search(signature):
-                methods.append(fn[1])
-        if methods:
-            declares[name] = methods
-    return declares, impls
 
 
 def scan(text: str, impl_contracts: dict | None = None) -> dict:
@@ -559,6 +546,8 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
             brace, end = item_end(code, m.end())
             if kind == "fn" and brace < 0:
                 continue  # a declaration without a body decides nothing
+            if kind == "fn" and is_test_attr(attrs):
+                regions.append(Region(brace, end, test=True))  # what a test declares in its body is not shipped
             in_verus = any(r.verus for r in around)
             sig = code[m.end():brace] if brace >= 0 else ""
             contract = bool(
@@ -592,7 +581,7 @@ def scan(text: str, impl_contracts: dict | None = None) -> dict:
             })
     if "verus" in code:
         tree = layout(text)
-        hidden = hidden_from_verus(tree)
+        hidden = hidden_from_verus(tree, code)
         for item in items:  # its inline modules within the file, or None where Verus sees no such item
             unseen = any(first <= item["at"] < last for first, last in hidden)
             item["inside"] = None if unseen else tree.inline(item["at"])
@@ -1225,6 +1214,8 @@ def take_census(repo: Repo):
         raise SystemExit("\n".join(repo.drifted))
     certified, needed = set(), set()
     for r in rows:
+        if r["status"] == "open" and r.get("port") and r.get("reviewed") is None:
+            r["status"], r["basis"] = "shell", PORT_BASIS
         if r.get("reviewed") is None:
             continue
         # A review is found by its item, or by "*" for its whole file.

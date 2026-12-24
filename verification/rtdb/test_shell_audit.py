@@ -160,6 +160,29 @@ class Gate(unittest.TestCase):
         self.assertEqual(shell_audit.tightened(found, budgets),
                          {("a/src/lib.rs", "less"): (CEILING + 1, "r"), ("a/src/lib.rs", "more"): (CEILING + 5, "r")})
 
+    def test_a_capped_shell_may_not_grow_below_the_ceiling(self):
+        facts = "Facts { a: matches!(e, A | B), b: r.is_some_and(f), c: r.map_or(0, g) }"
+        for body, refused in ((facts, 0), ("if r { f() } " + facts, 1)):
+            grown = shell("facts", measured(body)["score"])
+            self.assertLessEqual(grown.score, CEILING)
+            found = self.refused([grown], {"facts": 3})
+            self.assertEqual(len(found), refused, body)
+            self.assertEqual(self.refused([grown], {}), [])
+        self.assertIn("above its cap of 3", found[0])
+
+    def test_a_cap_leaves_the_lines_out(self):
+        long = Shell("a/src/lib.rs", 1, "f", "a", score=4, branches=3, swallowed=0, waits=0, loc=12, review="r")
+        self.assertEqual(self.refused([long], {"f": 3}), [])
+        short = Shell("a/src/lib.rs", 1, "f", "a", score=4, branches=4, swallowed=0, waits=0, loc=9, review="r")
+        self.assertIn("above its cap", self.refused([short], {"f": 3})[0])
+        self.assertIn("above its cap", self.refused([long, short], {"f": 3})[0])
+
+    def test_a_cap_whose_function_is_gone_is_refused_and_tighten_keeps_it(self):
+        self.assertIn("caps one", self.refused([shell("other", 0)], {"f": 0})[0])
+        budgets = {("a/src/lib.rs", i): (n, "r") for i, n in (("f", 0), ("g", 5), ("h", 2))}
+        kept = shell_audit.tightened([shell("g", 3), shell("h", 4)], budgets)
+        self.assertEqual({item: n for (_, item), (n, _) in kept.items()}, {"f": 0, "g": 3, "h": 2})
+
     def test_the_register_is_read_back_and_a_bad_row_stops_the_gate(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "b.tsv"

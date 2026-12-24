@@ -37,6 +37,11 @@ lock, at the time read there. Only two clocks are taken, since another trait's `
 One body with a `match` counts too, under its own basis: a table that gives each variant its
 own text, no two alike. The source shows all that there is to say about it, so it needs no
 proof. `BodyReader.names_each_case` is the whole rule.
+
+So does the port of a plan (`Judge.port`): one `match` on a request, whose every arm calls the method of
+a trait of ours that has the variant's own name, gives each field to the parameter of the same name, and
+hands the answer back in the reply's variant of that name. A swap shows as a wrong name. When an
+implementation of the trait is not covered, the port is a reviewed shell and not glue: `r["port"]`.
 """
 
 from __future__ import annotations
@@ -55,6 +60,8 @@ COVERED = ("verified", "linked", "glue")
 BASIS = "mechanical: no branch, calls only covered code"
 NAMES_BASIS = "mechanical: names each case, no two alike"
 LOCKED_BASIS = "mechanical: a lock whose guard gives back the wake that it owes"
+PORT_BASIS = ("mechanical: a port, which gives each request to the method of its own name and hands the answer back by "
+              "that name; not what the method does")
 TIMED_BASIS = ("mechanical: one step under a lock, at the time read there; not which step the caller names, "
                "nor that no caller keeps the time")
 HELD_GUARD = "holds a guard across an await"
@@ -256,6 +263,11 @@ def timed(path: str, text: str) -> set[tuple[int, str]]:
     if wanted is None or uses != spelled(wanted) or not path.startswith(folder):
         return set()
     return {(line(shape.start("step")), shape["step"])}
+
+
+def snake(name: str) -> str:
+    """`PutIf` as `put_if`."""
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
 
 
 class Scope:
@@ -824,6 +836,7 @@ class Judge:
         self.order: str | None = None  # why the order of this body is not proved
         self.fixed: set[str] = set()  # locals bound to a value fixed in code
         self.unmade: set[str] = set()  # locals that only the code makes, also through calls
+        self.behind: list[Fn] = []  # what stands behind a port
         self.locals: dict[str, object] = {}
         for pattern, ast in fn.params:
             if pattern == "self":
@@ -840,6 +853,9 @@ class Judge:
         if strange:
             raise Decides(f"carries #[{strange[0]}], which may rewrite its body")
         if block == NAMES:
+            return self.calls
+        if block[0] == "port":
+            self.port(*block[1:])
             return self.calls
         if block[2] is None or block[2][0] != "async":  # on_async judges its own answer
             self.answer(block)
@@ -1441,6 +1457,63 @@ class Judge:
         self.groups = groups + self.groups * 2  # a write of a loop may come a second time
         return want or UNIT
 
+    def port(self, asked, arms):
+        """Judge the arms of a port. Each is `Reply::Name(port.name(..).await)` for the request `Name`."""
+        params = {p[1] for p, _ in self.fn.params if p[0] == "bind"}
+        call, reply = self.locals.get(asked), self.outcome
+        if asked not in params or not self.fn.is_async or any(
+                not ty or ty[0] != "repo" or not ty[1].variants for ty in (call, reply)):
+            raise Decides("branches with match")
+        through, seen = None, []
+        for path, fields, body in arms:
+            name = path[-1]
+            if self.x.path(path, self.scope.module) != [("variant", call[1], name)]:
+                raise Decides(f"has an arm for {'::'.join(path)}, which is no variant of the request")
+            seen.append(name)
+            given = self.variant(call, name)[1]
+            if sorted(fields) != sorted(given):
+                raise Decides(f"names other fields than {name} has")
+            if params & set(fields):
+                raise Decides(f"has a parameter and a field of one name in {name}")
+            match body:
+                case ("call", ("path", segments, None), (("await", ("method", ("path", ((port, ()),), None), method, args, ())),)):
+                    pass
+                case _:
+                    raise Decides(f"does more for {name} than one awaited call, whose answer it hands back")
+            if self.x.path([s for s, _ in segments], self.scope.module) != [("variant", reply[1], name)]:
+                raise Decides(f"answers {name} with {segments[-1][0]}")
+            if method != snake(name):
+                raise Decides(f"calls {method} for {name}")
+            if port not in params - {asked} or through not in (None, port):
+                raise Decides("calls more than one parameter, or none")
+            through, ty = port, self.locals[port]
+            traits = [t for t in self.x.supertraits(ty[-1]) if isinstance(t, Trait) and method in t.fns] \
+                if ty and ty[0] in ("param", "dyn") else []
+            if len(traits) != 1 or len(traits[0].fns[method]) != 1:
+                raise Decides(f"calls {method} through no trait of ours that declares it")
+            wanted = [p[1] if p[0] == "bind" else None for p, _ in traits[0].fns[method][0].params if p != "self"]
+            handed = [self.handed(a, fields) for a in args]
+            if handed != wanted or not set(handed) <= (params - {asked, port}) | set(fields):
+                raise Decides(f"gives {method} other things than what its parameters name")
+            if not set(fields) <= set(handed):
+                raise Decides(f"leaves out a field of {name}")
+            outer = dict(self.locals)
+            self.locals.update(given)
+            self.eval(body, reply)
+            self.locals = outer
+            self.behind += self.x.of_trait(traits[0], method)
+        if sorted(seen) != sorted(call[1].variants):
+            raise Decides("does not have one arm for each request")
+
+    @staticmethod
+    def handed(e, fields) -> str | None:
+        """The name that an argument passes on: itself, by `&`, or a field's clone."""
+        if e[0] == "ref":
+            e = e[1]
+        elif e[0] == "method" and e[2:] == ("clone", (), ()) and e[1][0] == "path" and e[1][1][0][0] in fields:
+            e = e[1]
+        return e[1][0][0] if e[0] == "path" and len(e[1]) == 1 and e[1][0][1] == () and e[2] is None else None
+
     def bound_by_law(self, step: str, answer: Adt, arms):
         """A shell law must say which call each answer leads to. The scope names it by function."""
         law = self.config.get("answers", {}).get(f"{self.fn.file}::{self.fn.name}")
@@ -1670,10 +1743,13 @@ class Judge:
         for _ in range(8):
             if ty is None or ty[0] in ("value", "poison"):
                 raise Decides(f"calls .{name}() on a receiver whose type the source does not give")
+            # A function without `self` is no method: a dot never calls it.
             fns = x.methods(ty, name)
-            # A trait's method on what held `ty` runs before any of its own: the turn before counted it.
-            self.require(x.undetermined(name, ty))
             if isinstance(fns, list):
+                fns = [fn for fn in fns if fn.receiver] or None
+            # A trait's method on what held `ty` runs before any of its own: the turn before counted it.
+            self.require([fn for fn in x.undetermined(name, ty) if fn.receiver])
+            if fns is not None and fns != "derived":
                 return self.run(fns, args, ty, skip_self=True)
             if fns == "derived":
                 return ty
@@ -1844,7 +1920,7 @@ JUDGED_ASIDE = 4000
 
 def judge_rows(shared, part: tuple[int, int]) -> list[tuple]:
     """For each function of one part of `wanted`: the reason it decides, or None with the ids of the
-    functions that it calls, whether it is a table of names, the calls as `Judge.groups` of ids, and
+    functions that it calls, whether it is a table of names (or the ids of what stands behind a port), the calls as `Judge.groups` of ids, and
     why its order is not proved. An `Aside` has the ids of its parent."""
     index, config, wanted = shared
 
@@ -1866,7 +1942,7 @@ def judge_rows(shared, part: tuple[int, int]) -> list[tuple]:
                     raise Decides(block)
                 judge = Judge(index, config, fn)
                 needs += judge.judge(block)
-                table, order = table or block == NAMES, order or judge.order
+                table, order = table or block == NAMES or [id(fn) for fn in judge.behind], order or judge.order
                 bodies.append(ids(judge.groups))
             out.append((None, [id(fn) for fn in needs], table, [("either", bodies)], order))
         except Decides as reason:
@@ -1903,6 +1979,7 @@ def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None, i
             running = [aside.submit(judge_rows, (at, at + size)) for at in range(0, len(wanted), size)]
             judged = [answer for part in running for answer in part.result()]
     named = {id(fn): fn for fns in index.fns.values() for fn in fns}
+    ports: dict[int, set[int]] = {}  # id(row) -> the functions that stand behind a port
     shapes: dict[str, set] = {}
     for r, (reason, needs, table, groups, order) in zip(wanted.values(), judged):
         if reason is not None and (stem := Path(r["path"]).stem) in ("locked", "timed"):
@@ -1917,12 +1994,17 @@ def certify(rows, config: dict, root: Path, files, library_dirs=(), tree=None, i
             calls[id(r)] = (r, [named[fn] for fn in needs])
             bodies[id(r)] = (groups, order)
             if table:
-                tables[id(r)] = NAMES_BASIS
+                tables[id(r)] = NAMES_BASIS if table is True else PORT_BASIS
+                if table is not True:
+                    ports[id(r)] = set(table)
     settle(calls.values(), tables)
     for r, needs in calls.values():
         if counts(r):
             continue
-        blocked = next(fn for fn in needs if not counts(fn.row))
+        short_of = [fn for fn in needs if not counts(fn.row)]
+        # The names of a port are held, whatever its methods do: each of them has a row of its own.
+        r["port"] = id(r) in ports and all(id(fn) in ports[id(r)] for fn in short_of)
+        blocked = short_of[0]
         r["reason"] = f"calls {blocked.name} ({blocked.file}:{blocked.line}), which is not covered"
     ordered([(r, needs, *bodies[id(r)]) for r, needs in calls.values() if counts(r)], named, config)
 

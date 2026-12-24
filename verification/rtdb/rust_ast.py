@@ -946,6 +946,37 @@ class BodyReader:
         except (Unreadable, KeyError, IndexError):
             return False
 
+    def hands_on(self, span):
+        """The body ("port", asked, ((path, fields, E), ...)), when it is nothing but one `match` on
+        one name, whose every arm is `Enum::Variant` or `Enum::Variant { a, b }` and one expression.
+
+        A wildcard, a guard, `|`, `..`, a renamed field and a statement beside the match are no part
+        of it. `glue.Judge.port` judges the arms."""
+        c = Cursor(self.tokens, self.pairs, span[0], span[1] + 1)
+        try:
+            body, arms = c.group(), []
+            body.need("match")
+            asked, inside = body.ident(), body.group()
+            if not body.done():
+                return None
+            while not inside.done():
+                path, fields = [inside.ident()], []
+                while inside.take("::"):
+                    path.append(inside.ident())
+                if inside.peek() == "{":
+                    named = inside.group()
+                    while not named.done():
+                        fields.append(named.ident())
+                        if not named.take(",") and not named.done():
+                            return None
+                inside.need("=>")
+                arms.append((tuple(path), tuple(fields), self.expr(inside)))
+                if not inside.take(",") and not inside.done():
+                    return None
+            return ("port", asked, tuple(arms)) if arms else None
+        except (Unreadable, Decides, KeyError, IndexError):
+            return None
+
     def block(self, c: Cursor):
         inner, statements = c.group(), []
         # `use` lines hold in the whole block, wherever they stand, so they come first.
@@ -1274,7 +1305,7 @@ def read_tree(text: str, macros) -> Tree | None:
     """The items of a file, or None when its brackets do not pair up. The tree does not say which
     crate, module or path the file is: `glue.Index` places it.
 
-    `body` of a function becomes its block, `NAMES`, or the reason it decides something."""
+    `body` of a function becomes its block, `NAMES`, a port, or the reason it decides something."""
     try:
         reader = ItemReader(text, "")
     except Unreadable:
@@ -1290,5 +1321,5 @@ def read_tree(text: str, macros) -> Tree | None:
                 try:
                     fn.body = bodies.body(fn.span)
                 except Decides as reason:
-                    fn.body = NAMES if bodies.names_each_case(fn.span) else str(reason)
+                    fn.body = NAMES if bodies.names_each_case(fn.span) else bodies.hands_on(fn.span) or str(reason)
     return Tree(module, reader)

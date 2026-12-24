@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 import census
 from census_cache import Results, Sources
-from glue import LOCKED_BASIS, TIMED_BASIS, certify
+from glue import LOCKED_BASIS, PORT_BASIS, TIMED_BASIS, certify
 
 CONFIG = json.loads((census.HERE / "census-scope.json").read_text())["mechanical_glue"]
 
@@ -958,6 +958,87 @@ class MarkerTest(unittest.TestCase):
         self.assertEqual(self.status(named + self.CONTRACT + "pub fn step() -> u8 { 1 }\n"),
                          {"step": ("verified", "area0")})
 
+
+
+class NoMethod(unittest.TestCase):
+    """A dot never calls a function without `self`."""
+
+    def test_a_function_without_self_does_not_stand_for_a_method_of_a_collection(self):
+        lib = """pub trait Get: Sized { fn get(n: usize) -> Option<Self>; }
+impl Get for Vec<u64> { fn get(n: usize) -> Option<Self> { checked(n) } }
+pub fn checked(n: usize) -> Option<Vec<u64>> { if n > 3 { None } else { Some(vec![]) } }
+pub fn f(held: &Vec<u8>, n: usize) -> Option<&u8> { held.get(n) }
+"""
+        row = certified(lib)["f"]
+        self.assertEqual(row["status"], "open")
+        self.assertIn("calls Vec.get(), which is not a listed", row["reason"])
+
+
+class Port(unittest.TestCase):
+    """The port of a plan: each request goes to the method of its own name, and the answer comes back by that name."""
+
+    LIB = """
+pub enum Call { MoveTo { from: u64, onto: u64 }, Get, Drop { from: u64 } }
+pub enum Reply { MoveTo(u64), Get(u64), Drop(u64) }
+pub trait Store {
+    async fn move_to(&self, key: u64, from: u64, onto: u64) -> u64;
+    async fn get(&self, key: u64) -> u64;
+    async fn drop(&self, key: u64, from: u64) -> u64;
+}
+pub struct Disk;
+impl Store for Disk {
+    async fn move_to(&self, key: u64, from: u64, onto: u64) -> u64 { checked(from) }
+    async fn get(&self, key: u64) -> u64 { checked(key) }
+    async fn drop(&self, key: u64, from: u64) -> u64 { %s(from) }
+}
+pub fn checked(n: u64) -> u64 { if n > 3 { 3 } else { n } }
+pub fn unproved(n: u64) -> u64 { if n > 3 { 3 } else { n } }
+"""
+    PORT = """pub async fn perform(store: &dyn Store, key: u64, call: Call) -> Reply {
+    match call {
+        Call::MoveTo { from, onto } => Reply::MoveTo(store.move_to(key, from.clone(), onto).await),
+        Call::Get => Reply::Get(store.get(key).await),
+        Call::Drop { from } => Reply::Drop(store.drop(key, &from).await),
+    }
+}
+"""
+
+    def row(self, port: str, behind="checked") -> dict:
+        return certified(self.LIB % behind + port)["perform"]
+
+    def test_a_port_counts_over_covered_methods(self):
+        row = self.row(self.PORT)
+        self.assertEqual((row["status"], row["basis"]), ("glue", PORT_BASIS), row.get("reason"))
+
+    def test_a_port_over_an_open_method_is_no_glue_but_its_names_are_held(self):
+        row = self.row(self.PORT, "unproved")
+        self.assertEqual((row["status"], row["port"]), ("open", True))
+        self.assertIn("calls drop", row["reason"])
+
+    def test_a_port_with_an_error_counts_for_nothing(self):
+        for old, new in (
+            ("Reply::Get(store.get(key)", "Reply::Get(store.drop(key, key)"),  # a swapped call
+            ("Reply::Get(", "Reply::Drop("), ("Reply::Drop(", "Reply::Get("),  # a swapped reply
+            ("from.clone(), onto)", "onto, from.clone())"),  # two swapped fields of one type
+            ("(key, from.clone(), onto)", "(key, from.clone())"),  # a field left out
+            ("(key, from.clone(), onto)", "(key, from.clone(), from)"),  # a field used twice
+            ("Call::MoveTo { from, onto }", "Call::MoveTo { from, .. }"),
+            ("Call::MoveTo { from, onto }", "Call::MoveTo { from: onto, onto: from }"),
+            ("Call::Get =>", "_ =>"), ("Call::Get =>", "other =>"), ("Call::Get =>", "Call::Get if key > 1 =>"),
+            ("        Call::Get => Reply::Get(store.get(key).await),\n", ""),
+            ("Call::Get => Reply::Get(store.get(key).await)", "Call::Get => { store.get(key).await; Reply::Get(store.get(key).await) }"),
+            ("store.get(key)", "store.get(7)"), ("store.get(key)", "store.get(checked(key))"),
+            ("store.get(key).await)", "store.get(key).await?)"), ("store.get(key).await)", "checked(store.get(key).await))"),
+            ("store.get(key).await)", "if key > 1 { 0 } else { store.get(key).await })"),
+            ("    match call {", "    store.get(key).await;\n    match call {"),
+            ("    match call {", "    let key = 7;\n    match call {"),
+            ("    }\n}\n", "    };\n    Reply::Get(key)\n}\n"),
+            ("(store: &dyn Store, key: u64, call: Call)", "(store: &dyn Store, key: u64, from: u64, call: Call)"),
+            ("store: &dyn Store", "store: &Disk"),
+        ):
+            self.assertIn(old, self.PORT)
+            row = self.row(self.PORT.replace(old, new, 1))
+            self.assertEqual((row["status"], row.get("port", False)), ("open", False), new)
 
 
 class Locked(unittest.TestCase):

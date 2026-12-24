@@ -34,7 +34,10 @@ another one has its own row in the census and does not count in the outer one.
 `shell-budget.tsv` holds the shells that were above the ceiling when the gate came, and is burned
 down. Nothing here adds a row to it. To add one by hand, state in its reason why the function
 cannot leave its decisions to a proved rule. Functions of one address share one row, and the worst
-of them counts. The file is the same in Bijection, RTDB and Logkeeper, and each has its own budgets.
+of them counts. This script is the same in Bijection, RTDB and Logkeeper, and each has its own budgets.
+
+A row whose budget is at or below the ceiling is a cap: its shell may not grow even to the ceiling.
+A cap leaves the lines out of the score, so that no shorter text makes room for a branch. It stays until it is taken out by hand, and is refused when its shell is gone.
 """
 
 from __future__ import annotations
@@ -97,6 +100,11 @@ class Shell:
     waits: int
     loc: int
     review: str
+
+    @property
+    def decides(self) -> int:
+        """The score without its lines, which is what a cap holds."""
+        return self.score - self.loc // 10
 
 
 # ---------------------------------------------------------------- measures
@@ -270,6 +278,10 @@ def refusals(found: list[Shell], budgets: dict[tuple[str, str], tuple[int, str]]
     out, present = [], worst(found)
     for key, shell in sorted(present.items()):
         where = f"{shell.path}:{shell.line} {shell.item}: score {shell.score} ({parts(shell)})"
+        cap = budgets[key][0] if key in budgets and budgets[key][0] <= CEILING else None
+        if cap is not None and (most := max(s.decides for s in found if (s.path, s.item) == key)) > cap:
+            out.append(f"{where} has {most} without its lines, above its cap of {cap}. Move the new decision to a proved rule")
+            continue
         if shell.score <= CEILING:
             continue
         if key not in budgets:
@@ -278,16 +290,26 @@ def refusals(found: list[Shell], budgets: dict[tuple[str, str], tuple[int, str]]
             out.append(f"{where} grew above its budget of {budgets[key][0]}. Move the new decision to a proved rule")
     for path, item in sorted(budgets):
         shell = present.get((path, item))
-        if shell is None or shell.score <= CEILING:
+        cap = budgets[path, item][0] <= CEILING
+        if shell is None and cap:
+            out.append(f"{BUDGETS.name}: {path} {item}: no reviewed shell has this address, and the row caps one. "
+                       "Move the cap with its function, or take it out by hand")
+        elif shell is None or shell.score <= CEILING and not cap:
             why = "no reviewed shell has this address" if shell is None else f"its score is {shell.score}"
             out.append(f"{BUDGETS.name}: {path} {item}: {why}, so the row goes. Run --tighten")
     return out
 
 
 def tightened(found: list[Shell], budgets: dict[tuple[str, str], tuple[int, str]]):
+    """The budgets at the present scores. A cap stays, also when its shell is gone: `refusals` says so."""
     present = worst(found)
-    return {key: (min(budget, present[key].score), reason) for key, (budget, reason) in budgets.items()
-            if key in present and present[key].score > CEILING}
+    out = {}
+    for key, (budget, reason) in budgets.items():
+        if budget <= CEILING:
+            out[key] = (min(budget, max((s.decides for s in found if (s.path, s.item) == key), default=budget)), reason)
+        elif key in present and present[key].score > CEILING:
+            out[key] = (min(budget, present[key].score), reason)
+    return out
 
 
 def planted_is_false(source: str) -> bool:

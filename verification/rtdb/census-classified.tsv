@@ -103,7 +103,6 @@ rust/crates/adapter-server/src/data/adapter.rs	check_reader_authority	shell	pass
 rust/crates/adapter-server/src/data/adapter.rs	database_id	shell	gives back what it holds
 rust/crates/adapter-server/src/data/adapter.rs	database_name	shell	gives back what it holds
 rust/crates/adapter-server/src/data/adapter.rs	handoff	shell	runs the checks of a change, then hands off; open callees: permit_change (this file), handoff_bound (this file)
-rust/crates/adapter-server/src/data/adapter.rs	lifecycle	shell	gives back what it holds
 rust/crates/adapter-server/src/data/adapter.rs	named_global_changes	shell	passes the call on with its own arguments; open callees: reader_scope (this file)
 rust/crates/adapter-server/src/data/adapter.rs	permit_change	shell	authority_step decides
 rust/crates/adapter-server/src/data/adapter.rs	permit_lineage_swap	shell	authority_step decides
@@ -2058,7 +2057,6 @@ rust/crates/store/src/fork_upload/staging.rs	observe	shell	one register read
 rust/crates/store/src/fork_upload/staging.rs	observe_identified	shell	one register read; open callees: read_identified (store/src/register.rs)
 rust/crates/store/src/fork_upload/staging.rs	prepare	shell	one conditional create; a lost create becomes the pending error
 rust/crates/store/src/fork_upload/staging.rs	start	shell	one compare-and-swap at the tag that prepare returned; a lost swap becomes the pending error; open callees: cas (store/src/register.rs)
-rust/crates/store/src/register.rs	cas_update	shell	turns the answer of the caller's step into an update action for update; open callees: update (this file)
 rust/crates/store/src/register.rs	create	shell	one conditional create of the register space; open callees: register_object_key (this file), check_family (this file)
 rust/crates/store/src/register.rs	decode_envelope	shell	returns the value that decode_envelope_with_id accepts; open callees: decode_envelope_with_id (this file)
 rust/crates/store/src/register.rs	encode_envelope	shell	passes a fresh write id to encode_envelope_with_id; open callees: fresh (this file)
