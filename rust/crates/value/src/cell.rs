@@ -6,6 +6,7 @@ use crate::{id::{Iid, Place}, unit_digest::HOME_UNIT_PREFIX};
 
 /// The row's ownership key: `Home` for a row of a table no placement places, otherwise the 64-bit cell its iid starts with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum Cell {
     Home,
     At(u64),

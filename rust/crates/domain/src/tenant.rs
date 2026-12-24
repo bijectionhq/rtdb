@@ -7,7 +7,9 @@ use uuid::Uuid;
 
 use super::names::CellName;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod layout;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod renaming;
 
 use layout::Identity;

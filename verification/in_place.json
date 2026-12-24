@@ -203,6 +203,7 @@
         "rtdb_value::epochs::expected::differs": "rust/crates/value/src/epochs/expected.rs",
         "rtdb_value::epochs::expected::in_force": "rust/crates/value/src/epochs/expected.rs",
         "rtdb_value::error::Anomaly::from_code": "rust/crates/value/src/error.rs",
+        "rtdb_value::error::Anomaly::with_context": "rust/crates/value/src/error.rs",
         "rtdb_value::error::code::Code::is": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::code::Code::is_one_of": "rust/crates/value/src/error/code.rs",
         "rtdb_value::error::diagnostics::Diagnostics::mark_prior_use_unknown": "rust/crates/value/src/error/diagnostics.rs",
@@ -698,6 +699,12 @@
           "find": "(tens - b'0') as u32 * 10 + (ones - b'0') as u32",
           "replace": "(ones - b'0') as u32 * 10 + (tens - b'0') as u32"
         },
+        "error_context_changes_the_kind": {
+          "function": "rtdb_value::error::Anomaly::with_context",
+          "file": "rust/crates/value/src/error.rs",
+          "find": "self.context.insert(key.worded(), value);",
+          "replace": "self.context.insert(key.worded(), value); self.kind = Kind::Fault(FaultKind::Internal);"
+        },
         "error_from_code_doubts_an_earlier_use": {
           "function": "rtdb_value::error::Anomaly::from_code",
           "file": "rust/crates/value/src/error.rs",
@@ -788,6 +795,14 @@
           "find": "pub fn seconds(self) -> i32 { self.0 }",
           "replace": "pub fn seconds(self) -> i32 { 0 }"
         }
+      }
+    },
+    "rust/crates/domain": {
+      "required": {
+        "rtdb_domain::audience_step::admits": "rust/crates/domain/src/audience_step.rs",
+        "rtdb_domain::tenant::layout::put_identity": "rust/crates/domain/src/tenant/layout.rs",
+        "rtdb_domain::tenant::renaming::rename": "rust/crates/domain/src/tenant/renaming.rs",
+        "rtdb_domain::tenant::renaming::the_same_members_are_admitted": "rust/crates/domain/src/tenant/renaming.rs"
       }
     }
   }

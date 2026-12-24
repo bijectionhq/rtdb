@@ -380,9 +380,14 @@ impl Anomaly {
     /// It says what `code` says: the code, its kind, and nothing that a caller would have to resolve. The words of the
     /// message are for people, and nothing is claimed of them.
     pub open spec fn raised_by(self, code: Code) -> bool {
+        &&& self.refuses_with(code)
+        &&& self.context@ == Map::<String, Value>::empty()
+    }
+
+    /// As [`Self::raised_by`], whatever its context holds.
+    pub open spec fn refuses_with(self, code: Code) -> bool {
         &&& self.code == code
         &&& one_kind(code.kind, self.kind)
-        &&& self.context@ == Map::<String, Value>::empty()
         &&& self.waits_for_nothing()
         &&& self.without_doubt()
     }
@@ -478,6 +483,16 @@ impl Anomaly {
         proof! { a_clone_is_of_one_kind(code.kind, kind); }
         Self { kind, code, message: Some(message.worded()), context: BTreeMap::new(),
             diagnostics: Diagnostics { retry_after: None, prior_use_unknown: false, busy_code: None } }
+    }
+
+    /// A fact beside the message. It changes nothing of what is refused.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out.kind == self.kind, out.code == self.code, out.message == self.message,
+        out.waits_for_nothing() == self.waits_for_nothing(), out.without_doubt() == self.without_doubt(),
+    ))]
+    pub fn with_context(mut self, key: impl Wording, value: Value) -> Self {
+        self.context.insert(key.worded(), value);
+        self
     }
 }
 
@@ -604,11 +619,6 @@ impl Anomaly {
 
     /// The overload dimension that refused this call, if it is an overload refusal.
     pub fn overload(&self) -> Option<Overload> { self.kind.overload() }
-
-    pub fn with_context(mut self, key: impl Wording, value: Value) -> Self {
-        self.context.insert(key.worded(), value);
-        self
-    }
 
     /// Adds what is known under `key`, and no entry where nothing is.
     fn with_known(mut self, key: &str, known: Option<Value>) -> Self {
