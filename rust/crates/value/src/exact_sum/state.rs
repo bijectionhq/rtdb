@@ -622,7 +622,12 @@ impl ExactSum {
             let sign = if negative { -1int } else { 1int };
             let turn = if weight < 0 { -1int } else { 1int };
             assert((if less { -1int } else { 1 }) == sign * turn);
-            assert(units(bits) == sign * (mantissa * power));
+            assert(units(bits) == sign * (mantissa * power)) by {
+                assert(self::mantissa(bits) == mantissa && self::negative(bits) == negative);
+                assert(shift(bits) == position as nat);
+                let magnitude = mantissa * power;
+                assert(-1int * magnitude == -magnitude && 1int * magnitude == magnitude) by (nonlinear_arith);
+            }
             assert((sign * turn) * ((mantissa * copies) * power) == (sign * (mantissa * power)) * weight) by (nonlinear_arith)
                 requires weight == turn * copies;
         }

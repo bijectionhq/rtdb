@@ -519,6 +519,15 @@ fn date_prefix(bytes: &[u8]) -> std::result::Result<(i32, u32, u32, usize), Time
     let dash = at + 3;
     if dash >= bytes.len() || bytes[dash] != b'-' { return Err(TimestampParseError::Expected(dash)); }
     let Some(day) = digits(bytes, dash + 1) else { return Err(TimestampParseError::Expected(dash + 1)); };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let read = number(bytes@.subrange(first as int, at as int));
+        assert(read == size && size < 1_000_000_000);
+        assert(year == if bytes@[0] == 45 { -read } else { read });
+        assert(pair_at(bytes@, at + 1, month) && pair_at(bytes@, at + 4, day));
+        assert(date_from(bytes@, year as int, month, day, at + 6));
+        assert(MIN_CALENDAR_YEAR <= year <= MAX_CALENDAR_YEAR);
+    }
     Ok((year, month, day, dash + 3))
 }
 
