@@ -66,7 +66,7 @@ pub(crate) fn crowded_pause(base: u64, least: u64, open: u32, most: u32) -> Opti
     #[cfg(verus_keep_ghost)]
     proof! {
         lemma_mul_nonnegative(base as int, share as int);
-        lemma_mul_upper_bound(base as int, 0xffff_ffff_ffff_ffff, share as int, 385 * 0xffff_ffff);
+        lemma_mul_upper_bound(base as int, 0xffff_ffff_ffff_ffff, share as int, 385int * 0xffff_ffff);
     }
     let shared = (base as u128) * (share as u128) / (whole as u128);
     if shared >= base as u128 { return Some(base); }

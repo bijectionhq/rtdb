@@ -53,8 +53,16 @@ pub open spec fn follows(spans: Seq<Span>, span: Span, limit: int) -> bool {
     }
 }
 
+#[verifier::opaque]
 pub open spec fn tiles(spans: Seq<Span>, limit: int) -> bool {
     forall|i: int| 0 <= i < spans.len() ==> follows(spans.take(i), #[trigger] spans[i], limit)
+}
+
+pub proof fn tiles_at(spans: Seq<Span>, limit: int, i: int)
+    requires tiles(spans, limit), 0 <= i < spans.len(),
+    ensures follows(spans.take(i), spans[i], limit),
+{
+    reveal(tiles);
 }
 
 impl Tiling {
@@ -75,6 +83,7 @@ proof fn tiles_grow(spans: Seq<Span>, span: Span, limit: int)
     ensures tiles(spans.push(span), limit),
 {
     let all = spans.push(span);
+    reveal(tiles);
     assert forall|i: int| 0 <= i < all.len() implies follows(all.take(i), #[trigger] all[i], limit) by {
         if i < spans.len() {
             assert(all.take(i) =~= spans.take(i));
@@ -90,7 +99,11 @@ proof fn tiles_grow(spans: Seq<Span>, span: Span, limit: int)
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Tiling {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures forall|limit: int| #[trigger] out.holds(Seq::empty(), limit)))]
-    pub fn new() -> Tiling { Tiling { end: 0, place: None } }
+    pub fn new() -> Tiling {
+        #[cfg(verus_keep_ghost)]
+        proof! { reveal(tiles); }
+        Tiling { end: 0, place: None }
+    }
 
     /// Accepts the next range of an object of `limit` bytes.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

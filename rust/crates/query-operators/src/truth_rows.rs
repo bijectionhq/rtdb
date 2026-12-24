@@ -260,7 +260,7 @@ pub fn decided_words<E, W: Fn(usize, usize) -> u64, P: Fn() -> Result<(), E>>(
                     assert(bit(earlier, at) == means(at as usize));
                 } else {
                     assert(at / 64 == earlier.len() && at % 64 == at - start);
-                    assert(one(word, at - start));
+                    assert(one(word, at - start) == means(at as usize));
                 }
             }
         }
@@ -482,8 +482,8 @@ impl TruthRows {
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 value@.len() == matched@.len() == known@.len() == shown.len(), word <= value@.len(),
-                forall|w: int| word <= w < value@.len() ==>
-                    #[trigger] value@[w] == matched@[w] && #[trigger] known@[w] == shown[w],
+                forall|w: int| word <= w < value@.len() ==> #[trigger] value@[w] == matched@[w],
+                forall|w: int| word <= w < value@.len() ==> #[trigger] known@[w] == shown[w],
                 forall|w: int| 0 <= w < word ==> #[trigger] belongs(absent, matched@[w], shown[w], value@[w], known@[w]),
             decreases value@.len() - word,
         ))]

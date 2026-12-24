@@ -16,6 +16,7 @@ const PROBES: u64 = 5;
 #[cfg(verus_keep_ghost)]
 verus! {
 
+#[verifier::opaque]
 pub closed spec fn mixed(value: u64) -> u64 {
     let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);
     let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);
@@ -23,18 +24,68 @@ pub closed spec fn mixed(value: u64) -> u64 {
     c ^ (c >> 31u64)
 }
 
+#[verifier::opaque]
 pub closed spec fn probed(low: u64, high: u64) -> (u64, u64) {
     let first = mixed(low ^ mixed(high));
     (first, mixed(first ^ high) | 1u64)
 }
 
+#[verifier::opaque]
 pub closed spec fn placed(probe: (u64, u64), size: int, i: u64) -> int {
     (probe.0.wrapping_add(i.wrapping_mul(probe.1)) as int) % size
 }
 
+#[verifier::opaque]
 pub closed spec fn marks_first(marks: PackedBits, probe: (u64, u64), count: u64) -> bool {
     forall|i: u64| i < count ==>
         0 <= placed(probe, marks.size(), i) < marks.size() && marks.bits()[#[trigger] placed(probe, marks.size(), i)]
+}
+
+proof fn marks_first_init(marks: PackedBits, probe: (u64, u64))
+    ensures marks_first(marks, probe, 0),
+{
+    reveal(marks_first);
+}
+
+proof fn marks_first_step(before: PackedBits, after: PackedBits, probe: (u64, u64), count: u64)
+    requires
+        before.size() == after.size(),
+        forall|at: int| 0 <= at < before.size() && before.bits()[at] ==> #[trigger] after.bits()[at],
+        marks_first(before, probe, count),
+        0 <= placed(probe, after.size(), count) < after.size(),
+        after.bits()[placed(probe, after.size(), count)],
+    ensures marks_first(after, probe, (count + 1) as u64),
+{
+    reveal(marks_first);
+    assert forall|j: u64| j < count + 1 implies
+        0 <= placed(probe, after.size(), j) < after.size() && after.bits()[#[trigger] placed(probe, after.size(), j)] by {
+        if j < count {
+            let at = placed(probe, before.size(), j);
+            assert(0 <= at < before.size() && before.bits()[at]);
+        }
+    }
+}
+
+proof fn marks_first_mono(before: PackedBits, after: PackedBits, probe: (u64, u64), count: u64)
+    requires
+        before.size() == after.size(),
+        forall|at: int| 0 <= at < before.size() && before.bits()[at] ==> #[trigger] after.bits()[at],
+        marks_first(before, probe, count),
+    ensures marks_first(after, probe, count),
+{
+    reveal(marks_first);
+    assert forall|j: u64| j < count implies
+        0 <= placed(probe, after.size(), j) < after.size() && after.bits()[#[trigger] placed(probe, after.size(), j)] by {
+        let at = placed(probe, before.size(), j);
+        assert(0 <= at < before.size() && before.bits()[at]);
+    }
+}
+
+proof fn marks_first_at(marks: PackedBits, probe: (u64, u64), count: u64, i: u64)
+    requires marks_first(marks, probe, count), i < count,
+    ensures 0 <= placed(probe, marks.size(), i) < marks.size() && marks.bits()[placed(probe, marks.size(), i)],
+{
+    reveal(marks_first);
 }
 
 /// Every place of the IID with these two halves is marked.
@@ -46,6 +97,8 @@ pub closed spec fn admits(marks: PackedBits, low: u64, high: u64) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == mixed(value)))]
 fn mix(value: u64) -> u64 {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(mixed); }
     let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);
     let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);
     let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);
@@ -56,6 +109,8 @@ fn mix(value: u64) -> u64 {
 /// uniform, so both halves are mixed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == probed(low, high)))]
 fn probe(low: u64, high: u64) -> (u64, u64) {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(probed); }
     let first = mix(low ^ mix(high));
     (first, mix(first ^ high) | 1u64)
 }
@@ -67,7 +122,10 @@ fn probe(low: u64, high: u64) -> (u64, u64) {
 fn place(probe: (u64, u64), size: usize, i: u64) -> usize {
     let hash = probe.0.wrapping_add(i.wrapping_mul(probe.1));
     #[cfg(verus_keep_ghost)]
-    proof! { vstd::arithmetic::div_mod::lemma_mod_pos_bound(hash as int, size as int); }
+    proof! {
+        reveal(placed);
+        vstd::arithmetic::div_mod::lemma_mod_pos_bound(hash as int, size as int);
+    }
     (hash % (size as u64)) as usize
 }
 
@@ -80,10 +138,13 @@ fn place(probe: (u64, u64), size: usize, i: u64) -> usize {
         admits(*final(marks), low, high),
         forall|l: u64, h: u64| admits(*old(marks), l, h) ==> #[trigger] admits(*final(marks), l, h),
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 pub fn mark_entry(marks: &mut PackedBits, low: u64, high: u64) {
     let size = marks.len();
     let probe = probe(low, high);
     let mut i = 0u64;
+    #[cfg(verus_keep_ghost)]
+    proof! { marks_first_init(*marks, probe); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             size > 0,
@@ -97,8 +158,18 @@ pub fn mark_entry(marks: &mut PackedBits, low: u64, high: u64) {
         decreases PROBES - i,
     ))]
     while i < PROBES {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = *marks; }
         marks.mark(place(probe, size, i));
+        #[cfg(verus_keep_ghost)]
+        proof! { marks_first_step(before, *marks, probe, i); }
         i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|l: u64, h: u64| admits(*old(marks), l, h) implies #[trigger] admits(*marks, l, h) by {
+            marks_first_mono(*old(marks), *marks, probed(l, h), PROBES);
+        }
     }
 }
 
@@ -111,6 +182,8 @@ pub fn admits_entry(marks: &PackedBits, low: u64, high: u64) -> bool {
     let size = marks.len();
     let probe = probe(low, high);
     let mut i = 0u64;
+    #[cfg(verus_keep_ghost)]
+    proof! { marks_first_init(*marks, probe); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             size > 0,
@@ -125,9 +198,15 @@ pub fn admits_entry(marks: &PackedBits, low: u64, high: u64) -> bool {
         let at = place(probe, size, i);
         if !marks.holds(at) {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(!marks.bits()[placed(probe, marks.size(), i)]); }
+            proof! {
+                if admits(*marks, low, high) {
+                    marks_first_at(*marks, probe, PROBES, i);
+                }
+            }
             return false;
         }
+        #[cfg(verus_keep_ghost)]
+        proof! { marks_first_step(*marks, *marks, probe, i); }
         i += 1;
     }
     true

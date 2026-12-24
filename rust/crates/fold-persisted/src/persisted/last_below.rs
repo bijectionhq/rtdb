@@ -51,7 +51,7 @@ impl<T> LastBelow<T> {
     /// Holds the row of `key`, which the search wants.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires key <= old(self).target, old(self).beats(key),
-        ensures self.target == old(self).target, self.best == Some((key, row)),
+        ensures final(self).target == old(self).target, final(self).best == Some((key, row)),
     ))]
     pub(crate) fn take(&mut self, key: u128, row: T) { self.best = Some((key, row)); }
 

@@ -92,7 +92,16 @@ impl PlacementClass {
         let name = self.group();
         let bytes = prefix(name);
         #[cfg(verus_keep_ghost)]
-        proof! { assert(call_ensures(prefix, (name,), bytes)); }
-        Place::At(bytes)
+        proof! {
+            let under = placed_under(*self)->0;
+            assert(name@ == under && call_ensures(prefix, (name,), bytes));
+            assert(exists|name: &str| name@ == under && #[trigger] call_ensures(prefix, (name,), bytes));
+        }
+        let place = Place::At(bytes);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            if let Place::At(at) = place { assert(at == bytes); }
+        }
+        place
     }
 }

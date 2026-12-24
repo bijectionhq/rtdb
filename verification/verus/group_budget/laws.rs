@@ -7,13 +7,13 @@ verus! {
 /// A burst that takes in at most what it is told holds no more writes than it has places.
 fn the_places_of_a_burst_are_never_overfilled(intake: &Intake, admitted: usize, taken: usize)
     requires
-        intake.published <= admitted,
-        admitted - intake.published <= intake.places(),
+        intake.freed() <= admitted,
+        admitted - intake.freed() <= intake.places(),
         admitted <= intake.most(),
 {
     let limit = intake.limit(admitted);
     if taken <= limit {
-        assert(admitted + taken - intake.published <= intake.places());
+        assert(admitted + taken - intake.freed() <= intake.places());
         assert(admitted + taken <= intake.most());
     }
 }

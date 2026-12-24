@@ -158,7 +158,7 @@
         {
           "file": "rust/crates/format/src/bloom/probe_step.rs",
           "find": "    while i < K {\n        marks.mark(places[i]);",
-          "replace": "    while i + 1 < K {\n        marks.mark(places[i]);"
+          "replace": "    while K > 0 && i < K - 1 {\n        marks.mark(places[i]);"
         }
       ],
       "expect": [

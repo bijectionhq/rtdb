@@ -65,8 +65,10 @@ pub open spec fn unpicked(history: Seq<UndoneSpan>, asked: Asked, from: int) -> 
 
 /// No marker lies above `top`.
 pub open spec fn topped(history: Seq<UndoneSpan>, top: Option<u64>) -> bool {
-    forall|i: int| 0 <= i < history.len() ==> top is Some && (#[trigger] history[i]).marker <= top->0
+    forall|i: int| 0 <= i < history.len() ==> within((#[trigger] history[i]).marker, top)
 }
+
+pub open spec fn within(marker: u64, top: Option<u64>) -> bool { top is Some && marker <= top->0 }
 
 /// A restore has this marker.
 pub open spec fn marks(history: Seq<UndoneSpan>, marker: u64) -> bool {
@@ -296,7 +298,7 @@ fn highest<'a, E: 'a, Project: Fn(&'a E) -> Named>(
         invariant
             i <= records@.len(),
             projects(records@, project, rows@),
-            forall|j: int| 0 <= j < i ==> top is Some && (#[trigger] spans(rows@)[j]).marker <= top->0,
+            forall|j: int| 0 <= j < i ==> within((#[trigger] spans(rows@)[j]).marker, top),
             least is Some ==> top is Some && least->0 <= top->0,
             top is Some ==> top == least || marks(spans(rows@), top->0),
         decreases records@.len() - i,
@@ -311,6 +313,10 @@ fn highest<'a, E: 'a, Project: Fn(&'a E) -> Named>(
         let higher = match top { Some(top) => top < marker, None => true };
         if higher { top = Some(marker); }
         i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(spans(rows@).len() == i);
     }
     top
 }

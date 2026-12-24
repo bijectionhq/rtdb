@@ -46,7 +46,7 @@ pub open spec fn bits_of(value: u64, count: int) -> Seq<bool> {
 
 impl BitWriter {
     spec fn end(self) -> int {
-        if self.used == 0 { 8 * self.bytes@.len() } else { 8 * (self.bytes@.len() - 1) + self.used }
+        if self.used == 0 { 8 * self.bytes@.len() as int } else { 8 * (self.bytes@.len() - 1) + self.used }
     }
 
     /// The bits appended so far.
@@ -356,8 +356,8 @@ impl<'a> BitReader<'a> {
         ensures out == (self.position() + 8 <= stream(self.source()).len()),
     ))]
     pub fn has_spare_byte(&self) -> bool {
-        let from = if self.used == 0 { self.next } else { self.next + 1 };
-        from < self.bytes.len()
+        let len = self.bytes.len();
+        if self.used == 0 { self.next < len } else { self.next + 1 < len }
     }
 
     /// Whether a bit is set in what is left of the byte that is begun.

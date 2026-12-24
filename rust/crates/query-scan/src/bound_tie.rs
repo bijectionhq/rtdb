@@ -110,8 +110,8 @@ pub fn tie(descending: bool, left: Option<u128>, right: Option<u128>) -> Order {
         (out is Exact) == exact,
         out matches Turn::Unread(at) ==> at < heads@.len() && heads@[at as int] is Unread,
         out matches Turn::First(at) ==> {
-            &&& at < heads@.len() && heads@[at as int] is Bounded
-            &&& leads(before, heads@[at as int]->Bounded_0, heads@, heads@.len() as int)
+            &&& at < heads@.len()
+            &&& heads@[at as int] matches Head::Bounded(bound) && leads(before, bound, heads@, heads@.len() as int)
         },
         out is Done ==> forall|at: int| 0 <= at < heads@.len() ==> #[trigger] heads@[at] is Spent,
 ))]
@@ -121,7 +121,7 @@ pub fn turn<B, P: Fn(&B, &B) -> bool>(exact: bool, heads: &[Head<B>], precedes: 
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            at <= heads@.len(), strict(before),
+            !exact, at <= heads@.len(), strict(before),
             forall|left: &B, right: &B| #[trigger] call_requires(precedes, (left, right)),
             forall|left: &B, right: &B, yes: bool| #[trigger] call_ensures(precedes, (left, right), yes)
                 ==> yes == before(*left, *right),

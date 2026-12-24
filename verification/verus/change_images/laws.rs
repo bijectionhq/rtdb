@@ -1,6 +1,6 @@
 //! An unchanged guard is judged from the images of the slices a row's edits moved.
 
-use super::moves::{an_unmet_slice_stays, basis_slice, disjoint, met, moved, recorded, whole_run, Change, Moved, Slice};
+use super::moves::{an_unmet_slice_stays, basis_slice, disjoint, met, moved, recorded, whole_run, Change, Moved, Slice, Source};
 use super::row_changes::{at_basis, at_head, pictured, row_changes, Image, Past, Span};
 use super::row_history::{changed_slices, handed, kept, pasts, settled, Changed, Stored};
 use super::statement::only_images_moved;

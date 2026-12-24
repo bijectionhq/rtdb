@@ -100,6 +100,11 @@
         {
           "file": "rust/crates/value/src/calendar/civil_date.rs",
           "function": "on_date",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/calendar/civil_date.rs",
+          "function": "on_date",
           "category": "precondition not satisfied"
         }
       ]

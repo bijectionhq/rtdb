@@ -75,7 +75,7 @@ pub fn may_look_up(admit: AdmitAs, place: Place, certificate: Certificate) -> bo
 /// the certificate must prove; the other records name none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (live && match admit {
-        AdmitAs::Writer => certificate is Member && recorded matches Recorded::Writer { same_key } && same_key,
+        AdmitAs::Writer => certificate is Member && (recorded matches Recorded::Writer { same_key } && same_key),
         AdmitAs::Reader => (certificate is Follower && recorded is Follower)
             || (certificate is AnalyticalReader && recorded is AnalyticalReader),
         AdmitAs::Worker => certificate is Member && recorded is Worker,

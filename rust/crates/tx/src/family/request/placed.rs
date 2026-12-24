@@ -28,8 +28,8 @@ pub open spec fn anchored(tag: Seq<u8>, bytes: Seq<u8>) -> bool {
 pub open spec fn split(tag: Seq<u8>, bytes: Seq<u8>) -> Option<(Seq<u8>, Seq<u8>)> {
     if anchored(tag, bytes) {
         Some((
-            bytes.subrange(tag.len() as int, tag.len() + 4),
-            bytes.subrange(tag.len() + 4, bytes.len() as int),
+            bytes.subrange(tag.len() as int, (tag.len() + 4) as int),
+            bytes.subrange((tag.len() + 4) as int, bytes.len() as int),
         ))
     } else {
         None
@@ -72,8 +72,8 @@ pub(super) fn split_place<'a>(tag: &[u8], bytes: &'a [u8]) -> Option<([u8; 4], &
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(prefix@ =~= tag@);
-        assert(place@ =~= bytes@.subrange(tag@.len() as int, tag@.len() + 4));
-        assert(payload@ =~= bytes@.subrange(tag@.len() + 4, bytes@.len() as int));
+        assert(place@ =~= bytes@.subrange(tag@.len() as int, (tag@.len() + 4) as int));
+        assert(payload@ =~= bytes@.subrange((tag@.len() + 4) as int, bytes@.len() as int));
     }
     Some((place, payload))
 }

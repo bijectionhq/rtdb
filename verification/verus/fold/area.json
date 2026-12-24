@@ -2307,6 +2307,11 @@
           "file": "rust/crates/history/src/frame_header/version_line.rs",
           "find": "through < publication && (through + offset",
           "replace": "through <= publication && (through + offset"
+        },
+        {
+          "file": "rust/crates/history/src/frame_header/version_line.rs",
+          "find": "        out == names_earlier(publication, through, frontier, offset),\n",
+          "replace": ""
         }
       ],
       "expect": [

@@ -148,6 +148,7 @@ fn shown(
     {
         let part = cell_in(bounds.as_slice(), ceilings.as_slice(), cell, query);
         out.push((part.0.0, part.1.0, part.2.0));
+        assert(ceilings@.len() == ceilings.len());
         cell += 1;
     }
     proof {

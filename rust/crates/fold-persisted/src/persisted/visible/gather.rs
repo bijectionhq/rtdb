@@ -10,6 +10,8 @@ use rtdb_value::algebra::cut;
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
+#[cfg(verus_keep_ghost)]
+use vstd::view::View as _;
 
 /// A version by its order among the versions of its key, and the instants it defines.
 #[derive(Clone, Copy)]
@@ -261,6 +263,15 @@ pub(super) fn settles<E, Project: Fn(&E) -> Offer>(events: &[E], from: i64, to: 
             assert(!defined(events@.map_values(view), count as int, at));
         }
     }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if events@.len() > 0 {
+            let held = events@.map_values(view);
+            assert(held.len() == count);
+            let at = choose|at: int| from <= at < to && !#[trigger] defined(held, count as int, at);
+            assert(!defined(held, held.len() as int, at));
+        }
+    }
     None
 }
 
@@ -279,7 +290,8 @@ pub(super) fn gather<E, Project: Fn(&E) -> Offer + Copy>(
     proof_decl! { let ghost held = events@.map_values(view); }
     #[cfg(verus_keep_ghost)]
     proof! { assert(offer == view(event)); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(view)))]
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(view) }
     let at = place(events.as_slice(), offer, project);
     events.insert(at, event);
     #[cfg(verus_keep_ghost)]
@@ -289,7 +301,8 @@ pub(super) fn gather<E, Project: Fn(&E) -> Offer + Copy>(
         assert(whole =~= held.insert(at as int, offer));
         joined(held, at as int, offer, whole);
     }
-    #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(view)))]
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(view) }
     let count = settles(events.as_slice(), from, to, project);
     match count {
         Some(count) => {
@@ -381,6 +394,14 @@ proof fn shortened(held: Seq<Offer>, offer: Offer, whole: Seq<Offer>, count: int
             assert(next.last() == whole[count - 1]);
             assert(!whole[i].newer(whole[count - 1]));
         }
+    }
+    assert(whole.contains(offer));
+    let j = choose|j: int| 0 <= j < whole.len() && whole[j] == offer;
+    if j < count {
+        assert(next[j] == offer);
+    } else {
+        assert(next.last() == whole[count - 1]);
+        assert(!whole[j].newer(whole[count - 1]));
     }
 }
 

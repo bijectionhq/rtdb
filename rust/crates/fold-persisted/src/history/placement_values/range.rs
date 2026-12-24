@@ -7,8 +7,10 @@ use rtdb_value::cell::Cell;
 use vstd::prelude::*;
 
 /// The number of cells in one place.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 const PLACE: u64 = 0x1_0000_0000;
 /// The number of all cells.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 const TOP: u128 = 0x1_0000_0000_0000_0000;
 
 /// A place range as the placement map keeps it: `Home`, the four-byte iid prefixes `[start, end)` read big-endian (`end`
@@ -55,7 +57,7 @@ impl PlacedRange {
         match *self {
             Self::Home => None,
             Self::Prefixes { start, end } => {
-                let end = match end { Some(end) => end as u128 * PLACE as u128, None => TOP };
+                let end = match end { Some(end) => (end as u64 * PLACE) as u128, None => TOP };
                 Some((start as u64 * PLACE, end))
             }
             Self::Cells { start, end } => Some((start, match end { Some(end) => end as u128, None => TOP })),

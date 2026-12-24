@@ -13,7 +13,7 @@ Every section after this one records what became of an earlier law at the commit
 
 | Shell | Required laws | Forbidden forms | Structural checks | Reads |
 | --- | ---: | ---: | --- | --- |
-| [`adapter-controls`](shells/adapter-controls.json) | 9 | 0 | - | `adapter-server` |
+| [`adapter-controls`](shells/adapter-controls.json) | 10 | 0 | - | `adapter-server` |
 | [`adapter-erase`](shells/adapter-erase.json) | 12 | 0 | - | `adapter-server`, `database`, `typed`, `writer` |
 | [`adapter-judge-step`](shells/adapter-judge-step.json) | 28 | 0 | - | `adapter-server`, `tx`, `typed-memory`, `typed` |
 | [`adapter-window`](shells/adapter-window.json) | 10 | 0 | - | `tx`, `typed` |
@@ -46,7 +46,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`authz-member-actor`](shells/authz-member-actor.json) | 7 | 0 | - | `adapter-api`, `adapter-server`, `crypto`, `rust/proto`, `wire` |
 | [`authz-ordered-admission`](shells/authz-ordered-admission.json) | 13 | 0 | - | `fold-persisted`, `tx` |
 | [`authz-reaction-authority`](shells/authz-reaction-authority.json) | 7 | 1 | - | `auth`, `trust` |
-| [`authz-read-release`](shells/authz-read-release.json) | 128 | 5 | - | `adapter-server`, `auth`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `query`, `session`, `trust`, `verification/authz`, `writer` |
+| [`authz-read-release`](shells/authz-read-release.json) | 129 | 5 | - | `adapter-server`, `auth`, `cell`, `database`, `delivery`, `fold-persisted`, `grpc`, `identity`, `native-api`, `pgwire`, `query`, `session`, `trust`, `verification/authz`, `writer` |
 | [`authz-receipt-birth`](shells/authz-receipt-birth.json) | 59 | 2 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `host`, `log`, `maintenance`, `native-api`, `session`, `tx`, `writer` |
 | [`authz-receipt-f2`](shells/authz-receipt-f2.json) | 8 | 1 | - | `domain`, `trust` |
 | [`authz-release-notes`](shells/authz-release-notes.json) | 2 | 0 | - | `rust/release` |
@@ -82,7 +82,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`child-floor-is-birth`](shells/child-floor-is-birth.json) | 2 | 0 | - | `fold-persisted` |
 | [`child-places`](shells/child-places.json) | 3 | 0 | - | `format` |
 | [`collector`](shells/collector.json) | 3 | 0 | - | `erasure`, `reclaim-ledger` |
-| [`complete-listing`](shells/complete-listing.json) | 5 | 3 | - | `blob`, `erasure`, `lineage`, `reclaim`, `unit-store` |
+| [`complete-listing`](shells/complete-listing.json) | 6 | 3 | - | `blob`, `erasure`, `lineage`, `reclaim`, `unit-store` |
 | [`control-header-time-cross-stream`](shells/control-header-time-cross-stream.json) | 2 | 0 | - | `history`, `log` |
 | [`control-stream-sites`](shells/control-stream-sites.json) | 2 | 0 | `frame_stream_matches` | `history`, `log`, `tx` |
 | [`control-writer`](shells/control-writer.json) | 1 | 0 | - | `log` |

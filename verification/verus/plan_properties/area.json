@@ -885,12 +885,12 @@
       ]
     },
     "maintainedscopebinding_new_omits_same_read_digest_0_u8_32": {
-      "defect": "`new` omits the check `same(&read_digest, &[0u8; 32]) || same(&authority_epoch_digest, &[0u8; 32])`.",
+      "defect": "`new` omits the check that both digests are set.",
       "mutate": [
         {
           "file": "rust/crates/typed/src/algebra/evidence.rs",
-          "find": "if same(&read_digest, &[0u8; 32]) || same(&authority_epoch_digest, &[0u8; 32]) {",
-          "replace": "if false && (same(&read_digest, &[0u8; 32]) || same(&authority_epoch_digest, &[0u8; 32])) {"
+          "find": "if same(&read_digest, &ZERO_DIGEST) || same(&authority_epoch_digest, &ZERO_DIGEST) {",
+          "replace": "if false && (same(&read_digest, &ZERO_DIGEST) || same(&authority_epoch_digest, &ZERO_DIGEST)) {"
         }
       ],
       "expect": [

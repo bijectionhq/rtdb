@@ -169,13 +169,15 @@ pub fn kept<F: Copy, C: Choice<F>>(files: Vec<F>, choice: &C) -> Vec<F> {
     while at < files.len() {
         let file = files[at];
         if choice.may_need(file) {
+            #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost before = out@; }
             out.push(file);
             #[cfg(verus_keep_ghost)]
             proof! {
-                let before = out@.drop_last();
                 assert(out@[before.len() as int] == files@[at as int]);
                 assert forall|i: int| 0 <= i <= at && choice.needs(#[trigger] files@[i]) implies out@.contains(files@[i]) by {
                     if i < at {
+                        assert(before.contains(files@[i]));
                         let j = choose|j: int| 0 <= j < before.len() && before[j] == files@[i];
                         assert(out@[j] == files@[i]);
                     }

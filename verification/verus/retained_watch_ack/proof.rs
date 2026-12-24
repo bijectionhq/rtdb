@@ -16,6 +16,8 @@ extern crate self as rtdb_row_deadlines;
 // have separate opaque carriers here. Each may vary independently.
 pub struct Payload<const FIELD: usize>(Vec<u8>);
 mod hash { pub type Digest = [u8; 32]; }
+mod id { pub type TableRef = crate::Payload<31>; }
+mod row_deadlines { pub mod reactions { pub type MaskedPlaces = crate::Payload<32>; } }
 mod fence { pub type FenceState = crate::Payload<0>; }
 mod event { pub type EventAdmission = crate::Payload<1>; }
 mod error { pub type Anomaly = crate::Payload<11>; }
@@ -162,8 +164,6 @@ type ExpiryDeadline = Payload<19>;
 mod log_entry { pub type GenesisAppend = crate::Payload<20>; }
 mod history { pub type IndexHead = crate::Payload<21>; }
 mod erasure { pub type LedgerMark = crate::Payload<22>; }
-mod id { pub type TableRef = crate::Payload<31>; }
-mod row_deadlines { pub mod reactions { pub type MaskedPlaces = crate::Payload<32>; } }
 mod speculation { pub type HeadDecision = crate::Payload<23>; }
 // The pack rule and the evidence that due packs were kept are checked verbatim.
 #[path = "../../../rust/crates/writer/src/pipeline/cut_evidence/packs.rs"]

@@ -26,6 +26,11 @@
           "file": "rust/crates/cell/src/lifecycle/seats/grant_step.rs",
           "function": "judge_grant",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/grant_step/laws.rs",
+          "function": "a_suspension_seats_no_server",
+          "category": "assertion failed"
         }
       ]
     },

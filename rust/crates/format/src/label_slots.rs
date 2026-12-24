@@ -113,7 +113,7 @@ proof fn pushed(tags: Seq<Tag>, tag: Tag)
     assert forall|other: Seq<u8>| #[trigger] holds(all, other) == (holds(tags, other) || other == tag@) by {
         one_more_tag(all, tags.len() as int, other);
         assert(all.take(tags.len() as int) =~= tags);
-        assert(all.take(tags.len() + 1) =~= all);
+        assert(all.take((tags.len() + 1) as int) =~= all);
     }
 }
 

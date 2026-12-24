@@ -38,8 +38,8 @@ pub struct StalePosition;
 pub(super) struct PairPage {
     pub(super) pairs: Vec<Pair>,
     pub(super) resume: Option<Resume>,
-    from: Resume,
-    limit: usize,
+    pub(super) from: Resume,
+    pub(super) limit: usize,
 }
 
 #[cfg(verus_keep_ghost)]

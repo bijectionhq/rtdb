@@ -81,7 +81,7 @@ pub fn a_place_waits_once(now: i64, later: i64, taken: i64, pause: u32)
 {
     let here = trains_again(now, Some(taken), pause);
     let there = trains_again(later, Some(taken), pause);
-    if now < taken + pause { assert(!here); }
+    proof { if now < taken + pause { assert(!here); } }
     if here { assert(there); }
 }
 

@@ -150,7 +150,7 @@ pub open spec fn every_row_posted(rows: Seq<Option<Seq<u8>>>, puts: Seq<Option<(
 // lean-link: change_posting
 pub open spec fn row_posted(rows: Seq<Option<Seq<u8>>>, puts: Seq<Option<(Seq<u8>, Seq<u8>)>>, position: u64, i: int) -> bool {
     match rows[i] {
-        Some(key) => exists|j: int| i < j < puts.len() && #[trigger] posts_row(puts[j], key, position),
+        Some(key) => exists|j: int| i < j < puts.len() && posts_row(#[trigger] puts[j], key, position),
         None => true,
     }
 }
@@ -203,7 +203,7 @@ proof fn still_posted<Name, Table, Edit, Note, Other>(
             assert(row_posted(rows_of(before), puts_of(before), position, i));
             assert(after[i] == before[i]);
             if let Some(key) = rows[i] {
-                let j = choose|j: int| i < j < puts_of(before).len() && #[trigger] posts_row(puts_of(before)[j], key, position);
+                let j = choose|j: int| i < j < puts_of(before).len() && posts_row(#[trigger] puts_of(before)[j], key, position);
                 assert(after[j] == before[j]);
                 assert(posts_row(puts[j], key, position));
             }
@@ -218,6 +218,10 @@ impl<Name, Table, Edit, Note, Other> RowBatch<Name, Table, Edit, Note, Other> {
 
     #[verifier::type_invariant]
     closed spec fn posted(&self) -> bool { all_posted(self.steps@, self.position) }
+}
+
+pub open spec fn change_index<Table>(start: int, put_place: Option<Entry<Table>>) -> int {
+    start + if put_place.is_some() { 2int } else { 1int }
 }
 }
 
@@ -316,15 +320,15 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Some(next) ==> {
             let start = self.taken().len() as int;
-            let change = start + if put_place.is_some() { 2int } else { 1int };
+            let change = change_index(start, put_place);
             &&& next.at() == self.at()
             &&& next.taken().len() == change + 1 + additional@.len()
             &&& next.taken().take(start) == self.taken()
             &&& next.taken()[start] matches Step::Row(row, done, _) && row.named() == (table, key@) && done == edit
             &&& put_place matches Some(place) ==> next.taken()[start + 1] == Step::<Name, Table, Edit, Note, Other>::Entry(place, note)
             &&& next.taken()[change] matches Step::Entry(Entry::Put { index, key: posted, row, place }, _)
-                && exists|id: Seq<u8>| key@ == row_key_spec(place@, id)
-                    && #[trigger] published_spec(changes, place@, self.at(), id, key@, index, posted@, row@, place@)
+                && exists|id: Seq<u8>| key@ == #[trigger] row_key_spec(place@, id)
+                    && published_spec(changes, place@, self.at(), id, key@, index, posted@, row@, place@)
             &&& posts_row(next.taken()[change].put(), key@, self.at())
             &&& forall|i: int| 0 <= i < additional@.len() ==>
                 #[trigger] next.taken()[change + 1 + i] == Step::<Name, Table, Edit, Note, Other>::Entry(additional@[i], note)
@@ -337,6 +341,8 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
         #[cfg(verus_keep_ghost)]
         proof! { use_type_invariant(&self); }
         let Self { position, mut steps } = self;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost orig_key = key@; let ghost mut saved_id: Seq<u8> = Seq::empty(); }
         let (change, row) = {
             let (place, id) = split_key(&key)?;
             let mut row = Vec::with_capacity(key.len());
@@ -346,13 +352,22 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
             let posted = changes_key(place, position, id);
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(row@ =~= key@);
+                saved_id = id@;
+                assert(row@ =~= orig_key);
                 assert(at_place@ =~= place@);
-                assert(published_spec(changes, at_place@, position, id@, key@, changes, posted@, row@, at_place@));
-                assert(key@ == row_key_spec(place@, id@) && place@.len() <= 65535);
-                assert(change_of(key@, position, posted@));
+                assert(published_spec(changes, at_place@, position, saved_id, orig_key, changes, posted@, row@, at_place@));
+                assert(orig_key == row_key_spec(place@, saved_id) && place@.len() <= 65535);
+                assert(change_of(orig_key, position, posted@));
             }
-            (Entry::Put { index: changes, key: posted, row, place: at_place }, ChangedRow { table, key })
+            let entry = Entry::Put { index: changes, key: posted, row, place: at_place };
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(posts_row(put_of(entry), orig_key, position));
+                assert(entry == (Entry::Put { index: changes, key: posted, row, place: at_place }));
+                assert(orig_key == row_key_spec(at_place@, saved_id));
+                assert(published_spec(changes, at_place@, position, saved_id, orig_key, changes, posted@, row@, at_place@));
+            }
+            (entry, ChangedRow { table, key })
         };
         #[cfg(verus_keep_ghost)]
         proof_decl! {
@@ -373,19 +388,60 @@ impl<Name, Table, Edit, Note: Copy, Other> RowBatch<Name, Table, Edit, Note, Oth
         #[cfg(verus_keep_ghost)]
         proof! {
             let (rows, puts) = (rows_of(steps@), puts_of(steps@));
-            assert forall|i: int| before.len() <= i < steps@.len() implies #[trigger] row_posted(rows, puts, position, i) by {
-                assert(steps@[at] == made[at]);
+            assert(named == orig_key);
+            assert(made[at] == Step::<Name, Table, Edit, Note, Other>::Entry(change, note));
+            assert(steps@[at] == made[at]);
+            assert(puts[at] == put_of(change));
+            assert(posts_row(puts[at], named, position));
+            if let Step::Entry(Entry::Put { index, key: posted, row: r, place }, _) = steps@[at] {
+                assert(orig_key == row_key_spec(place@, saved_id));
+                assert(published_spec(changes, place@, position, saved_id, orig_key, index, posted@, r@, place@));
+            }
+            assert(row_posted(rows, puts, position, start)) by {
+                assert(steps@[start] == made[start]);
+                assert(rows[start] == Some(named));
+                assert(start < at && at < puts.len());
                 assert(posts_row(puts[at], named, position));
-                if i < made.len() {
+            }
+            assert forall|i: int| before.len() <= i < steps@.len() implies #[trigger] row_posted(rows, puts, position, i) by {
+                if i == start {
+                    assert(row_posted(rows, puts, position, start));
+                } else if i < made.len() {
                     assert(steps@[i] == made[i]);
+                    assert(rows[i] is None);
                 } else {
                     assert(steps@[made.len() + (i - made.len())] == Step::<Name, Table, Edit, Note, Other>::Entry(all[i - made.len()], note));
+                    assert(rows[i] is None);
                 }
             }
             still_posted(before, steps@, position);
             assert(steps@.take(start) =~= before);
+            assert(made.len() == at + 1);
+            assert(steps@[start] == made[start]);
+            if put_place.is_some() {
+                assert(steps@[start + 1] == made[start + 1]);
+            }
+            assert forall|i: int| 0 <= i < all.len() implies
+                #[trigger] steps@[at + 1 + i] == Step::<Name, Table, Edit, Note, Other>::Entry(all[i], note) by {
+                assert(steps@[made.len() + i] == Step::<Name, Table, Edit, Note, Other>::Entry(all[i], note));
+            }
         }
-        Some(Self { position, steps })
+        let next = Self { position, steps };
+        let out = Some(next);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let ghost idx = self.taken().len() as int + if put_place.is_some() { 2int } else { 1int };
+            assert(idx == at);
+            assert(next.taken()[idx] == next.taken()[at]);
+            if let Step::Entry(Entry::Put { index, key: posted, row: r, place }, _) = next.taken()[idx] {
+                assert(key@ == row_key_spec(place@, saved_id));
+                assert(published_spec(changes, place@, self.at(), saved_id, key@, index, posted@, r@, place@));
+            }
+            assert(out matches Some(n) ==> (n.taken()[idx] matches Step::Entry(Entry::Put { index, key: posted, row: r, place }, _)
+                && exists|id: Seq<u8>| key@ == #[trigger] row_key_spec(place@, id)
+                    && published_spec(changes, place@, self.at(), id, key@, index, posted@, r@, place@)));
+        }
+        out
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

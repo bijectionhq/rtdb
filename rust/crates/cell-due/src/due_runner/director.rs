@@ -339,7 +339,7 @@ impl<K: Ord + Clone, H: Default> Director<K, H> {
             DirectorNews::Stop => {
                 let (next, _) = reads.turn(PassNews::Stop);
                 reads = next;
-                pending.clear();
+                pending = VecDeque::new();
             }
         }
         #[allow(clippy::len_zero)]

@@ -289,6 +289,11 @@
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
           "function": "one_may",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "one_may",
           "category": "postcondition not satisfied"
         }
       ]

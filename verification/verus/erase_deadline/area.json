@@ -61,6 +61,11 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
           "function": "until_instant",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/deadline.rs",
+          "function": "until_instant",
           "category": "postcondition not satisfied"
         }
       ]

@@ -180,6 +180,11 @@
           "file": "rust/crates/value/src/place/key.rs",
           "function": "split_key",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/place/key.rs",
+          "function": "split_key",
+          "category": "precondition not satisfied"
         }
       ]
     },

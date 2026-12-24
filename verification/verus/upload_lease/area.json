@@ -84,6 +84,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_lease_is_begun_at_zero": {
+      "defect": "`until` gives a lease with no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "Self { expires, begun: Vec::new() }",
+          "replace": "Self { expires: 0, begun: Vec::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "function": "until",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_end_told_is_zero": {
+      "defect": "`expires` always answers zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "pub(super) fn expires(&self) -> u64 { self.expires }",
+          "replace": "pub(super) fn expires(&self) -> u64 { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "function": "expires",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_upload_is_begun": {
+      "defect": "`begun` names no upload.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "find": "pub(super) fn begun(&self) -> &[T] { self.begun.as_slice() }",
+          "replace": "pub(super) fn begun(&self) -> &[T] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/lease_step.rs",
+          "function": "begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

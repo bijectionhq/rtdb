@@ -50,7 +50,7 @@ pub(super) open spec fn witness_time(before: Option<i64>, horizon: Option<i64>, 
 
 /// An admitted interval lies wholly before the request's `before` bound and, for a keyed retry, before its horizon and
 /// above the unwitnessed minimum.
-pub proof fn witness_interval_admissible(before: Option<i64>, horizon: Option<i64>, lower: i64, ceiling: i64)
+pub(super) proof fn witness_interval_admissible(before: Option<i64>, horizon: Option<i64>, lower: i64, ceiling: i64)
     ensures
         !(witness_time(before, horizon, lower, ceiling) is Refused) ==> match before {
             Some(b) => ceiling < b,

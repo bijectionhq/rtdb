@@ -10,7 +10,7 @@ use vstd::prelude::*;
 pub(super) struct Intake {
     capacity: usize,
     budget: usize,
-    pub(super) published: usize,
+    published: usize,
 }
 
 /// What a group may still take. The write that crosses a limit stays in order and whole.
@@ -23,6 +23,9 @@ pub(super) struct GroupBudget {
 verus! {
 
 impl Intake {
+    /// How many writes were published, whose places are free again.
+    pub(super) closed spec fn freed(self) -> usize { self.published }
+
     pub(super) closed spec fn places(self) -> usize { self.capacity }
 
     /// The most writes that the burst takes in at all.
@@ -40,7 +43,7 @@ impl Intake {
     /// The intake of a burst that fills its `capacity` places up to `rounds` times, and never more often than it has places.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.places() == capacity,
-        out.published == 0,
+        out.freed() == 0,
         capacity > 0 ==> out.most() >= capacity,
         rounds <= 1 ==> out.most() == capacity,
     ))]
@@ -57,9 +60,9 @@ impl Intake {
     /// How many more writes the burst takes in after `admitted` ones.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == minus(self.most() as int, admitted as int)
-            || out == minus(self.places() as int, minus(admitted as int, self.published as int)),
+            || out == minus(self.places() as int, minus(admitted as int, self.freed() as int)),
         out <= minus(self.most() as int, admitted as int),
-        out <= minus(self.places() as int, minus(admitted as int, self.published as int)),
+        out <= minus(self.places() as int, minus(admitted as int, self.freed() as int)),
     ))]
     pub(super) fn limit(&self, admitted: usize) -> usize {
         let held = admitted.saturating_sub(self.published);
@@ -72,7 +75,7 @@ impl Intake {
     #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         final(self).places() == old(self).places(),
         final(self).most() == old(self).most(),
-        old(self).published + writes <= usize::MAX ==> final(self).published == old(self).published + writes,
+        old(self).freed() + writes <= usize::MAX ==> final(self).freed() == old(self).freed() + writes,
     ))]
     pub(super) fn publish(&mut self, writes: usize) {
         self.published = self.published.saturating_add(writes);

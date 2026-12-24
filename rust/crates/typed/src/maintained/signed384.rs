@@ -406,6 +406,7 @@ fn raised(limbs: [u64; 6], places: u8) -> Option<[u64; 6]> {
             assert(step as nat + rest == left as nat);
             assert(was * (factor * tens(rest)) == (was * factor) * tens(rest)) by (nonlinear_arith);
             tens_rise(0, rest);
+            reveal_with_fuel(place, 7);
             assert(was * factor >= place(6) ==> (was * factor) * tens(rest) >= place(6)) by (nonlinear_arith)
                 requires tens(rest) >= 1, place(6) > 0;
         }
@@ -456,9 +457,18 @@ fn term(unscaled: i128, weight: i64, places: u8) -> Option<Signed384> {
         let (size, power) = (digits * copies, tens(places as nat));
         tens_rise(0, places as nat);
         let (a, b) = (if unscaled < 0 { -1int } else { 1int }, if weight < 0 { -1int } else { 1int });
-        assert(unscaled == a * digits && weight == b * copies);
+        assert(digits == if unscaled < 0 { -unscaled } else { unscaled as int });
+        assert(copies == if weight < 0 { -weight } else { weight as int });
+        assert(unscaled == a * digits) by (nonlinear_arith)
+            requires a == if unscaled < 0 { -1int } else { 1int }, digits == if unscaled < 0 { -unscaled } else { unscaled as int };
+        assert(weight == b * copies) by (nonlinear_arith)
+            requires b == if weight < 0 { -1int } else { 1int }, copies == if weight < 0 { -weight } else { weight as int };
         assert((a * digits) * (b * copies) == (a * b) * (digits * copies)) by (nonlinear_arith);
-        assert(a * b == if negative { -1int } else { 1int });
+        assert(a * b == if negative { -1int } else { 1int }) by (nonlinear_arith)
+            requires a == if unscaled < 0 { -1int } else { 1int }, b == if weight < 0 { -1int } else { 1int },
+                negative == ((unscaled < 0) != (weight < 0));
+        assert((a * b) * size == if negative { -size } else { size }) by (nonlinear_arith)
+            requires a * b == if negative { -1int } else { 1int };
         assert(unscaled * weight == if negative { -size } else { size });
         assert((-size) * power == -(size * power)) by (nonlinear_arith);
         low_is_below_its_place(limbs@, 6);

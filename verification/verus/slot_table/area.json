@@ -100,6 +100,11 @@
           "file": "rust/crates/query-operators/src/slot_table.rs",
           "function": "doubled",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "doubled",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -210,8 +215,8 @@
       "mutate": [
         {
           "file": "rust/crates/query-operators/src/slot_table.rs",
-          "find": "while cells.len() < size { cells.push(None); }",
-          "replace": "while cells.len() < size / 2 { cells.push(None); }"
+          "find": "while cells.len() < size {",
+          "replace": "while cells.len() < size / 2 {"
         }
       ],
       "expect": [

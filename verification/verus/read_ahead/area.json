@@ -29,7 +29,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
-          "function": "ReadAhead::start",
+          "function": "start",
           "category": "postcondition not satisfied"
         }
       ]
@@ -46,7 +46,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
-          "function": "ReadAhead::start",
+          "function": "start",
           "category": "postcondition not satisfied"
         }
       ]
@@ -63,7 +63,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_ahead.rs",
-          "function": "ReadAhead::end",
+          "function": "end",
           "category": "postcondition not satisfied"
         }
       ]

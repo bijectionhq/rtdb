@@ -1367,6 +1367,7 @@ pub proof fn one_timeline(left: Seq<(int, int)>, right: Seq<(int, int)>)
 
 /// `GroupPlan::timeline` on one range where a write raises the quantity by `rise`: it stands at `before` when the range starts and
 /// moves by `inside` within it. The write is refused exactly when at some instant of the range it would pass the maximum.
+#[verifier::spinoff_prover]
 pub fn timeline_refusal(before: i128, inside: Vec<i128>, rise: i128, max: u64) {
     let ghost changes = inside@.map_values(|change: i128| change as int);
     let mut level = before;

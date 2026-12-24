@@ -33,6 +33,11 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/submit/reaction/key.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/submit/reaction/key.rs",
           "function": "start_of",
           "category": "assertion failed"
         }

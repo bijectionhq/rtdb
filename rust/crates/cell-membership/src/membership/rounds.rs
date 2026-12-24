@@ -79,8 +79,8 @@ impl Rounds {
             news is Ended && self.runs() == 1 ==> out.0.runs() == (if out.1 is Some { 1nat } else { 0nat }),
             news matches RoundNews::Due(round) ==> out.1 == Some(round) || out.0.keeps(round),
             news is Ended ==> forall|round: Round| #[trigger] self.keeps(round) ==> out.1 == Some(round) || out.0.keeps(round),
-            news is Ended && self matches Rounds::Running { round, .. }
-                ==> forall|other: Round| other != round && #[trigger] self.keeps(other) ==> out.1 == Some(other),
+            news is Ended ==> (self matches Rounds::Running { round, .. }
+                ==> forall|other: Round| other != round && #[trigger] self.keeps(other) ==> out.1 == Some(other)),
     ))]
     fn turn(self, news: RoundNews) -> (Self, Option<Round>) {
         match (self, news) {

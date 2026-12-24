@@ -23,8 +23,8 @@
   {
     "name": "an_entry_before_its_row_counts_for_none",
     "file": "rust/crates/typed/src/seek/posting.rs",
-    "find": "exists|j: int| i < j < puts.len() && #[trigger] posts_row(puts[j], key, position),\n        None",
-    "replace": "exists|j: int| 0 <= j < puts.len() && #[trigger] posts_row(puts[j], key, position),\n        None",
+    "find": "exists|j: int| i < j < puts.len() && posts_row(#[trigger] puts[j], key, position),\n        None",
+    "replace": "exists|j: int| 0 <= j < puts.len() && posts_row(#[trigger] puts[j], key, position),\n        None",
     "theorem": "link_every_row_posted"
   },
   {

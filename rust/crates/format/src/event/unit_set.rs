@@ -164,7 +164,9 @@ proof fn one_more_unit(units: Seq<Seq<u8>>, unit: Seq<u8>)
 {
     let all = units.push(unit);
     if units.len() == 0 {
+        assert(all[0] == unit);
         assert(all.skip(1) =~= Seq::empty());
+        assert(encoded(all.skip(1)) =~= Seq::empty());
         assert(encoded(all) =~= encoded(units) + framed(unit));
     } else {
         assert(all[0] == units[0]);

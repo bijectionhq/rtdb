@@ -74,7 +74,7 @@
         {
           "file": "rust/crates/value/src/byte_sum.rs",
           "function": "times",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

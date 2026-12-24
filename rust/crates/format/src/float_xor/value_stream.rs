@@ -280,7 +280,7 @@ proof fn a_value_stands_behind_the_others(bits: Seq<bool>, values: Seq<u64>, k: 
     the_first_values_stand_first(values, k + 1);
     let (first, both, all) = (stream_of(before), stream_of(after), stream_of(values));
     let next = value_form(last(before), open_after(before), values[k]);
-    let there = bits.subrange(first.len() as int, first.len() + next.len());
+    let there = bits.subrange(first.len() as int, (first.len() + next.len()) as int);
     assert forall|i: int| 0 <= i < next.len() implies #[trigger] there[i] == next[i] by {
         let at = first.len() + i;
         assert(both[at] == next[i]);
@@ -623,7 +623,7 @@ pub(super) fn read_values(bytes: &[u8], count: usize) -> Result<Vec<u64>, Misrea
                 if i < first.len() {
                     assert(bits.take(first.len() as int)[i] == bits[i]);
                 } else {
-                    assert(bits.subrange(first.len() as int, first.len() + next.len())[i - first.len()] == bits[i]);
+                    assert(bits.subrange(first.len() as int, (first.len() + next.len()) as int)[i - first.len()] == bits[i]);
                 }
             }
             assert(bits.take(both.len() as int) =~= both);

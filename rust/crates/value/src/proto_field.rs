@@ -169,7 +169,10 @@ pub fn take_number(input: &[u8], key: u8) -> Result<(u64, &[u8]), FieldError> {
     match varint::split(after) {
         Ok((n, rest)) => {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(input@ =~= number_spec(key, n) + rest@); }
+            proof! {
+                assert(input@ =~= seq![key] + after@);
+                assert(input@ =~= number_spec(key, n) + rest@);
+            }
             Ok((n, rest))
         }
         Err(_) => Err(FieldError::Malformed(key)),

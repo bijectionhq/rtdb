@@ -48,7 +48,7 @@
         {
           "file": "rust/crates/value/src/coord/cut_line.rs",
           "function": "decode",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -65,7 +65,7 @@
         {
           "file": "rust/crates/value/src/coord/cut_line.rs",
           "function": "database",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

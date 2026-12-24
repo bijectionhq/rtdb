@@ -116,15 +116,17 @@ fn below<'a, F: Fn(usize) -> &'a [u8] + Copy>(count: usize, key_at: F, key: &[u8
             lex::transitive(keys[i], keys[j], key@);
         }
     }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost precedes = |row: usize| lex::before(keys[row as int], key@); }
     let test = {
         #[cfg_attr(verus_keep_ghost, verus_spec(held =>
             requires row < count,
-            ensures held == lex::before(keys[row as int], key@)
+            ensures held == precedes(row)
         ))]
         |row: usize| -> bool { less(key_at(row), key) }
     };
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(|row: usize| lex::before(keys[row as int], key@)) }
+    proof_with! { Ghost(precedes) }
     let at = cut::partition_places(0, count, test);
     #[cfg(verus_keep_ghost)]
     proof! {

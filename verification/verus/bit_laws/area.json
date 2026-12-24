@@ -18,15 +18,15 @@
       "mutate": [
         {
           "file": "verification/verus/bit_laws/laws.rs",
-          "find": "    assert(n & 127 == n % 128) by (bit_vector);",
-          "replace": "    assert(n & 63 == n % 128) by (bit_vector);"
+          "find": "        n & 127 == n % 128,",
+          "replace": "        n & 63 == n % 128,"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/bit_laws/laws.rs",
           "function": "base128_group",
-          "category": "assertion failed"
+          "category": "`bit_vector` assertion not satisfied"
         }
       ]
     },
@@ -35,15 +35,15 @@
       "mutate": [
         {
           "file": "verification/verus/bit_laws/laws.rs",
-          "find": "        ==> (a ^ 0x8000_0000_0000_0000) < (b ^ 0x8000_0000_0000_0000)) by (bit_vector);",
-          "replace": "        ==> a < b) by (bit_vector);"
+          "find": "        a >> 63u64 == 1 && b >> 63u64 == 0 ==> (a ^ 0x8000_0000_0000_0000) < (b ^ 0x8000_0000_0000_0000),",
+          "replace": "        a >> 63u64 == 1 && b >> 63u64 == 0 ==> a < b,"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/bit_laws/laws.rs",
           "function": "sign_flip_order",
-          "category": "assertion failed"
+          "category": "`bit_vector` assertion not satisfied"
         }
       ]
     }

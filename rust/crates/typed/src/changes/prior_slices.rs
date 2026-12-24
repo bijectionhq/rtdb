@@ -60,5 +60,9 @@ impl PriorSlices {
         requires self.wf(),
         ensures out == (forall|at: int| holds(self.span(), at) ==> #[trigger] self.taken(at)),
     ))]
-    pub fn settled(&self) -> bool { self.timeline.settled(self.replaced.0, self.replaced.1) }
+    pub fn settled(&self) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert forall|at: int| #[trigger] self.timeline.taken(at) == self.taken(at) by {} }
+        self.timeline.settled(self.replaced.0, self.replaced.1)
+    }
 }

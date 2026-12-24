@@ -19,7 +19,7 @@ pub(crate) enum DatabaseAdmission {
 impl DatabaseAdmission {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
-            *self matches Self::Configured(scope) ==> *out == *scope,
+            *self matches Self::Configured(scope) ==> *out == scope,
             *self matches Self::Capability(permit) ==> *out == permit.scope(),
     ))]
     pub(crate) fn reader_scope(&self) -> &ReaderScope {

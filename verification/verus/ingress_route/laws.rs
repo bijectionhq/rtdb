@@ -6,7 +6,7 @@ use crate::table::{is_mutating, is_repeatable, work, Verb};
 verus! {
 
 /// The ingress never settles a lost call that can change state.
-pub fn a_lost_change_is_never_settled(verb: Verb)
+pub(crate) fn a_lost_change_is_never_settled(verb: Verb)
     requires !(work(verb) is Reads),
 {
     let out = handed_on(Some(is_mutating(verb))).effect();
@@ -14,13 +14,13 @@ pub fn a_lost_change_is_never_settled(verb: Verb)
 }
 
 /// The ingress does not know what a path without a verb does.
-pub fn an_unknown_path_is_never_settled() {
+pub(crate) fn an_unknown_path_is_never_settled() {
     let out = handed_on(None).effect();
     assert(out is MayHaveApplied);
 }
 
 /// A keyed write and an order stay unsettled, and once one is sent the ingress does not claim that nothing was appended.
-pub fn a_keyed_write_is_never_settled(verb: Verb, sent: bool)
+pub(crate) fn a_keyed_write_is_never_settled(verb: Verb, sent: bool)
     requires work(verb) is ChangesUnderKey || work(verb) is ChangesByOrder,
 {
     let out = key_claim(is_repeatable(verb), sent);
@@ -29,31 +29,31 @@ pub fn a_keyed_write_is_never_settled(verb: Verb, sent: bool)
 }
 
 /// The client may use another pool only through its home, and only where the pools carry the path for one another.
-pub fn only_a_crossing_path_trusts_the_home(private: bool, target: u64, home: u64) {
+pub(crate) fn only_a_crossing_path_trusts_the_home(private: bool, target: u64, home: u64) {
     let out = authorizing_pool(private, false, &target, Some(&home));
     assert(out is Err);
 }
 
 /// A call that names no home is authorized on the pool that serves it.
-pub fn a_plain_call_is_authorized_on_its_target(crosses: bool, target: u64) {
+pub(crate) fn a_plain_call_is_authorized_on_its_target(crosses: bool, target: u64) {
     let out = authorizing_pool(false, crosses, &target, None);
     assert(out matches Ok(pool) && *pool == target);
 }
 
 /// Every read of a writer port leaves only under a keeper witness.
-pub fn a_writer_read_needs_a_witness(read: WriterRead) {
+pub(crate) fn a_writer_read_needs_a_witness(read: WriterRead) {
     let out = needs_witness(writer_read_verb(read));
     assert(out);
 }
 
 /// No answer of a call that changes state waits for a witness.
-pub fn only_a_read_needs_a_witness(verb: Verb) {
+pub(crate) fn only_a_read_needs_a_witness(verb: Verb) {
     let out = needs_witness(verb);
     assert(out ==> work(verb) is Reads);
 }
 
 /// The executor of a writer read hands its handler a call that cannot append, so its verb is a read.
-pub fn a_writer_read_changes_nothing(read: WriterRead) {
+pub(crate) fn a_writer_read_changes_nothing(read: WriterRead) {
     let out = is_mutating(writer_read_verb(read));
     assert(!out);
 }

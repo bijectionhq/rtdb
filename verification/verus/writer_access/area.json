@@ -129,8 +129,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/data/writer_step.rs",
-          "find": "        (Grant::Erase, WriterPurpose::Serving) if suspended",
-          "replace": "        (Grant::Erase | Grant::Write, WriterPurpose::Serving) if suspended"
+          "find": "        (Grant::Erase, WriterPurpose::Serving) if suspended && !at_epoch => Some(WriterPurpose::Erasure),",
+          "replace": "        (Grant::Erase, WriterPurpose::Serving) if suspended && !at_epoch => Some(WriterPurpose::Erasure),\n        (Grant::Write, WriterPurpose::Serving) if suspended && !at_epoch => Some(WriterPurpose::Erasure),"
         }
       ],
       "expect": [

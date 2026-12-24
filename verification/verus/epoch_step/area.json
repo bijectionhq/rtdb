@@ -114,6 +114,11 @@
           "file": "rust/crates/value/src/epochs/advance_step.rs",
           "function": "row_buckets",
           "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/value/src/epochs/advance_step.rs",
+          "function": "row_buckets",
+          "category": "precondition not satisfied"
         }
       ]
     },

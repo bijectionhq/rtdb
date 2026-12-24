@@ -494,6 +494,10 @@ pub fn sought_rows<R, Reads: Fn(&R) -> (bool, Option<i64>)>(
                 assert(reversed@.push(row) =~= left);
                 pushed(reversed@, row);
                 pushed(given, row);
+                assert forall|other: R| #[trigger] reversed@.contains(other) implies all.contains(other) by {
+                    assert(reversed@.push(row).contains(other));
+                }
+                assert(reversed@.push(row).contains(row));
             }
             let (admitted, expires) = reads(&row);
             let asked = match sought {

@@ -98,7 +98,7 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/float_xor/bit_stream.rs",
-          "find": "from < self.bytes.len()",
+          "find": "if self.used == 0 { self.next < len } else { self.next + 1 < len }",
           "replace": "true"
         }
       ],

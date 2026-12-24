@@ -36,7 +36,7 @@ fn within_leaf(place: i32, base: usize) -> Option<usize> {
 /// The place in the leaf of the element summary of the column at `position`, whose greatest child place is `last`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (match only_child(list, set) {
-        Some(child) if last - base + 1 == position && base <= child => Some((child - base) as usize),
+        Some(child) if base <= last && last - base + 1 == position && base <= child => Some((child - base) as usize),
         _ => None::<usize>,
     }),
 ))]

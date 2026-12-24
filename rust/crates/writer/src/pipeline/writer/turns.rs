@@ -23,7 +23,7 @@ use vstd::prelude::*;
 /// How the flush cut in flight bears on fresh submissions.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum CutBar {
+pub enum CutBar {
     /// No cut is in flight.
     Idle,
     /// Submissions go on beside the cut, unless the unpublished bytes are at their limit.
@@ -38,7 +38,7 @@ impl CutBar {
         out is Idle == (blocks is None),
         out is Blocking == (blocks == Some(true)),
     ))]
-    pub(super) fn of(blocks: Option<bool>) -> Self {
+    pub fn of(blocks: Option<bool>) -> Self {
         match blocks {
             None => Self::Idle,
             Some(true) => Self::Blocking,
@@ -50,17 +50,17 @@ impl CutBar {
 /// What the plan of a turn found.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) struct Gates {
-    pub(super) cut: CutBar,
+pub struct Gates {
+    pub cut: CutBar,
     /// The unpublished bytes are at their limit.
-    pub(super) pressure: bool,
+    pub pressure: bool,
     /// A page of a bound's seeding is due now.
-    pub(super) seed_due: bool,
+    pub seed_due: bool,
 }
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum Turns {
+pub enum Turns {
     Planning,
     Listening(Gates),
     /// Runs one submission.
@@ -72,7 +72,7 @@ pub(super) enum Turns {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum WriterSource {
+pub enum WriterSource {
     Revocations,
     Fences,
     /// The age limit of an idle writer's unpublished bytes.
@@ -95,7 +95,7 @@ pub(super) enum WriterSource {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum WriterEvent {
+pub enum WriterEvent {
     /// A control or a submission waits from an earlier turn.
     Queued,
     Planned(Gates),
@@ -111,7 +111,7 @@ pub(super) enum WriterEvent {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum WriterAct {
+pub enum WriterAct {
     Plan,
     Dispatch,
     Keep,
@@ -120,12 +120,12 @@ pub(super) enum WriterAct {
 #[cfg(verus_keep_ghost)]
 verus! {
     impl Gates {
-        pub(super) open spec fn admits(self) -> bool {
+        pub open spec fn admits(self) -> bool {
             self.cut is Idle || self.cut is Beside && !self.pressure
         }
 
         /// Whether the writer listens to `source` behind these gates.
-        pub(super) open spec fn hears(self, source: WriterSource) -> bool {
+        pub open spec fn hears(self, source: WriterSource) -> bool {
             match source {
                 WriterSource::Input => self.admits(),
                 WriterSource::Cut => !(self.cut is Idle),
@@ -171,7 +171,7 @@ impl Turns {
             out is Ended ==> self is Ended || self is Listening && event is Closed || self is Dispatching && event is WriterEnded,
             self is Ended ==> out is Ended,
     ))]
-    pub(super) fn turn(self, event: WriterEvent) -> Self {
+    pub fn turn(self, event: WriterEvent) -> Self {
         match (self, event) {
             (Self::Planning, WriterEvent::Queued) => Self::Dispatching,
             (Self::Planning, WriterEvent::Planned(gates)) => Self::Listening(gates),

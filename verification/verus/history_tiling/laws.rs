@@ -1,6 +1,6 @@
 // What a reader of a directory that tiles its object may rely on.
 
-use crate::tiling::{end_of, follows, tiles, Span};
+use crate::tiling::{end_of, follows, tiles, tiles_at, Span};
 use vstd::prelude::*;
 
 verus! {
@@ -11,7 +11,7 @@ pub proof fn ranges_are_apart(spans: Seq<Span>, limit: int, i: int, j: int)
     ensures spans[i].offset + spans[i].length <= spans[j].offset,
     decreases j,
 {
-    assert(follows(spans.take(j), spans[j], limit));
+    tiles_at(spans, limit, j);
     assert(spans.take(j).last() == spans[j - 1]);
     if i < j - 1 { ranges_are_apart(spans, limit, i, j - 1); }
 }
@@ -24,13 +24,16 @@ pub proof fn every_byte_has_a_range(spans: Seq<Span>, limit: int, at: int) -> (i
 {
     let last = spans.len() - 1;
     let before = spans.take(last);
-    assert(follows(before, spans[last], limit));
+    tiles_at(spans, limit, last);
     if spans[last].offset <= at {
         last
     } else {
-        assert forall|i: int| 0 <= i < before.len() implies follows(before.take(i), #[trigger] before[i], limit) by {
-            assert(before.take(i) =~= spans.take(i));
-            assert(before[i] == spans[i]);
+        assert(tiles(before, limit)) by {
+            reveal(tiles);
+            assert forall|i: int| 0 <= i < before.len() implies follows(before.take(i), #[trigger] before[i], limit) by {
+                assert(before.take(i) =~= spans.take(i));
+                assert(before[i] == spans[i]);
+            }
         }
         every_byte_has_a_range(before, limit, at)
     }
@@ -43,7 +46,7 @@ pub proof fn pages_only_rise(spans: Seq<Span>, limit: int, i: int, j: int)
     decreases j,
 {
     if i < j {
-        assert(follows(spans.take(j), spans[j], limit));
+        tiles_at(spans, limit, j);
         assert(spans.take(j).last() == spans[j - 1]);
         pages_only_rise(spans, limit, i, j - 1);
     }

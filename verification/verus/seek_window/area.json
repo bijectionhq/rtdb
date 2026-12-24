@@ -34,7 +34,7 @@
         {
           "file": "rust/crates/typed/src/seek/window.rs",
           "function": "narrowed",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -85,7 +85,7 @@
         {
           "file": "rust/crates/typed/src/seek/window.rs",
           "function": "under",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

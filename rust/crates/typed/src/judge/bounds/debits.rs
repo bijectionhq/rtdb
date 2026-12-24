@@ -451,7 +451,7 @@ impl Changes {
             Err(Unruled::Unauthorized) => delta > 0 && !client && !may_owe,
         },
 ))]
-fn rule(delta: i128, client: bool, supplied: Option<BoundDisposition>, tested: bool, may_owe: bool) -> Result<bool, Unruled> {
+pub(super) fn rule(delta: i128, client: bool, supplied: Option<BoundDisposition>, tested: bool, may_owe: bool) -> Result<bool, Unruled> {
     if delta <= 0 { return Ok(false); }
     if !client { return if may_owe { Ok(false) } else { Err(Unruled::Unauthorized) }; }
     match supplied {

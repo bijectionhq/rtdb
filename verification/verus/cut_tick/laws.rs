@@ -1,4 +1,4 @@
-use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound};
+use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_division_less_than_divisor};
 use vstd::prelude::*;
 
 use crate::cut_tick::*;
@@ -19,7 +19,7 @@ pub proof fn a_cut_is_less_than_one_tick_away(value: int, tick: int, cut: Cut)
     let size = if cut is TowardZero && value < 0 { -value } else { value };
     let count = size / tick;
     lemma_fundamental_div_mod(size, tick);
-    lemma_mod_pos_bound(size, tick);
+    lemma_mod_division_less_than_divisor(size, tick);
     assert(count * tick == size - size % tick) by (nonlinear_arith) requires size == tick * count + size % tick;
     vstd::arithmetic::div_mod::lemma_div_multiples_vanish(count, tick);
     assert(tick * count == count * tick) by (nonlinear_arith);

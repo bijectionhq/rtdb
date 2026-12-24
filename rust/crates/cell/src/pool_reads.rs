@@ -419,8 +419,9 @@ mod tests {
 
         let log = cell.logs().observer(id);
         let observed = log.observe_head().await.unwrap();
+        let line = crate::head_access::observed_line(&log, &observed.head).await.unwrap().unwrap();
         let cut = SuspensionCut {
-            head_position: observed.head.value.recorded().0, cut_version: rtdb_value::coord::Version(observed.head.value.recorded().0), head_version: observed.head.version.0, time_micros: None, frame_digest: None,
+            head_position: observed.head.value.recorded().0, cut_version: line.version(rtdb_value::coord::Lsn(observed.head.value.recorded().0)).unwrap(), head_version: observed.head.version.0, time_micros: None, frame_digest: None,
         };
         let suspended = Standing::default().suspend_at(SuspensionId {
             database_id: id, writer_epoch: observed.writer_epoch.0, retry_key: b"k".to_vec(), began_by: SuspensionParty::caller("owner"),

@@ -34,7 +34,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
-          "function": "RaisedFloor::above",
+          "function": "above",
           "category": "postcondition not satisfied"
         }
       ]
@@ -51,7 +51,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/retention/floor.rs",
-          "function": "RaisedFloor::above",
+          "function": "above",
           "category": "postcondition not satisfied"
         }
       ]

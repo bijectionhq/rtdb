@@ -53,6 +53,11 @@
         {
           "file": "rust/crates/query-operators/src/truth_rows.rs",
           "function": "compared",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/query-operators/src/truth_rows.rs",
+          "function": "compared",
           "category": "postcondition not satisfied"
         }
       ]
@@ -104,7 +109,7 @@
         {
           "file": "rust/crates/query-operators/src/truth_rows.rs",
           "function": "passing",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -121,7 +126,7 @@
         {
           "file": "rust/crates/query-operators/src/truth_rows.rs",
           "function": "placed",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -155,7 +160,7 @@
         {
           "file": "rust/crates/query-operators/src/truth_rows.rs",
           "function": "packed",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

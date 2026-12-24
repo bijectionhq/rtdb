@@ -42,7 +42,7 @@ fn with_table(drops: Vec<(u32, i64)>, oid: u32, through: i64) -> Vec<(u32, i64)>
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= next@.len(),
-            next@ == before,
+            next@ == before, before == drops@,
             forall|j: int| 0 <= j < i ==> (#[trigger] before[j]).0 != oid,
         decreases next@.len() - i,
     ))]
@@ -62,6 +62,10 @@ fn with_table(drops: Vec<(u32, i64)>, oid: u32, through: i64) -> Vec<(u32, i64)>
                 assert forall|other: u32| #[trigger] names(next@, other) implies names(before, other) by {
                     let j = choose|j: int| 0 <= j < next@.len() && (#[trigger] next@[j]).0 == other && i64::MIN <= next@[j].1;
                     assert(before[j].0 == other);
+                }
+                if once(before) {
+                    assert forall|a: int, b: int| 0 <= a < b < next@.len()
+                        implies (#[trigger] next@[a]).0 != (#[trigger] next@[b]).0 by { assert(before[a].0 != before[b].0); }
                 }
             }
             return next;

@@ -6,7 +6,7 @@ verus! {
 
 /// The successor of a lost fork child stands on the child's own root, whatever catalog that root named. It reads the
 /// version that the child read, on the child's line. Where the child shared a capped catalog its root names no version.
-pub proof fn a_lost_child_leaves_a_sound_root(birth: CatalogFacts)
+pub(crate) proof fn a_lost_child_leaves_a_sound_root(birth: CatalogFacts)
     requires
         sound(birth),
     ensures
@@ -18,7 +18,7 @@ pub proof fn a_lost_child_leaves_a_sound_root(birth: CatalogFacts)
 
 /// The first version that a child writes follows the version of its root, so no commit that it reads shares a version with
 /// one of its own. The successor of a lost database writes no version that the root it takes over covers.
-pub fn a_child_writes_above_all_that_it_reads(birth: CatalogFacts)
+pub(crate) fn a_child_writes_above_all_that_it_reads(birth: CatalogFacts)
     requires
         sound(birth),
         birth.at < u64::MAX,

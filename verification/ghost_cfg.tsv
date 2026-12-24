@@ -1,5 +1,5 @@
 file	item	rule	digest	reason
-rust/crates/codec-derive/src/lib.rs	tagged	differs	f8ec5111a320	The template of a macro counts as text. Verus gains one `verus!` block of specifications and proofs in it, and the executable templates are the same.
+rust/crates/codec-derive/src/lib.rs	tagged	differs	679a1cc65afa	The template of a macro counts as text. Verus gains one `verus!` block of specifications and proofs in it, and the executable templates are the same. The attributes that only Verus reads are gated in the templates.
 rust/crates/codec-derive/src/lib.rs	untagged	differs	a8d77837c64c	The template of a macro counts as text. Verus gains one `verus!` block of specifications and proofs in it, and the executable templates are the same.
 rust/crates/effects/src/actor/contract.rs	Schedule::next	unshipped	632f21621cff	A proof driver: it runs the shipped step for any schedule and is never called.
 rust/crates/effects/src/actor/contract.rs	every_run_keeps_the_invariant	unshipped	db69101a4c3e	A proof driver: it runs the shipped step for any schedule and is never called.

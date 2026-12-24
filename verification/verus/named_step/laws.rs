@@ -34,8 +34,10 @@ fn a_lane_that_was_let_on_twice_passed_nothing(head: Unwoken<'_>, after: u64, be
         assert(whole);
     }
     if !first {
-        let i = choose|i: int| 0 <= i < head.events@.len() && after < #[trigger] head.events@[i] && head.events@[i] <= between;
-        assert(after < head.events@[i] && head.events@[i] <= through);
+        proof {
+            let i = choose|i: int| 0 <= i < head.events@.len() && after < #[trigger] head.events@[i] && head.events@[i] <= between;
+            assert(after < head.events@[i] && head.events@[i] <= through);
+        }
         assert(!whole);
     }
 }

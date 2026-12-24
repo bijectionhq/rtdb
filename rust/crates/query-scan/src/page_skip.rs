@@ -41,10 +41,15 @@ pub open spec fn holds<T>(test: SkipTest<T>, accepts: spec_fn(T) -> bool) -> boo
     match test {
         SkipTest::Always => true,
         SkipTest::Never => false,
-        SkipTest::All(tests) => forall|i: int| 0 <= i < tests.len() ==> #[trigger] holds(tests[i], accepts),
-        SkipTest::Any(tests) => exists|i: int| 0 <= i < tests.len() && #[trigger] holds(tests[i], accepts),
+        SkipTest::All(tests) => forall|i: int| 0 <= i < tests@.len() ==> holds(#[trigger] tests@[i], accepts),
+        SkipTest::Any(tests) => exists|i: int| 0 <= i < tests@.len() && holds(#[trigger] tests@[i], accepts),
         SkipTest::Column(column) => accepts(column),
     }
+}
+
+/// The parts of a joined test.
+pub open spec fn parts<T>(test: SkipTest<T>) -> Seq<SkipTest<T>> {
+    match test { SkipTest::All(tests) => tests@, SkipTest::Any(tests) => tests@, _ => Seq::empty() }
 }
 
 pub open spec fn each_holds<T>(tests: Seq<SkipTest<T>>, accepts: spec_fn(T) -> bool) -> bool {
@@ -79,6 +84,35 @@ proof fn one_more<T>(tests: Seq<SkipTest<T>>, last: SkipTest<T>, accepts: spec_f
     }
 }
 
+/// A joined test says of its parts what its name does.
+proof fn a_joined_test_holds<T>(test: SkipTest<T>, accepts: spec_fn(T) -> bool)
+    ensures
+        test matches SkipTest::All(tests) ==> holds(test, accepts) == each_holds(tests@, accepts),
+        test matches SkipTest::Any(tests) ==> holds(test, accepts) == some_holds(tests@, accepts),
+{
+    match test {
+        SkipTest::All(tests) => {
+            if holds(test, accepts) {
+                assert forall|i: int| 0 <= i < tests@.len() implies #[trigger] holds(tests@[i], accepts) by { let part = tests@[i]; }
+            }
+            if each_holds(tests@, accepts) {
+                assert forall|i: int| 0 <= i < tests@.len() implies holds(#[trigger] tests@[i], accepts) by {}
+            }
+        },
+        SkipTest::Any(tests) => {
+            if holds(test, accepts) {
+                let i = choose|i: int| 0 <= i < tests@.len() && holds(#[trigger] tests@[i], accepts);
+                assert(holds(tests@[i], accepts));
+            }
+            if some_holds(tests@, accepts) {
+                let i = choose|i: int| 0 <= i < tests@.len() && #[trigger] holds(tests@[i], accepts);
+                assert(holds(tests@[i], accepts));
+            }
+        },
+        _ => {},
+    }
+}
+
 /// `made` gives the test of `value`, and `accepts` holds of it.
 pub open spec fn wanted<V, T, F: Fn(&V) -> Option<T>>(value: V, made: F, accepts: spec_fn(T) -> bool) -> bool {
     forall|test: Option<T>| #[trigger] call_ensures(made, (&value,), test) ==> test is Some && accepts(test->Some_0)
@@ -108,8 +142,8 @@ pub open spec fn refuted<T, C, E, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> Result<b
     match test {
         SkipTest::Always => false,
         SkipTest::Never => true,
-        SkipTest::All(tests) => exists|i: int| 0 <= i < tests.len() && #[trigger] refuted(tests[i], sees, meets),
-        SkipTest::Any(tests) => forall|i: int| 0 <= i < tests.len() ==> #[trigger] refuted(tests[i], sees, meets),
+        SkipTest::All(tests) => exists|i: int| 0 <= i < tests@.len() && refuted(#[trigger] tests@[i], sees, meets),
+        SkipTest::Any(tests) => forall|i: int| 0 <= i < tests@.len() ==> refuted(#[trigger] tests@[i], sees, meets),
         SkipTest::Column(column) => column_refuted(column, sees, meets),
     }
 }
@@ -137,7 +171,7 @@ pub fn all<T>(tests: Vec<SkipTest<T>>) -> SkipTest<T> {
     let mut rest = tests;
     let mut kept: Vec<SkipTest<T>> = Vec::new();
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant forall|accepts: spec_fn(T) -> bool| #[trigger] each_holds(given, accepts)
+        invariant given == tests@, forall|accepts: spec_fn(T) -> bool| #[trigger] each_holds(given, accepts)
             == (each_holds(rest@, accepts) && each_holds(kept@, accepts)),
         decreases rest.len(),
     ))]
@@ -173,6 +207,12 @@ pub fn all<T>(tests: Vec<SkipTest<T>>) -> SkipTest<T> {
         if let Some(only) = kept.pop() { return only; }
     }
     if kept.len() == 0 { return SkipTest::Always; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|accepts: spec_fn(T) -> bool| #[trigger] holds(SkipTest::All(kept), accepts) == each_holds(kept@, accepts) by {
+            a_joined_test_holds(SkipTest::All(kept), accepts);
+        }
+    }
     SkipTest::All(kept)
 }
 
@@ -186,7 +226,7 @@ pub fn any<T>(tests: Vec<SkipTest<T>>) -> SkipTest<T> {
     let mut rest = tests;
     let mut kept: Vec<SkipTest<T>> = Vec::new();
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant forall|accepts: spec_fn(T) -> bool| #[trigger] some_holds(given, accepts)
+        invariant given == tests@, forall|accepts: spec_fn(T) -> bool| #[trigger] some_holds(given, accepts)
             == (some_holds(rest@, accepts) || some_holds(kept@, accepts)),
         decreases rest.len(),
     ))]
@@ -222,6 +262,12 @@ pub fn any<T>(tests: Vec<SkipTest<T>>) -> SkipTest<T> {
         if let Some(only) = kept.pop() { return only; }
     }
     if kept.len() == 0 { return SkipTest::Never; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|accepts: spec_fn(T) -> bool| #[trigger] holds(SkipTest::Any(kept), accepts) == some_holds(kept@, accepts) by {
+            a_joined_test_holds(SkipTest::Any(kept), accepts);
+        }
+    }
     SkipTest::Any(kept)
 }
 
@@ -306,12 +352,17 @@ where
             let mut at: usize = 0;
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant
-                    *test == SkipTest::All(*tests), at <= tests.len(),
+                    *test == SkipTest::All(*tests), at <= tests@.len(),
                     forall|column: &T| #[trigger] call_requires(sees, (column,)),
                     forall|column: &T, summary: C| #[trigger] call_requires(meets, (column, summary)),
-                decreases tests.len() - at,
+                decreases tests@.len() - at,
             ))]
             while at < tests.len() {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(parts(*test) == tests@);
+                    assert(tests@[at as int] == tests[at as int]);
+                }
                 match may_match(&tests[at], sees, meets) {
                     Ok(true) => {}
                     refused => return refused,
@@ -324,13 +375,18 @@ where
             let mut at: usize = 0;
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant
-                    *test == SkipTest::Any(*tests), at <= tests.len(),
+                    *test == SkipTest::Any(*tests), at <= tests@.len(),
                     forall|column: &T| #[trigger] call_requires(sees, (column,)),
                     forall|column: &T, summary: C| #[trigger] call_requires(meets, (column, summary)),
-                    forall|i: int| 0 <= i < at ==> #[trigger] refuted(tests[i], sees, meets),
-                decreases tests.len() - at,
+                    forall|i: int| 0 <= i < at ==> refuted(#[trigger] tests@[i], sees, meets),
+                decreases tests@.len() - at,
             ))]
             while at < tests.len() {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(parts(*test) == tests@);
+                    assert(tests@[at as int] == tests[at as int]);
+                }
                 match may_match(&tests[at], sees, meets) {
                     Ok(false) => {}
                     kept => return kept,

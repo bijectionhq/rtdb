@@ -154,6 +154,8 @@ impl UndoneVersions {
             }
         }
         self.spans.insert(at, span);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(at < self.spans.len()); }
         let mut next = at + 1;
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -166,14 +168,27 @@ impl UndoneVersions {
                 self.spans@.len() == before.len() + 1,
                 self.spans@[at as int] == span,
                 forall|i: int| 0 <= i < at ==> #[trigger] self.spans@[i] == before[i],
-                forall|i: int| at < i < next ==> before[i - 1].marker < span.marker
-                    && #[trigger] self.spans@[i] == (UndoneSpan { cap: before[i - 1].cap, marker: span.marker }),
+                forall|i: int| at < i < next ==> (#[trigger] before[i - 1]).marker < span.marker,
+                forall|i: int| at < i < next ==> #[trigger] self.spans@[i] == (UndoneSpan { cap: before[i - 1].cap, marker: span.marker }),
                 forall|i: int| next <= i < self.spans@.len() ==> #[trigger] self.spans@[i] == before[i - 1],
             decreases self.spans@.len() - next,
         ))]
         while next < self.spans.len() && self.spans[next].marker < span.marker {
+            #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost prev = self.spans@; }
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(self.spans@[next as int] == before[next - 1]); }
             let cap = self.spans[next].cap;
             self.spans[next] = UndoneSpan { cap, marker: span.marker };
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|i: int| at < i < next + 1 implies before[i - 1].marker < span.marker
+                    && #[trigger] self.spans@[i] == (UndoneSpan { cap: before[i - 1].cap, marker: span.marker }) by {
+                    if i < next {
+                        assert(prev[i] == (UndoneSpan { cap: before[i - 1].cap, marker: span.marker }));
+                    }
+                }
+            }
             next += 1;
         }
         #[cfg(verus_keep_ghost)]

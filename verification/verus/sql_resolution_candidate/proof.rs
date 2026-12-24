@@ -173,9 +173,15 @@ fn the_stamp_is_the_last_commit_that_moved_the_counter(steps: &[Step]) -> (out: 
     }
     let stamp = match standing { Some(held) => Some(held.1), None => None };
     proof {
-        if let Some(held) = standing { assert(stands_since(steps@, values@, steps@.len() as int, since, held.1)); }
+        if let Some(held) = standing {
+            assert(index == steps@.len());
+            assert(stands_since(steps@, values@, steps@.len() as int, since, held.1));
+            assert(stamp == Some(held.1));
+        }
     }
-    (values, stamp)
+    let out = (values, stamp);
+    proof { if standing is Some { assert(out.0@ == values@ && out.1->0 == (standing->0).1); } }
+    out
 }
 
 }

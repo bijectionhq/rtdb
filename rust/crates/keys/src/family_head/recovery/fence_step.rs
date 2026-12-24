@@ -34,6 +34,7 @@ pub(super) enum FenceStep {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches FenceStep::Retire(next) ==> next == expected + 1
         && writers == (CellWriters::Serving { generation: expected, admitted: true }),
+    writers == (CellWriters::Serving { generation: expected, admitted: true }) && expected < u64::MAX ==> out is Retire,
     out is Standing <==> (writers matches CellWriters::Retired { generation, same_loss } && same_loss && generation == expected + 1),
     out is Broken <==> (writers matches CellWriters::Retired { generation, same_loss } && same_loss && generation != expected + 1),
 ))]

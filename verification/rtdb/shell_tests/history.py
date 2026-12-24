@@ -314,7 +314,7 @@ class HistoryShellTests(ShellCase):
             self.check_rejected_replacements("captured-erasure", law, original, (mutant,))
         self.check_forbidden_replacements(
             "captured-erasure", "no erase ledger is taken as empty without a reading",
-            "Ok(merged)", ("Ok(LineageErasures::none())",))
+            "Ok(erasures)", ("Ok(LineageErasures::none())",))
 
     def test_captured_family_mask_only_advances_across_committed_ledger_entries(self):
         shell = "captured-erasure"
@@ -1874,7 +1874,7 @@ class HistoryShellTests(ShellCase):
             (shell, "a fork cap includes positioned assertions only through its time and version",
              "self.leaves(erase, header.system_from,", "self.leaves(false, header.system_from,"),
             (shell, "a fork caps signed section edits at their own commit version",
-             "cap.includes(Timestamp(entry.time), Some(entry.at))", "entry.time <= cap.system_time.0"),
+             "if !cap.includes(Timestamp(entry.time), Some(entry.at)) {", "if entry.time > cap.system_time.0 {"),
             (shell, "a merge deals each row it keeps to one output and writes every row it dealt",
              "in dealt.into_outputs() {\n                    outputs", "in dealt.into_outputs().into_iter().skip(1) {\n                    outputs"),
             (shell, "a fork rewrite clips file assertions using the inherited cap",
@@ -3260,8 +3260,8 @@ class HistoryShellTests(ShellCase):
              "bytes.strip_prefix(SECTION_FORMAT.as_slice())",
              ("bytes.get(SECTION_FORMAT.len()..)",)),
             ("missing or damaged section objects are reconstructed from the same retained file at the capture",
-             "let derived = derive_section_runs(snapshot, storage, repair, trie, key, &cancellation);",
-             ("let derived = futures::stream::empty();",)),
+             "let derived = derive_section_runs(snapshot, storage, repair, trie, key, &cancellation);\n    futures::pin_mut!(derived);\n    while let Some(section) = derived.try_next().await? {\n        let selected",
+             ("let derived = futures::stream::empty();\n    futures::pin_mut!(derived);\n    while let Some(section) = derived.try_next().await? {\n        let selected",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 

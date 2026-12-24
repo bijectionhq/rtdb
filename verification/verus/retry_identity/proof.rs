@@ -646,7 +646,7 @@ fn an_admitted_key_is_inside_both_limits(
             assert(verdict == RetryWindow::Open);
             return;
         };
-        let ghost lower = if folded matches Some(w) && sample.0 < w.0 { folded->0.0 } else { sample.0 };
+        let ghost lower = if folded matches Some(w) && sample.0 < w.0 { (folded->0).0 } else { sample.0 };
         if let RetryWindow::Open = verdict {
             assert(sample.0 < h.0 && (folded matches Some(w) ==> w.0 < h.0));
             assert(h.0 - lower <= longest && h.0 - lower <= history);

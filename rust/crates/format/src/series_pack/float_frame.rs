@@ -516,6 +516,10 @@ pub fn read_decimal(page: &[u8], count: usize) -> Result<DecimalFrame, Misread> 
         assert(first@ =~= head(frame));
         assert(spec_u64_to_le_bytes(spec_u64_from_le_bytes(at_base.take(8))) == at_base.take(8));
         assert(stores_with(page@, frame, count as int, data));
+        assert(all_narrow(frame.codes@, frame.width as int));
+        assert(frame.listed@.len() <= count);
+        assert forall|i: int| count <= i < 128 implies #[trigger] frame.codes@[i] == 0 by {}
+        assert forall|i: int| 0 <= i < frame.listed@.len() implies (#[trigger] frame.listed@[i]).0 <= u16::MAX by {}
         assert(shaped(frame, count as int));
         assert forall|other: DecimalFrame| proper(other, count as int) && #[trigger] stores(page@, other, count as int) implies
             without_codes(frame.listed@, frame.codes@) by {

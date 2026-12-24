@@ -5,6 +5,8 @@ use vstd::prelude::*;
 verus! {
 
 /// What the tests of columns mean for a row.
+#[verifier::reject_recursive_types(T)]
+#[verifier::reject_recursive_types(R)]
 pub ghost struct Meaning<T, R> {
     /// The row satisfies the comparison.
     pub accepts: spec_fn(T, R) -> bool,
@@ -34,14 +36,14 @@ proof fn a_refuted_test_fails<T, C, E, S: Fn(&T) -> Seen<C>, M: Fn(&T, C) -> Res
 {
     match test {
         SkipTest::All(tests) => {
-            let i = choose|i: int| 0 <= i < tests.len() && #[trigger] refuted(tests[i], sees, meets);
-            a_refuted_test_fails(tests[i], sees, meets, accepts);
-            assert(!holds(tests[i], accepts));
+            let i = choose|i: int| 0 <= i < tests@.len() && refuted(#[trigger] tests@[i], sees, meets);
+            a_refuted_test_fails(tests@[i], sees, meets, accepts);
+            assert(!holds(tests@[i], accepts));
         },
         SkipTest::Any(tests) => {
-            assert forall|i: int| 0 <= i < tests.len() implies !#[trigger] holds(tests[i], accepts) by {
-                assert(refuted(tests[i], sees, meets));
-                a_refuted_test_fails(tests[i], sees, meets, accepts);
+            assert forall|i: int| 0 <= i < tests@.len() implies !holds(#[trigger] tests@[i], accepts) by {
+                assert(refuted(tests@[i], sees, meets));
+                a_refuted_test_fails(tests@[i], sees, meets, accepts);
             }
         },
         SkipTest::Column(column) => { assert(column_refuted(column, sees, meets)); },

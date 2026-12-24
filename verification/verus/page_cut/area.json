@@ -93,6 +93,57 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_bucket_ends_past_its_rows": {
+      "defect": "`bucket_end` takes the first row of the next bucket too.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "                if digit != bucket {\n                    return end;",
+          "replace": "                if digit != bucket {\n                    return end + 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "function": "bucket_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "different_ids_are_the_same": {
+      "defect": "`same_id` takes two ids that differ for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "        if left[at] != right[at] {\n            return false;",
+          "replace": "        if left[at] != right[at] {\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "function": "same_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_row_is_in_no_page": {
+      "defect": "`cut_pages` leaves the last row out.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "find": "cut_between(ids, weights, limit, 0, ids.len(), depth, &mut cuts)?;",
+          "replace": "if ids.len() == 1 { return Some(cuts); }\n        cut_between(ids, weights, limit, 0, ids.len() - 1, depth, &mut cuts)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/page_cut.rs",
+          "function": "cut_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -68,8 +68,8 @@ impl<P, F> Birth<P, F> {
 impl<P: Copy, F: Copy> Birth<P, F> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.admits() == named.predecessor(),
-        out is Fork <==> named is Selected && named->Selected_lost is None,
-        out matches Birth::Fork { fork, .. } ==> fork == named->fork,
+        out is Fork <==> (named matches Named::Selected { lost, .. } && lost is None),
+        out matches Birth::Fork { fork, .. } ==> (named matches Named::Selected { fork: selected, .. } && fork == selected),
         out matches Birth::Successor { begins, .. } ==> begins == match named {
             Named::Stated { at, .. } => Begins::At(at),
             Named::Selected { fork, .. } => Begins::Selected(fork),

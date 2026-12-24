@@ -55,6 +55,11 @@
         {
           "file": "rust/crates/query-operators/src/row_tiles.rs",
           "function": "tiles",
+          "category": "decreases not satisfied at end of loop"
+        },
+        {
+          "file": "rust/crates/query-operators/src/row_tiles.rs",
+          "function": "tiles",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

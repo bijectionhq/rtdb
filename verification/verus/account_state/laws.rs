@@ -9,6 +9,7 @@ pub fn an_unsaid_state_orders_nothing(state: i32)
     requires state != 1, state != 2,
 {
     let out = ordered(state);
+    assert(!(out matches Some(Ordered::Open)) && !(out matches Some(Ordered::Closed)));
     assert(out is None);
 }
 
@@ -16,6 +17,7 @@ pub fn an_unsaid_state_orders_nothing(state: i32)
 pub fn one_number_orders_one_state(a: i32, b: i32) {
     let left = ordered(a);
     let right = ordered(b);
+    assert(left matches Some(order) ==> order is Open || order is Closed);
     assert(left is Some && left == right ==> a == b);
 }
 

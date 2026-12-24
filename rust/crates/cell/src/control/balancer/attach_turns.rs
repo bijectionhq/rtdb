@@ -238,6 +238,7 @@ impl<K: Ord + Clone, S: Default> AttachTurns<K, S> {
             proof! {
                 assert(listed =~= present@.push(taken));
                 assert(listed[listed.len() - 1] == taken);
+                assert(listed.contains(taken));
                 assert forall|k: K| #[trigger] listed.contains(k) implies present@.contains(k) || k == taken by {
                     let i = choose|i: int| 0 <= i < listed.len() && listed[i] == k;
                     if i < present@.len() { assert(present@[i] == k); }

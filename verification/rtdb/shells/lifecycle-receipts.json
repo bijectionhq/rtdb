@@ -230,7 +230,7 @@
         "the read view of the records keeps the records to itself": "pub struct RecordReads<'a>\\(&'a ControlRecords\\);"
       },
       "forbid": {
-        "a read view that hands out what it wraps, or an order": "(?:Deref|AsRef)\\b|->[^{\\n]*\\b(?:LifecycleDesk|ControlRecords)\\b|self\\.0\\.(?!cell\\(\\)|records\\(\\)\\.reads\\(\\)|read\\(|binding\\(|loss_record\\()"
+        "a read view that hands out what it wraps, or an order": "(?:Deref|AsRef)\\b|->[^{\\n]*\\b(?:LifecycleDesk|ControlRecords)\\b|self\\.0\\.(?!cell\\(\\)|records\\(\\)\\.reads\\(\\)|read\\(|binding\\(|ended_audience\\(|loss_record\\()"
       }
     },
     {

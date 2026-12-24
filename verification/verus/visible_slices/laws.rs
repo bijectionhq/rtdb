@@ -410,6 +410,7 @@ fn a_row_shows_its_winners(keys: Ghost<Seq<event_order::Key>>, edits: Vec<Edit>)
 
 /// VISIBLE-SLICES-10: `VisibleHistory::insert` places a version before the first one it ranks above, so the versions it
 /// holds stay newest first in whatever order a read's sources offer them.
+#[verifier::spinoff_prover]
 proof fn an_insertion_keeps_the_newest_first(held: Seq<(i64, nat, nat)>, at: int, new: (i64, nat, nat))
     requires
         newest_first(held),

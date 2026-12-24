@@ -29,7 +29,8 @@ proof fn a_page_has_one_reading(a: Seq<i64>, b: Seq<i64>, delta: i64, codes: Seq
         a_page_has_one_reading(a, b, delta, codes, at - 1);
         if at >= 2 {
             let k = at - 2;
-            assert(codes[k] == codes[k]);
+            assert(gap(a, k + 2) == wrapped(gap(a, k + 1) + crate::varint::decoded_signed(codes[k])));
+            assert(gap(b, k + 2) == wrapped(gap(b, k + 1) + crate::varint::decoded_signed(codes[k])));
             assert(gap(a, k + 2) == gap(b, k + 2));
         }
         one_row_follows(a[at - 1], a[at], b[at]);
@@ -191,7 +192,8 @@ fn a_decimal_frame_reads_back(frame: &DecimalFrame, count: usize)
     proof {
         assert(stores(bytes@, *frame, count as int));
         assert(read is Ok);
-        if let Ok(again) = read {
+        if read is Ok {
+            let ghost again = read->Ok_0;
             one_reading(bytes@, again, *frame, count as int);
             assert(again.base == frame.base && again.codes@ == frame.codes@ && again.listed@ == frame.listed@);
         }

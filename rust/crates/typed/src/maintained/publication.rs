@@ -142,7 +142,7 @@ pub(super) open spec fn leads<'a, K, A, E, Now: Fn(&K) -> Result<Option<&'a A>, 
 }
 
 /// No group that shows another answer than before is left out.
-pub proof fn a_moved_group_is_told<K, A>(moves: Seq<Move<'_, K, A>>, equal: Equals<A>, i: int)
+pub(super) proof fn a_moved_group_is_told<K, A>(moves: Seq<Move<'_, K, A>>, equal: Equals<A>, i: int)
     requires 0 <= i < moves.len(), !unmoved(moves[i], equal),
     ensures exists|j: int| 0 <= j < told(moves, equal).len() && #[trigger] told(moves, equal)[j].key == moves[i].key,
     decreases moves.len(),
@@ -165,7 +165,7 @@ pub proof fn a_moved_group_is_told<K, A>(moves: Seq<Move<'_, K, A>>, equal: Equa
 }
 
 /// The deltas are empty exactly where every group shows the same as before.
-pub proof fn silence_means_no_change<K, A>(moves: Seq<Move<'_, K, A>>, equal: Equals<A>)
+pub(super) proof fn silence_means_no_change<K, A>(moves: Seq<Move<'_, K, A>>, equal: Equals<A>)
     ensures
         (told(moves, equal).len() == 0) == (forall|i: int| 0 <= i < moves.len() ==> unmoved(#[trigger] moves[i], equal)),
     decreases moves.len(),

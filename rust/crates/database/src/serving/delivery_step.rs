@@ -23,6 +23,7 @@ pub enum Withheld<E> {
         out is Ok <==> access is Ok && authority is Ok && !interrupted && current,
         access matches Err(error) ==> out == Err::<(), _>(Withheld::Refused(error)),
         access is Ok && authority is Err ==> out == Err::<(), _>(Withheld::Refused(authority->Err_0)),
+        out matches Err(Withheld::Refused(_)) ==> access is Err || authority is Err,
         out == Err::<(), Withheld<E>>(Withheld::Replaced) ==> !current,
 ))]
 pub fn may_leave<E>(access: Result<(), E>, authority: Result<(), E>, interrupted: bool, current: bool) -> Result<(), Withheld<E>> {

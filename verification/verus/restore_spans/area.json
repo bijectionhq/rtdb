@@ -2061,7 +2061,17 @@
         {
           "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
           "function": "page",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "function": "page",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "function": "page",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -2096,6 +2106,11 @@
           "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
           "function": "page",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/history/restore/feed_page.rs",
+          "function": "page",
+          "category": "precondition not satisfied"
         }
       ]
     },

@@ -29,8 +29,8 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
-          "function": "UndoneVersions::enter",
-          "category": "invariant not satisfied at end of loop body"
+          "function": "enter",
+          "category": "assertion failed"
         }
       ]
     },
@@ -46,7 +46,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
-          "function": "UndoneVersions::reach",
+          "function": "reach",
           "category": "postcondition not satisfied"
         }
       ]
@@ -63,7 +63,7 @@
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/undone.rs",
-          "function": "UndoneVersions::enter",
+          "function": "enter",
           "category": "assertion failed"
         }
       ]

@@ -70,7 +70,7 @@
         {
           "file": "rust/crates/typed/src/maintained/signed384.rs",
           "function": "added",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -172,7 +172,7 @@
         {
           "file": "rust/crates/typed/src/maintained/publication.rs",
           "function": "deltas",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -189,7 +189,7 @@
         {
           "file": "rust/crates/typed/src/maintained/publication.rs",
           "function": "deltas",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -530,6 +530,23 @@
           "file": "rust/crates/typed/src/maintained/counts.rs",
           "function": "within",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_carry_is_lost": {
+      "defect": "`added` never says that a sum passed 2^384.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "find": "        let (limb, next) = add_limb(left[i], right[i], carry);\n        out[i] = limb;\n        carry = next;\n",
+          "replace": "        let (limb, next) = add_limb(left[i], right[i], carry);\n        out[i] = limb;\n        carry = next && i < 5;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/signed384.rs",
+          "function": "added",
+          "category": "assertion failed"
         }
       ]
     }

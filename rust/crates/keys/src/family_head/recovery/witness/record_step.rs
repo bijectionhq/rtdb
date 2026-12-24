@@ -118,7 +118,7 @@ pub open spec fn exposed(same: bool, held: nat, observed: nat) -> ExposureStep {
     ensures
         out is Admit <==> serving == expected && now < until && declares(held is None, newest),
         out is Outdated <==> serving == expected && now < until && held is None && !newest,
-        out is Renew <==> serving == expected && now < until && held matches Some(held) && held.0 && held.1 < until,
+        out is Renew <==> serving == expected && now < until && (held matches Some(held) && held.0 && held.1 < until),
 ))]
 pub fn grant_step(
     serving: u64, expected: u64, held: Option<(bool, i64)>, newest: bool, until: i64, now: i64,

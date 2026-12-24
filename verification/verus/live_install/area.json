@@ -215,6 +215,11 @@
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
           "function": "first_from",
           "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "function": "first_from",
+          "category": "postcondition not satisfied"
         }
       ]
     },

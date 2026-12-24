@@ -107,7 +107,7 @@ proof fn cut_size(db: [u8; 16], position: u64)
 /// the key's length, the position and the time's code.
 // lean-link: batch_length = RTDB.Writer.BatchLength.receipt
 pub(super) open spec fn origin_size(key: nat, key_width: nat, position_width: nat, time_width: nat, answer: nat) -> int {
-    key + 23 + key_width + position_width + time_width + answer
+    (key + 23 + key_width + position_width + time_width + answer) as int
 }
 
 pub(super) proof fn origin_sized(stamp: Stamp, answer: nat)

@@ -83,6 +83,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_byte_forgets_the_zone_maps": {
+      "defect": "The byte that is written for zone maps alone states no section.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "(false, true) => 2,",
+          "replace": "(false, true) => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "function": "flags_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "entries_of_one_page_fewer": {
+      "defect": "A section that is too short is told as one whose length overflows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "find": "None => Err(EntriesFault::Short) }",
+          "replace": "None => Err(EntriesFault::Overflow) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_directory/sections.rs",
+          "function": "entries",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

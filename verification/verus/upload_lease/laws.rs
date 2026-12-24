@@ -10,6 +10,7 @@ use super::lease_step::{Act, after};
 verus! {
 
 /// A job as its writer and its builder see it.
+#[verifier::reject_recursive_types(T)]
 pub struct Run<T> {
     pub begun: Seq<T>,
     /// The end that a new claim gets.
@@ -18,7 +19,7 @@ pub struct Run<T> {
     pub cut: int,
     /// The end that the writer counts on: the latest one that the builder confirmed.
     pub held: u64,
-    pub claims: Set<(T, u64)>,
+    pub claims: ISet<(T, u64)>,
 }
 
 pub enum Event<T> {
@@ -30,7 +31,7 @@ pub enum Event<T> {
 }
 
 pub open spec fn start<T>(end: u64) -> Run<T> {
-    Run { begun: Seq::empty(), end, cut: 0, held: end, claims: Set::empty() }
+    Run { begun: Seq::empty(), end, cut: 0, held: end, claims: ISet::empty() }
 }
 
 pub open spec fn next<T>(run: Run<T>, event: Event<T>) -> Run<T> {
@@ -47,7 +48,7 @@ pub open spec fn next<T>(run: Run<T>, event: Event<T>) -> Run<T> {
         },
         Event::Confirmed => Run {
             held: run.end,
-            claims: run.claims.union(Set::new(|claim: (T, u64)|
+            claims: run.claims.union(ISet::new(|claim: (T, u64)|
                 claim.1 == run.end && exists|at: int| 0 <= at < run.cut && #[trigger] run.begun[at] == claim.0)),
             ..run
         },
@@ -61,7 +62,7 @@ pub open spec fn ran<T>(first: u64, events: Seq<Event<T>>) -> Run<T>
 }
 
 /// Some claim on `object` ends at `least` or later.
-pub open spec fn claimed<T>(claims: Set<(T, u64)>, object: T, least: u64) -> bool {
+pub open spec fn claimed<T>(claims: ISet<(T, u64)>, object: T, least: u64) -> bool {
     exists|end: u64| #[trigger] claims.contains((object, end)) && least <= end
 }
 

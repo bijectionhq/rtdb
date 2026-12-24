@@ -51,6 +51,7 @@ pub(crate) open spec fn well(line: Seq<Entry>, closed: Option<u64>) -> bool {
     &&& closed != Some(0u64)
     &&& forall|i: int| 0 <= i < line.len() ==>
         floor(closed) < (#[trigger] line[i]).start && line[i].start <= line[i].last()
+            && (line[i].observation is Admitted || line[i].start < line[i].last())
     &&& forall|i: int, j: int| 0 <= i < j < line.len() ==> (#[trigger] line[i]).last() < (#[trigger] line[j]).start
 }
 
@@ -190,7 +191,8 @@ impl OpenErases {
                 through == if n == 0 { floor(closed) } else { entries@[n - 1].last() },
                 floor(closed) <= through,
                 forall|i: int| 0 <= i < n ==> floor(closed) < (#[trigger] entries@[i]).start
-                    && entries@[i].start <= entries@[i].last() && entries@[i].last() <= through,
+                    && entries@[i].start <= entries@[i].last() && entries@[i].last() <= through
+                    && (entries@[i].observation is Admitted || entries@[i].start < entries@[i].last()),
                 forall|i: int, j: int| 0 <= i < j < n ==> (#[trigger] entries@[i]).last() < (#[trigger] entries@[j]).start,
             decreases entries@.len() - n,
         ))]

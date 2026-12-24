@@ -43,7 +43,8 @@ pub fn a_longer_record_is_refused<T: CanonicalCodec>(written: &T, stored: &[u8],
 {
     let read = read_image::<T>(stored);
     proof {
-        if let Ok(value) = read {
+        if read is Ok {
+            let value = read->Ok_0;
             written.exact(&value, more, Seq::empty());
             assert(false);
         }

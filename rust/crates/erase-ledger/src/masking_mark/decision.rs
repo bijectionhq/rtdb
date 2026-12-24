@@ -406,7 +406,11 @@ pub fn in_order(first: u64, numbers: &[u64]) -> bool {
     while n < numbers.len() {
         match first.checked_add(n as u64) {
             Some(expected) => if numbers[n] != expected { return false; },
-            None => return false,
+            None => {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(numbers@[n as int] != first + n); }
+                return false;
+            }
         }
         n += 1;
     }

@@ -202,5 +202,12 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Reference<'_>, Invalid> {
     if header.magic[..] != MAGIC[..] { return Err(Invalid::Magic); }
     if !valid_database(&header.allocation.database) { return Err(Invalid::Database); }
     if !in_bounds(header.height[0], header.length) { return Err(Invalid::Limits); }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(header.magic@ =~= MAGIC@);
+        assert(allowed_database(header.allocation.database@));
+        assert(bounds(header.height@[0], header.length));
+        assert(bytes@ == header.ahead(summary@));
+    }
     Ok(Reference { header, summary })
 }

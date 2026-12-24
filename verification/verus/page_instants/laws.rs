@@ -34,7 +34,7 @@ fn a_row_that_is_looked_for_keeps_its_page(
         return None;
     }
     let valid = match (from_bound, to_bound) { (Some(from), Some(to)) => Some((from, to)), _ => None };
-    let page = PageTimes { max_system_from: system_bound, valid };
+    let page = PageTimes { min_system_from: None, max_system_from: system_bound, valid };
     let meets = page.may_meet(from, to);
     let reaches = page.may_reach(than);
     proof {
@@ -64,7 +64,7 @@ fn a_row_that_a_rewrite_admits_was_never_passed_over(
 {
     let admitted = leaf.hold(valid_from, valid_to, system_from);
     let valid = match (leaf.least_valid_from, leaf.most_valid_to) { (Some(from), Some(to)) => Some((from, to)), _ => None };
-    let page = PageTimes { max_system_from: leaf.most_system_from, valid };
+    let page = PageTimes { min_system_from: None, max_system_from: leaf.most_system_from, valid };
     let meets = page.may_meet(from, to);
     let reaches = page.may_reach(than);
     proof {

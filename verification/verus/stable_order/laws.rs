@@ -32,6 +32,8 @@ pub proof fn every_row_comes_out_once(later: Later, rows: Seq<usize>, row: usize
         assert(0 <= rows[i] < rows.len());
     }
     vstd::set_lib::lemma_subset_equality(places.to_set(), all);
+    assert(all.contains(row as int));
+    assert(places.to_set().contains(row as int));
     assert(places.contains(row as int));
     let i = choose|i: int| 0 <= i < places.len() && places[i] == row as int;
     assert(rows[i] == row);

@@ -87,6 +87,11 @@
         {
           "file": "rust/crates/typed/src/read/page_room.rs",
           "function": "advance",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/typed/src/read/page_room.rs",
+          "function": "advance",
           "category": "postcondition not satisfied"
         }
       ]

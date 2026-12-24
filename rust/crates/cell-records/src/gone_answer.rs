@@ -50,7 +50,7 @@ pub open spec fn proved_gone(head: HeadSeen, birth_stands: bool) -> bool {
 pub fn gone_answer(head: HeadSeen, elsewhere: bool, birth_stands: bool) -> GoneAnswer {
     match head {
         HeadSeen::Ended => GoneAnswer::Gone,
-        HeadSeen::Unread | HeadSeen::Absent | HeadSeen::Live if elsewhere => GoneAnswer::Moved,
+        _ if elsewhere => GoneAnswer::Moved,
         HeadSeen::Live => GoneAnswer::UnderWay,
         HeadSeen::Unread | HeadSeen::Absent => if birth_stands { GoneAnswer::UnderWay } else { GoneAnswer::Gone },
     }

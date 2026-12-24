@@ -107,6 +107,11 @@
         {
           "file": "rust/crates/format/src/trie/walk_step.rs",
           "function": "list_node",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "function": "list_node",
           "category": "precondition not satisfied"
         }
       ]

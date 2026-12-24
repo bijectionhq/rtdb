@@ -132,7 +132,7 @@ pub fn visited_checkpoint<L: FoldableLog>(
             folded(log, records.take(head as int)),
         ),
 {
-    let head = visited_fold(replayed, Ghost(records), Ghost(log.init()), Ghost(stepper(log)));
+    let head = visited_fold::<L::State, L::Event>(replayed, Ghost(records), Ghost(log.init()), Ghost(stepper(log)));
     proof {
         let held = folded(log, records.take(replayed.cut() as int));
         log.checkpoint_sound(held);
@@ -146,6 +146,7 @@ pub fn visited_checkpoint<L: FoldableLog>(
 }
 
 /// The rows of the retry keys, each slot its horizon and its key, and the retry floor. A redacted row is a row.
+#[verifier::reject_recursive_types(K)]
 pub ghost struct Receipts<K, V> {
     pub floor: int,
     pub rows: spec_fn((int, K)) -> Option<V>,
@@ -157,6 +158,7 @@ pub ghost enum ReceiptEvent<K, V> {
 }
 
 /// `dropped` is what the merges chose to drop. The image loses only the rows among them that its own floor expired.
+#[verifier::reject_recursive_types(K)]
 pub ghost struct ReceiptLog<K, V> {
     pub birth: Receipts<K, V>,
     pub dropped: spec_fn((int, K)) -> bool,

@@ -114,7 +114,7 @@ proof fn one_more_word(words: Seq<u64>, next: u64)
 
 /// The filter that `input` is.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Ok(marks) ==> marks.well() && proper(marks.size() as u32, marks.packed()) && marks.size() <= MAX_BITS
+    out matches Ok(marks) ==> marks.well() && proper(marks.size() as u32, marks.packed()) && 0 <= marks.size() <= MAX_BITS
         && input@ == stored(marks.size() as u32, marks.packed()),
     out is Err ==> forall|bits: u32, words: Seq<u64>| proper(bits, words) ==> input@ != #[trigger] stored(bits, words),
 ))]

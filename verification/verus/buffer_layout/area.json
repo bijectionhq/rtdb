@@ -86,6 +86,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_stated_count_is_refused": {
+      "defect": "`count` refuses a count that fits.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/buffer_layout.rs",
+          "find": "match usize::try_from(stated) { Ok(count) => Some(count), Err(_) => None }",
+          "replace": "match usize::try_from(stated) { Ok(_) => None, Err(_) => None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/buffer_layout.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

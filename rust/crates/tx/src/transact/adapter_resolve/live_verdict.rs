@@ -45,7 +45,7 @@ pub(crate) open spec fn sooner(a: Option<i64>, b: Option<i64>) -> Option<i64> {
 /// `out` is the earliest known position of `changes`, or `through` where none is known or lies below it.
 pub(crate) open spec fn earliest_cause(changes: Seq<Option<u64>>, through: u64, out: u64) -> bool {
     &&& out <= through
-    &&& forall|i: int, at: u64| 0 <= i < changes.len() && #[trigger] changes[i] == Some(at) ==> out <= at
+    &&& forall|i: int| 0 <= i < changes.len() && (#[trigger] changes[i]) is Some ==> out <= changes[i]->0
     &&& out == through || changes.contains(Some(out))
 }
 
@@ -75,7 +75,8 @@ pub(crate) fn cause(changes: &[Option<u64>], through: u64) -> u64 {
         decreases changes.len() - i,
     ))]
     while i < changes.len() {
-        let next = match changes[i] {
+        let change = changes[i];
+        let next = match change {
             Some(at) if at < first => at,
             _ => first,
         };
@@ -84,8 +85,8 @@ pub(crate) fn cause(changes: &[Option<u64>], through: u64) -> u64 {
             let (seen, more) = (changes@.take(i as int), changes@.take(i + 1));
             assert(more =~= seen.push(changes@[i as int]));
             assert(more[i as int] == changes@[i as int]);
-            assert forall|j: int, at: u64| 0 <= j < more.len() && #[trigger] more[j] == Some(at) implies next <= at by {
-                if j < i { assert(seen[j] == Some(at)); }
+            assert forall|j: int| 0 <= j < more.len() && (#[trigger] more[j]) is Some implies next <= more[j]->0 by {
+                if j < i { assert(seen[j] == more[j]); }
             }
             if next != through && next == first {
                 let j = choose|j: int| 0 <= j < seen.len() && seen[j] == Some(first);

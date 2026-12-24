@@ -52,16 +52,16 @@ proof fn another_iid_ends_the_run(stored: Seq<u32>, iid_at: IidAt, iid: Seq<u8>,
 
 /// The first place in `stored` whose row may have `iid`: every row before it has a smaller IID.
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
-    with Ghost(iid_at): Ghost<IidAt>
+    with ghost_iid_at: Ghost<IidAt>
     requires
-        ordered(stored@, iid_rank(iid_at)),
+        ordered(stored@, iid_rank(ghost_iid_at@)),
         forall |row: u32| #[trigger] read_iid.requires((row,)),
         forall |row: u32, found: Result<[u8; 16], E>|
-            #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid_at(row),
+            #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == (ghost_iid_at@)(row),
     ensures result matches Ok(first) ==> {
         &&& first <= stored@.len()
-        &&& forall|i: int| 0 <= i < first ==> iid_rank(iid_at)(#[trigger] stored@[i]) < row_rank(iid@, u32::MAX)
-        &&& forall|i: int| first <= i < stored@.len() ==> iid_rank(iid_at)(#[trigger] stored@[i]) >= row_rank(iid@, u32::MAX)
+        &&& forall|i: int| 0 <= i < first ==> iid_rank(ghost_iid_at@)(#[trigger] stored@[i]) < row_rank(iid@, u32::MAX)
+        &&& forall|i: int| first <= i < stored@.len() ==> iid_rank(ghost_iid_at@)(#[trigger] stored@[i]) >= row_rank(iid@, u32::MAX)
     },
 ))]
 fn first_candidate<F, E>(stored: &[u32], iid: &[u8; 16], read_iid: F) -> Result<usize, E>
@@ -70,13 +70,13 @@ where
 {
     let test = {
         #[cfg_attr(verus_keep_ghost, verus_spec(held =>
-            ensures held matches Ok(held) ==> held == (iid_rank(iid_at)(*row) < row_rank(iid@, u32::MAX)),
+            ensures held matches Ok(held) ==> held == (iid_rank(ghost_iid_at@)(*row) < row_rank(iid@, u32::MAX)),
         ))]
         |row: &u32| -> Result<bool, E> {
             match read_iid(*row) {
                 Ok(found) => {
                     #[cfg(verus_keep_ghost)]
-                    proof! { iid_rank_exposes_the_row_key(iid_at, *row); }
+                    proof! { iid_rank_exposes_the_row_key(ghost_iid_at@, *row); }
                     Ok(matches!(compare_row_keys(&found, *row, iid, u32::MAX), Ordering::Less))
                 }
                 Err(error) => Err(error),
@@ -86,13 +86,13 @@ where
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|i: int, j: int| 0 <= i < j < stored@.len()
-            && iid_rank(iid_at)(#[trigger] stored@[j]) < row_rank(iid@, u32::MAX)
-            implies iid_rank(iid_at)(#[trigger] stored@[i]) < row_rank(iid@, u32::MAX) by {
-            assert(iid_rank(iid_at)(stored@[i]) <= iid_rank(iid_at)(stored@[j]));
+            && iid_rank(ghost_iid_at@)(#[trigger] stored@[j]) < row_rank(iid@, u32::MAX)
+            implies iid_rank(ghost_iid_at@)(#[trigger] stored@[i]) < row_rank(iid@, u32::MAX) by {
+            assert(iid_rank(ghost_iid_at@)(stored@[i]) <= iid_rank(ghost_iid_at@)(stored@[j]));
         }
     }
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(|row: u32| iid_rank(iid_at)(row) < row_rank(iid@, u32::MAX)) }
+    proof_with! { Ghost(|row: u32| iid_rank(ghost_iid_at@)(row) < row_rank(iid@, u32::MAX)) }
     let first = cut::try_partition_point(stored, test);
     first
 }
@@ -239,7 +239,8 @@ where
     let merged = leaf_sort_step::merge_pending_rows(&run, logged.into_iter(), same);
     #[cfg(verus_keep_ghost)]
     proof! {
-        if let Ok(rows) = merged {
+        if merged is Ok {
+            let rows = merged->Ok_0;
             rows@.to_multiset_ensures();
             (held + added).to_multiset_ensures();
             assert forall|row: u32| #[trigger] rows@.contains(row)

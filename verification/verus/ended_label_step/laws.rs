@@ -11,7 +11,7 @@ pub fn an_erase_of_the_row_names_the_most(taking: Taking, at: Version) {
 }
 
 /// LAW: a version whose content an erase removed gives no label again.
-pub fn an_erased_version_has_no_label(taking: Taking, at: Version)
+pub(crate) fn an_erased_version_has_no_label(taking: Taking, at: Version)
     requires !(at.left is Whole),
 {
     let taken = part(taking, at);
@@ -20,7 +20,7 @@ pub fn an_erased_version_has_no_label(taking: Taking, at: Version)
 
 /// LAW: a version that a put or a delete leaves out for its earlier table lost its readers under the unknown label, which the
 /// declaration that began the new generation named.
-pub fn an_earlier_table_ended_under_the_unknown_label(at: Version, same_label: bool)
+pub(crate) fn an_earlier_table_ended_under_the_unknown_label(at: Version, same_label: bool)
     requires at.put && at.left is Whole,
 {
     let slice = part(Taking::Slice, at);

@@ -105,7 +105,7 @@ fn first_rows(rows: &Vec<u64>, limit: usize) -> (out: (Vec<u64>, Ghost<Multiset<
         let key_of = |row: u64| -> (key: u64) ensures key == row { row };
         let later = |left: u64, right: u64| -> (out: bool) ensures out == (left > right) { left > right };
         let out = #[verus_spec(with Ghost(order))]
-            offer(&mut kept, limit, item, key_of, later);
+            crate::top_rows::offer(&mut kept, limit, item, key_of, later);
         proof {
             an_offer_keeps_the_split(order, before, was, limit as nat, item, kept@, out);
             gone = gone_after(was, item, out);
@@ -118,7 +118,7 @@ fn first_rows(rows: &Vec<u64>, limit: usize) -> (out: (Vec<u64>, Ghost<Multiset<
         assert(rows@.take(at as int) =~= rows@);
         kept@.to_multiset_ensures();
         rows@.to_multiset_ensures();
-        assert forall|other: u64, row: u64| gone.count(other) > 0 && #[trigger] kept@.contains(row) implies row <= other by {
+        assert forall|other: u64, row: u64| #[trigger] gone.count(other) > 0 && #[trigger] kept@.contains(row) implies row <= other by {
             assert(no_later(order, other, row));
         }
     }

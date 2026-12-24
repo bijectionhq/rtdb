@@ -198,7 +198,9 @@ fn rounded_over(coefficient: i128, scale: u32) -> i128 {
         #[cfg(verus_keep_ghost)]
         proof! {
             tens_rise(39, scale as nat);
-            assert(rounds(sized as int, tens(scale as nat), 0));
+            let p = tens(scale as nat);
+            assert(p * (2 * 0 - 1) == -p && p * (2 * 0 + 1) == p) by (nonlinear_arith);
+            assert(rounds(sized as int, p, 0));
         }
         return 0;
     }

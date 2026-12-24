@@ -76,6 +76,11 @@
         {
           "file": "rust/crates/format/src/iid_block.rs",
           "function": "intersects",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "intersects",
           "category": "precondition not satisfied"
         }
       ]

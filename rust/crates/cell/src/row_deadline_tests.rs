@@ -947,8 +947,9 @@ fn a_due_row_deadline_is_deferred_while_suspended_reported_by_pending_row_dues_a
     assert!(fire(&registers, &pool_log, &DueMarker::of_row_deadline(pool.clone(), db, &named(db, &earlier_fired).await)).await.unwrap());
     let observed = log.observe_head().await.unwrap();
     let identity = SuspensionId { database_id: db.0, writer_epoch: epoch, retry_key: vec![9; 16], began_by: rtdb_cell_records::standing::SuspensionParty::caller("owner") };
+    let line = crate::head_access::observed_line(&log, &observed.head).await.unwrap().unwrap();
     let cut = SuspensionCut {
-        head_position: observed.head.value.recorded().0, cut_version: rtdb_value::coord::Version(observed.head.value.recorded().0), head_version: observed.head.version.0 + 1,
+        head_position: observed.head.value.recorded().0, cut_version: line.version(rtdb_value::coord::Lsn(observed.head.value.recorded().0)).unwrap(), head_version: observed.head.version.0 + 1,
         time_micros: observed.cut.time_micros, frame_digest: observed.cut.frame_digest,
     };
     let standing = Standing::default().suspend_at(identity, cut, None).unwrap();

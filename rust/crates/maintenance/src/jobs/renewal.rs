@@ -143,7 +143,7 @@ pub(super) async fn build_held(
 /// Whether every upload under `uploads` got its claim to `end`. The writer asks again after a failure.
 pub(super) async fn renew(uploads: &UploadLease, end: u64) -> bool {
     uploads.renew(end).await
-        .inspect_err(|error| tracing::warn!(%error, "The claims of a job's uploads were not renewed; the writer asks again"))
+        .inspect_err(|error| tracing::warn!(code = %rtdb_value::error::Anomaly::from(error.clone()).code.name, "The claims of a job's uploads were not renewed; the writer asks again"))
         .is_ok()
 }
 

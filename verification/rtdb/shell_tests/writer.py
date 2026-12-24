@@ -2078,16 +2078,16 @@ class WriterShellTests(ShellCase):
             shell, "only section damage or loss selects repair; other storage errors are returned",
             "matches!(error, StorageError::MissingObject(_) | StorageError::CorruptUnit { .. } | StorageError::InvalidRange { .. })",
             ("true", "matches!(error, StorageError::MissingObject(_))"))
-        derived = "let derived = derive_section_runs(snapshot, storage, repair, trie, key, &cancellation);"
+        derived = "let derived = derive_section_runs(snapshot, storage, repair, trie, key, &cancellation);\n    futures::pin_mut!(derived);\n    while let Some(section) = derived.try_next().await? {\n        let selected"
         self.check_rejected_replacements(
             shell, "a missing or damaged section is derived again from the file's rows, never read as empty", derived,
-            ("let derived = futures::stream::empty();",))
+            ("let derived = futures::stream::empty();\n    futures::pin_mut!(derived);\n    while let Some(section) = derived.try_next().await? {\n        let selected",))
         self.check_rejected_replacements(
             shell, "a missing or damaged section is derived again from the file's rows, never read as empty", "runs.clear();",
             ("", "return Ok(runs);"))
         self.check_forbidden_replacements(
-            shell, "no empty fallback stands for a missing section", "        FileSection::Missing => {}\n    }",
-            ("        FileSection::Missing => return Ok(runs),\n    }",))
+            shell, "no empty fallback stands for a missing section", "            runs.clear();\n        }\n        FileSection::Missing => {}\n    }",
+            ("            runs.clear();\n        }\n        FileSection::Missing => return Ok(runs),\n    }",))
         self.check_forbidden_replacements(
             shell, "no empty fallback stands for a missing section", "section_status::SectionStatus::Missing => FileSection::Missing,",
             ("section_status::SectionStatus::Missing => sections.runs(key).next().map(|_| FileSection::Missing).unwrap_or_else(|| FileSection::Predates),",))

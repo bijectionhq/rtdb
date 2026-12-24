@@ -6,7 +6,7 @@ use vstd::prelude::*;
 
 verus! {
 
-pub open spec fn taken(windows: Seq<Window>, version: u64) -> bool {
+pub(crate) open spec fn taken(windows: Seq<Window>, version: u64) -> bool {
     exists|k: int| 0 <= k < windows.len() && (#[trigger] windows[k]).holds(version)
 }
 

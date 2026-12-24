@@ -34,31 +34,21 @@ pub proof fn zigzag_128(n: u128)
 }
 
 /// A base-128 group and the rest of its number are the number, and a continued byte is its group under a set top bit.
-pub proof fn base128_group(n: u64)
+pub proof fn base128_group(n: u64) by (bit_vector)
     ensures
         n == ((n >> 7u64) << 7u64) | (n & 127),
         n >> 7u64 == n / 128,
         n & 127 == n % 128,
         (n & 127) | 128 == add(n & 127, 128),
-{
-    assert(n == ((n >> 7u64) << 7u64) | (n & 127)) by (bit_vector);
-    assert(n >> 7u64 == n / 128) by (bit_vector);
-    assert(n & 127 == n % 128) by (bit_vector);
-    assert((n & 127) | 128 == add(n & 127, 128)) by (bit_vector);
-}
+{}
 
 /// Flipping the sign bit turns the signed order into the unsigned one: a sign-set word goes below every other, and
 /// words of one sign keep their order.
-pub proof fn sign_flip_order(a: u64, b: u64)
+pub proof fn sign_flip_order(a: u64, b: u64) by (bit_vector)
     ensures
         a >> 63u64 == b >> 63u64 ==> ((a ^ 0x8000_0000_0000_0000) < (b ^ 0x8000_0000_0000_0000)) == (a < b),
         a >> 63u64 == 1 && b >> 63u64 == 0 ==> (a ^ 0x8000_0000_0000_0000) < (b ^ 0x8000_0000_0000_0000),
-{
-    assert(a >> 63u64 == b >> 63u64
-        ==> ((a ^ 0x8000_0000_0000_0000) < (b ^ 0x8000_0000_0000_0000)) == (a < b)) by (bit_vector);
-    assert(a >> 63u64 == 1 && b >> 63u64 == 0
-        ==> (a ^ 0x8000_0000_0000_0000) < (b ^ 0x8000_0000_0000_0000)) by (bit_vector);
-}
+{}
 
 /// Eight big-endian bytes determine their word.
 pub proof fn word_bytes_injective(a: u64, b: u64)

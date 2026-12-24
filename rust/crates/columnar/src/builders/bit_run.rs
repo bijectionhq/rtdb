@@ -222,6 +222,7 @@ pub fn set_run(bytes: &mut [u8], from: usize, to: usize) {
         forall|j: int| 0 <= j < 8 ==> ((#[trigger] (out.0 >> (j as u8))) & 1u8 == 1u8) == flags@[at + j],
         out.1 <= 8, cleared(flags@.take(at + 8)) == cleared(flags@.take(at as int)) + out.1,
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 fn packed(flags: &[bool], at: usize) -> (u8, usize) {
     let a = if flags[at] { 1u8 } else { 0u8 };
     let b = if flags[at + 1] { 1u8 } else { 0u8 };

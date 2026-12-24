@@ -10,10 +10,13 @@
 use vstd::prelude::*;
 
 /// Quadtree levels below a face.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const MAX_LEVEL: u32 = 27;
 /// Bits of Hilbert position and the sentinel.
-pub(super) const POS_BITS: u32 = 2 * MAX_LEVEL + 1;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub const POS_BITS: u32 = 2 * MAX_LEVEL + 1;
 /// Bits of a cell id: face, Hilbert position and sentinel.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const ID_BITS: u32 = 3 + POS_BITS;
 /// The lowest set bit of a whole face.
 const FACE_BIT: u64 = 0x0040_0000_0000_0000;

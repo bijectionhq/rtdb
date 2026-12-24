@@ -85,7 +85,7 @@
         {
           "file": "rust/crates/columnar/src/builders/bit_run.rs",
           "function": "after",
-          "category": "postcondition not satisfied"
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },
@@ -102,7 +102,7 @@
         {
           "file": "rust/crates/columnar/src/builders/bit_run.rs",
           "function": "packed",
-          "category": "assertion failed"
+          "category": "requires not satisfied"
         }
       ]
     },
@@ -120,6 +120,11 @@
           "file": "rust/crates/columnar/src/builders/bit_run.rs",
           "function": "set_run",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "function": "set_run",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -170,6 +175,40 @@
         {
           "file": "rust/crates/columnar/src/builders/bit_run.rs",
           "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "clear_bits_not_counted": {
+      "defect": "`after` does not count the clear bits that it adds.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "find": "Ok(Self { len: self.len + bits, clear: self.clear + clear })",
+          "replace": "Ok(Self { len: self.len + bits, clear: self.clear })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_packed_byte_miscounts_its_clear_bits": {
+      "defect": "`packed` counts the set bits as the clear ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "find": "let clear = (8 - (a + b + c + d + e + f + g + h)) as usize;",
+          "replace": "let clear = (a + b + c + d + e + f + g + h) as usize;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/bit_run.rs",
+          "function": "packed",
           "category": "postcondition not satisfied"
         }
       ]

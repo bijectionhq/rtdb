@@ -839,14 +839,14 @@ The table says what is registered. A run record says what passed.
 | [`birth_step`](../verus/birth_step/area.json) | 4 | 4 | `rust/crates/fold-persisted/src/durable_roots/birth_step.rs` |
 | [`bit_lanes`](../verus/bit_lanes/area.json) | 12 | 3 | `rust/crates/format/src/series_pack/bit_lanes.rs`, `rust/crates/value/src/word_bits.rs` |
 | [`bit_laws`](../verus/bit_laws/area.json) | 5 | 2 | - |
-| [`bit_run`](../verus/bit_run/area.json) | 12 | 9 | `rust/crates/columnar/src/builders/bit_run.rs` |
+| [`bit_run`](../verus/bit_run/area.json) | 12 | 11 | `rust/crates/columnar/src/builders/bit_run.rs` |
 | [`bit_stream`](../verus/bit_stream/area.json) | 16 | 8 | `rust/crates/format/src/float_xor/bit_stream.rs`, `rust/crates/value/src/word_bits.rs` |
 | [`blob_lease`](../verus/blob_lease/area.json) | 3 | 2 | `rust/crates/blob/src/read_lease/verdict.rs` |
 | [`block_dates`](../verus/block_dates/area.json) | 10 | 5 | `rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs` |
 | [`block_entry`](../verus/block_entry/area.json) | 5 | 3 | `rust/crates/fold-persisted/src/persisted/timeseries_store/block_entry.rs` |
 | [`bound_cutoff`](../verus/bound_cutoff/area.json) | 14 | 9 | `rust/crates/query-operators/src/sort/bound_cutoff.rs` |
 | [`bound_tie`](../verus/bound_tie/area.json) | 4 | 5 | `rust/crates/query-scan/src/bound_tie.rs` |
-| [`buffer_layout`](../verus/buffer_layout/area.json) | 7 | 4 | `rust/crates/format/src/ipc/buffer_layout.rs` |
+| [`buffer_layout`](../verus/buffer_layout/area.json) | 7 | 5 | `rust/crates/format/src/ipc/buffer_layout.rs` |
 | [`burst_step`](../verus/burst_step/area.json) | 31 | 28 | `rust/crates/writer/src/pipeline/writer/submission/burst_stage.rs`, `rust/crates/writer/src/pipeline/writer/submission/burst_step.rs` |
 | [`byte_budget`](../verus/byte_budget/area.json) | 24 | 21 | `rust/crates/budget/src/memory/overdraft.rs`, `rust/crates/typed/src/maintained/byte_sums.rs`, `rust/crates/typed/src/workspace/meter.rs` |
 | [`byte_difference`](../verus/byte_difference/area.json) | 1 | 3 | `rust/crates/value/src/byte_difference.rs` |
@@ -906,7 +906,7 @@ The table says what is registered. A run record says what passed.
 | [`departure`](../verus/departure/area.json) | 1 | 2 | `rust/crates/cell-records/src/departure.rs` |
 | [`derived_step`](../verus/derived_step/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/flush/derived_step.rs` |
 | [`desk_caller`](../verus/desk_caller/area.json) | 4 | 3 | `rust/crates/cell/src/lifecycle/caller_step.rs` |
-| [`directory_sections`](../verus/directory_sections/area.json) | 7 | 4 | `rust/crates/format/src/page_directory/sections.rs` |
+| [`directory_sections`](../verus/directory_sections/area.json) | 7 | 6 | `rust/crates/format/src/page_directory/sections.rs` |
 | [`division`](../verus/division/area.json) | 5 | 5 | `rust/crates/value/src/division.rs` |
 | [`dod_directory`](../verus/dod_directory/area.json) | 13 | 8 | `rust/crates/format/src/dod/directory.rs` |
 | [`drop_park_step`](../verus/drop_park_step/area.json) | 3 | 2 | `rust/crates/cell/src/lifecycle/drop_park_step.rs` |
@@ -1053,7 +1053,7 @@ The table says what is registered. A run record says what passed.
 | [`loss_accounting`](../verus/loss_accounting/area.json) | 12 | 8 | `rust/crates/log/src/unread/accounting.rs`, `rust/crates/log/src/unread/descent.rs` |
 | [`loss_evidence`](../verus/loss_evidence/area.json) | 7 | 5 | `rust/crates/log/src/lost_end/evidence.rs` |
 | [`loss_step`](../verus/loss_step/area.json) | 6 | 4 | `rust/crates/reclaim-ledger/src/collection/loss_step.rs` |
-| [`maintained_total`](../verus/maintained_total/area.json) | 47 | 28 | `rust/crates/typed/src/maintained/counts.rs`, `rust/crates/typed/src/maintained/publication.rs`, `rust/crates/typed/src/maintained/signed384.rs`, `rust/crates/value/src/limbs.rs`, `rust/crates/value/src/tens.rs` |
+| [`maintained_total`](../verus/maintained_total/area.json) | 47 | 29 | `rust/crates/typed/src/maintained/counts.rs`, `rust/crates/typed/src/maintained/publication.rs`, `rust/crates/typed/src/maintained/signed384.rs`, `rust/crates/value/src/limbs.rs`, `rust/crates/value/src/tens.rs` |
 | [`masked_row`](../verus/masked_row/area.json) | 2 | 2 | `rust/crates/fold-persisted/src/live/state/masked_row.rs` |
 | [`member_hash`](../verus/member_hash/area.json) | 3 | 2 | `rust/crates/query-operators/src/keys/member_hash.rs` |
 | [`membership_step`](../verus/membership_step/area.json) | 27 | 16 | `rust/crates/cell-membership/src/membership/renew_step.rs`, `rust/crates/cell-membership/src/membership/snapshot_step.rs` |
@@ -1071,11 +1071,11 @@ The table says what is registered. A run record says what passed.
 | [`overlooked_erase`](../verus/overlooked_erase/area.json) | 7 | 5 | `rust/crates/erasure/src/overlooked.rs` |
 | [`owed_end`](../verus/owed_end/area.json) | 4 | 4 | `rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs` |
 | [`owner_counter_step`](../verus/owner_counter_step/area.json) | 6 | 6 | `rust/crates/fold-persisted/src/history/owner_counters/step.rs` |
-| [`packed_bits`](../verus/packed_bits/area.json) | 27 | 22 | `rust/crates/format/src/packed_bits.rs`, `rust/crates/format/src/trie/filter_frame.rs`, `rust/crates/format/src/trie/filter_step.rs` |
+| [`packed_bits`](../verus/packed_bits/area.json) | 27 | 23 | `rust/crates/format/src/packed_bits.rs`, `rust/crates/format/src/trie/filter_frame.rs`, `rust/crates/format/src/trie/filter_step.rs` |
 | [`packed_cells`](../verus/packed_cells/area.json) | 10 | 10 | `rust/crates/format/src/packed_cells.rs` |
 | [`packet_turn`](../verus/packet_turn/area.json) | 4 | 2 | `rust/crates/tx/src/replay/packet.rs` |
 | [`page_codes`](../verus/page_codes/area.json) | 59 | 23 | `rust/crates/format/src/series_pack/code_frame.rs`, `rust/crates/format/src/series_pack/float_frame.rs`, `rust/crates/format/src/series_pack/page_codes.rs`, `rust/crates/format/src/series_pack/stream.rs` |
-| [`page_cut`](../verus/page_cut/area.json) | 12 | 4 | `rust/crates/format/src/trie/page_cut.rs` |
+| [`page_cut`](../verus/page_cut/area.json) | 12 | 7 | `rust/crates/format/src/trie/page_cut.rs` |
 | [`page_end`](../verus/page_end/area.json) | 4 | 3 | `rust/crates/log/src/segment_log/page_step.rs` |
 | [`page_facts`](../verus/page_facts/area.json) | 20 | 11 | `rust/crates/format/src/page_facts.rs` |
 | [`page_instants`](../verus/page_instants/area.json) | 7 | 6 | `rust/crates/format/src/page_instants.rs` |
@@ -1117,7 +1117,7 @@ The table says what is registered. A run record says what passed.
 | [`purge_window`](../verus/purge_window/area.json) | 5 | 3 | `rust/crates/erasure/src/receipt/window.rs` |
 | [`quarantine_bound`](../verus/quarantine_bound/area.json) | 10 | 12 | `rust/crates/cell/src/lifecycle/dispute.rs`, `rust/crates/cell/src/lifecycle/quarantine_bound.rs`, `rust/crates/writer/src/pipeline/quarantine/bound.rs` |
 | [`range_cut`](../verus/range_cut/area.json) | 3 | 2 | `rust/crates/value/src/index_key/cut.rs` |
-| [`ranked_answer`](../verus/ranked_answer/area.json) | 21 | 6 | `rust/crates/typed/src/maintained/ranked_answer/layout.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/framing.rs` |
+| [`ranked_answer`](../verus/ranked_answer/area.json) | 21 | 8 | `rust/crates/typed/src/maintained/ranked_answer/layout.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/framing.rs` |
 | [`ranked_plan`](../verus/ranked_plan/area.json) | 5 | 5 | `rust/crates/typed/src/maintained/ranked_plan.rs`, `rust/crates/typed/src/request_limit.rs` |
 | [`ranked_prior`](../verus/ranked_prior/area.json) | 3 | 7 | `rust/crates/typed/src/maintained/prior.rs` |
 | [`ranked_window`](../verus/ranked_window/area.json) | 21 | 16 | `rust/crates/typed/src/maintained/window.rs`, `rust/crates/typed/src/maintained/window_step.rs` |
@@ -1266,7 +1266,7 @@ The table says what is registered. A run record says what passed.
 | [`unit_set`](../verus/unit_set/area.json) | 11 | 2 | `rust/crates/format/src/event/unit_set.rs`, `rust/crates/value/src/big_endian.rs` |
 | [`unmet_condition`](../verus/unmet_condition/area.json) | 5 | 4 | `rust/crates/typed/src/filter/unmet.rs` |
 | [`unseen_entry`](../verus/unseen_entry/area.json) | 9 | 8 | `rust/crates/erasure/src/passes/erasure/unseen.rs` |
-| [`upload_lease`](../verus/upload_lease/area.json) | 8 | 4 | `rust/crates/unit-store/src/publication/lease_step.rs` |
+| [`upload_lease`](../verus/upload_lease/area.json) | 8 | 7 | `rust/crates/unit-store/src/publication/lease_step.rs` |
 | [`valid_selection`](../verus/valid_selection/area.json) | 25 | 21 | `rust/crates/typed/src/filter/valid.rs`, `rust/crates/typed/src/model/valid_time.rs`, `rust/crates/typed/src/submit/instant.rs` |
 | [`value_columns`](../verus/value_columns/area.json) | 9 | 5 | `rust/crates/columnar/src/run_ends.rs`, `rust/crates/columnar/src/union_places.rs` |
 | [`value_line`](../verus/value_line/area.json) | 28 | 16 | `rust/crates/fold-persisted/src/history/value_line.rs` |
@@ -4034,14 +4034,14 @@ None of them is mounted by a flagship area (`retained_watch_ack`, `reclaim_kerne
 | `divided` gives the quotient and how the rest compares with half of the divisor, and `of_limbs` reads the limbs from the lowest | the same two files | Owed: both have a body of ours. State `num_bigint`'s division, doubling and little-endian reading, and prove the two over them. |
 | Arrow's bit masks combine, negate, fill and count as sequences of truth values | `verification/verus/filter_meaning/kernels.rs` for `rust/crates/typed/src/filter/kernels.rs` | Accepted: `BooleanBuffer` of the library. `unsupported` only makes a refusal. |
 | `present`, `compare`, `starts_with` and `contains` answer for each row what its columns say, in the canonical order, or refuse | the same two files | Owed: they choose the array type and the Arrow kernel in our code. A test compares both evaluators row by row. |
-| The canonical order of two timestamps is the order of their instants | `verification/verus/filter_meaning/leaf.rs` (`instants`) for `compare_values` | Read: it compares the two integers. It has no contract yet. The expiry laws of `filter_meaning` rest on it. |
-| `compare` and `starts_with` of two values are functions of the two values | `verification/verus/filter_meaning/leaf.rs` for `rust/crates/typed/src/filter/leaf.rs` | Accepted: the proof gives the results a name and knows nothing else of them. |
-| A tie is mutual, a null ties with a null alone, and two ids tie only where their bytes are the same | the axiom `ties` of the same specification | Owed: follows from the canonical order of values, `compare_values`. Prove it there. |
+| The name of a kind has no property in the proof of its code | `verification/verus/error_codes/proof.rs` (`Kind::name`) for `rust/crates/value/src/error/code.rs` | Accepted: the stand-in has no contract, so nothing rests on it. |
+| `alike` and `starts_with` of two values are functions of the two values | `verification/verus/filter_meaning/leaf.rs` for `rust/crates/typed/src/filter/leaf.rs` | Accepted: the proof gives the results a name and knows nothing else of them. |
+| Two values that `alike` settles tie mutually, and two ids only where their bytes are the same | the axiom `alike_ties` of the same specification | Owed: `ties` follows from it and from the contract of `compare_values`. Prove it of `tuple_expr::alike`. |
 | `contains` of a list is membership by a tie | the same two files | Owed: a loop over `compare`, provable from `ties`. |
 | A reader shows one value for a column however often it is asked, and a keyset position is a function of what it shows | `read` and `position` of the same two files | Owed: each caller passes a closure of ours. Ask the closure for that contract at each call. |
 | A map of the library inserts, removes and finds as an ordered map | `verification/verus/ranked_window/window_maps.rs` for `rust/crates/typed/src/maintained/window_maps.rs` | Accepted: `BTreeMap` of the library, on keys with a strict total order. |
 | Ranks have a strict total order | the axiom `ordered` of the same specification | Owed: `Ord` of `RankedKey` and of each score and key type is our code. |
-| The place of a key gives back the rank that was noted for it | `note` and `recall` of the same two files | Owed: a clone equals its original, and the entries of one window rank in one direction. |
+| The place of a key gives back the rank that was noted for it | `note`, `recall` and `score` of the same two files | Owed: a clone equals its original, and the entries of one window rank in one direction. |
 
 ### Models stated twice
 

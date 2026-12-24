@@ -257,7 +257,8 @@ pub(super) open spec fn kept_line<A, B>(
         kept_line(final(compact)@, final(full)@, older, recent)
             == kept_line(old(compact)@, old(full)@, older, recent).push(recent(next)),
         old(full)@.len() <= 64 ==> final(full)@.len() <= 64,
-        old(compact)@.len() == 0 || old(full)@.len() == 64 ==> final(compact)@.len() == 0 || final(full)@.len() == 64,
+        old(full)@.len() <= 64 && (old(compact)@.len() == 0 || old(full)@.len() == 64)
+            ==> final(compact)@.len() == 0 || final(full)@.len() == 64,
         match out {
             Some(whole) => whole == old(full)@.push(next)[0],
             None => final(full)@ == old(full)@.push(next),

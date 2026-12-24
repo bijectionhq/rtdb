@@ -26,7 +26,7 @@
         {
           "file": "rust/crates/log/src/signed_time/carried_marks.rs",
           "function": "covers",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

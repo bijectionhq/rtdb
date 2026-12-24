@@ -88,8 +88,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/entity_history/tiling.rs",
-          "find": "Tiling { Tiling { end: 0, place: None } }",
-          "replace": "Tiling { Tiling { end: 1, place: None } }"
+          "find": "Tiling { end: 0, place: None }",
+          "replace": "Tiling { end: 1, place: None }"
         }
       ],
       "expect": [

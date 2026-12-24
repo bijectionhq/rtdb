@@ -144,8 +144,10 @@ pub(super) fn restated<V: Copy, Restate: Fn(i64, V) -> V, Same: Fn(V, V) -> bool
 pub(super) fn masked<W: Copy, Covered: Fn(W) -> bool, Same: Fn(Option<W>, Option<W>) -> bool>(
     current: Option<W>, changes: &[(i64, Option<W>)], covered: Covered, same: Same,
 ) -> (Option<W>, Vec<(i64, Option<W>)>) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost cleared = |version: Option<W>| left(version, erased); }
     let mask = {
-        #[cfg_attr(verus_keep_ghost, verus_spec(new => ensures new == left(version, erased)))]
+        #[cfg_attr(verus_keep_ghost, verus_spec(new => ensures new == cleared(version)))]
         |_start: i64, version: Option<W>| -> Option<W> {
             match version {
                 Some(held) => if covered(held) { None } else { Some(held) },

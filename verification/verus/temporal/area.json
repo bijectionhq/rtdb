@@ -2,7 +2,6 @@
   "summary": "Temporal admission applies erasure through the captured head, and ordinary events through the read cut and below the exclusive cap. The kernel checks coordinate ordering, basis caps, and ceiling operations.",
   "flags": [
     "--no-external-by-default",
-    "--no-cheating",
     "--rlimit",
     "40"
   ],

@@ -98,6 +98,7 @@ proof fn vacant(runs: Seq<Run>, p: u64, pivot: int)
     assert forall |i: int| !owns_at(runs, p, i) by {}
 }
 
+#[verifier::spinoff_prover]
 proof fn inserted(runs: Seq<Run>, p: u64, pivot: int, r: Run)
     requires
         ordered(runs), split(runs, p, pivot), p > 0,
@@ -111,20 +112,21 @@ proof fn inserted(runs: Seq<Run>, p: u64, pivot: int, r: Run)
 {
     vacant(runs, p, pivot);
     let result = runs.insert(pivot, r);
-    assert forall |i: int| 0 <= i < result.len() implies #[trigger] result[i].valid() by {
-        if i != pivot {
-            assert(runs[if i < pivot { i } else { i - 1 }].valid());
+    assert(ordered(result)) by {
+        assert forall |i: int| 0 <= i < result.len() implies #[trigger] result[i].valid() by {
+            if i != pivot {
+                assert(runs[if i < pivot { i } else { i - 1 }].valid());
+            }
+        }
+        assert forall |i: int, j: int| 0 <= i < j < result.len() implies
+            #[trigger] result[i].end() <= #[trigger] result[j].base by {
+            if i != pivot && j != pivot {
+                let a = if i < pivot { i } else { i - 1 };
+                let b = if j < pivot { j } else { j - 1 };
+                assert(runs[a].end() <= runs[b].base);
+            }
         }
     }
-    assert forall |i: int, j: int| 0 <= i < j < result.len() implies
-        #[trigger] result[i].end() <= #[trigger] result[j].base by {
-        if i != pivot && j != pivot {
-            let a = if i < pivot { i } else { i - 1 };
-            let b = if j < pivot { j } else { j - 1 };
-            assert(runs[a].end() <= runs[b].base);
-        }
-    }
-    assert(ordered(result));
     assert forall |q: u64| #[trigger] lookup(result, q) ==
         (if q == p { Some(r.bytes@) } else { lookup(runs, q) }) by {
         if q == p {

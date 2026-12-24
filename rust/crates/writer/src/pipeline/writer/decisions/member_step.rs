@@ -109,6 +109,6 @@ pub(super) fn smaller_part(budget: u64, least: u64) -> Option<u64> {
         None => rows <= 1,
     },
 ))]
-pub(in crate::pipeline) fn fewer_rows(rows: usize) -> Option<usize> {
+pub(crate) fn fewer_rows(rows: usize) -> Option<usize> {
     if rows > 1 { Some(rows / 2) } else { None }
 }

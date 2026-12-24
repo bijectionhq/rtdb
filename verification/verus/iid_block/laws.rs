@@ -1,4 +1,4 @@
-use crate::iid_block::{contains, holds, in_order, intersects, is_fenced, intervals_meet, meets, of_page, rows_of, selection_meets};
+use crate::iid_block::*;
 use crate::id::Iid;
 use crate::lex;
 use vstd::prelude::*;

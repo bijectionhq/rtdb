@@ -146,7 +146,7 @@ verus! {
     proof fn listed_values(map: Map<u64, u64>, values: Seq<&u64>)
         requires exists|keys: Seq<u64>| increasing_seq(keys) && #[trigger] keys.to_set() == map.dom() && keys.no_duplicates()
             && values == keys.map(|i: int, k: u64| &map[k]),
-        ensures totals(map, sum(values.unref())),
+        ensures totals(map, sum(values.unref()) as int),
     {
         let keys = choose|keys: Seq<u64>| increasing_seq(keys) && #[trigger] keys.to_set() == map.dom() && keys.no_duplicates()
             && values == keys.map(|i: int, k: u64| &map[k]);
@@ -171,7 +171,7 @@ pub(crate) fn granted(blocks: &BTreeMap<u64, u64>) -> Option<u64> {
     let mut total = 0u64;
     #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
         invariant
-            iter.seq() == all, totals(blocks@, sum(all.unref())),
+            iter.seq() == all, totals(blocks@, sum(all.unref()) as int),
             total == sum(all.unref().take(iter.index@)),
     ))]
     for value in values {
@@ -205,7 +205,7 @@ pub(crate) fn net(spent: u64, credits: &BTreeMap<u64, u64>) -> Option<i128> {
     let mut net = i128::from(spent);
     #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
         invariant
-            iter.seq() == all, totals(credits@, sum(all.unref())),
+            iter.seq() == all, totals(credits@, sum(all.unref()) as int),
             net == spent - sum(all.unref().take(iter.index@)),
     ))]
     for value in values {

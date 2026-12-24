@@ -30,7 +30,7 @@ mod carried {
     pub struct HeldReadFloor(pub Vec<u8>);
     pub struct ReadOptions { pub await_floor: Option<Arc<HeldReadFloor>> }
     pub struct RetainedBasis(pub Vec<u8>);
-    pub struct Scope(pub Vec<u8>);
+    pub struct Scope(pub std::sync::Arc<Vec<u8>>);
     pub struct RetainedAnomaly(pub Vec<u8>);
     pub struct WriteBuffer(pub Vec<u8>);
     pub struct WriteOptions(pub Vec<u8>);
@@ -67,14 +67,7 @@ mod carried {
     }
 
     impl Clone for Scope {
-        fn clone(&self) -> (out: Self) ensures out == *self { Scope(copied(&self.0)) }
-    }
-
-    /// The bytes of `held`. The real scope shares what it holds.
-    fn copied(held: &Vec<u8>) -> (out: Vec<u8>) ensures out == *held {
-        let out = held.clone();
-        assert(out@ =~= held@);
-        out
+        fn clone(&self) -> (out: Self) ensures out == *self { Scope(self.0.clone()) }
     }
 
     impl OpenWrite {

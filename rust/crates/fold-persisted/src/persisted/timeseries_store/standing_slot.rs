@@ -67,7 +67,6 @@ pub open spec fn alone(
 pub fn standing<C: Fn(usize) -> Version, M: Fn(Slot) -> bool>(chain: &[Slot], created: C, masked: M, cut: Version) -> Option<Slot> {
     let made = {
         #[cfg_attr(verus_keep_ghost, verus_spec(held =>
-            requires call_requires(created, (slot.0,)),
             ensures held == (births(slot.0) <= cut.0),
         ))]
         |slot: &Slot| -> bool { created(slot.0).0 <= cut.0 }

@@ -121,7 +121,7 @@
         {
           "file": "rust/crates/format/src/trie/filter_step.rs",
           "function": "mark_entry",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -283,8 +283,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/trie/filter_step.rs",
-          "find": "fn mix(value: u64) -> u64 {\n    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);\n    let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);\n    let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);\n    c ^ (c >> 31u64)",
-          "replace": "fn mix(value: u64) -> u64 {\n    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);\n    let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);\n    let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);\n    0"
+          "find": "fn mix(value: u64) -> u64 {\n    #[cfg(verus_keep_ghost)]\n    proof! { reveal(mixed); }\n    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);\n    let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);\n    let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);\n    c ^ (c >> 31u64)",
+          "replace": "fn mix(value: u64) -> u64 {\n    #[cfg(verus_keep_ghost)]\n    proof! { reveal(mixed); }\n    let a = value.wrapping_add(0x9e37_79b9_7f4a_7c15u64);\n    let b = (a ^ (a >> 30u64)).wrapping_mul(0xbf58_476d_1ce4_e5b9u64);\n    let c = (b ^ (b >> 27u64)).wrapping_mul(0x94d0_49bb_1331_11ebu64);\n    0"
         }
       ],
       "expect": [
@@ -410,6 +410,23 @@
         {
           "file": "rust/crates/format/src/trie/filter_frame.rs",
           "function": "bits_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_mark_fewer_for_an_entry": {
+      "defect": "`mark_entry` leaves the last probe unmarked.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "find": "while i < PROBES {\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before = *marks; }",
+          "replace": "while i < PROBES - 1 {\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before = *marks; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/trie/filter_step.rs",
+          "function": "mark_entry",
           "category": "postcondition not satisfied"
         }
       ]

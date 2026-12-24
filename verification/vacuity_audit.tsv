@@ -31,10 +31,9 @@ control	rust/crates/fold-persisted/src/durable_roots/root_choice.rs	owed	RootSea
 control	rust/crates/fold-persisted/src/history/declared_line.rs	owed	DeclaredLine::first		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/history/value_line.rs	owed	ValueLine::new		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/live/install.rs	owed	ByTable::new		No negative control breaks the promise yet.
-control	rust/crates/fold-persisted/src/live/relation.rs	owed	add_group first_from		No negative control breaks the promise yet.
+control	rust/crates/fold-persisted/src/live/relation.rs	owed	add_group		No negative control breaks the promise yet.
 control	rust/crates/fold-persisted/src/sections/fields.rs	owed	take		No negative control breaks the promise yet.
 control	rust/crates/format/src/bloom/probe_step.rs	owed	hashes		No negative control breaks the promise yet.
-control	rust/crates/format/src/field.rs	owed	span		No negative control breaks the promise yet.
 control	rust/crates/format/src/float_xor/bit_stream.rs	owed	BitWriter::new		No negative control breaks the promise yet.
 control	rust/crates/format/src/float_xor/window_step.rs	owed	Window::named		No negative control breaks the promise yet.
 control	rust/crates/format/src/iid_block.rs	owed	in_order intersects		No negative control breaks the promise yet.
@@ -84,7 +83,7 @@ control	rust/crates/reclaim-ledger/src/collection/basis.rs	owed	RootRegister::se
 control	rust/crates/reclaim-ledger/src/collection/codec.rs	owed	RootRegister::to_bytes array put_root take_entries take_root take_roots		No negative control breaks the promise yet.
 control	rust/crates/reclaim-ledger/src/collection/edit.rs	owed	Edited::answer Edited::register ParkAdmission::belongs_to StagedRoot::database StagedRoot::epoch StagedRoot::root		No negative control breaks the promise yet.
 control	rust/crates/reclaim-ledger/src/collection/readback.rs	owed	same_bytes		No negative control breaks the promise yet.
-control	rust/crates/reclaim-ledger/src/collection/register.rs	owed	CoveredRoot::clone PublishedRoot::root		No negative control breaks the promise yet.
+control	rust/crates/reclaim-ledger/src/collection/register.rs	owed	CoveredRoot::clone PublishedRoot::root RegisteredEntry::is_birth		No negative control breaks the promise yet.
 control	rust/crates/reclaim-ledger/src/collection/validation.rs	owed	before		No negative control breaks the promise yet.
 control	rust/crates/reclaim-ledger/src/collection/winners.rs	owed	request		No negative control breaks the promise yet.
 control	rust/crates/reclaim-ledger/src/root_history/coverage.rs	owed	RootHistory::winners past position trim		No negative control breaks the promise yet.
@@ -132,7 +131,7 @@ control	rust/crates/typed/src/submit/erasure.rs	owed	erasure_bytes		No negative 
 control	rust/crates/value/src/algebra/cut.rs	owed	partition_point		No negative control breaks the promise yet.
 control	rust/crates/value/src/algebra/heap.rs	owed	arrange		No negative control breaks the promise yet.
 control	rust/crates/value/src/budget.rs	owed	count_admits_one		No negative control breaks the promise yet.
-control	rust/crates/value/src/calendar/civil_date.rs	owed	CivilDate::on_date CivilDate::ymd date_of		No negative control breaks the promise yet.
+control	rust/crates/value/src/calendar/civil_date.rs	owed	CivilDate::ymd date_of		No negative control breaks the promise yet.
 control	rust/crates/value/src/codec.rs	owed	tag_commit		No negative control breaks the promise yet.
 control	rust/crates/value/src/coord/cut.rs	owed	Cut::database_id Cut::new Cut::version		No negative control breaks the promise yet.
 control	rust/crates/value/src/exact_sum/digits.rs	owed	lowest odd_part		No negative control breaks the promise yet.
@@ -310,7 +309,7 @@ control	verification/verus/section_carry/laws.rs	owed	storing_runs_ends_within_t
 control	verification/verus/section_status/laws.rs	owed	a_manifest_that_answers_has_no_missing_run		No negative control breaks the promise yet.
 control	verification/verus/segment_boundary/laws.rs	owed	a_group_is_stamped		No negative control breaks the promise yet.
 control	verification/verus/served_settling/laws.rs	owed	a_failed_pass_waits		No negative control breaks the promise yet.
-control	verification/verus/session_values/proof.rs	owed	Duration::is_zero Scope::clone Tick::checked_add Tick::saturating_duration_since copied		No negative control breaks the promise yet.
+control	verification/verus/session_values/proof.rs	owed	Duration::is_zero Scope::clone Tick::checked_add Tick::saturating_duration_since		No negative control breaks the promise yet.
 control	verification/verus/settled_run/laws.rs	owed	a_packed_block_is_within_the_limits_or_one_block a_run_ends_only_at_a_limit end_run no_version_of_a_sample_is_lost_or_doubled		No negative control breaks the promise yet.
 control	verification/verus/shared_plans/laws.rs	owed	a_hit_is_the_entry_of_an_equal_key a_replayed_plan_saw_every_recorded_answer admitting_keeps_one_bounded_entry_per_key eviction_releases_the_oldest_entry using_a_plan_keeps_every_entry		No negative control breaks the promise yet.
 control	verification/verus/slot_table/laws.rs	owed	a_stored_cell_is_found growth_forgets_nothing		No negative control breaks the promise yet.

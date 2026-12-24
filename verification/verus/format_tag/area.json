@@ -29,7 +29,7 @@
         {
           "file": "rust/crates/value/src/format_tag.rs",
           "function": "body",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -46,7 +46,7 @@
         {
           "file": "rust/crates/value/src/format_tag.rs",
           "function": "body",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -55,8 +55,8 @@
       "mutate": [
         {
           "file": "rust/crates/value/src/format_tag.rs",
-          "find": "out is Some == (bytes@.len() >= tag@.len() && bytes@.take(tag@.len() as int) == tag@),",
-          "replace": "true,"
+          "find": "    out is Some == (bytes@.len() >= tag@.len() && bytes@.take(tag@.len() as int) == tag@),\n    out matches Some(body) ==> bytes@ == tag@ + body@,",
+          "replace": "    true,"
         }
       ],
       "expect": [

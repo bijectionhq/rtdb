@@ -186,7 +186,7 @@ proof fn a_declared_key_is_not_lost(stands: Stands, key: Option<int>, auto_commi
 /// The commit of a transaction that a client read is judged at the basis that was shown, whatever its resolution came to,
 /// and a conflict does not resolve it again.
 fn a_shown_basis_judges_the_commit(basis_confirmed: bool, found: Found) {
-    let at = judged_at(settled(basis_confirmed, true), found);
+    let at = judged_at(crate::basis::settled(basis_confirmed, true), found);
     assert(at is Kept);
     let again = resolves_again(true);
     assert(!again);
@@ -194,9 +194,9 @@ fn a_shown_basis_judges_the_commit(basis_confirmed: bool, found: Found) {
 
 /// No answer rests on an unconfirmed basis alone: a commit that appends nothing or fails there is resolved again.
 fn an_unconfirmed_answer_is_not_given() {
-    let nothing = judged_at(settled(false, false), Found::Nothing);
+    let nothing = judged_at(crate::basis::settled(false, false), Found::Nothing);
     assert(nothing is Fresh);
-    let failed = judged_at(settled(false, false), Found::Failed);
+    let failed = judged_at(crate::basis::settled(false, false), Found::Failed);
     assert(failed is Fresh);
 }
 

@@ -268,7 +268,7 @@ pub(crate) fn pack(out: &mut Vec<u8>, codes: &[u64; ROWS], count: usize, width: 
 
 /// Takes the bytes of the next `count` codes at `width`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Ok(packed) ==> packed.well() && packed.rows() == count && packed.wide() == width
+    out matches Ok(packed) ==> width <= 64 && packed.well() && packed.rows() == count && packed.wide() == width
         && (*old(input))@ == packed.bytes() + (*final(input))@,
     out is Err && width <= 64 && count <= 128 ==> forall|data: Seq<u8>, codes: Seq<u64>, tail: Seq<u8>|
         codes.len() == count && #[trigger] packs(data, codes, width as int) ==> (*old(input))@ != #[trigger] (data + tail),

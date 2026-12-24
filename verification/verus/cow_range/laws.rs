@@ -1,7 +1,7 @@
 // What a range read of a page tree relies on: no row and no child that it needs is left out.
 
 use crate::lex;
-use crate::page_range::{ascending, in_order, ordered, reaches, rows_in, within, Fences};
+use crate::page_range::*;
 use vstd::prelude::*;
 
 verus! {

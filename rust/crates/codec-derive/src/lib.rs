@@ -4,7 +4,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 use proc_macro::TokenStream;
-use proc_macro2::TokenStream as Tokens;
+use proc_macro2::{Punct, Spacing, TokenStream as Tokens, TokenTree};
 use quote::{format_ident, quote};
 use syn::{Attribute, Data, DataEnum, DeriveInput, Fields, Ident, LitInt, Member, Type, Visibility, parse_macro_input};
 
@@ -258,6 +258,7 @@ fn untagged(name: &Ident, openness: &Openness, shape: &Shape<'_>) -> Tokens {
 
         #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)]
         impl ::rtdb_value::codec::Committed for #name {
+            #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec)]
             fn commit(&self, out: &mut ::rtdb_value::framing::Framing) {
                 match self {
                     #fields => {
@@ -271,6 +272,7 @@ fn untagged(name: &Ident, openness: &Openness, shape: &Shape<'_>) -> Tokens {
 
         #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)]
         impl ::rtdb_value::codec::CanonicalCodec for #name {
+            #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec)]
             fn restore(bytes: &[u8]) -> ::core::result::Result<(Self, &[u8]), ::rtdb_value::codec::ImageError> {
                 let (__pack, __rest) = match <#owned as ::rtdb_value::codec::CanonicalCodec>::restore(bytes) {
                     ::core::result::Result::Ok(__read) => __read,
@@ -279,7 +281,7 @@ fn untagged(name: &Ident, openness: &Openness, shape: &Shape<'_>) -> Tokens {
                         ::vstd::prelude::proof! {
                             assert forall|value: #name, rest: ::vstd::prelude::Seq<u8>|
                                 ::rtdb_value::codec::Image::fits(&value) implies
-                                #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest) != bytes@ by {
+                                #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest) != ::vstd::prelude::View::view(bytes) by {
                                 value.__codec_alike(rest);
                             }
                         }
@@ -289,11 +291,17 @@ fn untagged(name: &Ident, openness: &Openness, shape: &Shape<'_>) -> Tokens {
                 let #value = __pack;
                 let __value = #fields;
                 #[cfg(verus_keep_ghost)]
-                ::vstd::prelude::proof! { __value.__codec_alike(__rest@); }
+                ::vstd::prelude::proof! { __value.__codec_alike(::vstd::prelude::View::view(__rest)); }
                 ::core::result::Result::Ok((__value, __rest))
             }
         }
     }
+}
+
+/// `==>` as Verus reads it. `quote!` would part it into `==` and `>`.
+fn implies() -> Tokens {
+    [('=', Spacing::Joint), ('=', Spacing::Joint), ('>', Spacing::Alone)].into_iter()
+        .map(|(sign, spacing)| TokenTree::Punct(Punct::new(sign, spacing))).collect()
 }
 
 /// An enum, or a struct with a tag, has its tag in front of the bytes of its pack.
@@ -305,6 +313,7 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
     let arbitrary = otherwise(quote! { ::vstd::prelude::arbitrary() });
     let differs = otherwise(quote! { false });
     let nothing = otherwise(quote! { {} });
+    let then = implies();
 
     let (mut ghosts, mut execs) = (Vec::new(), Vec::new());
     let (mut tags, mut firsts, mut sames, mut fits, mut aheads, mut exacts, mut writes, mut reads) =
@@ -369,7 +378,7 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
                 ensures
                     ::rtdb_value::codec::Image::fits(self),
                     forall|rest: ::vstd::prelude::Seq<u8>|
-                        #[trigger] (final(out)@ + rest) == old(out)@ + ::rtdb_value::codec::Image::ahead(self, rest),
+                        #[trigger] (final(out)@ + rest) == ::vstd::prelude::old(out)@ + ::rtdb_value::codec::Image::ahead(self, rest),
             ))]
             fn #write(&self, out: &mut ::rtdb_value::framing::Framing) {
                 match self {
@@ -387,12 +396,12 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
             }
 
             #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec(out => ensures
-                out matches ::core::result::Result::Ok(read) ==> ::rtdb_value::codec::Image::fits(&read.0)
-                    && ::rtdb_value::codec::tagged(#tag, bytes@) == ::rtdb_value::codec::Image::ahead(&read.0, read.1@),
-                out is Err ==> forall|value: #name, rest: ::vstd::prelude::Seq<u8>|
-                    ::rtdb_value::codec::Image::fits(&value) && value.__codec_tag() == #tag ==>
+                out matches ::core::result::Result::Ok(read) #then ::rtdb_value::codec::Image::fits(&read.0)
+                    && ::rtdb_value::codec::tagged(#tag, ::vstd::prelude::View::view(bytes)) == ::rtdb_value::codec::Image::ahead(&read.0, ::vstd::prelude::View::view(read.1)),
+                out is Err #then forall|value: #name, rest: ::vstd::prelude::Seq<u8>|
+                    ::rtdb_value::codec::Image::fits(&value) && value.__codec_tag() == #tag #then
                     #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest)
-                        != ::rtdb_value::codec::tagged(#tag, bytes@),
+                        != ::rtdb_value::codec::tagged(#tag, ::vstd::prelude::View::view(bytes)),
             ))]
             fn #read(bytes: &[u8]) -> ::core::result::Result<(Self, &[u8]), ::rtdb_value::codec::ImageError> {
                 let (__pack, __rest) = match <#owned as ::rtdb_value::codec::CanonicalCodec>::restore(bytes) {
@@ -403,12 +412,12 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
                             assert forall|value: #name, rest: ::vstd::prelude::Seq<u8>|
                                 ::rtdb_value::codec::Image::fits(&value) && value.__codec_tag() == #tag implies
                                 #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest)
-                                    != ::rtdb_value::codec::tagged(#tag, bytes@) by {
+                                    != ::rtdb_value::codec::tagged(#tag, ::vstd::prelude::View::view(bytes)) by {
                                 value.#alike(rest);
                                 let held = ::rtdb_value::codec::Image::ahead(&value.#own(), rest);
                                 if ::rtdb_value::codec::tagged(#tag, held)
-                                    == ::rtdb_value::codec::tagged(#tag, bytes@) {
-                                    ::rtdb_value::codec::tagged_same(#tag, #tag, held, bytes@);
+                                    == ::rtdb_value::codec::tagged(#tag, ::vstd::prelude::View::view(bytes)) {
+                                    ::rtdb_value::codec::tagged_same(#tag, #tag, held, ::vstd::prelude::View::view(bytes));
                                 }
                             }
                         }
@@ -418,7 +427,7 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
                 let #value = __pack;
                 let __value = #fields;
                 #[cfg(verus_keep_ghost)]
-                ::vstd::prelude::proof! { __value.#alike(__rest@); }
+                ::vstd::prelude::proof! { __value.#alike(::vstd::prelude::View::view(__rest)); }
                 ::core::result::Result::Ok((__value, __rest))
             }
         });
@@ -452,7 +461,7 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
 
                 proof fn __codec_first(&self, rest: ::vstd::prelude::Seq<u8>)
                     ensures
-                        ::rtdb_value::codec::Image::ahead(self, rest).len() > 0,
+                        ::rtdb_value::codec::Image::ahead(self, rest).len() != 0,
                         ::rtdb_value::codec::Image::ahead(self, rest)[0] == self.__codec_tag(),
                 {
                     reveal(#name::__codec_ahead);
@@ -490,6 +499,7 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
 
         #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)]
         impl ::rtdb_value::codec::Committed for #name {
+            #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec)]
             fn commit(&self, out: &mut ::rtdb_value::framing::Framing) {
                 match self { #(#writes,)* }
             }
@@ -497,6 +507,7 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
 
         #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_verify)]
         impl ::rtdb_value::codec::CanonicalCodec for #name {
+            #[cfg_attr(verus_keep_ghost, ::vstd::prelude::verus_spec)]
             fn restore(bytes: &[u8]) -> ::core::result::Result<(Self, &[u8]), ::rtdb_value::codec::ImageError> {
                 let (__tag, __body) = match ::rtdb_value::codec::split_tag(bytes) {
                     ::core::option::Option::Some(__read) => __read,
@@ -505,7 +516,7 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
                         ::vstd::prelude::proof! {
                             assert forall|value: #name, rest: ::vstd::prelude::Seq<u8>|
                                 ::rtdb_value::codec::Image::fits(&value) implies
-                                #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest) != bytes@ by {
+                                #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest) != ::vstd::prelude::View::view(bytes) by {
                                 value.__codec_first(rest);
                             }
                         }
@@ -518,10 +529,10 @@ fn tagged(name: &Ident, openness: &Openness, arms: &[(u8, Shape<'_>)]) -> Tokens
                     if __out is Err {
                         assert forall|value: #name, rest: ::vstd::prelude::Seq<u8>|
                             ::rtdb_value::codec::Image::fits(&value) implies
-                            #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest) != bytes@ by {
+                            #[trigger] ::rtdb_value::codec::Image::ahead(&value, rest) != ::vstd::prelude::View::view(bytes) by {
                             value.__codec_first(rest);
-                            ::rtdb_value::codec::tagged_first(__tag, __body@);
-                            if ::rtdb_value::codec::Image::ahead(&value, rest) == bytes@ {
+                            ::rtdb_value::codec::tagged_first(__tag, ::vstd::prelude::View::view(__body));
+                            if ::rtdb_value::codec::Image::ahead(&value, rest) == ::vstd::prelude::View::view(bytes) {
                                 assert(value.__codec_tag() == __tag);
                             }
                         }
