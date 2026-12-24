@@ -779,8 +779,9 @@ fn eval_sql_log(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 /// folded by the verified rule (`extremum::replaces`). This loop is Lean `Aggregates.scalarExtremum`, equal to the
 /// aggregate's `extremum` over the arguments (`scalarExtremum_eq`): NULL exactly when every argument is NULL
 /// (`scalarExtremum_none_iff`), else a present argument at or beyond every other one (`scalarExtremum_mem`,
-/// `scalarExtremum_least`, `scalarExtremum_greatest`), a tie keeping the earlier argument.
-fn eval_extremum(args: &[Value], ctx: &EvalContext<'_>, pick_greater: bool) -> Result<Value> {
+/// `scalarExtremum_least`, `scalarExtremum_greatest`), a tie keeping the earlier argument. The argument that wins is given
+/// in `common`, the common type of all of them.
+fn eval_extremum(args: &[Value], common: &LogicalType, ctx: &EvalContext<'_>, pick_greater: bool) -> Result<Value> {
     let mut best: Option<&Value> = None;
     for arg in args {
         if is_null(arg) {
@@ -791,15 +792,15 @@ fn eval_extremum(args: &[Value], ctx: &EvalContext<'_>, pick_greater: bool) -> R
             best = Some(arg);
         }
     }
-    Ok(best.map_or(Value::Null, Value::clone))
+    best.map_or(Ok(Value::Null), |best| crate::cast::in_common_type(best, common, ctx))
 }
 
-fn eval_greatest(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    eval_extremum(args, ctx, true)
+fn eval_greatest(args: &[Value], common: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_extremum(args, common, ctx, true)
 }
 
-fn eval_least(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    eval_extremum(args, ctx, false)
+fn eval_least(args: &[Value], common: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
+    eval_extremum(args, common, ctx, false)
 }
 
 /// A REAL as the DOUBLE of the same number. Every other value stays as it is.
@@ -1075,7 +1076,7 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
                 result: ResultRule::PromotePresent,
-                kernel: Kernel::Elementwise(eval_greatest),
+                kernel: Kernel::Typed(eval_greatest),
                 volatility: Volatility::Immutable,
             }]),
         },
@@ -1085,7 +1086,7 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Variadic { min: 1, pattern: TypePattern::Any },
                 result: ResultRule::PromotePresent,
-                kernel: Kernel::Elementwise(eval_least),
+                kernel: Kernel::Typed(eval_least),
                 volatility: Volatility::Immutable,
             }]),
         },

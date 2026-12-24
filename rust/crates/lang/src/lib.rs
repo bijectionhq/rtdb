@@ -56,7 +56,7 @@ pub use functions::string::str_values;
 pub use functions::temporal::{
     TemporalArithOp, clock_unit, range_bin_element_type, temporal_arithmetic_type, truncation_zone,
 };
-pub use kernel::{ColumnFn, Kernel, Operand, RowFn};
+pub use kernel::{ColumnFn, Kernel, Operand, RowFn, TypedFn};
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
 pub use types::{
     CastTarget, CastTimezone, DecimalRounding, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,

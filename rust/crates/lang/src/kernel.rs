@@ -2,6 +2,7 @@
 //!
 //! Every compute overload has exactly one [`Kernel`]:
 //! - [`Kernel::Elementwise`]: lifted generically into both row and column forms.
+//! - [`Kernel::Typed`]: like `Elementwise`, for a function whose value depends on the type that the overload gives it.
 //! - [`Kernel::Column`]: an Arrow batch kernel with an optional scalar implementation.
 //! - [`Kernel::Text`]: a function of one text that cannot fail, with both forms made from it.
 //! - [`Kernel::Row`]: Value-level-only function that lowers to `RowOnly` in `rtdb-eval::Program`.
@@ -110,6 +111,9 @@ pub struct EvaluationPolicy {
 /// Pure row-level function pointer taking slice of [`Value`] arguments and borrowed [`EvalContext`].
 pub type RowFn = fn(&[Value], &EvalContext<'_>) -> Result<Value>;
 
+/// A [`RowFn`] that also takes the type of its result.
+pub type TypedFn = fn(&[Value], &LogicalType, &EvalContext<'_>) -> Result<Value>;
+
 /// Batch column-level function pointer taking [`Operand`]s, row count, output logical type, and
 /// [`EvalContext`], returning a [`ChargedColumn`] so built columns cannot escape uncharged.
 pub type ColumnFn = fn(&[Operand<'_>], usize, &LogicalType, &EvalContext<'_>) -> Result<ChargedColumn>;
@@ -119,6 +123,8 @@ pub type ColumnFn = fn(&[Operand<'_>], usize, &LogicalType, &EvalContext<'_>) ->
 pub enum Kernel {
     /// Scalar elementwise kernel lifted generically into both row and column forms.
     Elementwise(RowFn),
+    /// Scalar kernel that gives a value of the type it is told, lifted like `Elementwise`.
+    Typed(TypedFn),
     /// Arrow batch kernel. Structural kernels also use the batch function for a single row.
     Column { batch: ColumnFn, row: Option<RowFn> },
     /// A function of one text that has a value for every text.
@@ -131,6 +137,7 @@ impl std::fmt::Debug for Kernel {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Elementwise(_) => f.write_str("Kernel::Elementwise"),
+            Self::Typed(_) => f.write_str("Kernel::Typed"),
             Self::Column { .. } => f.write_str("Kernel::Column"),
             Self::Text(_) => f.write_str("Kernel::Text"),
             Self::Row(_) => f.write_str("Kernel::Row"),
@@ -143,9 +150,9 @@ impl Kernel {
         Self::Column { batch, row: Some(row) }
     }
 
-    /// Whether this kernel lowers to a batch `Lowered` node (`Elementwise` or `Column`) vs `RowOnly`.
+    /// Whether this kernel lowers to a batch `Lowered` node (every kernel but `Row`) vs `RowOnly`.
     pub const fn is_lowered(self) -> bool {
-        matches!(self, Self::Elementwise(_) | Self::Column { .. } | Self::Text(_))
+        matches!(self, Self::Elementwise(_) | Self::Typed(_) | Self::Column { .. } | Self::Text(_))
     }
 
     /// Whether this kernel has a form of its own for a whole column.
@@ -158,6 +165,7 @@ impl Kernel {
     pub fn eval_row(self, args: &[Value], result_type: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
         match self {
             Self::Elementwise(f) | Self::Row(f) => f(args, ctx),
+            Self::Typed(f) => f(args, result_type, ctx),
             Self::Column { row: Some(f), .. } => f(args, ctx),
             Self::Text(text) => text.eval_row(args),
             Self::Column { batch, row: None } => crate::lift::eval_column_as_row(batch, args, result_type, ctx),
@@ -174,6 +182,7 @@ impl Kernel {
     ) -> Result<ChargedColumn> {
         let output = match self {
             Self::Elementwise(f) | Self::Row(f) => return crate::lift::lift_elementwise_column(f, args, len, result_type, ctx),
+            Self::Typed(f) => return crate::lift::lift_elementwise_column(|args, ctx| f(args, result_type, ctx), args, len, result_type, ctx),
             Self::Column { batch, .. } => batch(args, len, result_type, ctx)?,
             Self::Text(text) => text.eval_column(args, len, result_type, ctx)?,
         };

@@ -323,6 +323,21 @@ fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatil
     }
 }
 
+/// `value` in the common type of the arguments that it was picked from. A value that this type holds already, or a type
+/// that only the rows decide, changes nothing.
+pub(crate) fn in_common_type(value: &Value, common: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
+    let common = common.unencoded();
+    let actual = value.logical_type();
+    if common == LogicalType::Nothing || common == actual || common.join(&actual) == common {
+        return Ok(value.clone());
+    }
+    let target = match common {
+        LogicalType::Maybe(inner) => *inner,
+        common => common,
+    };
+    apply_cast_value(value, &CastTarget::fixed(target), ctx)
+}
+
 fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -> Result<Value> {
     if matches!(value, Value::Null | Value::Undefined) {
         return Ok(Value::Null);

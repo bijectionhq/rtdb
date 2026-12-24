@@ -207,3 +207,20 @@ async fn small_integers_compute_in_the_wider_of_their_types_and_refuse_what_it_d
     }
     assert_eq!(answer(&format!("{} + {}", small(1), small(2)), vec![]).await.unwrap(), Value::I16(3));
 }
+
+/// (Unrun.)
+#[tokio::test]
+async fn greatest_and_least_give_the_common_type_whichever_argument_wins() {
+    for (function, a, b, expected) in [
+        ("GREATEST", "CAST(5 AS INTEGER)", "CAST(3 AS BIGINT)", Value::I64(5)),
+        ("GREATEST", "CAST(3 AS BIGINT)", "CAST(5 AS INTEGER)", Value::I64(5)),
+        ("LEAST", "CAST(1 AS INTEGER)", "CAST('2.5' AS DOUBLE PRECISION)", Value::F64(1.0)),
+        ("LEAST", "CAST(1 AS INTEGER)", "CAST(NULL AS BIGINT)", Value::I64(1)),
+        ("GREATEST", "DATE '1970-01-02'", "TIMESTAMP '1970-01-01 00:00:00'",
+            Value::timestamp(86_400_000_000, TimeUnit::Microsecond, None).unwrap()),
+    ] {
+        assert_eq!(answer(&format!("{function}({a}, {b})"), vec![]).await.unwrap(), expected, "{function}({a}, {b})");
+        assert_eq!(first(&format!("SELECT {function}(a, b) AS v FROM (VALUES ({a}, {b}), ({a}, {b})) AS t (a, b)"), vec![]).await.unwrap(),
+            expected, "columns of {function}({a}, {b})");
+    }
+}
