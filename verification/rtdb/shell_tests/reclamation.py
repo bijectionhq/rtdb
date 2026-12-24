@@ -856,6 +856,9 @@ class ReclamationShellTests(ShellCase):
              "if lineage.birth_refused() { return Err(unlinked()); }\n        if lineage.born_of", "if lineage.born_of"),
             ("an attempt is born only once the register of its child says so after the put",
              "rtdb_lineage::lineage::confirm_birth(store, child).await).await?;", "Ok(())).await?;"),
+            # The mark of the child's disposal refuses the put too, and the attempt then takes its birth record back.
+            ("an attempt is born only once the register of its child says so after the put",
+             "ADMISSION_CLOSED, rtdb_unit_store::errors::CLAIMS_CLOSED]", "ADMISSION_CLOSED]"),
             ("a stored birth object is reported only after the register of its child confirms it",
              "    rtdb_lineage::lineage::confirm_birth(store, child).await?;\n    Ok(Some(birth))", "    Ok(Some(birth))"),
             ("a birth reference goes only where the child's own register lets it go",

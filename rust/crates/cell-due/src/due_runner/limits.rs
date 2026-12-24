@@ -33,7 +33,10 @@
 //! kinds that go to a writer only ask it. So every kind has the hard limit.
 //!
 //! An act that a kind started beside itself, so that it runs to its end (`StartedActs`), is not dropped. Only the wait for it
-//! ends.
+//! ends. An erase job in the task of a writer has no limit either, and no upload compares the lease of its job before it is
+//! sent. Neither needs repair: a job that wakes late, whatever its lease says, stores no row that collection or disposal
+//! misses, because it claims first and asks for the mark of its database after that (`rtdb_unit_store::publication::ending`),
+//! a claim is given up only once its name is closed and its key is gone, and a late swap finds its generation closed.
 //!
 //! # What follows for the claim
 //!
