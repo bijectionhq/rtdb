@@ -1,4 +1,4 @@
-use std::{collections::BTreeSet, sync::{Arc, Mutex, PoisonError}};
+use std::{collections::BTreeSet, convert::Infallible, sync::{Arc, Mutex, PoisonError}};
 
 use bytes::Bytes;
 use logkeeper_contract::Lsn;
@@ -9,13 +9,15 @@ use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::StagedPayloadKey};
 use rtdb_domain::admission::WriteAdmission;
+use rtdb_effects::plan::{Outcome, drive, lent};
 use rtdb_value::{admission::ClientAdmissionTag, error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, unit_digest::ProtectedUnits};
 use uuid::Uuid;
 
 use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
 
 use super::super::{flush::Publication, receipt_evidence::{ReceiptsNow, Recorded}};
-use super::{Anomaly, ConflictKind, DecisionVisibility, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
+use super::publish_run::{self, Ask, Decided, Refusal, Told};
+use super::{Anomaly, ConflictKind, DecisionVisibility, GuardedWrite, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
 
 /// Passive page allocation during one ordered edit of the staging root.
 pub(super) struct PublicationPages {
@@ -193,6 +195,27 @@ impl AllocatedPageStore for PublicationPages {
 }
 
 const MAX_LEASE_MICROS: i64 = 30_000_000;
+
+/// Passive: what every step of one Publish reads.
+struct PublishCall<'a> {
+    admission: PublicationAdmission,
+    id: &'a rtdb_tx::publication::PublicationId,
+    manifest: [u8; 32],
+    tail: Option<&'a rtdb_tx::publication::Part>,
+    within: Option<rtdb_typed::submit::HistoryWindow>,
+    require_turn_support: bool,
+    custody_edep: Option<u64>,
+    client_admission_tag: Option<ClientAdmissionTag>,
+}
+
+/// Passive: what goes into the decision of one Publish.
+struct PublishTerms {
+    visibility: DecisionVisibility,
+    turn: rtdb_typed::reservation::Turn,
+    write_admission: Option<WriteAdmission>,
+    generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
+    adoption: rtdb_typed::erase::binding::AdoptionEvidence,
+}
 
 pub(super) enum StagingRootInstall<'a> {
     Stage {
@@ -434,15 +457,40 @@ impl WriterCore {
         generation_lease: Option<rtdb_typed::generation_floor::GenerationLease>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
     ) -> Result<Receipt> {
+        let call = &PublishCall {
+            admission, id, manifest, tail, within, require_turn_support, custody_edep,
+            client_admission_tag: write_admission.as_ref().and_then(|admission| admission.client_tag.clone()),
+        };
+        let terms = PublishTerms { visibility, turn, write_admission, generation_lease, adoption };
+        let first = lent(publish_run::begin::<_, Receipt, _, Anomaly>(terms), self);
+        let Ok((end, _)) = drive(first, |(ask, db)| async move {
+            let told = match ask {
+                Ask::Lookup => Told::Found(heard(db.earlier_decision(call).await)),
+                Ask::Settle => Told::Settled(heard(db.settle_earlier_decision().await)),
+                Ask::Prepare(terms) => Told::Prepared(heard(db.prepare_decision(call, terms).await)),
+                Ask::Decide(decision) => Told::Decided(heard(db.send_decision(decision).await)),
+                Ask::Retire => Told::Settled(heard(db.retire_staged_payload_keys().await)),
+            };
+            Ok::<_, Infallible>((told, db))
+        }).await;
+        end.map_err(|refusal| match refusal {
+            Refusal::NotSent(error) | Refusal::TurnedDown(error) | Refusal::Open(error) => error,
+            Refusal::Unsettled(error) => error.with_prior_use_unknown(),
+            Refusal::Stray => super::order_error("A step of the publication answered another one").with_prior_use_unknown(),
+        })
+    }
+
+    /// The receipt of an earlier send, on evidence that no newer end of the log exists.
+    async fn earlier_decision(&mut self, call: &PublishCall<'_>) -> Result<Option<Receipt>> {
         use rtdb_tx::publication::publish_intent;
 
+        let &PublishCall { admission, id, manifest, tail, within, custody_edep, ref client_admission_tag, .. } = call;
         let current = self.refresh_publication(admission, id).await.map_err(Anomaly::with_prior_use_unknown)?;
         self.require_locally_clear().map_err(Anomaly::with_prior_use_unknown)?;
         if !matches!(self.role(), crate::pipeline::Role::Writer(_)) {
             return Err(no_writer().with_prior_use_unknown());
         }
         let key = id.receipt_key();
-        let client_admission_tag = write_admission.as_ref().and_then(|admission| admission.client_tag.clone());
         let intent = rtdb_tx::publication::retained_intent(
             publish_intent(manifest, tail, within), custody_edep, client_admission_tag.as_ref().map(ClientAdmissionTag::commitment),
         );
@@ -451,17 +499,26 @@ impl WriterCore {
             state.retry_publication(reads, &key, intent)
         }).await.map_err(Anomaly::with_prior_use_unknown)?;
         // The refresh above is the evidence, for a recorded answer and for a refusal of its key alike.
-        let retry = match current {
-            Some(current) => Recorded::at(applied, retry).answer(&current)?,
-            None => return Err(no_writer().with_prior_use_unknown()),
-        };
-        if let Some(receipt) = retry {
-            self.require_admitted(RequestKind::Write).map_err(Anomaly::with_prior_use_unknown)?;
-            // Resume erasure obligations from the retained decision before answering.
-            self.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
-            self.retire_staged_payload_keys().await.map_err(Anomaly::with_prior_use_unknown)?;
-            return Ok(receipt);
+        match current {
+            Some(current) => Recorded::at(applied, retry).answer(&current),
+            None => Err(no_writer().with_prior_use_unknown()),
         }
+    }
+
+    /// Resumes the erasure that a retained decision owes. Its answer waits for that.
+    async fn settle_earlier_decision(&mut self) -> Result<()> {
+        self.require_admitted(RequestKind::Write)?;
+        self.erasure_work().finish_owed_erasure().await?;
+        self.retire_staged_payload_keys().await
+    }
+
+    /// Checks the order of a publication that has no decision, and assembles its staged parts.
+    async fn prepare_decision(
+        &mut self, call: &PublishCall<'_>, terms: PublishTerms,
+    ) -> Result<(GuardedWrite, TransactionOrder<'static>)> {
+        let &PublishCall { admission, id, manifest, tail, within, require_turn_support, custody_edep, ref client_admission_tag } = call;
+        let client_admission_tag = client_admission_tag.clone();
+        let PublishTerms { visibility, turn, write_admission, generation_lease, adoption } = terms;
         self.require_admitted(RequestKind::Write).map_err(Anomaly::with_prior_use_unknown)?;
         self.require_unreleased_publication(id, manifest).await.map_err(release_lookup_failure)?;
         let order = self.require_publication_order(admission).await.map_err(Anomaly::with_prior_use_unknown)?;
@@ -497,15 +554,16 @@ impl WriterCore {
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, &self.answer_floor, true).await
             .with_turn(turn);
         pages.finish().await?;
+        Ok((request, order))
+    }
+
+    async fn send_decision(&mut self, decision: (GuardedWrite, TransactionOrder<'static>)) -> Result<Decided<Receipt>> {
+        let (request, order) = decision;
         let resolved = self.apply_serial_transaction(&request, order, rtdb_tx::adapter::FreshPremises::NONE).await.map_err(publish_order_failure)?;
-        if matches!(&resolved.receipt.adapter, Some(rtdb_typed::submit::Evidence::Unrecorded(refusal))
+        let again = matches!(&resolved.receipt.adapter, Some(rtdb_typed::submit::Evidence::Unrecorded(refusal))
             if matches!(refusal.site_and_cause().1, rtdb_typed::submit::Refusal::DescendantBindingUnread { .. }
-                | rtdb_typed::submit::Refusal::BindingProbeRetired | rtdb_typed::submit::Refusal::BindingProposalExpired { .. }))
-        {
-            return Ok(resolved.into_receipt());
-        }
-        self.retire_staged_payload_keys().await.map_err(Anomaly::with_prior_use_unknown)?;
-        Ok(resolved.into_receipt())
+                | rtdb_typed::submit::Refusal::BindingProbeRetired | rtdb_typed::submit::Refusal::BindingProposalExpired { .. }));
+        Ok(Decided { receipt: resolved.into_receipt(), again })
     }
 
     pub(super) async fn begin_publication(
@@ -613,6 +671,15 @@ impl WriterCore {
             self.writes().append_sections(epoch, rtdb_history::Entry::single(&clock)?).await?;
         }
         Err(Anomaly::publication_moved(PublicationMoveCause::Lease, "The staged lease is not live at the ordered cut"))
+    }
+}
+
+/// An error that isn't marked, and doesn't name a lost outcome, says that no send of the publication was applied.
+fn heard<T>(result: Result<T>) -> Outcome<T, Anomaly, Anomaly> {
+    match result {
+        Ok(answer) => Outcome::Done(answer),
+        Err(error) if error.prior_use_unknown() || error.code == crate::errors::WRITE_OUTCOME_UNKNOWN => Outcome::Unknown(error),
+        Err(error) => Outcome::NotDone(error),
     }
 }
 

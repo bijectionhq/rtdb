@@ -300,8 +300,9 @@ class NativeDecisions(ShellCase):
             ("redaction cannot enter the absent arm",
              "Some(Retained::Redacted { position, .. }) => ReceiptState::Redacted { position },",
              "Some(Retained::Redacted { .. }) => ReceiptState::Absent,"),
-            ("retained publication settles erasure before returning",
-             "state.retry_publication(reads, &key, intent)", "state.retry_publication(reads, &key, [0; 32])"),
+            ("settling a retained publication finishes its erasure",
+             "        self.erasure_work().finish_owed_erasure().await?;\n        self.retire_staged_payload_keys().await\n",
+             "        self.retire_staged_payload_keys().await\n"),
         )
         for law, original, mutant in cases:
             with self.subTest(law=law, original=original):

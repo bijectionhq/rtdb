@@ -8619,6 +8619,15 @@ verification/verus/plan_driver/laws.rs	-	verus	keep	r-w1-core	A run of a plan en
 verification/verus/plan_driver/laws.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
 verification/verus/plan_driver/proof.rs	-	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
 verification/verus/plan_driver/proof.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
+verification/verus/publish_run/area.json	-	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+verification/verus/publish_run/area.json	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+verification/verus/publish_run/laws.rs	-	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+verification/verus/publish_run/laws.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+verification/verus/publish_run/proof.rs	-	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+verification/verus/publish_run/proof.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+rust/crates/effects/src/plan/contract.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+rust/crates/effects/src/plan/outcome.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
+rust/crates/writer/src/pipeline/writer/publish_run.rs	publish_run	verus	keep	r-w1-core	A publication is decided once, and its caller hears that nothing was applied only when that is known (publish_run)	design	active
 rust/crates/effects/src/plan/lent.rs	plan_driver	verus	keep	r-w1-core	A run of a plan ends as its goal allows when the port answers truthfully, and it ends (plan_driver)	design	active
 rust/crates/log/src/ended/drop_read.rs	drop_read	verus	keep	r-w1-core	A head shows a drop alone, or with the recorded drop of its own decision (drop_read)	design	active
 rust/crates/effects/src/plan/contract.rs	drop_read	verus	keep	r-w1-core	A head shows a drop alone, or with the recorded drop of its own decision (drop_read)	design	active

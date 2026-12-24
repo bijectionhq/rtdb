@@ -3931,7 +3931,7 @@ class WriterShellTests(ShellCase):
              "rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket),"),
             ("a hosted Submit compares its retained receipt before fresh ticket admission",
              "self.database.require_keyed_turn(turn)?;", ""),
-            ("a hosted Publish answers its terminal receipt before fresh ticket admission",
+            ("a fresh Publish is prepared only under an admitted order and turn",
              "self.require_keyed_turn(&turn).map_err(Anomaly::with_prior_use_unknown)?;", ""),
             ("the single-log book considers only current-incarnation reservations",
              "if sequence > incarnation && live.lapse > now.0", "if live.lapse > now.0"),
