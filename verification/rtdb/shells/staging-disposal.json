@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/store/src/fork_upload/staging_step.rs"],
+      "require": {
+        "an attempt holds at most 64 uploads at a time": "pub\\(super\\) const MAX_LIVE_UPLOADS: usize = 64;"
+      }
+    },
+    {
       "paths": ["rust/crates/reclaim-ledger/src/collection.rs"],
       "require": {
         "storage closure survives attached disposition cleanup": "pub async fn fork_staging_closed\\(&self, database: Uuid\\) -> Result<bool> \\{\\s*Ok\\(self\\.has_final_retirement\\(database\\)\\.await\\? \\|\\| self\\.disposal_admitted\\(database\\)\\.await\\?\\)\\s*\\}[\\s\\S]*?pub async fn disposal_admitted\\(&self, database: Uuid\\) -> Result<bool> \\{\\s*(?://[^\\n]*\\n\\s*)*Ok\\(self\\.is_disposed\\(database\\)\\.await\\?\\s*\\|\\| self\\.read_disposal_completion\\(CollectionKey::DisposalReady \\{ database \\}\\)\\.await\\?\\.is_some\\(\\)\\)"

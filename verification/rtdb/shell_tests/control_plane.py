@@ -3349,7 +3349,9 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a writing attempt closes only after the witnessed deadline",
-            "if witnessed_lower > *deadline", ("", "if witnessed_lower >= *deadline",),
+            "let ruling = expiring(phase.stage(), phase.deadline(), witnessed_lower);\n            if let Ruling::Write(()) = ruling { phase.drain(); }",
+            ("let ruling = Ruling::Write(());\n            phase.drain();",
+             "let ruling = expiring(phase.stage(), phase.deadline(), witnessed_lower);\n            phase.drain();"),
         )
         admission = "fork.admit(&upload).await.map_err(staging_error)?;"
         self.check_rejected_replacements(
@@ -3371,7 +3373,9 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "authorization consumes exact allocated custody only in Writing",
-            "if &*recorded != upload { return Err(staging_pending()); }", ("",),
+            "arming(phase.stage(), phase.slot(upload, Some(&attached)), attached.fence.custody())",
+            ("arming(phase.stage(), Slot::Named, attached.fence.custody())",
+             "arming(Stage::Writing, phase.slot(upload, Some(&attached)), attached.fence.custody())"),
         )
         self.check_rejected_replacements(
             shell, "an uncertain attach authorizes transfer only after reading the exact open attachment",
@@ -3379,7 +3383,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a drain preserves each attached upload with an unproved outcome",
-            "CancelObligation::LogicallyClosedPhysicalOwed => false,", ("CancelObligation::LogicallyClosedPhysicalOwed => true,",),
+            "answer), CancelObligation::PhysicallyDischarged(_)", ("answer), _",),
         )
         self.check_rejected_replacements(
             shell, "fork recovery fences the attached provider handle before using object absence",
@@ -3390,7 +3394,7 @@ class ControlPlaneShellTests(ShellCase):
             "Either::Right((Ok(Some(_)), _))", ("Either::Right((Ok(_), _))",),
         )
         self.check_rejected_replacements(
-            shell, "the closed visit uses the proved slot and wait caps",
+            shell, "an attempt holds at most 64 uploads at a time",
             "const MAX_LIVE_UPLOADS: usize = 64;", ("const MAX_LIVE_UPLOADS: usize = 65;",),
         )
         self.check_rejected_replacements(
@@ -3409,7 +3413,7 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a drain preserves each attached upload with an unproved outcome",
-            "cursor.is_none_or(|last| **id > last)", ("true",),
+            "=> Some(after.0.as_u128()),", ("=> None,",),
         )
         self.check_rejected_replacements(
             shell, "due recovery closes admission on a signed lower bound before draining",
