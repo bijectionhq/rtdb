@@ -1,11 +1,22 @@
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod birth_image;
 pub mod fork_pins;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_wire;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod imported;
 pub mod restore;
 mod audience;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod statement;
+mod statement_text;
 
 pub use birth::{Birth, DatabaseClass, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LossStart};
 pub use imported::Imported;
@@ -40,6 +51,7 @@ pub use crate::basis::interval::RestoreMark;
 /// outside work, so a child takes the parent's duties only where it takes the parent's place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum ForkPurpose {
     /// The child continues the database: every row deadline and reaction live at the cut is its own, under its own events.
     Continue,
@@ -278,26 +290,32 @@ impl Schema for Birth {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn own_history() -> Anomaly {
     invalid("A fork cannot continue its own history")
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn unfit_import() -> Anomaly {
     invalid("An imported genesis requires its root and a nonempty predecessor cut")
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn unknown_class() -> Anomaly {
     invalid("The birth names an unknown database class")
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn unset_statement() -> Anomaly {
     invalid("A birth requires its 32-byte statement, not all zero")
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn unread_birth(error: rtdb_value::proto_field::FieldError) -> Anomaly {
     invalid(format!("A birth does not decode: {error}"))
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_BIRTH, message)
 }

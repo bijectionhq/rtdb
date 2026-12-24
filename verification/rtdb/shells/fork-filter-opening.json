@@ -251,7 +251,7 @@
         "rust/crates/history/src/errors.rs"
       ],
       "require": {
-        "FORK_RANGE is declared rtdb/fork-range with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+FORK_RANGE:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb/fork\\-range\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
+        "FORK_RANGE is declared rtdb/fork-range with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+FORK_RANGE:\\s*Code\\s*=\\s*Code\\s*\\{\\s*name:\\s*\"rtdb/fork\\-range\",\\s*kind:\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\};"
       }
     },
     {

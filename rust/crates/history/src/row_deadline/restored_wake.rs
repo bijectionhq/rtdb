@@ -28,7 +28,8 @@ pub fn may_have_consumed(held: EventOp) -> bool {
 }
 
 /// Whom a restore tells of a row that an erase names.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Told {
     /// The reactions of its place.
     Place,

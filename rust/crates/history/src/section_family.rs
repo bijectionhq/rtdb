@@ -11,11 +11,12 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 mod names;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SectionFamily {
     SchemaAdmitted,
     ForkPinned,
@@ -59,7 +60,8 @@ pub enum SectionFamily {
 
 /// What the writer owes the keepers' log with a record outside any transaction.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LogWork {
     /// A publication or a cut, which lets the keepers release retained log.
     Flush,
@@ -72,7 +74,8 @@ pub enum LogWork {
 
 /// A section that the binding of a staged batch may hold ahead of the batch, in the order that a record writes them.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum BoundSection {
     StagingRootEdit,
     RowAddresses,
@@ -184,6 +187,7 @@ pub open spec fn number(section: BoundSection) -> u8 {
 
 } // verus!
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl SectionFamily {
     /// Whether a log entry carries it outside any transaction, and the head folds it at its own cut.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == controls(self)))]
@@ -419,6 +423,7 @@ impl SectionFamily {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl BoundSection {
     /// Its number in the digest of a staged batch, when it stands after the section numbered `last`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures

@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// An authenticated restore on a database's version line.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RestoreLink {
     pub cap: Version,
     pub cap_time: Option<Timestamp>,
@@ -21,7 +22,8 @@ pub struct RestoreLink {
 
 /// The position and time a change feed returns to, and the marker it crosses.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct RestoreMark {
     pub position: u64,
     pub cap: Timestamp,
@@ -30,7 +32,8 @@ pub struct RestoreMark {
 
 /// Both the cap and the marker survive this restore.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct UndoneSpan {
     pub cap: u64,
     pub marker: u64,

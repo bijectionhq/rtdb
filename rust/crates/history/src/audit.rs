@@ -11,6 +11,7 @@
 //!
 //! Every row leaf, page commitment and directory commitment is salted, and the salt lies in the unit that an erase destroys.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound_step;
 
 use bound_step::{Shows, anchor_holds, frame_shows, proves_every_row};

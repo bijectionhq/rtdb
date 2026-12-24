@@ -1,14 +1,14 @@
 //! Scalar steps of the pin register fold. The caller projects one real register member at a time.
 #![allow(unexpected_cfgs)]
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use rtdb_value::budget;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::budget;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 // lean-link: pin_charge = RTDB.Core.PinCharge.charged
 pub open spec fn charged_spec(live: bool, placement: bool, releases: bool) -> bool {
@@ -41,18 +41,18 @@ pub open spec fn stands_spec(end: i64, lo: Option<i64>) -> bool {
 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == default_slots_spec(durable)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == default_slots_spec(durable)))]
 pub const fn default_slots(durable: bool) -> usize {
     if durable { 192 } else { 64 }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == charged_spec(live, placement, releases)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == charged_spec(live, placement, releases)))]
 pub fn charged(live: bool, placement: bool, releases: bool) -> bool {
     live && !(placement && releases)
 }
 
 /// Before processing a member, the count cannot exceed the number of preceding members.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires count < usize::MAX,
     ensures out as int == count_step_spec(count, selected, charged),
 ))]
@@ -61,26 +61,26 @@ pub fn count_step(count: usize, selected: bool, charged: bool) -> usize {
 }
 
 /// A single receipt decides every arming of the same request, including a batch of replacements.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == surviving_spec(placements, releases)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == surviving_spec(placements, releases)))]
 pub fn surviving(placements: usize, releases: usize) -> usize {
     if placements > releases { placements } else { releases }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == budget::count_admits_one_spec(count, limit)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == budget::count_admits_one_spec(count, limit)))]
 pub fn admits(count: usize, limit: usize) -> bool {
     budget::count_admits_one(count, limit)
 }
 
 /// The first witness under which a replay may judge a placement otherwise than its writer did: the placement's own expiry,
 /// the expiry of the live pin that it renews, or the earliest fence of an arming that its admission counts on.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == stands_until_spec(expires, held, fence)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == stands_until_spec(expires, held, fence)))]
 pub fn stands_until(expires: i64, held: Option<i64>, fence: Option<i64>) -> i64 {
     let first = match held { Some(held) => if held < expires { held } else { expires }, None => expires };
     match fence { Some(fence) => if fence < first { fence } else { first }, None => first }
 }
 
 /// The earliest end that the witness admits, after the end `refused` that it did not. No instant lies after the last one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         refused < i64::MAX ==> refused < out,
         (witnessed matches Some(lo) ==> lo < i64::MAX) && refused < i64::MAX ==> stands_spec(out, witnessed),

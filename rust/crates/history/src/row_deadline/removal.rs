@@ -16,7 +16,8 @@ use rtdb_value::time::EventOp;
 pub type Written = (i64, Option<i64>);
 
 /// What a row shows at an instant, and what the erases left of it.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ShownRow {
     /// No version: none holds then, or the newest one that does is a delete.
     Nothing,

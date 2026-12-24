@@ -13,19 +13,19 @@
 
 use logkeeper_contract::Digest32;
 use super::{Standing, Unsettled, settle};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// A database, a version of its history and the time of that version. `version` 0 is no batch.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub struct TimedVersion {
     pub database: [u8; 16],
     pub version: u64,
     pub time: Option<i64>,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 /// `stated` is a batch of the database `asked`, and `signed` is that batch.
 pub open spec fn same_batch(asked: [u8; 16], stated: TimedVersion, signed: TimedVersion) -> bool {
@@ -36,15 +36,15 @@ pub open spec fn same_batch(asked: [u8; 16], stated: TimedVersion, signed: Timed
 }
 
 /// Whether the cut a reply states is the batch its signed frame records, in the database the caller asked.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == same_batch(*asked, *stated, *signed)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == same_batch(*asked, *stated, *signed)))]
 pub fn at_cut(asked: &[u8; 16], stated: &TimedVersion, signed: &TimedVersion) -> bool {
     let time = match (stated.time, signed.time) {
         (Some(stated), Some(signed)) => stated == signed,
         _ => false,
     };
     let databases = stated.database == *asked && signed.database == *asked;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         if databases {
             assert(stated.database =~= *asked);
@@ -57,8 +57,8 @@ pub fn at_cut(asked: &[u8; 16], stated: &TimedVersion, signed: &TimedVersion) ->
 /// Whether the writer's seal holds the frame of `commitment` at `at`: the header names the seal's segment, the frame's
 /// place in its batch is that position, and `verifies` opens the signed root to the commitment there. `shaped` is that
 /// the segment is well formed for the replication its seal is checked under.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires verifies.requires((commitment,)),
     ensures
         out ==> named == segment && position == Some(at) && shaped && verifies.ensures((commitment,), true),
@@ -77,8 +77,8 @@ pub(crate) fn sealed_at(
 ///
 /// `verify` opens the frame under its writer's seal. `read` gives the batch its header signs and the decision commitment
 /// in that header. The commitment is returned as read, so nothing else can stand for it.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
         verify.requires(()),
         forall|frame: F| #[trigger] read.requires((&frame,)),
@@ -103,13 +103,13 @@ pub fn open_at_cut<F, E>(
         Ok(frame) => frame,
         Err(error) => return Err(error),
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(verify.ensures((), Ok(frame))); }
     let (signed, decision) = match read(&frame) {
         Ok(read) => read,
         Err(error) => return Err(error),
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(read.ensures((&frame,), Ok((signed, decision)))); }
     if !at_cut(asked, stated, &signed) { return Err(elsewhere); }
     Ok((frame, decision))
@@ -117,8 +117,8 @@ pub fn open_at_cut<F, E>(
 
 /// Whether the cell's authority certified a segment's writer. `shaped` is that the segment is well formed for the
 /// replication the authority requires, and `bound` is its judgment of the certificate the genesis carries.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires bound.requires(()),
     ensures
         out ==> shaped && bound.ensures((), true),
@@ -130,8 +130,8 @@ pub(crate) fn certifies(shaped: bool, bound: impl FnOnce() -> bool) -> bool {
 }
 
 /// The segment a frame lies in is of the caller's cell and database, and `certify` certified its writer.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires certify.requires(()),
     ensures
         out is Ok ==> named_cell@ == cell@ && *named_database == *database && certify.ensures((), Ok(())),
@@ -144,16 +144,16 @@ pub fn admit_segment<E>(
     if named_cell != cell {
         return Err(foreign);
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(named_cell@ =~= cell@); }
     let same = *named_database == *database;
     if !same {
         return Err(foreign);
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(*named_database =~= *database); }
     let certified = certify();
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         if let Ok(unit) = certified {
             let () = unit;
@@ -168,8 +168,8 @@ pub fn admit_segment<E>(
 /// `open` verifies the frame under its batch seal and gives it with the decision commitment its header signs. `certify`
 /// admits the writer of its segment. `state` computes the commitment of what the caller asked and the reply says. `show`
 /// answers whether signatures show the frame committed, and refuses a proof that does not verify.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires
         open.requires(()),
         forall|frame: F| #[trigger] certify.requires((&frame,)),
@@ -204,11 +204,11 @@ pub fn check<F, E>(
         Ok(opened) => opened,
         Err(error) => return Err(error),
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(open.ensures((), Ok((frame, signed)))); }
     let certified = certify(&frame);
     if let Err(error) = certified { return Err(error); }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         if let Ok(unit) = certified {
             let () = unit;
@@ -220,18 +220,18 @@ pub fn check<F, E>(
         Ok(stated) => stated,
         Err(error) => return Err(error),
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(state.ensures((), Ok(stated))); }
     let shown = match show(&frame) {
         Ok(shown) => shown,
         Err(error) => return Err(error),
     };
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(show.ensures((&frame,), Ok(shown))); }
     match settle(signed, &stated, shown, replayed) {
         Ok(standing) => {
             let out: Result<(F, Standing), E> = Ok((frame, standing));
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert(open.ensures((), Ok((out->Ok_0.0, signed))));
                 assert(certify.ensures((&out->Ok_0.0,), Ok(())));

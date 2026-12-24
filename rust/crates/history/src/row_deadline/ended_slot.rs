@@ -12,7 +12,8 @@
 use vstd::prelude::*;
 
 /// The valid time of one stored version of a row, a put or a delete.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Slice {
     /// It holds from `from` until before `until`.
     pub from: i64,

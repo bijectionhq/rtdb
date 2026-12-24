@@ -13,7 +13,8 @@ use vstd::prelude::*;
 
 /// How history goes on from the cut.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Succession {
     /// A fork beside its parent, which lives on.
     Branch,
@@ -29,7 +30,8 @@ pub enum Succession {
 
 /// What a database can owe to somebody at the cut.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Owed {
     /// Row deadlines, armed or fired, and the wakes of ordinary reactions, which stand in the same slots.
     RowDeadlines,
@@ -74,7 +76,8 @@ pub enum Owed {
 
 /// From where a debt is taken over.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Form {
     /// As it stood at the cut. What came after the cut is gone.
     AtCut,
@@ -86,7 +89,8 @@ pub enum Form {
 
 /// Who asks for a debt that was taken over.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Timer {
     /// One timer for each armed slot, and an entry for each fired one.
     Deadlines,
@@ -107,7 +111,8 @@ pub enum Timer {
 
 /// The refusal that tells the one who asked.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Told {
     /// `ErasureIssuedByAncestor`, with the id of the database that issued the erase.
     IssuedByAncestor,
@@ -123,7 +128,8 @@ pub enum Told {
 
 /// Why nobody has to take a debt over.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Reason {
     /// The parent lives and pays it.
     ParentPays,
@@ -142,7 +148,8 @@ pub enum Reason {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Fate {
     TakenOver { form: Form, timer: Timer },
     Lost(Told),
@@ -328,7 +335,21 @@ impl Succession {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+verus! {
+
+/// A fork takes the parent's place or stands beside it, as its birth says.
+impl vstd::std_specs::convert::FromSpecImpl<crate::lineage::ForkPurpose> for Succession {
+    open spec fn obeys_from_spec() -> bool { true }
+
+    open spec fn from_spec(purpose: crate::lineage::ForkPurpose) -> Self {
+        if purpose == crate::lineage::ForkPurpose::Continue { Self::Continue } else { Self::Branch }
+    }
+}
+
+} // verus!
+
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl From<crate::lineage::ForkPurpose> for Succession {
     fn from(purpose: crate::lineage::ForkPurpose) -> Self {
         match purpose {
@@ -341,7 +362,8 @@ impl From<crate::lineage::ForkPurpose> for Succession {
 /// The timers that a succession has to arm. A caller names every field, so a new timer compiles nowhere before each caller
 /// arms it or says who does.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Timers {
     pub deadlines: bool,
     pub conversions: bool,

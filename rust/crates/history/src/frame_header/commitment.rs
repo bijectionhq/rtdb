@@ -10,7 +10,8 @@
 use vstd::prelude::*;
 
 /// Additional evidence carried by a continuing frame's public commitment.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Commitment<Idle> {
     /// `HEADER_RESTORE`: a `Restored` marker's control fields, opened through [`super::RestoredRecordOpening`]. Untimed only.
     Restore([u8; 32]),

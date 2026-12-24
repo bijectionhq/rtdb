@@ -1,5 +1,10 @@
 //! Public metadata authenticated by the log writer's batch seal.
 
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use sha2::{Digest as _, Sha256};
 use logkeeper_contract::{BatchSeal, EvidenceVerifier, IdentityVerifier, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentHeader, SegmentId};
 use std::collections::BTreeMap;
@@ -91,8 +96,10 @@ impl RestoredRecordOpening {
 
 mod coordinates;
 mod header;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement;
 mod plain_commitment;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod version_line;
 pub use coordinates::{FrameAddress, FrameCoordinates, FrameStream};
 pub use header::{ContinuingHeader, ContinuingTime, ExtensionBytes, FrameHeader, HeaderCommitment, IdleEvidence};
@@ -111,6 +118,7 @@ fn unheld_version() -> Anomaly {
     Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A version names no record of this stream")
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::SHARD_FRAME_UNSUPPORTED)))]
 fn unsupported_stream(at: FrameCoordinates) -> Anomaly {
     Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, format!(
         "A frame of stream {} at ordinal {} and offset {} is not supported at N = 1",
@@ -156,10 +164,12 @@ pub const FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES + FRAME_HEADER_MA
 mod idle;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod idle_bound;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;
 mod wire;
 pub use idle::{IdleRound, RoundJudge};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod commitment;
 
 impl HeaderCommitment {

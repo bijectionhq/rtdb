@@ -15,6 +15,7 @@
 //! (`left`) or wholly after (`right`) the range, in the depth-first order of the tree. A range that covers the whole tree
 //! ships no hash; a single leaf's inclusion is a range of one. Nothing here reads a clock, a key or tenant bytes.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod stored;
 
 use std::sync::Arc;

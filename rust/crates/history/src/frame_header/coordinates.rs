@@ -15,10 +15,11 @@ use vstd::prelude::*;
 
 /// The stream a frame belongs to (SHARD-v1 §1, V9).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FrameStream {
     /// Home's stream, whose authority is the writer epoch its entry carries: the only stream at N = 1.
-    #[cfg_attr(not(verus_keep_ghost), default)]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Home,
     /// Another shard's stream, with the `(shard, epoch, home epoch)` its grant named.
     Shard { shard: std::num::NonZeroU32, epoch: u64, home_epoch: u64 },
@@ -34,7 +35,8 @@ pub enum FrameStream {
 /// frames to its one log in arrival order, and versions increase only along each stream (V1), so a frame granted early
 /// and appended late lands above its version and its offset is negative.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct FrameCoordinates {
     pub stream: FrameStream,
     /// `version − lsn`.
@@ -45,7 +47,8 @@ pub struct FrameCoordinates {
 /// What a frame's associated data and its keyring unit name bind besides its database (SHARD-v1 §3 step 4, §11 F3).
 /// It never names the frame's log position.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct FrameAddress {
     pub stream: u32,
     pub version: Version,
@@ -92,14 +95,22 @@ pub proof fn streams_have_their_numbers(one: FrameStream, other: FrameStream)
 }
 
 impl FrameCoordinates {
-    /// Whether the frame at log position `at` has a version, which is then `at + offset`.
-    pub open spec fn versioned(self, at: Lsn) -> bool {
-        0 <= at.0 + self.offset <= u64::MAX
-    }
-
     /// Home's only stream while no shard was split from it, on a line that never runs behind the log.
     pub open spec fn one_line(self) -> bool {
         self.stream is Home && self.ordinal == 0 && self.offset >= 0
+    }
+}
+
+} // verus!
+
+// Cargo Verus does not know Logkeeper's positions, so what a contract says of them holds in the areas.
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+verus! {
+
+impl FrameCoordinates {
+    /// Whether the frame at log position `at` has a version, which is then `at + offset`.
+    pub open spec fn versioned(self, at: Lsn) -> bool {
+        0 <= at.0 + self.offset <= u64::MAX
     }
 
     pub open spec fn names(self, at: Lsn, address: FrameAddress) -> bool {
@@ -147,18 +158,6 @@ impl FrameCoordinates {
         Self { stream: FrameStream::Home, offset, ordinal: 0 }
     }
 
-    /// Home's alignment at an authenticated predecessor cut: the line on which the log position `at` holds `version`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        (out is Ok) == (0 <= version.0 - at.0 <= i64::MAX),
-        out matches Ok(line) ==> line.one_line() && at.0 + line.offset == version.0,
-    ))]
-    pub fn aligned_at(at: Lsn, version: Version) -> Result<Self> {
-        match version_line::alignment(at.0, version.0) {
-            Some(offset) => Ok(Self::aligned(offset)),
-            None => Err(super::unaligned_cut()),
-        }
-    }
-
     /// The coordinates that a one-stream replay can use as its own alignment.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Ok) == self.one_line(),
@@ -170,9 +169,24 @@ impl FrameCoordinates {
         }
         Err(super::unsupported_stream(self))
     }
+}
+
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+impl FrameCoordinates {
+    /// Home's alignment at an authenticated predecessor cut: the line on which the log position `at` holds `version`.
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+        (out is Ok) == (0 <= version.0 - at.0 <= i64::MAX),
+        out matches Ok(line) ==> line.one_line() && at.0 + line.offset == version.0,
+    ))]
+    pub fn aligned_at(at: Lsn, version: Version) -> Result<Self> {
+        match version_line::alignment(at.0, version.0) {
+            Some(offset) => Ok(Self::aligned(offset)),
+            None => Err(super::unaligned_cut()),
+        }
+    }
 
     /// The version of the frame at its log position.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         (out is Ok) == self.versioned(at),
         out matches Ok(version) ==> version.0 == at.0 + self.offset,
     ))]
@@ -184,7 +198,7 @@ impl FrameCoordinates {
     }
 
     /// The log position of a version at this frame's offset.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         (out is Some) == (0 <= version.0 - self.offset <= u64::MAX),
         out matches Some(at) ==> at.0 + self.offset == version.0,
     ))]
@@ -196,7 +210,7 @@ impl FrameCoordinates {
     }
 
     /// Does this frame name a strictly earlier cut at the supplied version?
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         (out is Ok) == (publication.0 <= through.0 || self.versioned(through)),
         out matches Ok(earlier) ==> earlier == (through.0 < publication.0 && through.0 + self.offset == frontier.0),
     ))]
@@ -208,7 +222,7 @@ impl FrameCoordinates {
     }
 
     /// The log position of a version that a record of this stream holds.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         (out is Ok) == (0 <= version.0 - self.offset <= u64::MAX),
         out matches Ok(at) ==> at.0 + self.offset == version.0,
     ))]
@@ -220,7 +234,7 @@ impl FrameCoordinates {
     }
 
     /// Refuses a record whose version is not the one that this line has at its log position.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         (out is Ok) == (at.0 + self.offset == version.0),
     ))]
     pub fn check_aligned(&self, at: Lsn, version: Version) -> Result<()> {
@@ -231,7 +245,7 @@ impl FrameCoordinates {
     }
 
     /// What the frame at its log position binds besides its database.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         (out is Ok) == (self.versioned(at) && has_own_number(self.stream)),
         out matches Ok(address) ==> self.names(at, address),
     ))]
@@ -244,11 +258,11 @@ impl FrameCoordinates {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl FrameAddress {
     /// Home's frame at `at` on a line whose versions are its log positions, as in a new database and every fork of one. A
     /// child of a line that an import began starts above its log position, so a birth takes its address from its root.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         forall|line: FrameCoordinates| line.one_line() && line.offset == 0 ==> #[trigger] line.names(at, out),
     ))]
     pub fn birth(at: Lsn) -> Self {

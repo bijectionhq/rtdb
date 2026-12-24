@@ -13,19 +13,22 @@
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(try_from = "String", into = "String"))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(try_from = "String", into = "String"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct BirthStatement([u8; 32]);
 
 /// The digest of whom a database admits and of its explicit ceilings.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct AudienceDigest([u8; 32]);
 
 /// What a birth signs besides its lineage: the creator's statement and the digest of the audience.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(deny_unknown_fields))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub struct BirthTerms {
     pub statement: BirthStatement,
     pub audience: AudienceDigest,
@@ -120,45 +123,6 @@ impl BirthTerms {
                 if inherited && !same { None } else { Some(Self { statement: own, audience }) }
             }
         }
-    }
-}
-
-#[cfg(not(verus_keep_ghost))]
-impl BirthStatement {
-    /// Exactly 32 bytes, not all zero.
-    pub fn from_slice(bytes: &[u8]) -> Option<Self> {
-        <[u8; 32]>::try_from(bytes).ok().and_then(Self::new)
-    }
-}
-
-/// 64 lowercase hexadecimal digits, the form configuration and records hold.
-#[cfg(not(verus_keep_ghost))]
-impl From<BirthStatement> for String {
-    fn from(statement: BirthStatement) -> Self {
-        rtdb_value::ordered_hex::hex_bytes(&statement.0)
-    }
-}
-
-#[cfg(not(verus_keep_ghost))]
-impl TryFrom<String> for BirthStatement {
-    type Error = &'static str;
-
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        const REFUSED: &str = "A birth statement is 64 lowercase hexadecimal digits, not all zero";
-        let digit = |byte: u8| match byte {
-            b'0'..=b'9' => Some(byte - b'0'),
-            b'a'..=b'f' => Some(byte - b'a' + 10),
-            _ => None,
-        };
-        let digits = text.as_bytes();
-        if digits.len() != 64 { return Err(REFUSED); }
-        let mut bytes = [0; 32];
-        for (byte, pair) in bytes.iter_mut().zip(digits.chunks_exact(2)) {
-            let &[high, low] = pair else { return Err(REFUSED) };
-            let (Some(high), Some(low)) = (digit(high), digit(low)) else { return Err(REFUSED) };
-            *byte = high << 4 | low;
-        }
-        Self::new(bytes).ok_or(REFUSED)
     }
 }
 
