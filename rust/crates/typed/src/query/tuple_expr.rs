@@ -28,6 +28,7 @@ use crate::{
     errors::{INVALID_PREDICATE, SCALAR_BY_ZERO, SCALAR_INEXACT, SCALAR_OVERFLOW},
     filter::Compare,
     model::{F64, MAX_DECIMAL_PRECISION, MAX_FILTER_TERMS, Value},
+    ordered_merge::keyset::componentwise,
 };
 use rtdb_value::{decimal_order, division, error::Anomaly, truth};
 use std::cmp::Ordering;
@@ -488,11 +489,7 @@ pub fn compare_truth(op: Compare, left: &Value, right: &Value) -> Result<Option<
 
 /// Compare two composite key tuples componentwise under [`compare_values`].
 pub fn compare_key(left: &[Value], right: &[Value]) -> Ordering {
-    left.iter()
-        .zip(right)
-        .map(|(a, b)| compare_values(a, b))
-        .find(|ord| ord.is_ne())
-        .unwrap_or_else(|| left.len().cmp(&right.len()))
+    componentwise(left, right, compare_values)
 }
 
 /// Canonical value wrapper whose `Ord`/`Eq` follows the relation IR's total

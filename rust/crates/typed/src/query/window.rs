@@ -35,6 +35,7 @@ use super::{
 use crate::{
     errors::{INVALID_PREDICATE, SCALAR_OVERFLOW},
     model::Value,
+    ordered_merge::keyset::{absent_last, componentwise},
     planning::{
         PhysicalStrategy, PlanChoice, PlanDomain, PlanReceipt, RejectedCandidate, RejectionReason,
         SelectionBasis,
@@ -96,23 +97,13 @@ fn checked_ordered_as_values_bytes(values: &[OrderedValue]) -> Result<u64> {
 /// Non-null pairs delegate exclusively to [`compare_values`] (cross-scale
 /// decimal equality, binary64 total order `-0 < +0 < +inf < NaN`, UTF-8 order).
 pub fn window_nulls_last(a: &Value, b: &Value, descending: bool) -> Ordering {
-    match (a.is_null(), b.is_null()) {
-        (true, true) => Ordering::Equal,
-        (true, false) => Ordering::Greater,
-        (false, true) => Ordering::Less,
-        (false, false) if descending => compare_values(b, a),
-        (false, false) => compare_values(a, b),
-    }
+    absent_last(a.is_null(), b.is_null(), || if descending { compare_values(b, a) } else { compare_values(a, b) })
 }
 
 /// Compare two equal-length keys componentwise in ascending `NULLS LAST` order
 /// using [`window_nulls_last`].
 pub fn compare_window_keys(a: &[Value], b: &[Value]) -> Ordering {
-    a.iter()
-        .zip(b)
-        .map(|(left, right)| window_nulls_last(left, right, false))
-        .find(|ordering| ordering.is_ne())
-        .unwrap_or_else(|| a.len().cmp(&b.len()))
+    componentwise(a, b, |left, right| window_nulls_last(left, right, false))
 }
 
 /// Deterministic raw tie-break for `compare_values`-equal values that differ
@@ -120,11 +111,7 @@ pub fn compare_window_keys(a: &[Value], b: &[Value]) -> Ordering {
 /// `Decimal(12.50)`), ensuring canonical representative selection never depends
 /// on physical scan order.
 fn compare_raw_representation(a: &[Value], b: &[Value]) -> Ordering {
-    a.iter()
-        .zip(b)
-        .map(|(left, right)| left.cmp(right))
-        .find(|ordering| ordering.is_ne())
-        .unwrap_or_else(|| a.len().cmp(&b.len()))
+    componentwise(a, b, Value::cmp)
 }
 
 /// Window operation capturing Bijection's exact public semantics (`ties: complete_row`).

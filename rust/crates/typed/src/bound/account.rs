@@ -154,10 +154,21 @@ impl BlockRow {
         ensures
             *final(self) == (BlockRow { lease_until: final(self).lease_until, ..*old(self) }),
             final(self).lease_until <= old(self).lease_until,
-            forall|max: u64, later: i64| now <= later ==> #[trigger] final(self).live(max, later) == 0,
+            final(self).lease_until <= now,
     ))]
     pub fn lapse(&mut self, now: i64) {
         if now < self.lease_until { self.lease_until = now; }
+    }
+
+    /// Whether a credit of this block goes to the parent first. The lease of such a block was ended for good, by a debt or by an
+    /// exact settlement, so nothing it gets back may become headroom of its own.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out ==> delta < 0 && forall|max: u64, now: i64| #[trigger] self.live(max, now) == 0,
+            !out ==> delta >= 0 || self.spent == 0 || self.lease_until > i64::MIN,
+    ))]
+    pub(super) fn credits_the_parent(&self, delta: i64) -> bool {
+        delta < 0 && self.spent != 0 && self.lease_until == i64::MIN
     }
 
     /// A signed spend of `delta` at `now` under `max`. A positive delta is the block's own bounded add: headroom into spent, asking
@@ -397,6 +408,7 @@ impl BoundRow {
     /// Credits pay the parent first. Reopen after a credit leaves more than one eighth free.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         ensures
+            final(self).max == old(self).max,
             *final(block) == (BlockRow { spent: final(block).spent, ..*old(block) }),
             final(block).spent == if credit < old(block).spent { old(block).spent - credit } else { 0 },
             old(self).sound() && old(block).spent <= old(self).lists(owner) ==> {
@@ -456,6 +468,99 @@ impl BoundRow {
         *block = after;
         Some(owed)
     }
+
+    /// Commits a spend of `add` that may not fit, and ends the lending: the parent orders every later charge and credit, and the
+    /// block's lease is over at every time. False where the account cannot hold the amount, and then nothing moves.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).sound(), old(block).headroom <= old(self).lists(owner),
+        ensures
+            !out ==> *final(self) == *old(self) && *final(block) == *old(block),
+            out ==> {
+                &&& final(self).sound() && final(self).mode is Exact && final(self).max == old(self).max
+                &&& final(self).listed() == old(self).listed() - old(block).headroom + add
+                &&& final(self).lists(owner) == old(self).lists(owner) - old(block).headroom + add
+                &&& final(block).spent == old(block).spent + add && final(block).headroom == 0
+                &&& final(block).lease_until == i64::MIN
+            },
+    ))]
+    pub(super) fn owe(&mut self, owner: u64, block: &mut BlockRow, add: u64) -> bool {
+        if self.overdraw(owner, block, add).is_none() { return false; }
+        self.mode = Mode::Exact;
+        block.lapse(i64::MIN);
+        true
+    }
+
+    /// Lends what a spend of `delta` lacks and spends it in the same commit.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).sound(), old(block).spent + old(block).headroom == old(self).lists(owner), delta > 0,
+        ensures
+            out matches Loan::Spent(after) ==> {
+                &&& final(self).sound() && final(self).keeps(*old(self))
+                &&& after.spent == old(block).spent + delta
+                &&& after.spent + after.headroom == final(self).lists(owner)
+            },
+            out is Full ==> *final(self) == *old(self) && *final(block) == *old(block)
+                && (old(self).mode is Exact || old(self).max - old(self).listed() + old(block).headroom < delta),
+            out is NoEnd ==> now == i64::MAX,
+    ))]
+    pub(super) fn borrow(&mut self, owner: u64, block: &mut BlockRow, delta: i64, now: i64) -> Loan {
+        if self.lend(owner, block, pool::size(delta), now).is_none() { return Loan::Full; }
+        #[cfg(verus_keep_ghost)]
+        proof! { a_key_leaves(self.blocks@, owner); }
+        match block.spend(delta, self.max, now) {
+            Ok(after) => Loan::Spent(after),
+            Err(_) => Loan::NoEnd,
+        }
+    }
+
+    /// Settles a spend or a credit on an exact bound, whose parent orders every charge.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).sound(), old(self).mode is Exact, block.spent + block.headroom == old(self).lists(owner),
+        ensures
+            out matches Settled::Spent(after) ==> {
+                &&& final(self).sound() && final(self).max == old(self).max
+                &&& after.spent == if block.spent + delta > 0 { block.spent + delta } else { 0 }
+                &&& refuses && delta > 0 ==> delta <= old(self).free
+            },
+            out matches Settled::Refused(refused) ==> {
+                &&& refuses && refused.max == old(self).max && refused.delta == delta
+                &&& block.headroom == 0 ==> refused.spent + refused.delta > refused.max
+            },
+    ))]
+    pub(super) fn settle_exact(&mut self, owner: u64, block: BlockRow, delta: i64, refuses: bool) -> Settled {
+        #[cfg(verus_keep_ghost)]
+        proof! { a_key_leaves(self.blocks@, owner); }
+        let mut block = block;
+        let amount = pool::size(delta);
+        if delta < 0 {
+            self.credit_exact(owner, &mut block, amount);
+            return Settled::Spent(block);
+        }
+        if refuses && amount > self.free {
+            return match refusal(self, &block, amount) {
+                Some(refused) => Settled::Refused(refused),
+                None => Settled::Unrepresentable,
+            };
+        }
+        if self.owe(owner, &mut block, amount) { Settled::Spent(block) } else { Settled::Unrepresentable }
+    }
+}
+
+/// What a loan for one spend came to.
+pub(super) enum Loan {
+    /// The parent lent, and the block holds this after the spend.
+    Spent(BlockRow),
+    /// The parent cannot lend that much. Nothing moved.
+    Full,
+    /// The lease has no end that a time can name, so nothing can be spent on it.
+    NoEnd,
+}
+
+/// What a spend on an exact bound came to.
+pub(super) enum Settled {
+    Spent(BlockRow),
+    Refused(Refused),
+    Unrepresentable,
 }
 
 #[cfg(verus_keep_ghost)]

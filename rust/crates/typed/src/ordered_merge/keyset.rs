@@ -49,6 +49,17 @@ proof fn an_early_difference_stays<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>, at: i
     a_difference_stays(beside(keys, a, b), at, shorter(a.len() as int, b.len() as int));
 }
 
+proof fn alike_steps_settle_alike(one: Steps, other: Steps, len: int)
+    requires forall|i: int| 0 <= i < len ==> #[trigger] one(i) == other(i),
+    ensures settled(one, len) == settled(other, len),
+    decreases len,
+{
+    if len > 0 {
+        assert(one(len - 1) == other(len - 1));
+        alike_steps_settle_alike(one, other, len - 1);
+    }
+}
+
 proof fn a_mirrored_position<V>(keys: Keys<V>, a: Seq<V>, b: Seq<V>)
     requires lawful(keys.ord),
     ensures between(keys, a, b) == reversed(between(keys, b, a)),
@@ -126,6 +137,59 @@ pub(crate) fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usiz
             }
         }
         decided => decided,
+    }
+}
+
+/// Compares two lists by their elements, as `by` compares two of them, and then by their lengths.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(ord): Ghost<spec_fn(T, T) -> Ordering>
+    requires
+        forall|a: &T, b: &T| #[trigger] by.requires((a, b)),
+        forall|a: &T, b: &T, said: Ordering| #[trigger] by.ensures((a, b), said) ==> said == ord(*a, *b),
+    ensures
+        forall|down: spec_fn(int) -> bool, len: int| (forall|i: int| !#[trigger] down(i)) ==>
+            out == #[trigger] between(Keys { ord, down, len }, left@, right@),
+))]
+#[allow(clippy::indexing_slicing, reason = "`compare` asks only for places that both lists have.")]
+pub(crate) fn componentwise<T, F: Fn(&T, &T) -> Ordering>(left: &[T], right: &[T], by: F) -> Ordering {
+    let (many, more) = (left.len(), right.len());
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost steps: Steps = |i: int| (ord(left@[i], right@[i]), false); }
+    let step = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(said =>
+            requires i < left@.len(), i < right@.len(),
+            ensures said == steps(i as int),
+        ))]
+        |i: usize| -> (Ordering, bool) { (by(&left[i], &right[i]), false) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(steps) }
+    let out = compare(many, more, step);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|down: spec_fn(int) -> bool, len: int| (forall|i: int| !#[trigger] down(i)) implies
+            out == #[trigger] between(Keys { ord, down, len }, left@, right@) by {
+            alike_steps_settle_alike(steps, beside(Keys { ord, down, len }, left@, right@), shorter(many as int, more as int));
+        }
+    }
+    out
+}
+
+/// The order of two values of which one may be absent. What is absent comes last, whatever the direction of the others.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires !left_absent && !right_absent ==> present.requires(()),
+    ensures
+        left_absent && right_absent ==> out == Ordering::Equal,
+        left_absent && !right_absent ==> out == Ordering::Greater,
+        !left_absent && right_absent ==> out == Ordering::Less,
+        !left_absent && !right_absent ==> present.ensures((), out),
+))]
+pub(crate) fn absent_last<F: FnOnce() -> Ordering>(left_absent: bool, right_absent: bool, present: F) -> Ordering {
+    match (left_absent, right_absent) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Greater,
+        (false, true) => Ordering::Less,
+        (false, false) => present(),
     }
 }
 

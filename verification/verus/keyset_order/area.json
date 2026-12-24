@@ -2,7 +2,9 @@
   "summary": "The order of two positions of an ordered listing that carry any number of values. The values that both carry decide, each in the direction of its key, and of two that tie there the shorter comes first. Where the values have a lawful order, the positions have one: no two come before each other, and what comes before a position comes before everything that does not (KEYSET-ORDER-1). That the order of one typed value is lawful is a premise.",
   "caller_sources": [
     "rust/crates/typed/src/filter.rs",
-    "rust/crates/typed/src/erase/binding.rs"
+    "rust/crates/typed/src/erase/binding.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs",
+    "rust/crates/typed/src/query/window.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -14,7 +16,10 @@
     "proof::keyset::a_mirrored_position": "rust/crates/typed/src/ordered_merge/keyset.rs",
     "proof::keyset::a_chained_position": "rust/crates/typed/src/ordered_merge/keyset.rs",
     "proof::keyset::positions_are_ordered": "rust/crates/typed/src/ordered_merge/keyset.rs",
-    "proof::keyset::compare": "rust/crates/typed/src/ordered_merge/keyset.rs"
+    "proof::keyset::compare": "rust/crates/typed/src/ordered_merge/keyset.rs",
+    "proof::keyset::alike_steps_settle_alike": "rust/crates/typed/src/ordered_merge/keyset.rs",
+    "proof::keyset::componentwise": "rust/crates/typed/src/ordered_merge/keyset.rs",
+    "proof::keyset::absent_last": "rust/crates/typed/src/ordered_merge/keyset.rs"
   },
   "controls": {
     "a_shorter_position_ties": {
@@ -47,6 +52,23 @@
         {
           "file": "rust/crates/typed/src/ordered_merge/keyset.rs",
           "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_absent_value_ties": {
+      "defect": "A value that is there ties with one that is absent, so a page loses its place among the nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/keyset.rs",
+          "find": "(false, true) => Ordering::Less,",
+          "replace": "(false, true) => Ordering::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/ordered_merge/keyset.rs",
+          "function": "absent_last",
           "category": "postcondition not satisfied"
         }
       ]
