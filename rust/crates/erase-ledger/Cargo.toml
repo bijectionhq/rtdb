@@ -31,12 +31,12 @@ rtdb-unit-store.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 sha2.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true

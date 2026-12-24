@@ -166,7 +166,7 @@
         "rust/crates/tx/src/transact/candidate.rs"
       ],
       "require": {
-        "A published marker or a same-arm closure refuses the unit": "if self.closing.contains\\(&digest\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*Ok\\(self.stored\\(&erased_units::marker_table\\(\\), &erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\| version.cells.is_some\\(\\)\\)\\)"
+        "A published marker or a same-arm closure refuses the unit": "if self.closing.contains\\(&digest\\) \\{\\s*return Ok\\(true\\);\\s*\\}\\s*let marked = self.stored\\(&erased_units::marker_table\\(\\), &erased_units::marker_id\\(unit\\)\\)\\?\\.iter\\(\\)\\.any\\(\\|version\\| version.cells.is_some\\(\\)\\);[\\s\\S]*?if marked \\{ Ok\\(true\\) \\} else \\{ in_family \\}"
       }
     },
     {
@@ -175,7 +175,7 @@
       ],
       "require": {
         "every row a decision puts is checked against the units closed at its head before it is written": "self\\.key_placed\\(&table,\\s*&id,\\s*Some\\(&cells\\)\\)\\?;(?:\\s*//[^\\n]*)*\\s*let units = erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\);\\s*rtdb_typed::erase::check_units\\(&\\*self, units\\.iter\\(\\)\\.map\\(Vec::as_slice\\)\\)\\?;",
-        "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*if\\s+super::adapter_resolve::closes_one\\(self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\),\\s*\\[digest\\]\\)\\?\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}",
+        "a fork-family member closes a unit its chain's erase ledgers name, whenever it was forked or restored (R5b)": "let\\s+digest\\s*=\\s*rtdb_value::unit_digest::UnitDigest::of\\(unit\\)\\.0;(?:\\s*//[^\\n]*)*\\s*let\\s+in_family\\s*=\\s*rtdb_erase_ledger::erase_ledger::closes_one\\(self\\.view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\),\\s*\\[digest\\]\\);\\s*if\\s+matches!\\(in_family,\\s*Ok\\(true\\)\\)\\s*\\{\\s*return\\s+Ok\\(true\\);\\s*\\}[\\s\\S]*?if\\s+marked\\s*\\{\\s*Ok\\(true\\)\\s*\\}\\s*else\\s*\\{\\s*in_family\\s*\\}",
         "an erase by unit closes each of its units in its own decision": "LoweredOp::CloseUnits\\(units\\) => \\{\\s*for unit in units \\{\\s*self\\.close_unit\\(&unit\\)\\?;\\s*\\}\\s*\\}"
       }
     },
@@ -215,7 +215,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs"
       ],
       "require": {
-        "The judge checks the committed family mask before the local marker": "(?s)Closes::Closed => return Ok\\(true\\),\\s*Closes::Ask => asks = true,\\s*Closes::Open => \\{\\}\\s*\\}\\s*\\}\\s*if asks \\{ return Err\\(.*?fn erased_unit\\(view: &View.*?let digest = .*?if closes_one\\(view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), \\[digest\\]\\)\\? \\{\\s*return Ok\\(true\\);\\s*\\}"
+        "The judge checks the committed family mask before the local marker": "(?s)fn erased_unit\\(view: &View.*?let digest = .*?let in_family = rtdb_erase_ledger::erase_ledger::closes_one\\(view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\), \\[digest\\]\\);\\s*if matches!\\(in_family, Ok\\(true\\)\\) \\{\\s*return Ok\\(true\\);\\s*\\}.*?if marked \\{ Ok\\(true\\) \\} else \\{ in_family \\}"
       }
     },
     {

@@ -1921,9 +1921,9 @@ impl ErasureReader {
     /// Where the runs do not open, the masks say so for each unit that they do not name, and everything else goes on. The next
     /// refresh tries again.
     async fn with_runs(&self, db: Uuid, ledger: Arc<CapturedLedger>, known: Option<&Arc<CapturedLedger>>) -> Arc<CapturedLedger> {
-        let Some(relied) = ledger.relied.filter(|_| ledger.lacks_runs()) else { return ledger };
+        let (Some(marks), Some(relied)) = (&self.marks, ledger.relied.filter(|_| ledger.lacks_runs())) else { return ledger };
         let known = known.and_then(|known| known.runs.as_deref());
-        match OpenRuns::open(self.store.as_ref(), &self.domain, db, relied, known).await {
+        match OpenRuns::open(self.store.as_ref(), &self.domain, db, relied, known, Arc::clone(&marks.clock)).await {
             Ok(runs) => {
                 let (runs, mut ledger) = (Arc::new(runs), Arc::unwrap_or_clone(ledger));
                 ledger.masks.open_runs(*db.as_bytes(), Arc::clone(&runs) as Arc<dyn RunsOfUnits>);
@@ -2209,19 +2209,36 @@ impl ErasureReader {
     }
 }
 
-/// Whether an erase of the chain closed `unit`, for a caller that can wait for the bucket. It reads a page where only the runs of
-/// a retired erase know, and refuses with [`crate::errors::ERASES_NOT_KNOWN`] where a run does not answer.
-pub async fn is_closed(masks: &LineageErasures, unit: &[u8; 32]) -> Result<bool> {
-    match masks.closes(unit) {
-        Closes::Closed => return Ok(true),
-        Closes::Open => return Ok(false),
-        Closes::Ask => {}
+/// Whether an erase of the chain closed one of `units`, for whoever takes a new version. This never waits. Where only a page of
+/// the runs knows, the page is fetched beside the caller and the answer is [`unit_not_known`]. The repeat finds what was read.
+/// All of `units` are asked at once, so that many of them need no more repeats than one.
+pub fn closes_one(masks: &LineageErasures, units: impl IntoIterator<Item = [u8; 32]>) -> Result<bool> {
+    let mut waits = false;
+    for unit in units {
+        match masks.closes(&unit) {
+            Closes::Closed => return Ok(true),
+            Closes::Open => continue,
+            Closes::Ask => {}
+        }
+        let Some(runs) = masks.runs_to_ask(&unit) else {
+            waits = true;
+            continue;
+        };
+        for runs in runs {
+            match runs.ask(&unit) {
+                Some(true) => return Ok(true),
+                Some(false) => {}
+                None => waits = true,
+            }
+        }
     }
-    let runs = masks.runs_to_ask(unit).ok_or_else(|| not_known("The runs of the retired erases are not open"))?;
-    for runs in runs {
-        if runs.holds(unit).await.map_err(not_known)? { return Ok(true); }
-    }
-    Ok(false)
+    if waits { Err(unit_not_known()) } else { Ok(false) }
+}
+
+/// The refusal of a write whose unit has to be looked for. It is the same for a closed unit and for one that a filter admitted by
+/// mistake, and it names neither the unit nor the reason.
+fn unit_not_known() -> Anomaly {
+    Anomaly::from_code(crate::errors::ERASES_NOT_KNOWN, "What the older erases closed is not known now. Nothing was written. Try again")
 }
 
 /// The refusal of a question that needs rows of the ledger which could not be read.
@@ -3809,15 +3826,22 @@ mod tests {
         let reader = ErasureReader::new(Arc::clone(&store), "test".into(), issuer, Some(marks));
         let masks = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
         assert_eq!([3, 5, 9].map(|unit| masks.closes(&[unit; 32])), [Closes::Ask, Closes::Closed, Closes::Ask], "no run is open");
-        for unit in [3, 9] { assert_eq!(is_closed(&masks, &[unit; 32]).await.unwrap_err().code, crate::errors::ERASES_NOT_KNOWN); }
+        for unit in [3, 9] { assert_eq!(closes_one(&masks, [[unit; 32]]).unwrap_err().code, crate::errors::ERASES_NOT_KNOWN); }
+        assert!(closes_one(&masks, [[9; 32], [5; 32]]).unwrap(), "one that is closed for certain is enough");
         assert!(reader.confirmed_masks(&[issuer]).await.unwrap().is_none(), "the runs are tried again");
 
         put_once(&sealing, &marker.key).await.unwrap();
         keys.publish().await.unwrap();
         let masks = reader.refresh(line(&[issuer]), AncestorMarks::Fresh).await.unwrap();
         assert_eq!(masks.closes(&[3; 32]), Closes::Ask, "the filter admits it, and only the page knows");
-        assert!(!masks.closes_in_memory(&[3; 32]) && is_closed(&masks, &[3; 32]).await.unwrap());
-        assert!(is_closed(&masks, &[5; 32]).await.unwrap() && !is_closed(&masks, &[9; 32]).await.unwrap());
+        assert!(!masks.closes_in_memory(&[3; 32]));
+        let refused = closes_one(&masks, [[3; 32]]).unwrap_err();
+        assert_eq!(refused.code, crate::errors::ERASES_NOT_KNOWN, "the page is fetched beside the turn");
+        let closed = loop {
+            tokio::task::yield_now().await;
+            if let Ok(closed) = closes_one(&masks, [[3; 32]]) { break closed; }
+        };
+        assert!(closed && closes_one(&masks, [[5; 32]]).unwrap());
         assert!(reader.confirmed_masks(&[issuer]).await.unwrap().is_some());
     }
 

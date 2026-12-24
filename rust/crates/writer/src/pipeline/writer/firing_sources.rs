@@ -26,7 +26,7 @@
 use std::{collections::BTreeMap, ops::Bound};
 
 use rtdb_domain::cell::{KeyHashRange, PLACE_CELLS};
-use rtdb_fold_core::erasure::{Closes, LineageErasures};
+use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_fold_persisted::{head::HeadState, history::{AddressCoverage, DbHead, IndexHead, InstantSeriesManifest, KeyedRetirement, Misstated, NamedLine, ReactionRetirements}};
 use rtdb_format::event::{is_writer_change_key, writer_change_ordinal};
 use rtdb_keys::lineage::LineageKeys;
@@ -42,6 +42,7 @@ use rtdb_value::{
     id::{Iid, TableRef},
     position::TxId,
     time::EventPosition,
+    unit_digest::UnitDigest,
     value::Value,
 };
 use sha2::{Digest, Sha256};
@@ -311,12 +312,16 @@ impl WriterCore {
             SourceEvent::Keyed(event) => Some(event),
             SourceEvent::Member { place, .. } if head.meta.instant_series().is_instant_series_table(&source.table) => {
                 // The committed entry keeps the sample that an erase took from the head.
-                let erased = |closes: &dyn Fn(Closes) -> bool| edits().any(|edit| keys.change_place(&source.table, &edit.place) == *place
-                    && matches!(&edit.op, Op::Put(sample) if sample.is_erased(|unit| closes(masks.closes(&unit.0)))));
-                if erased(&|said| said == Closes::Closed) { return Ok(SourceEvidence::Masked); }
-                // Only the runs of a retired erase know. The firing waits, and takes no erased sample for a live one.
-                if erased(&|said| said == Closes::Ask) { return Ok(SourceEvidence::CustodyBusy); }
-                None
+                let units = edits().filter(|edit| keys.change_place(&source.table, &edit.place) == *place)
+                    .filter_map(|edit| if let Op::Put(sample) = &edit.op { Some(sample) } else { None })
+                    .flat_map(|sample| sample.units.iter().map(|unit| UnitDigest::of(unit).0));
+                match rtdb_erase_ledger::erase_ledger::closes_one(masks, units) {
+                    Ok(true) => return Ok(SourceEvidence::Masked),
+                    Ok(false) => None,
+                    // The firing is withheld, and its repeat finds the answer. No erased sample passes for a live one.
+                    Err(error) if error.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN => return Ok(SourceEvidence::CustodyBusy),
+                    Err(error) => return Err(error),
+                }
             }
             SourceEvent::Member { place, .. } => {
                 if masks.table(&source.table).is_some() {

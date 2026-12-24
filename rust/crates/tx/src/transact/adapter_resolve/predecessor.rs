@@ -1,7 +1,6 @@
 //! Read selection and the typed predecessor supplied to the judge.
 
 use super::*;
-use rtdb_fold_core::erasure::{Closes, LineageErasures};
 use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead, WitnessError};
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
@@ -645,31 +644,19 @@ pub(super) fn read_bound_rows(
     Ok(())
 }
 
-/// Whether the masks close one of `units`, for a decision that takes a new version. Where only the runs know, the answer is
-/// [`rtdb_erase_ledger::errors::ERASES_NOT_KNOWN`] and nothing is written.
-pub(in crate::transact) fn closes_one(masks: &LineageErasures, units: impl IntoIterator<Item = [u8; 32]>) -> Result<bool> {
-    let mut asks = false;
-    for unit in units {
-        match masks.closes(&unit) {
-            Closes::Closed => return Ok(true),
-            Closes::Ask => asks = true,
-            Closes::Open => {}
-        }
-    }
-    if asks { return Err(rtdb_erase_ledger::erase_ledger::not_known("A unit has to be looked for among those of the retired erases")); }
-    Ok(false)
-}
-
 /// Whether an erase at or before the view's head closed `unit`: an erase ledger of the fork family names it, a shard's
 /// ledger holds it, or its marker row holds a version.
 pub(in crate::transact) fn erased_unit(view: &View<'_>, unit: &[u8]) -> Result<bool> {
     let digest = rtdb_value::unit_digest::UnitDigest::of(unit).0;
-    if closes_one(view.head.snapshot().lineage_erasures(), [digest])? {
+    let in_family = rtdb_erase_ledger::erase_ledger::closes_one(view.head.snapshot().lineage_erasures(), [digest]);
+    if matches!(in_family, Ok(true)) {
         return Ok(true);
     }
-    Ok(view.reads.events(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter()
+    let marked = view.reads.events(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter()
         .take_while(|event| !matches!(event.operation, StoredOperation::Erase))
-        .any(|event| matches!(event.operation, StoredOperation::Put(_))))
+        .any(|event| matches!(event.operation, StoredOperation::Put(_)));
+    // The marker is a definite answer where the masks have to look the unit up.
+    if marked { Ok(true) } else { in_family }
 }
 
 impl ViewPredecessor<'_, '_> {

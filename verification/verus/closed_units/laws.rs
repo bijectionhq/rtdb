@@ -2,6 +2,7 @@ use crate::closes_step;
 use crate::pages::{self, Said, among};
 use crate::coord::DatabaseId;
 use crate::decision::{cuts, numbers};
+use crate::kept::{self, Slot, Step};
 use crate::record::Retirement;
 use crate::relied::{Relied, relied_on};
 use crate::runs::{self, Cover, Span, chained, goes_on, holds, reached};
@@ -238,6 +239,33 @@ fn a_unit_of_a_retired_entry_is_never_called_open(
     let asks = closes_step::asks(retired, runs);
     let said = closes_step::closes(held, asks);
     assert(!(said is Open));
+}
+
+/// CLOSED-13: nobody is told before the page was read, and nobody starts a second fetch beside one that runs. So a decision
+/// that lacks the page refuses, however full the place is.
+fn no_question_guesses(slot: Option<Slot>, room: bool, now: u64)
+    requires !(slot matches Some(Slot::Known { .. })),
+{
+    let step = kept::step(slot, room, now);
+    assert(!(step is Say));
+    if let Some(Slot::Fetching { since }) = slot {
+        if now <= since || now - since <= kept::KEPT_MILLIS { assert(step is Wait); }
+    }
+}
+
+/// CLOSED-14: a question ends after one repeat. The first one has the page fetched, where there is room. The fetch keeps what it
+/// read, and whoever repeats within the time finds that, however full the place became. A failed fetch leaves no slot, so the
+/// next question is a first one again.
+fn a_repeat_finds_the_answer(closed: bool, first: u64, read: u64, again: u64, room: bool)
+    requires first <= read <= again, again - read <= kept::KEPT_MILLIS,
+{
+    let started = kept::step(None, true, first);
+    assert(started is Fetch);
+    let slot = Slot::Known { closed, asked: read };
+    let leaves = kept::may_leave(slot, again);
+    assert(!leaves);
+    let told = kept::step(Some(slot), room, again);
+    assert(told == Step::Say(closed));
 }
 
 }

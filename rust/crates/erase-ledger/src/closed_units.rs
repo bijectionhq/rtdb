@@ -16,28 +16,30 @@
 //! as the masking mark confirms them, and is refused where the runs end before them. Without that, a unit behind the gap would be
 //! answered as not closed. It says so with each question, because an entry can be retired after the runs were opened.
 //!
-//! A database opens the runs of each ledger that retired an entry, beside the masks of the same reading ([`OpenRuns`]). A decision
-//! that would have to read a page still refuses, so [`crate::retirement::EnabledRetirement::authorize`] lets nothing retire.
+//! A database opens the runs of each ledger that retired an entry, beside the masks of the same reading ([`OpenRuns`]). No
+//! decision reads a page in its turn: it refuses, the page is fetched beside it, and the repeat finds the answer ([`kept`]).
 
 use bytes::Bytes;
 use rtdb_blob::{error::Error as BlobError, key::ObjectKey};
 use rtdb_fold_core::erasure::RunsOfUnits;
 use rtdb_format::{timeseries::PackedBits, trie::{read_filter, write_filter}};
 use rtdb_store::ObjectRead;
-use rtdb_unit_store::{keyrings::PublicationKeys, scoped_path::ScopedObjectPath, unit_store::UnitStore};
+use rtdb_unit_store::{keyrings::{LeaseClock, PublicationKeys}, scoped_path::ScopedObjectPath, unit_store::UnitStore};
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}, format_tag, ordered_hex::{parse_simple_uuid, parse_u64_hex16}};
-use std::{fmt, pin::Pin, sync::Arc};
+use std::{collections::BTreeMap, fmt, sync::{Arc, Mutex, MutexGuard, PoisonError}};
 use uuid::Uuid;
 
 use crate::{
     erase_ledger::{corrupt, entry, entry_key, put_once, put_unit, stored_positions}, retirement::{self, window::following}, settled::Settled,
 };
+use kept::{MOST_KEPT, Slot, Step, may_leave, step};
 use pages::{Answer, Said, answer, asks_for, dealt, filter_of, gather, is_in, page_with, pages_for};
 pub(crate) use relied::{Relied, Uncounted, relied_on};
 use runs::{Cover, Span, cover, is_due, joined_from, reaches};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod pages;
+mod kept;
 mod relied;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod runs;
@@ -227,21 +229,73 @@ impl ClosedUnits {
     }
 }
 
+/// What was asked of some runs, by unit.
+#[derive(Default)]
+struct Answers(Mutex<BTreeMap<[u8; 32], Slot>>);
+
+impl Answers {
+    fn slots(&self) -> MutexGuard<'_, BTreeMap<[u8; 32], Slot>> { self.0.lock().unwrap_or_else(PoisonError::into_inner) }
+
+    /// Takes the step of a question about `unit`. Of all who ask at once, one is told to fetch.
+    fn step(&self, unit: &[u8; 32], now: u64) -> Step {
+        let mut slots = self.slots();
+        if slots.len() >= MOST_KEPT && !slots.contains_key(unit) { slots.retain(|_, slot| !may_leave(*slot, now)); }
+        let step = step(slots.get(unit).copied(), slots.len() < MOST_KEPT, now);
+        match step {
+            Step::Say(closed) => { slots.insert(*unit, Slot::Known { closed, asked: now }); }
+            Step::Fetch => { slots.insert(*unit, Slot::Fetching { since: now }); }
+            Step::Wait => {}
+        }
+        step
+    }
+
+    /// Keeps what a fetch found. One that found nothing leaves the place free, so that the next question fetches again.
+    fn found(&self, unit: [u8; 32], closed: Option<bool>, now: u64) {
+        let mut slots = self.slots();
+        match closed {
+            Some(closed) => { slots.insert(unit, Slot::Known { closed, asked: now }); }
+            None => if let Some(Slot::Fetching { .. }) = slots.get(&unit) { slots.remove(&unit); },
+        }
+    }
+}
+
 /// The runs of a ledger and the count of the reading that opened them, as one value. So nobody asks them with another count.
+/// The answers belong to these runs. A later reading that finds the same runs goes on with them.
 pub(crate) struct OpenRuns {
-    closed: ClosedUnits,
+    closed: Arc<ClosedUnits>,
     relied: Relied,
+    answers: Arc<Answers>,
+    clock: Arc<dyn LeaseClock>,
+    /// A decision can run on a thread without a runtime, so the fetch starts on the one that opened the runs.
+    runtime: tokio::runtime::Handle,
 }
 
 impl OpenRuns {
-    /// Opens the runs of `issuer` for the reading that counted `relied`.
-    pub(crate) async fn open(store: &UnitStore, domain: &str, issuer: Uuid, relied: Relied, known: Option<&Self>) -> Result<Self> {
-        Ok(Self { closed: ClosedUnits::open(store, domain, issuer, relied, known.map(|known| &known.closed)).await?, relied })
+    /// Opens the runs of `issuer` for the reading that counted `relied`. `known` are those of the reading before.
+    pub(crate) async fn open(
+        store: &UnitStore, domain: &str, issuer: Uuid, relied: Relied, known: Option<&Self>, clock: Arc<dyn LeaseClock>,
+    ) -> Result<Self> {
+        let closed = ClosedUnits::open(store, domain, issuer, relied, known.map(|known| known.closed.as_ref())).await?;
+        let same = known.filter(|known| known.closed.standing.chosen.iter().map(|run| run.run).eq(closed.standing.chosen.iter().map(|run| run.run)));
+        let answers = same.map(|known| Arc::clone(&known.answers)).unwrap_or_default();
+        Ok(Self { closed: Arc::new(closed), relied, answers, clock, runtime: tokio::runtime::Handle::current() })
     }
 
     /// The memory of the filters.
     pub(crate) fn bytes(&self) -> usize { self.closed.filters.iter().map(|filter| filter.len().div_ceil(8)).sum() }
+
+    /// Reads the page of `unit` beside the caller and keeps the answer.
+    fn fetch(&self, unit: [u8; 32]) {
+        let (closed, relied, answers, clock) = (Arc::clone(&self.closed), self.relied, Arc::clone(&self.answers), Arc::clone(&self.clock));
+        self.runtime.spawn(async move {
+            let found = closed.is_closed(relied, &unit).await
+                .inspect_err(|error| tracing::warn!(issuer = %closed.issuer, %error, "A page of closed units could not be read. The writes that need it are refused until it can"));
+            answers.found(unit, found.ok(), millis(clock.as_ref()));
+        });
+    }
 }
+
+fn millis(clock: &dyn LeaseClock) -> u64 { u64::try_from(clock.now().as_millis()).unwrap_or(u64::MAX) }
 
 impl fmt::Debug for OpenRuns {
     fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -254,8 +308,15 @@ impl RunsOfUnits for OpenRuns {
 
     fn admits(&self, unit: &[u8; 32]) -> bool { self.closed.filters.iter().any(|filter| asks_for(filter, unit)) }
 
-    fn holds<'a>(&'a self, unit: &'a [u8; 32]) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>> {
-        Box::pin(self.closed.is_closed(self.relied, unit))
+    fn ask(&self, unit: &[u8; 32]) -> Option<bool> {
+        match self.answers.step(unit, millis(self.clock.as_ref())) {
+            Step::Say(closed) => Some(closed),
+            Step::Fetch => {
+                self.fetch(*unit);
+                None
+            }
+            Step::Wait => None,
+        }
     }
 }
 
@@ -677,5 +738,50 @@ mod tests {
         let directory = markers(DOMAIN, ISSUER).unwrap();
         assert_eq!(Run::parse(&directory, &directory.object(run.name()).unwrap()).unwrap(), run);
         assert!(Run::parse(&directory, &directory.object(format!("{}.0", run.name())).unwrap()).is_err());
+    }
+
+    /// Unrun.
+    #[test]
+    fn one_question_fetches_and_an_answer_stays_while_it_is_asked_for() {
+        use kept::KEPT_MILLIS;
+
+        let numbered = |number: usize| { let mut unit = [0; 32]; unit[..8].copy_from_slice(&number.to_be_bytes()); unit };
+        let answers = Answers::default();
+        assert_eq!([answers.step(&unit(1), 5), answers.step(&unit(1), 5), answers.step(&unit(1), 6)], [Step::Fetch, Step::Wait, Step::Wait]);
+        answers.found(unit(1), None, 7);
+        assert_eq!(answers.step(&unit(1), 8), Step::Fetch, "a fetch that failed is not kept");
+        answers.found(unit(1), Some(true), 9);
+        assert_eq!(answers.step(&unit(1), 9 + KEPT_MILLIS), Step::Say(true));
+
+        // Everybody else asks at once. What was asked for stays, and a new unit has to wait until something goes.
+        let now = 10 + KEPT_MILLIS;
+        for number in 1..MOST_KEPT { assert_eq!(answers.step(&numbered(number), now), Step::Fetch); }
+        assert_eq!(answers.step(&unit(2), now), Step::Wait, "nothing that was asked for lately is pushed out");
+        assert_eq!(answers.step(&unit(1), now), Step::Say(true));
+        assert_eq!(answers.step(&unit(2), now + KEPT_MILLIS + 1), Step::Fetch);
+    }
+
+    /// Unrun.
+    #[tokio::test]
+    async fn a_repeat_finds_the_answer_that_the_first_question_had_fetched() {
+        let ledger = Ledger::of(1..=2).await;
+        ledger.close(1, true).await.unwrap();
+        let clock: Arc<dyn LeaseClock> = Arc::new(rtdb_keys::memory::ManualLeaseClock::default());
+        let open = async |known: Option<&OpenRuns>| {
+            let relied = relied_on(DatabaseId(*ISSUER.as_bytes()), &[10, 20], Some(20), 2, None).ok().unwrap();
+            OpenRuns::open(&ledger.store, DOMAIN, ISSUER, relied, known, Arc::clone(&clock)).await.unwrap()
+        };
+        let runs = open(None).await;
+        for (number, closed) in [(1, true), (9, false)] {
+            assert_eq!(runs.ask(&unit(number)), None, "no question reads");
+            let said = loop {
+                tokio::task::yield_now().await;
+                if let Some(said) = runs.ask(&unit(number)) { break said; }
+            };
+            assert_eq!(said, closed);
+        }
+        assert_eq!(open(Some(&runs)).await.ask(&unit(1)), Some(true), "the same runs keep their answers");
+        ledger.close(2, true).await.unwrap();
+        assert_eq!(open(Some(&runs)).await.ask(&unit(1)), None, "other runs are asked anew");
     }
 }

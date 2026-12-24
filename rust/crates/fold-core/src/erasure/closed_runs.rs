@@ -1,8 +1,6 @@
 //! The closed units that left the memory, as the masks of a database hold them.
 
-use std::{fmt::Debug, pin::Pin, sync::Arc};
-
-use rtdb_value::error::Result;
+use std::{fmt::Debug, sync::Arc};
 
 /// The open runs of one ledger, with the count of entries that the same reading of the ledger relied on.
 pub trait RunsOfUnits: Debug + Send + Sync {
@@ -12,8 +10,9 @@ pub trait RunsOfUnits: Debug + Send + Sync {
     /// Whether a filter admits `unit`. A "no" is always right.
     fn admits(&self, unit: &[u8; 32]) -> bool;
 
-    /// Whether one of them holds `unit`. This reads a page. An error says that nobody knows.
-    fn holds<'a>(&'a self, unit: &'a [u8; 32]) -> Pin<Box<dyn Future<Output = Result<bool>> + Send + 'a>>;
+    /// Whether one of them holds `unit`, where its page was read already. This never waits. `None` says that the page is being
+    /// fetched beside the caller, or that there is no room for one more fetch: refuse, and ask again.
+    fn ask(&self, unit: &[u8; 32]) -> Option<bool>;
 }
 
 /// The runs that the masks ask. Two are equal where they reach the same entry.

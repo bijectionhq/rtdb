@@ -182,13 +182,16 @@ impl rtdb_typed::erase::ErasedUnits for Candidate<'_> {
         // An erase by unit is issued at the family root and closes the unit for the whole family: a database forked
         // before it, or a restore-chain incarnation that rewound past its marker, holds no marker row and learns the
         // closure from the root's ledger entry, which every family member reads before it decides a write.
-        if super::adapter_resolve::closes_one(self.view.head.snapshot().lineage_erasures(), [digest])? {
+        let in_family = rtdb_erase_ledger::erase_ledger::closes_one(self.view.head.snapshot().lineage_erasures(), [digest]);
+        if matches!(in_family, Ok(true)) {
             return Ok(true);
         }
         if self.closing.contains(&digest) {
             return Ok(true);
         }
-        Ok(self.stored(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some()))
+        let marked = self.stored(&erased_units::marker_table(), &erased_units::marker_id(unit))?.iter().any(|version| version.cells.is_some());
+        // The marker is a definite answer where the masks have to look the unit up.
+        if marked { Ok(true) } else { in_family }
     }
 }
 

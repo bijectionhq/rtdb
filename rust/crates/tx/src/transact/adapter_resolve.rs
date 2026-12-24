@@ -69,7 +69,7 @@ pub use binding::probe_single_log_descendant_bindings;
 pub(super) use binding::require_vacant_unit_binding;
 pub(super) use judgment::{AdapterResolve, answer, resolve_adapter};
 pub(super) use lowering::{Lowered, LoweredOp, closed_units, lower};
-pub(super) use predecessor::{closes_one, definitions, definitions_arc, erased_unit, read_keys};
+pub(super) use predecessor::{definitions, definitions_arc, erased_unit, read_keys};
 pub(super) use licence::Occasion;
 pub(super) use replay::check_record;
 
@@ -114,11 +114,13 @@ use witness::{WitnessPart, first_calibration, first_router_change, judge_unchang
 /// next needs instead of one at a time.
 pub(super) fn all_read<T>(reads: impl IntoIterator<Item = Result<T>>) -> Result<Vec<T>> {
     let mut found = Vec::new();
-    let mut missing = None;
+    let mut missing: Option<Anomaly> = None;
     for read in reads {
         match read {
             Ok(value) => found.push(value),
             Err(error) if db_writer::needs_reads(&error) => missing = Some(error),
+            // Every unit is asked for at once. The reads of the write itself come first.
+            Err(error) if error.code == rtdb_erase_ledger::errors::ERASES_NOT_KNOWN => { missing.get_or_insert(error); }
             Err(error) => return Err(error),
         }
     }

@@ -1601,9 +1601,7 @@ mod tests {
     impl RunsOfUnits for Runs {
         fn through(&self) -> u64 { self.0 }
         fn admits(&self, unit: &[u8; 32]) -> bool { *unit == self.1 }
-        fn holds<'a>(&'a self, unit: &'a [u8; 32]) -> std::pin::Pin<Box<dyn Future<Output = rtdb_value::error::Result<bool>> + Send + 'a>> {
-            Box::pin(std::future::ready(Ok(self.admits(unit))))
-        }
+        fn ask(&self, unit: &[u8; 32]) -> Option<bool> { Some(self.admits(unit)) }
     }
 
     /// Unrun.

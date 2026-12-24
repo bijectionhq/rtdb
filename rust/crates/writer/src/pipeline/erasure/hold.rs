@@ -650,8 +650,10 @@ impl HoldMarks for AncestorLedgers {
     }
 
     async fn closes(&self, ancestor: Uuid, _mark: Option<u64>) -> Result<Closes> {
-        // The ledger read at or past `mark`: a later mark only closes more, which refuses more. Memory is enough. The gate looks for
-        // a unit that was closed after the decision, and no erase is retired before the window of the decisions is over.
+        // The ledger read at or past `mark`: a later mark only closes more, which refuses more.
+        // Memory is enough. An entry is retired only once each root that a member keeps reflects the erase, so the member's own log
+        // holds the record of it, or its shared history does. A frame that was decided before that record lies before it in the
+        // log or can not land any more. One that was decided after it had the mark at or past the entry, and the gate skips it.
         let reader = ErasureReader::new(Arc::clone(&self.store), self.domain.clone(), ancestor, self.marks.clone());
         let masks = reader.refresh(std::future::ready(Ok(vec![ancestor])), AncestorMarks::Fresh).await?;
         Ok(Arc::new(move |unit| masks.closes_in_memory(unit)))

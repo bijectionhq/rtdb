@@ -301,11 +301,10 @@ impl<'a> Directory<'a> {
         within: Option<HistoryWindow>, visibility: DecisionVisibility, snapshot: &Snapshot, predecessor_position: u64,
     ) -> Result<GuardedWrite> {
         let entries = self.require_manifest(root, id, expected).await?;
-        for unit in entries.values().flat_map(|entry| entry.units().iter()) {
-            if rtdb_erase_ledger::erase_ledger::is_closed(snapshot.lineage_erasures(), &unit.0).await? {
-                let kind = Kind::Conflict(ConflictKind::StagedErased { position: predecessor_position, released_bytes: None });
-                return Err(Anomaly::from_code(kind.code(), "The staged manifest carries a closed unit"));
-            }
+        let units = entries.values().flat_map(|entry| entry.units().iter().map(|unit| unit.0));
+        if rtdb_erase_ledger::erase_ledger::closes_one(snapshot.lineage_erasures(), units)? {
+            let kind = Kind::Conflict(ConflictKind::StagedErased { position: predecessor_position, released_bytes: None });
+            return Err(Anomaly::from_code(kind.code(), "The staged manifest carries a closed unit"));
         }
         let live_until = manifest_lease(&entries)?;
         let bytes = entries.values().try_fold(0usize, |used, part| {
