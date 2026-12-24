@@ -314,6 +314,74 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_budget_under_another_asks_nobody": {
+      "defect": "A budget takes bytes, and the budget above it never hears of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "            let out = take_at(parent, books, bytes);\n            #[cfg(verus_keep_ghost)]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); }",
+          "replace": "            let out: Result<(), R> = Ok(());\n            #[cfg(verus_keep_ghost)]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "take_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parent_never_gets_its_bytes_back": {
+      "defect": "A budget gives back, and the budget above it keeps the bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "            give_at(parent, books, bytes);\n            #[cfg(verus_keep_ghost)]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int] - bytes); }",
+          "replace": "            #[cfg(verus_keep_ghost)]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int] - bytes); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "give_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_settled_lease_is_lowered_and_nobody_told": {
+      "defect": "A lease is settled, and the payer keeps counting what it paid too much.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "find": "{ shrink(level, &**payer, books, &mut paid, shown); }",
+          "replace": "{ books.set_lease(level, &mut paid, shown); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/memory/levels.rs",
+          "function": "settle_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_claim_never_goes_back": {
+      "defect": "A claim ends and its bytes stay taken.",
+      "mutate": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "find": "        give_at(level, &mut books, bytes);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/budget_level/laws.rs",
+          "function": "a_claim_goes_back_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

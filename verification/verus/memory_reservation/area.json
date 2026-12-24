@@ -469,6 +469,23 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "a_claim_never_goes_back": {
+      "defect": "A claim ends and its bytes stay taken.",
+      "mutate": [
+        {
+          "file": "verification/verus/memory_reservation/laws.rs",
+          "find": "        account.give_back(bytes);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/memory_reservation/laws.rs",
+          "function": "a_claim_goes_back_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
