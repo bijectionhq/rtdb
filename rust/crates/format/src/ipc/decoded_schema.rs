@@ -7,7 +7,7 @@ use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields, UnionMode
 use rtdb_columnar::{run_end_within, runs_of_rows};
 use rtdb_value::error::Result;
 
-use super::{buffer_of, child_of, invalid};
+use super::{buffer_of, child_of, invalid, slice_rules::moved_offset};
 
 pub(super) const MAX_DEPTH: usize = 128;
 
@@ -144,7 +144,7 @@ fn rebase_stream_array(data: ArrayData) -> Result<ArrayData> {
 
 fn rebase_list<T: ArrowNativeType>(data: ArrayData) -> Result<ArrayData> {
     if data.is_empty() && buffer_of(&data, 0)?.is_empty() {
-        let offsets = stream_offsets::<T>(1, std::iter::once(0))?;
+        let offsets = stream_offsets::<T>(1, std::iter::once(Some(0)))?;
         let child = rebase_stream_array(child_of(&data, 0)?.slice(0, 0))?;
         return data.into_builder().offset(0).buffers(vec![offsets]).child_data(vec![child]).build().map_err(invalid);
     }
@@ -155,13 +155,13 @@ fn rebase_list<T: ArrowNativeType>(data: ArrayData) -> Result<ArrayData> {
     };
     let base = first.as_usize();
     let (start, end) = if data.is_empty() { (0, 0) } else { (base, last.as_usize()) };
-    let child = rebase_stream_array(child_of(&data, 0)?.slice(start, end - start))?;
+    let child = rebase_stream_array(child_of(&data, 0)?.slice(start, moved_offset(end, start, 0).ok_or_else(|| invalid("Arrow offsets fall"))?))?;
     let offsets = if base == 0 {
         let start = super::allocation_mul(data.offset(), size_of::<T>())?;
         let length = super::allocation_mul(offset_count, size_of::<T>())?;
         buffer_of(&data, 0)?.slice_with_length(start, length)
     } else {
-        stream_offsets::<T>(offset_count, offsets.iter().map(|offset| offset.as_usize() - base))?
+        stream_offsets::<T>(offset_count, offsets.iter().map(|offset| moved_offset(offset.as_usize(), base, 0)))?
     };
     data.into_builder().offset(0).buffers(vec![offsets]).child_data(vec![child]).build().map_err(invalid)
 }
@@ -181,16 +181,16 @@ fn rebase_runs<T: ArrowNativeType + Ord>(data: ArrayData) -> Result<ArrayData> {
     {
         ends.clone()
     } else {
-        let ends_buffer = stream_offsets::<T>(count, selected.iter().map(|run_end| run_end_within(run_end.as_usize(), start, end)))?;
+        let ends_buffer = stream_offsets::<T>(count, selected.iter().map(|run_end| Some(run_end_within(run_end.as_usize(), start, end))))?;
         ArrayData::builder(ends.data_type().clone()).len(count).add_buffer(ends_buffer).build().map_err(invalid)?
     };
     data.into_builder().offset(0).child_data(vec![ends, values]).build().map_err(invalid)
 }
 
-fn stream_offsets<T: ArrowNativeType>(count: usize, offsets: impl Iterator<Item = usize>) -> Result<Buffer> {
+fn stream_offsets<T: ArrowNativeType>(count: usize, offsets: impl Iterator<Item = Option<usize>>) -> Result<Buffer> {
     let mut values = Vec::with_capacity(count);
     for offset in offsets {
-        let value = T::from_usize(offset).ok_or_else(|| invalid("Arrow offset exceeds its width"))?;
+        let value = offset.and_then(T::from_usize).ok_or_else(|| invalid("Arrow offsets fall or exceed their width"))?;
         values.push(value);
     }
     Ok(Buffer::from_vec(values))

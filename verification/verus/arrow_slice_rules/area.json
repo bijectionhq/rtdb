@@ -1,0 +1,88 @@
+{
+  "summary": "A slice of a column is written as if it stood alone: its offsets count from its own first value, and no bit stands behind the last row of a bitmap. Writers and reader take both rules from here.",
+  "caller_sources": [
+    "rust/crates/format/src/batch_ipc/slice.rs",
+    "rust/crates/format/src/ipc/canonical.rs",
+    "rust/crates/format/src/ipc/decoded_schema.rs",
+    "rust/crates/format/src/ipc/record_spans.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::slice_rules::moved_offset": "rust/crates/format/src/ipc/slice_rules.rs",
+    "proof::slice_rules::cleaned_last_byte": "rust/crates/format/src/ipc/slice_rules.rs",
+    "proof::laws::a_list_keeps_its_length": "verification/verus/arrow_slice_rules/laws.rs",
+    "proof::laws::equal_rows_have_equal_last_bytes": "verification/verus/arrow_slice_rules/laws.rs"
+  },
+  "controls": {
+    "an_offset_keeps_its_old_start": {
+      "defect": "The offset is not counted from the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "find": "before.checked_add(offset - first)",
+          "replace": "before.checked_add(offset)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "function": "moved_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_list_is_refused": {
+      "defect": "The offset that begins the slice is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "find": "if offset < first { return None; }",
+          "replace": "if offset <= first { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "function": "moved_offset",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bits_behind_the_rows_stay": {
+      "defect": "The bits behind the last row are written as they lie.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "find": "if clean == last { None } else { Some(clean) }",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "function": "cleaned_last_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_clean_byte_is_written_again": {
+      "defect": "A byte that is clean is reported as another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "find": "if clean == last { None } else { Some(clean) }",
+          "replace": "Some(clean)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/slice_rules.rs",
+          "function": "cleaned_last_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

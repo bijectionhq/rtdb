@@ -7,6 +7,7 @@ use arrow_schema::{DataType, Field, UnionFields, UnionMode};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 use super::IPC_ALIGNMENT;
+use crate::ipc::slice_rules::{cleaned_last_byte, moved_offset};
 use rtdb_columnar::{nested_layout, run_end_within, runs_of_rows};
 
 pub(super) fn prepare(array: &dyn Array, field: &Field, rows: Range<usize>, memory: &Arc<MemoryBudget>)
@@ -37,8 +38,7 @@ fn slice(data: &ArrayData, rows: Range<usize>, work: &mut MemoryReservation, dep
             }) {
                 return None;
             }
-            let base = *offsets.first()?;
-            let start = usize::try_from(base).ok()?;
+            let start = usize::try_from(*offsets.first()?).ok()?;
             let end = usize::try_from(*offsets.last()?).ok()?;
             let child = slice(data.child_data().first()?, start..end, work, child_depth)?;
             if matches!(data.data_type(), DataType::Map(_, _)) {
@@ -51,7 +51,8 @@ fn slice(data: &ArrayData, rows: Range<usize>, work: &mut MemoryReservation, dep
                 data.buffers().first()?.slice_with_length((data.offset() + rows.start) * size_of::<i32>(), size_of_val(offsets))
             } else {
                 reserve(work, size_of_val(offsets))?;
-                Buffer::from_vec(offsets.iter().map(|offset| offset - base).collect())
+                let moved = offsets.iter().map(|offset| i32::try_from(moved_offset(usize::try_from(*offset).ok()?, start, 0)?).ok());
+                Buffer::from_vec(moved.collect::<Option<Vec<i32>>>()?)
             };
             builder.add_buffer(offsets).add_child_data(child)
         }
@@ -226,15 +227,13 @@ fn trim_null_padding(nulls: &NullBuffer, work: &mut MemoryReservation) -> Option
 
 fn trim_bitmap_padding(buffer: &Buffer, offset: usize, len: usize, work: &mut MemoryReservation) -> Option<Option<Buffer>> {
     // Arrow IPC 58.4.1 writes the whole last byte when a bitmap starts on a byte boundary.
-    let trailing = len % 8;
-    if offset % 8 != 0 || trailing == 0 { return Some(None); }
+    if offset % 8 != 0 || len % 8 == 0 { return Some(None); }
     let start = offset / 8;
     let bytes = buffer.as_slice().get(start..start.checked_add(len.div_ceil(8))?)?;
-    let mask = (1u8 << trailing) - 1;
-    if *bytes.last()? & !mask == 0 { return Some(None); }
+    let Some(last) = cleaned_last_byte(*bytes.last()?, len) else { return Some(None) };
     reserve(work, bytes.len())?;
     let mut cleaned = bytes.to_vec();
-    *cleaned.last_mut()? &= mask;
+    *cleaned.last_mut()? = last;
     Some(Some(Buffer::from_vec(cleaned)))
 }
 

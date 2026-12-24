@@ -10,7 +10,8 @@ use rtdb_value::error::Result;
 
 use rtdb_columnar::ipc::{message_frame::placed_buffer, schema_translation_bound};
 
-use super::{STREAM_ALIGNMENT, allocation_add, allocation_mul, buffer_of, canonical, child_of, column_shape::ColumnShape, funded::sole_grant, invalid, zeros};
+use super::{STREAM_ALIGNMENT, allocation_add, allocation_mul, buffer_of, canonical, child_of, column_shape::ColumnShape, funded::sole_grant, invalid,
+    slice_rules::{cleaned_last_byte, moved_offset}, zeros};
 
 /// One uncompressed IPC record whose value buffers still belong to the input pages.
 pub struct RecordSpans {
@@ -161,6 +162,7 @@ impl RecordSpans {
             offsets.reserve_exact(count);
             offsets.push(O::usize_as(0));
         }
+        let falls = || invalid("Arrow offsets fall or exceed their width");
         let mut length = 0;
         let has_child = sources.first()
             .is_some_and(|source| matches!(source.data_type(), DataType::List(_) | DataType::LargeList(_) | DataType::Map(_, _)));
@@ -170,12 +172,12 @@ impl RecordSpans {
             let (source_offsets, start, end) = row_offsets::<O>(source)?;
             if shared.is_none() {
                 for offset in source_offsets.iter().skip(1) {
-                    let rebased = allocation_add(length, offset.as_usize() - start)?;
+                    let rebased = moved_offset(offset.as_usize(), start, length).ok_or_else(falls)?;
                     let Some(rebased) = O::from_usize(rebased) else { return Ok(false) };
                     offsets.push(rebased);
                 }
             }
-            let size = end - start;
+            let size = moved_offset(end, start, 0).ok_or_else(falls)?;
             length = allocation_add(length, size)?;
             if has_child {
                 children.push(child_of(source, 0)?.slice(start, size));
@@ -307,8 +309,8 @@ fn exact_span_list<O: OffsetSizeTrait>(data: &ArrayData, start: usize, len: usiz
 
 fn span_bitmap_matches(buffer: &Buffer, offset: usize, len: usize) -> bool {
     // Arrow 58.4.1 preserves the unused bits in a byte-aligned slice of a bitmap.
-    let tail = len % 8;
-    tail == 0 || offset % 8 != 0 || buffer.get(offset / 8 + len / 8).is_some_and(|last| last >> tail == 0)
+    len % 8 == 0 || offset % 8 != 0
+        || buffer.get(offset / 8 + len / 8).is_some_and(|last| cleaned_last_byte(*last, len).is_none())
 }
 
 fn supported(data_type: &DataType) -> bool {

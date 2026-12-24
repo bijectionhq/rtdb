@@ -23,8 +23,7 @@ use rtdb_value::decimal_arrow::{
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::extension::{EXTENSION_METADATA_KEY, EXTENSION_NAME_KEY};
 
-use super::{buffer_of, child_of, column_shape::ColumnShape, invalid, zeros};
-use crate::packed_bits::last_byte_mask;
+use super::{buffer_of, child_of, column_shape::ColumnShape, invalid, slice_rules::{cleaned_last_byte, moved_offset}, zeros};
 
 const VERSION: i16 = arrow_ipc::MetadataVersion::V5.0;
 pub(super) const FILE_MAGIC: &[u8; 6] = b"ARROW1";
@@ -288,10 +287,10 @@ pub(super) fn message(
     builder.finished_data().to_vec()
 }
 
-fn write_masked_tail(out: &mut impl Write, bitmap: &[u8], tail_mask: u8) -> io::Result<()> {
-    let Some((last_byte, prefix)) = bitmap.split_last() else { return Ok(()) };
+fn write_with_last_byte(out: &mut impl Write, bitmap: &[u8], last: u8) -> io::Result<()> {
+    let Some((_, prefix)) = bitmap.split_last() else { return Ok(()) };
     out.write_all(prefix)?;
-    out.write_all(&[last_byte & tail_mask])
+    out.write_all(&[last])
 }
 
 /// Canonical schema message for `schema`, decimal parameters at their full signed width.
@@ -567,18 +566,17 @@ fn encode_type<'b>(
 /// One body buffer before its padding to eight bytes.
 enum Part {
     Bytes(Buffer),
-    Bitmap { bytes: Buffer, tail_mask: u8 },
+    /// A bitmap whose last byte has bits behind the rows, and that byte without them.
+    Bitmap { bytes: Buffer, last: u8 },
     ZeroOffset(usize),
     Empty,
 }
 
 impl Part {
     fn bitmap(bytes: Buffer, rows: usize) -> Self {
-        let tail_mask = last_byte_mask(rows);
-        if bytes.last().is_some_and(|byte| byte & !tail_mask != 0) {
-            Self::Bitmap { bytes, tail_mask }
-        } else {
-            Self::Bytes(bytes)
+        match bytes.last().and_then(|last| cleaned_last_byte(*last, rows)) {
+            Some(last) => Self::Bitmap { bytes, last },
+            None => Self::Bytes(bytes),
         }
     }
 
@@ -746,7 +744,7 @@ impl Body {
         for part in &self.parts {
             match part {
                 Part::Bytes(bytes) => sink.write_all(bytes)?,
-                Part::Bitmap { bytes, tail_mask } => write_masked_tail(sink, bytes, *tail_mask)?,
+                Part::Bitmap { bytes, last } => write_with_last_byte(sink, bytes, *last)?,
                 Part::ZeroOffset(width) => sink.write_all(zeros(*width))?,
                 Part::Empty => {}
             }
@@ -763,13 +761,16 @@ fn rebase<O: OffsetSizeTrait>(data: &ArrayData) -> Result<(Buffer, usize, usize)
     let (Some(&first), Some(&last)) = (slice.first(), slice.last()) else {
         return Err(invalid("Arrow column has fewer offsets than rows"));
     };
-    let rebased = if first.as_usize() == 0 {
+    let (first, last) = (first.as_usize(), last.as_usize());
+    let falls = || invalid("Arrow offsets fall or exceed their width");
+    let rebased = if first == 0 {
         let width = size_of::<O>();
         offsets.slice_with_length(data.offset() * width, (data.len() + 1) * width)
     } else {
-        slice.iter().map(|offset| *offset - first).collect()
+        let moved = slice.iter().map(|offset| moved_offset(offset.as_usize(), first, 0).and_then(O::from_usize));
+        Buffer::from_vec(moved.collect::<Option<Vec<O>>>().ok_or_else(falls)?)
     };
-    Ok((rebased, first.as_usize(), last.as_usize() - first.as_usize()))
+    Ok((rebased, first, moved_offset(last, first, 0).ok_or_else(falls)?))
 }
 
 fn unslice_run_end(data: &ArrayData) -> Result<(ArrayData, ArrayData)> {

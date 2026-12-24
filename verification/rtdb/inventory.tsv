@@ -11150,3 +11150,16 @@ verification/verus/release_walk/laws.rs	-	verus	keep	r-w1-core	Which keepers sti
 verification/verus/release_walk/laws.rs	release_walk	verus	keep	r-w1-core	Which keepers still owe a segment	design	active
 verification/verus/release_walk/proof.rs	-	verus	keep	r-w1-core	Which keepers still owe a segment	design	active
 verification/verus/release_walk/proof.rs	release_walk	verus	keep	r-w1-core	Which keepers still owe a segment	design	active
+rust/crates/format/src/batch_ipc/slice.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+rust/crates/format/src/ipc/canonical.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+rust/crates/format/src/ipc/decoded_schema.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+rust/crates/format/src/ipc/record_spans.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+rust/crates/format/src/ipc/slice_rules.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+rust/crates/format/src/packed_bits.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+rust/crates/value/src/word_bits.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+verification/verus/arrow_slice_rules/area.json	-	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+verification/verus/arrow_slice_rules/area.json	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+verification/verus/arrow_slice_rules/laws.rs	-	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+verification/verus/arrow_slice_rules/laws.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+verification/verus/arrow_slice_rules/proof.rs	-	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
+verification/verus/arrow_slice_rules/proof.rs	arrow_slice_rules	verus	keep	r-w1-core	the offsets and the bitmap of a slice of a column	design	active
