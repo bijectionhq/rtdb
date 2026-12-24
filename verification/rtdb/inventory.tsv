@@ -8558,3 +8558,16 @@ verification/verus/epoch_mask/proof.rs	epoch_mask	verus	keep	r-w1-core	The epoch
 rust/crates/value/src/lex.rs	domain_epoch	verus	keep	r-w1-core	Shared input of domain_epoch: byte order	inferred	active
 rust/crates/value/src/text_order.rs	domain_epoch	verus	keep	r-w1-core	Shared input of domain_epoch: the order of texts	inferred	active
 rust/crates/value/src/text_lookup.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
+rust/crates/format/src/timeseries/column_values.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+rust/crates/format/src/timeseries/int_step.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+rust/crates/format/src/packed_cells.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+rust/crates/format/src/packed_bits.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+rust/crates/format/src/field.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+rust/crates/value/src/varint.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+rust/crates/value/src/word_bits.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+verification/verus/column_values/area.json	-	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+verification/verus/column_values/area.json	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+verification/verus/column_values/laws.rs	-	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+verification/verus/column_values/laws.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+verification/verus/column_values/proof.rs	-	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active
+verification/verus/column_values/proof.rs	column_values	verus	keep	r-w1-core	The values of a stored series column are read under contract (column_values)	design	active

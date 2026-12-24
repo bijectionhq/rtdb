@@ -1,0 +1,23 @@
+#![feature(proc_macro_hygiene)]
+
+// The mounted sources name the crate that owns the number codec and the bits of a word.
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/varint.rs"]
+pub mod varint;
+#[path = "../../../rust/crates/value/src/word_bits.rs"]
+pub mod word_bits;
+#[path = "../../../rust/crates/format/src/field.rs"]
+mod field;
+#[path = "../../../rust/crates/format/src/packed_bits.rs"]
+mod packed_bits;
+#[path = "../../../rust/crates/format/src/packed_cells.rs"]
+mod packed_cells;
+#[path = "../../../rust/crates/format/src/timeseries/int_step.rs"]
+mod int_step;
+#[path = "../../../rust/crates/format/src/timeseries/column_values.rs"]
+mod column_values;
+
+mod laws;
+
+fn main() {}
