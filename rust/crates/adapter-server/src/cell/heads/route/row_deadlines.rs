@@ -13,7 +13,7 @@ use crate::protocol::pages::{OpenedEnd, cursor_expired};
 use crate::cell::row_due::RowDueStatement;
 use crate::protocol::{PendingRowDuesResponse, decode::cell::{DecodedFiredSelection, FiredDeadlineTable}};
 
-use super::*;
+use super::{page_step::{PENDING_CURSOR, PENDING_WATERMARK, Resumes, resumes, token_resumes}, told_step::{DuesTold, dues_told}, *};
 
 impl NodeHeads {
     /// The listed deadlines whose rows stand now, each database judged once for the whole page.
@@ -101,15 +101,12 @@ impl BoundHeads {
         let binding = Bytes::copy_from_slice(&Sha256::new_with_prefix(&selection).chain_update(capture.paging_context()).finalize());
         let resume = if let Some(bytes) = request.continuation.as_deref().or(request.watermark.as_deref()) {
             let payload = tokens.open_pending_dues(bytes).await.map_err(|_| reopen_pending_dues())?;
-            match payload.split_first() {
-                Some((&PENDING_CURSOR, body)) if request.continuation.is_some() => {
-                    Some(PendingResume::Cursor(decode_cursor(body, &binding).map_err(|_| reopen_pending_dues())?))
-                }
-                Some((&PENDING_WATERMARK, body)) if request.watermark.is_some() => {
-                    Some(PendingResume::Watermark(decode_watermark(body, &binding).map_err(|_| reopen_pending_dues())?))
-                }
-                _ => return Err(reopen_pending_dues()),
-            }
+            let (tag, body) = payload.split_first().map_or((None, &[][..]), |(tag, body)| (Some(*tag), body));
+            Some(match resumes(tag, request.continuation.is_some()) {
+                Resumes::Cursor => PendingResume::Cursor(decode_cursor(body, &binding).map_err(|_| reopen_pending_dues())?),
+                Resumes::Watermark => PendingResume::Watermark(decode_watermark(body, &binding).map_err(|_| reopen_pending_dues())?),
+                Resumes::Refused => return Err(reopen_pending_dues()),
+            })
         } else {
             None
         };
@@ -187,9 +184,6 @@ impl BoundHeads {
     }
 }
 
-const PENDING_CURSOR: u8 = 1;
-const PENDING_WATERMARK: u8 = 2;
-
 fn reopen_pending_dues() -> Reason {
     Reason::CursorExpired(proto::refusal::CursorExpired { end: None, restores: None })
 }
@@ -199,11 +193,11 @@ fn pending_capture_refusal(
     raw_progress: bool,
 ) -> Reason {
     match error {
-        PendingRowDuesError::Read(
-            SealedChangesError::HoldExpired | SealedChangesError::Disposed | SealedChangesError::NotSealed
-        ) => gone(GoneCause::Ended),
-        PendingRowDuesError::Read(SealedChangesError::Gone(state)) if !raw_progress => crate::cell::heads::name_gone(state),
-        PendingRowDuesError::Read(error) if raw_progress => sealed_changes::sealed_error()(error),
+        PendingRowDuesError::Read(error) => match dues_told(sealed_changes::unopened(&error), raw_progress) {
+            DuesTold::Ended => gone(GoneCause::Ended),
+            DuesTold::Gone | DuesTold::Error => sealed_changes::sealed_error()(error),
+            DuesTold::AskAgain => Reason::Unavailable(Empty {}),
+        },
         _ => Reason::Unavailable(Empty {}),
     }
 }
@@ -248,15 +242,11 @@ impl ArmedDueGate for CapabilityGate<'_> {
 
 impl BoundHeads {
     fn admit_deadline_discovery(&self, pool: &Pool) -> Reply<(&pool_watch::PoolWatch, &AdmittedCapability)> {
-        if self.writer_epoch.is_some() { return Err(Reason::Forbidden(Empty {})); }
-        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        if pool.as_str() != watch.serving_pool() { return Err(Reason::InvalidRequest(Default::default())); }
-        let capability = self.principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
-        if capability.cell().as_str() != self.heads.access.cell() || capability.pool().as_str() != pool.as_str()
-            || !capability.rights().contains(Right::Read)
-        {
-            return Err(Reason::Forbidden(Empty {}));
-        }
+        let watch = self.feed_watch()?;
+        let capability = self.principal.capability();
+        let reads = capability.map(|capability| Ok(capability.rights().contains(Right::Read)));
+        watch.require_reach(&self.heads, pool.as_str(), capability, reads)?;
+        let capability = capability.ok_or(Reason::Forbidden(Empty {}))?;
         capability.check(watch.wall.now()).map_err(|error| refusal(&error))?;
         admit_deadline_disclosure(capability)?;
         Ok((watch, capability))
@@ -471,7 +461,7 @@ fn encode_watermark(watermark: PendingWatermark, binding: Bytes) -> Bytes {
 
 fn decode_watermark(bytes: &[u8], binding: &Bytes) -> Reply<PendingWatermark> {
     let watermark = proto::PendingRowDuesWatermark::decode(bytes).map_err(|_| invalid_cursor())?;
-    if &watermark.selection_digest != binding || watermark.after.is_empty() { return Err(invalid_cursor()); }
+    if !token_resumes(&watermark.selection_digest == binding, watermark.after.len()) { return Err(invalid_cursor()); }
     Ok(PendingWatermark { cut: watermark.through, after: FiredKey::from_bytes(watermark.after.to_vec()) })
 }
 
@@ -484,7 +474,7 @@ fn encode_cursor(resume: PendingRowPosition, binding: Bytes) -> Bytes {
 
 fn decode_cursor(bytes: &[u8], binding: &Bytes) -> Reply<PendingRowPosition> {
     let cursor = proto::PendingRowDuesCursor::decode(bytes).map_err(|_| invalid_cursor())?;
-    if &cursor.selection_digest != binding || cursor.after.is_empty() { return Err(invalid_cursor()); }
+    if !token_resumes(&cursor.selection_digest == binding, cursor.after.len()) { return Err(invalid_cursor()); }
     Ok(PendingRowPosition {
         root: cursor.fired_root.as_ref().try_into().map_err(|_| invalid_cursor())?, cut: cursor.through,
         writer_epoch: WriterEpoch(cursor.writer_epoch), terminal: cursor.terminal,

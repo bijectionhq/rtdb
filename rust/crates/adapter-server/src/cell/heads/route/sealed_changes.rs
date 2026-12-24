@@ -18,11 +18,11 @@ use crate::protocol::decode::data::SealedChangeRange;
 use crate::protocol::pages::{OpenedEnd, TypedChangeSource, TypedChangesRead, cursor_expired, live_hold, project_typed_changes};
 use crate::protocol::{RowChangeResponse, SealedChangeResponse, database::to_wire, interests::InterestIndex};
 
-use super::*;
+use super::{page_step::beyond_terminal, told_step::{ArchiveTold, Unopened, archive_told}, *};
 
 impl BoundHeads {
     pub(super) async fn sealed_read_scope(&self, id: uuid::Uuid) -> Reply<(AdmittedDatabase, String, ReaderScope)> {
-        if self.writer_epoch.is_some() {
+        if !stands_without_epoch(self.writer_epoch) {
             return Err(Reason::Forbidden(Empty {}));
         }
         if let Some(capability) = self.principal.capability() {
@@ -85,11 +85,8 @@ impl BoundHeads {
         let sealed = self.heads.access.open_sealed_changes(reader, &pool, admitted).await.map_err(sealed_error())?;
         let pin = self.archive_pin(request, &pool, sealed.head(), None).await?;
         let terminal = sealed.terminal();
-        if request.after > terminal {
-            return Err(unsealable(database, request.after));
-        }
-        if let Some(requested) = request.through.filter(|&through| through > terminal) {
-            return Err(unsealable(database, requested));
+        if let Some(beyond) = beyond_terminal(request.after, request.through, terminal) {
+            return Err(unsealable(database, beyond));
         }
         sealed.head().check_not_undone(request.after).map_err(|error| refusal(&error))?;
         if let Some(requested) = request.through {
@@ -190,7 +187,7 @@ impl BoundHeads {
         scope: &ReaderScope, interests: &InterestIndex, owner: crate::protocol::decode::data::DecodedOwnerScope,
         report: &rtdb_typed::read::ReadReport,
     ) -> Reply<(Cleared<SealedChangeResponse>, AnswerRelease)> {
-        if self.writer_epoch.is_some() || !interests.tables().eq(std::iter::once(&owner.table)) {
+        if !stands_without_epoch(self.writer_epoch) || !interests.tables().eq(std::iter::once(&owner.table)) {
             return Err(Reason::InvalidRequest(Default::default()));
         }
         let id = uuid::Uuid::from_bytes(request.database.0);
@@ -391,19 +388,23 @@ pub(super) fn sealed_error() -> impl Fn(SealedChangesError) -> Reason {
 
 fn sealed_refusal(error: SealedChangesError) -> Reason {
     use proto::refusal::{BasisRetired, RetiredCause};
+    let retired = |cause: RetiredCause| Reason::BasisRetired(BasisRetired { cause: cause.into(), floor: None, guard_index: None });
+    match (archive_told(unopened(&error)), error) {
+        (ArchiveTold::HoldExpired, _) => retired(RetiredCause::HoldExpired),
+        (ArchiveTold::Disposed, _) => retired(RetiredCause::Disposed),
+        (ArchiveTold::NoDecision, _) => Reason::NoDecision(Empty {}),
+        (ArchiveTold::Gone, SealedChangesError::Gone(gone)) => crate::cell::heads::name_gone(gone),
+        (ArchiveTold::Error, SealedChangesError::Read(error)) => refusal(&error),
+        (ArchiveTold::Gone | ArchiveTold::Error, _) => Reason::Unavailable(Empty {}),
+    }
+}
+
+pub(super) fn unopened(error: &SealedChangesError) -> Unopened {
     match error {
-        SealedChangesError::HoldExpired => Reason::BasisRetired(BasisRetired {
-            cause: RetiredCause::HoldExpired.into(),
-            floor: None,
-            guard_index: None,
-        }),
-        SealedChangesError::Disposed => Reason::BasisRetired(BasisRetired {
-            cause: RetiredCause::Disposed.into(),
-            floor: None,
-            guard_index: None,
-        }),
-        SealedChangesError::NotSealed => Reason::NoDecision(Empty {}),
-        SealedChangesError::Gone(gone) => crate::cell::heads::name_gone(gone),
-        SealedChangesError::Read(error) => refusal(&error),
+        SealedChangesError::HoldExpired => Unopened::HoldExpired,
+        SealedChangesError::Disposed => Unopened::Disposed,
+        SealedChangesError::NotSealed => Unopened::NotSealed,
+        SealedChangesError::Gone(_) => Unopened::Gone,
+        SealedChangesError::Read(_) => Unopened::Unread,
     }
 }

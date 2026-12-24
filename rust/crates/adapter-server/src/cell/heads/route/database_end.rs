@@ -19,7 +19,7 @@ impl BoundHeads {
         let DecodedDatabaseEnd { database, birth_key, challenge } = asked;
         let access = &self.heads.access;
         let capability = self.principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
-        if capability.cell().as_str() != access.cell() { return Err(Reason::Unauthorized(Default::default())); }
+        self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
         let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let incidents = self.heads.incidents.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;

@@ -16,7 +16,7 @@ impl BoundHeads {
         let DecodedForkAttachable { database, birth_key } = asked;
         let access = &self.heads.access;
         let capability = self.principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
-        if capability.cell().as_str() != access.cell() { return Err(Reason::Unauthorized(Default::default())); }
+        self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
         let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         let now = watch.wall.now();
         capability.check(now).map_err(|error| refusal(&error))?;

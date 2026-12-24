@@ -117,7 +117,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs"
       ],
       "require": {
-        "a capability's sealed page release is a Read permit on its own pool's database birth": "if capability\\.cell\\(\\)\\.as_str\\(\\) != node\\.access\\.cell\\(\\) \\|\\| capability\\.pool\\(\\)\\.as_str\\(\\) != self\\.pool\\.as_str\\(\\) \\{\\s*return Err\\(forbidden\\(\\)\\);\\s*\\}\\s*let \\(sampled, now\\) = \\(self\\.monotonic\\.now\\(\\), self\\.wall\\.now\\(\\)\\);\\s*capability\\.authorize_database\\(&self\\.pool, \\*db\\.as_bytes\\(\\), &key, &rtdb_domain::tenant::ExplicitCeilings::NONE,\\s*rtdb_trust::rights::RightSet::only\\(Right::Read\\), now\\)\\?\\s*\\.into_answer_release\\(capability, sampled, now\\)"
+        "a capability's sealed page release is a Read permit on its own pool's database birth": "if !matches!\\(pool_reach\\(true, Some\\(self\\.held\\(node, capability, Some\\(true\\)\\)\\)\\), PoolReach::Served\\) \\{\\s*return Err\\(forbidden\\(\\)\\);\\s*\\}\\s*let \\(sampled, now\\) = \\(self\\.monotonic\\.now\\(\\), self\\.wall\\.now\\(\\)\\);\\s*capability\\.authorize_database\\(&self\\.pool, \\*db\\.as_bytes\\(\\), &key, &rtdb_domain::tenant::ExplicitCeilings::NONE,\\s*rtdb_trust::rights::RightSet::only\\(Right::Read\\), now\\)\\?\\s*\\.into_answer_release\\(capability, sampled, now\\)"
       }
     },
     {

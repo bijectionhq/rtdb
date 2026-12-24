@@ -86,12 +86,7 @@ impl BoundHeads {
             return Ok(FootprintGrant::Configured);
         };
         let node = &self.heads;
-        if capability.cell().as_str() != node.access.cell()
-            || !capability.rights().contains(Right::ReadFootprint)
-            || !matches!(capability.label_coverage(), LabelCoverage::All)
-        {
-            return Err(Reason::Unauthorized(Default::default()));
-        }
+        node.reaches_cell(CellRead::Footprint, Some(capability), capability.rights().contains(Right::ReadFootprint))?;
         let watch = node.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         Ok(FootprintGrant::Capability { capability, watch })
     }

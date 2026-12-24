@@ -6,11 +6,7 @@ impl BoundHeads {
     /// The serving pool's limits and headroom (round 28 converged item 3), from memory. A capability reads it only in
     /// its own cell.
     pub async fn pool_envelope(&self) -> Reply<proto::PoolEnvelope> {
-        if let Some(capability) = self.principal.capability()
-            && capability.cell().as_str() != self.heads.access.cell()
-        {
-            return Err(Reason::Unauthorized(Default::default()));
-        }
+        self.heads.reaches_cell(CellRead::Envelope, self.principal.capability(), false)?;
         let source = self.heads.pool_envelope.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
         source.read().map(envelope).ok_or(Reason::Unavailable(Empty {}))
     }

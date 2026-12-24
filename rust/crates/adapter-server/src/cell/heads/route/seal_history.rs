@@ -2,7 +2,7 @@ use logkeeper_contract::Lsn;
 use rtdb_cell_records::seal_history::{HistoryError, HistoryStart};
 use rtdb_log::feed_key;
 
-use super::*;
+use super::{page_step::{history_goes_on, history_opens}, *};
 use crate::protocol::seal_evidence::exact_evidence;
 
 const PAGE_SEALS: usize = 32;
@@ -34,9 +34,10 @@ impl BoundHeads {
         let through = request.through;
         let start = request.start.map_err(|_| invalid())?;
         if let HistoryStart::After(after) = &start {
-            if after.seal.is_none_or(|seal| seal.last.0 > through.position)
-                || !after.genesis.db.same_database(log.address()) || after.genesis.feed_key.as_bytes() != key.as_slice()
-            {
+            if !history_opens(
+                after.seal.as_ref().map(|seal| seal.last.0), through.position,
+                after.genesis.db.same_database(log.address()), after.genesis.feed_key.as_bytes() == key.as_slice(),
+            ) {
                 return Err(invalid());
             }
         }
@@ -63,7 +64,7 @@ impl BoundHeads {
             HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
             HistoryError::Read(error) => refusal(&error),
         })?;
-        let continuation = entries.last().filter(|entry| entry.witness().seal.is_some_and(|seal| seal.last.0 < through.position))
+        let continuation = entries.last().filter(|entry| history_goes_on(entry.witness().seal.as_ref().map(|seal| seal.last.0), through.position))
             .map(|entry| exact_evidence(entry.witness())).transpose().map_err(|error| refusal(&error))?;
         let entries = entries.into_iter().map(|entry| {
             let frames = entry.frames().iter().map(crate::protocol::seal_evidence::frame_evidence)

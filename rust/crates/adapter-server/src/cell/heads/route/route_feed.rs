@@ -13,15 +13,8 @@ impl BoundHeads {
     fn reads_the_cell(&self) -> Reply<()> {
         let capability = self.principal.capability().ok_or(Reason::Unauthorized(Default::default()))?;
         let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-        if capability.cell().as_str() != self.heads.access.cell()
-            || !matches!(capability.leaf().pool_ceiling, rtdb_trust::capability::PoolCeiling::CellWide)
-        {
-            return Err(Reason::Unauthorized(Default::default()));
-        }
-        if !capability.rights_on(AccessTarget::Cell, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::Read)) {
-            return Err(Reason::Unauthorized(Default::default()));
-        }
-        Ok(())
+        let reads = capability.rights_on(AccessTarget::Cell, watch.wall.now()).is_ok_and(|rights| rights.contains(Right::Read));
+        self.heads.reaches_cell(CellRead::Journal, Some(capability), reads)
     }
 
     async fn journal_release(&self) -> Reply<AnswerRelease> {

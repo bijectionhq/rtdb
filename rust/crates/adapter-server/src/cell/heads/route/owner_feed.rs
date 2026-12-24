@@ -29,7 +29,7 @@ use crate::protocol::{
     change_feed::WitnessAdvances,
 };
 
-use super::{sealed_changes::{archive_refusal, below_archive_floor, render_owner_page, sealed_error}, *};
+use super::{reach_step::{SeatReach, same_owner, seat_reach}, sealed_changes::{archive_refusal, below_archive_floor, render_owner_page, sealed_error}, *};
 
 /// A passive feed port. The protocol driver owns the stream and decides when to read, wait or process a command.
 pub struct OwnerFeedPort {
@@ -65,13 +65,11 @@ impl OwnerAuthority {
     }
 
     fn require_local_owner(&self, seat: &LiveOwner, local_pool: &str) -> Reply<()> {
-        if seat.pool.name.as_str() != local_pool {
-            return Err(self.moved(seat));
+        match seat_reach(seat.pool.name.as_str() == local_pool, seat.installed_head.is_some()) {
+            SeatReach::Here => Ok(()),
+            SeatReach::Elsewhere => Err(self.moved(seat)),
+            SeatReach::NotYet => Err(Reason::Unavailable(Empty {})),
         }
-        if seat.installed_head.is_none() {
-            return Err(Reason::Unavailable(Empty {}));
-        }
-        Ok(())
     }
 
     fn moved(&self, seat: &LiveOwner) -> Reason {
@@ -205,7 +203,7 @@ impl OwnerFeedPort {
         let OwnerFeedOpen { after, scope, .. } = open;
         let snapshot = OwnerSnapshot::capture(&heads, &authority, &local_pool, &scope, after).await?;
         snapshot.selection(&scope)?;
-        if scope.hint.is_some_and(|hint| hint != snapshot.seat.ordinal) {
+        if !same_owner(scope.hint, snapshot.seat.ordinal, true) {
             return Err(authority.moved(&snapshot.seat));
         }
         let pin = if let Some(id) = open.pin_id {
@@ -262,7 +260,7 @@ impl OwnerFeedPort {
     async fn capture(&self, after: u64) -> Reply<OwnerSnapshot> {
         self.require_current_route().await?;
         let snapshot = OwnerSnapshot::capture(&self.heads, &self.authority, &self.local_pool, &self.scope, after).await?;
-        if snapshot.seat.ordinal != self.opening_seat.ordinal || snapshot.seat.database != self.opening_seat.database {
+        if !same_owner(Some(self.opening_seat.ordinal), snapshot.seat.ordinal, snapshot.seat.database == self.opening_seat.database) {
             return Err(self.authority.moved(&snapshot.seat));
         }
         if let Some(expected) = &self.pin {

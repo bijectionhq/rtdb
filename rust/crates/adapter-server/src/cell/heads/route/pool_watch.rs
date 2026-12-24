@@ -24,6 +24,7 @@ use rtdb_trust::{
 };
 use rtdb_value::key_range::KeyRange;
 
+use super::{page_step::{Room, room}, reach_step::{PoolHeld, PoolReach, pool_reach}, told_step::{FeedFault, FeedTold, feed_told}};
 use super::*;
 
 const PER_SOURCE: usize = 64;
@@ -122,15 +123,10 @@ impl PageChanges {
         let len = value.encoded_len() + lifecycle_bytes;
         let field_bytes = 1 + prost::length_delimiter_len(len) + len;
         let bytes = self.bytes - previous.map_or(0, |change| change.field_bytes) + field_bytes;
-        if self.first.is_some() {
-            if self.bytes > target || bytes > target.min(transport_bytes) {
-                return Ok(Applied::PageFull);
-            }
-        } else {
-            if bytes > transport_bytes {
-                return Err(cell_item_bytes_refusal(item, transport_bytes));
-            }
-            self.first = Some(item);
+        match room(self.first.is_none(), self.bytes, bytes, target, transport_bytes) {
+            Room::Takes => { self.first.get_or_insert(item); }
+            Room::Full => return Ok(Applied::PageFull),
+            Room::TooLarge => return Err(cell_item_bytes_refusal(item, transport_bytes)),
         }
         let id = value.database_id.clone();
         if let Some(previous) = self.by_database.remove(&id) {
@@ -258,18 +254,31 @@ impl PoolWatch {
         pool: &str,
         target: AccessTarget<'_>,
     ) -> Reply<AdmittedCapability> {
-        if pool != self.pool.as_str() {
-            return Err(Reason::InvalidRequest(Default::default()));
+        let capability = principal.capability();
+        let reads = capability.map(|capability| Ok(capability.rights_on(target, self.wall.now())?.contains(Right::Read)));
+        self.require_reach(node, pool, capability, reads)?;
+        capability.cloned().ok_or(Reason::Forbidden(Empty {}))
+    }
+
+    /// Refuses a read of `pool` that `capability` does not reach. `reads` says whether it holds Read on what is asked.
+    pub(super) fn require_reach(
+        &self, node: &NodeHeads, pool: &str, capability: Option<&AdmittedCapability>, reads: Option<Result<bool>>,
+    ) -> Reply<()> {
+        let held = capability.zip(reads.as_ref()).map(|(capability, reads)| self.held(node, capability, reads.as_ref().ok().copied()));
+        match (pool_reach(pool == self.pool.as_str(), held), reads) {
+            (PoolReach::Served, _) => Ok(()),
+            (PoolReach::NotThisPool, _) => Err(Reason::InvalidRequest(Default::default())),
+            (PoolReach::Unjudged, Some(Err(error))) => Err(refusal(&error)),
+            (PoolReach::Forbidden | PoolReach::Unjudged, _) => Err(Reason::Forbidden(Empty {})),
         }
-        let capability = principal.capability().ok_or(Reason::Forbidden(Empty {}))?;
-        if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
-            return Err(Reason::Forbidden(Empty {}));
+    }
+
+    fn held(&self, node: &NodeHeads, capability: &AdmittedCapability, reads: Option<bool>) -> PoolHeld {
+        PoolHeld {
+            cell: capability.cell().as_str() == node.access.cell(),
+            pool: capability.pool().as_str() == self.pool.as_str(),
+            reads,
         }
-        let rights = capability.rights_on(target, self.wall.now()).map_err(|error| refusal(&error))?;
-        if !rights.contains(Right::Read) {
-            return Err(Reason::Forbidden(Empty {}));
-        }
-        Ok(capability.clone())
     }
 
     pub(super) async fn poll(
@@ -1083,14 +1092,28 @@ fn expired() -> Reason {
 }
 
 fn feed_poll_refusal(error: FeedPollError) -> Reason {
-    match error {
-        FeedPollError::InvalidReplaySpan => Reason::InvalidRequest(Default::default()),
-        FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Corrupted)
-        | FeedPollError::MalformedFrame { .. } => incomplete(),
-        FeedPollError::KeeperRefused(logkeeper_contract::Refusal::Malformed) => Reason::Internal(Empty {}),
-        FeedPollError::KeeperRefused(logkeeper_contract::Refusal::NotInScope) => Reason::Forbidden(Empty {}),
-        FeedPollError::KeeperRefused(r) => refusal(&rtdb_log::log_error(r)),
-    }
+    let (fault, refused) = match error {
+        FeedPollError::InvalidReplaySpan => (FeedFault::Span, None),
+        FeedPollError::MalformedFrame { .. } => (FeedFault::Corrupted, None),
+        FeedPollError::KeeperRefused(refused) => (match refused {
+            logkeeper_contract::Refusal::Corrupted => FeedFault::Corrupted,
+            logkeeper_contract::Refusal::Malformed => FeedFault::Malformed,
+            logkeeper_contract::Refusal::NotInScope => FeedFault::NotInScope,
+            _ => FeedFault::Keeper,
+        }, Some(refused)),
+    };
+    feed_reason(fault).unwrap_or_else(|| refused.map_or(Reason::Unavailable(Empty {}), |refused| refusal(&rtdb_log::log_error(refused))))
+}
+
+/// What the caller of a feed is told of `fault`. `None` tells it the error of the keepers.
+fn feed_reason(fault: FeedFault) -> Option<Reason> {
+    Some(match feed_told(fault) {
+        FeedTold::InvalidRequest => Reason::InvalidRequest(Default::default()),
+        FeedTold::IncompleteHistory => incomplete(),
+        FeedTold::Internal => Reason::Internal(Empty {}),
+        FeedTold::Forbidden => Reason::Forbidden(Empty {}),
+        FeedTold::Error => return None,
+    })
 }
 
 mod head_reads;

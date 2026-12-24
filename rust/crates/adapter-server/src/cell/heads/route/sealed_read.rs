@@ -10,7 +10,7 @@ use rtdb_value::labels::ReaderScope;
 
 use crate::protocol::pages::{birth_cut_evidence, cut_evidence, frame_sealed_exactly, typed_read_page};
 
-use super::sealed_changes::{cut_refusal, sealed_error};
+use super::{page_step::{SealedCut, sealed_cut}, sealed_changes::{cut_refusal, sealed_error}};
 use super::*;
 
 impl BoundHeads {
@@ -27,11 +27,12 @@ impl BoundHeads {
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let at = request.at;
         let named = proto::Cut { database_id: Bytes::copy_from_slice(&request.database.0), position: at, time_micros: None };
-        if at > sealed.terminal() {
-            return Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(named), inherited_through: None }));
-        }
-        if at < sealed.pinned_floor().position {
-            return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named) }));
+        match sealed_cut(at, sealed.pinned_floor().position, sealed.terminal()) {
+            SealedCut::Answers => {}
+            SealedCut::Unsealable => {
+                return Err(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(named), inherited_through: None }));
+            }
+            SealedCut::Retired => return Err(Reason::CutRetired(proto::refusal::CutRetired { cut: Some(named) })),
         }
         sealed.head().check_not_undone(at).map_err(|error| refusal(&error))?;
         let page = async {

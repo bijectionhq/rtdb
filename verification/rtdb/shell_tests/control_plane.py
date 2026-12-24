@@ -591,8 +591,8 @@ class ControlPlaneShellTests(ShellCase):
              "digest.update(owner.to_be_bytes());",
              ("let _ = owner;",)),
             ("a watermark is read back only under the selection it was issued for (R78)",
-             "if &watermark.selection_digest != binding || watermark.after.is_empty() { return Err(invalid_cursor()); }",
-             ("if watermark.after.is_empty() { return Err(invalid_cursor()); }",)),
+             "if !token_resumes(&watermark.selection_digest == binding, watermark.after.len()) { return Err(invalid_cursor()); }",
+             ("if !token_resumes(true, watermark.after.len()) { return Err(invalid_cursor()); }",)),
             ("a pending read resumes from a continuation or a watermark, never both (R78)",
              "require_pair(request.continuation.is_some(), Bound::Excludes, request.watermark.is_some(),",
              ("require_pair(false, Bound::Excludes, request.watermark.is_some(),",)),
@@ -2626,11 +2626,9 @@ class ControlPlaneShellTests(ShellCase):
     def test_an_oversized_cell_item_settles_alone_unless_it_exceeds_transport(self):
         law = "a Cell page accepts an oversized first item and defers the next unless the item alone exceeds transport"
         self.check_rejected_replacements(
-            "pool-feed", law, "self.bytes > target || bytes > target.min(transport_bytes)",
-            ("bytes > target.min(transport_bytes)",),
-        )
-        self.check_rejected_replacements(
-            "pool-feed", law, "if bytes > transport_bytes {", ("if bytes > target {",),
+            "pool-feed", law, "room(self.first.is_none(), self.bytes, bytes, target, transport_bytes)",
+            ("room(false, self.bytes, bytes, target, transport_bytes)", "room(self.first.is_none(), 0, bytes, target, transport_bytes)",
+             "room(self.first.is_none(), self.bytes, bytes, target, usize::MAX)"),
         )
 
     def test_a_cell_byte_spill_keeps_the_initial_live_keeper_sample(self):

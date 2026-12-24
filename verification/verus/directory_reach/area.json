@@ -1,0 +1,224 @@
+{
+  "summary": "Who reaches the directory reads of a node. A capability of another cell or pool reads no feed and no deadline, the journal needs a ceiling over the whole cell, a read that no epoch bounds refuses a caller that names one, and a feed of one owner is served only where that owner has its seat. That the drivers compare the right cell, pool and right is read, not proved.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/cell/heads/route.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/route_feed.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/footprint.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/pool_envelope.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::reach_step::pool_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::reach_step::cell_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::reach_step::stands_without_epoch": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::reach_step::seat_reach": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::reach_step::same_owner": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+    "proof::laws::no_other_capability_reads_a_pool": "verification/verus/directory_reach/laws.rs",
+    "proof::laws::an_unjudged_right_serves_nothing": "verification/verus/directory_reach/laws.rs",
+    "proof::laws::no_capability_of_another_cell_reaches_a_read": "verification/verus/directory_reach/laws.rs",
+    "proof::laws::the_journal_is_open_to_a_whole_cell_alone": "verification/verus/directory_reach/laws.rs",
+    "proof::laws::a_feed_stays_with_its_owner": "verification/verus/directory_reach/laws.rs"
+  },
+  "controls": {
+    "a_capability_of_another_pool_reads_the_feed": {
+      "defect": "A capability of another pool reads the feed of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "PoolHeld { cell: true, pool: true, reads: Some(true) }",
+          "replace": "PoolHeld { cell: true, pool: _, reads: Some(true) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "pool_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_without_read_is_served": {
+      "defect": "A capability without Read reads the feed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "PoolHeld { cell: true, pool: true, reads: Some(true) }",
+          "replace": "PoolHeld { cell: true, pool: true, reads: Some(_) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "pool_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_pool_is_answered_from_this_one": {
+      "defect": "A request that names another pool is answered from this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "    if !asks_this_pool { return PoolReach::NotThisPool; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "pool_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_chain_of_one_pool_reads_the_journal": {
+      "defect": "A ceiling of one pool reads the routes of the whole cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "CellRead::Journal => held.cell_wide && held.right,",
+          "replace": "CellRead::Journal => held.right,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "cell_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_footprint_ignores_the_labels": {
+      "defect": "A capability of some labels learns what a database retains.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "CellRead::Footprint => held.every_label && held.right,",
+          "replace": "CellRead::Footprint => held.right,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "cell_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_cell_is_answered": {
+      "defect": "A capability of another cell gets answers from this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "    held.cell && match read {",
+          "replace": "    match read {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "cell_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_epoch_is_ignored": {
+      "defect": "A feed answers a caller that names an epoch as if the answer were of that epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "        Some(_) => false,\n    }\n}\n\n/// Where the owner",
+          "replace": "        Some(_) => true,\n    }\n}\n\n/// Where the owner"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "stands_without_epoch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seat_elsewhere_is_served_here": {
+      "defect": "A node serves the feed of an owner that sits in another pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "    if !in_this_pool { return SeatReach::Elsewhere; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "seat_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owner_without_a_head_is_served": {
+      "defect": "The feed of an owner without an installed head is served.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "if installed { SeatReach::Here } else { SeatReach::NotYet }",
+          "replace": "SeatReach::Here"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "seat_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_feed_goes_on_under_another_owner": {
+      "defect": "An open feed goes on after its cells went to another owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "        Some(expected) => expected == ordinal,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "function": "same_owner",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_pool_is_not_promised": {
+      "defect": "The rule does not promise which capability reads a pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/reach_step.rs",
+          "find": "    out is Served <==> asks_this_pool && held is Some && held->0.cell && held->0.pool && held->0.reads == Some(true),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/directory_reach/laws.rs",
+          "function": "no_other_capability_reads_a_pool",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/directory_reach/laws.rs",
+          "function": "an_unjudged_right_serves_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

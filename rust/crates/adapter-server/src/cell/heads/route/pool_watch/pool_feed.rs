@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use super::*;
 use super::head_reads::{HeadRead, held_point};
 use crate::protocol::renewed::RENEWAL_PATIENCE;
-use crate::protocol::{PoolFeedSubscription, status::reason_for_anomaly, watch_bytes_refusal};
+use crate::protocol::{PoolFeedSubscription, watch_bytes_refusal};
 
 /// How many followed databases one pool feed reads the heads of at once.
 const HEAD_READS_IN_FLIGHT: usize = 16;
@@ -447,13 +447,14 @@ impl HeadSweep {
 }
 
 fn feed_end_refusal(end: FeedEnd) -> Option<Reason> {
-    Some(match end {
-        FeedEnd::NotInScope | FeedEnd::StorageDenied { .. } => Reason::Forbidden(Empty {}),
-        end @ FeedEnd::MalformedRequest => reason_for_anomaly(&end.into_anomaly()),
-        FeedEnd::Unavailable { .. } => Reason::Unavailable(Empty {}),
-        FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => incomplete(),
+    let fault = match end {
+        FeedEnd::NotInScope | FeedEnd::StorageDenied { .. } => FeedFault::NotInScope,
+        FeedEnd::MalformedRequest => FeedFault::Malformed,
+        FeedEnd::Unavailable { .. } => FeedFault::Keeper,
+        FeedEnd::Corrupted | FeedEnd::MalformedFrame { .. } => FeedFault::Corrupted,
         FeedEnd::Cancelled => return None,
-    })
+    };
+    Some(super::feed_reason(fault).unwrap_or(Reason::Unavailable(Empty {})))
 }
 
 #[cfg(test)]

@@ -1,0 +1,142 @@
+//! Which cuts a page may answer, what fits into one, and which continuation opens the next. Verus area `directory_page`.
+//!
+//! A sealed database answers from its pinned floor through its terminal cut and says of any other cut why not. A page never
+//! drops an item: what does not fit waits for the next page, and an item that no page can carry is refused.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// What a sealed database says of a cut that a read asks for.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum SealedCut {
+    Answers,
+    /// The cut lies above the terminal cut, so nothing ever seals it here.
+    Unsealable,
+    /// The cut lies below the pinned floor.
+    Retired,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Answers <==> floor <= at <= terminal,
+    out is Unsealable <==> at > terminal,
+))]
+pub(super) fn sealed_cut(at: u64, floor: u64, terminal: u64) -> SealedCut {
+    if at > terminal { return SealedCut::Unsealable; }
+    if at < floor { return SealedCut::Retired; }
+    SealedCut::Answers
+}
+
+/// The bound of a range of changes that lies above the terminal cut of a sealed database, if one does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> after <= terminal && (through is Some ==> through->0 <= terminal),
+    out is Some ==> out->0 > terminal && (out->0 == after || through == out),
+))]
+pub(super) fn beyond_terminal(after: u64, through: Option<u64>, terminal: u64) -> Option<u64> {
+    if after > terminal { return Some(after); }
+    match through {
+        Some(through) if through > terminal => Some(through),
+        _ => None,
+    }
+}
+
+/// What a page does with the next item.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Room {
+    Takes,
+    /// The item waits for the next page.
+    Full,
+    /// No page can carry the item.
+    TooLarge,
+}
+
+/// `held` is the size of the page before the item and `grown` its size with it. A page that holds nothing takes any item that
+/// one message can carry, so an item larger than the `target` still leaves.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Takes ==> grown <= transport,
+    out is TooLarge <==> empty && grown > transport,
+    out is Full ==> !empty,
+    !empty && held <= target && grown <= target && grown <= transport ==> out is Takes,
+))]
+pub(super) fn room(empty: bool, held: usize, grown: usize, target: usize, transport: usize) -> Room {
+    if empty {
+        return if grown > transport { Room::TooLarge } else { Room::Takes };
+    }
+    if held > target || grown > target || grown > transport { return Room::Full; }
+    Room::Takes
+}
+
+/// Whether the seal that a caller presents opens the history of a database through `through`: it is of that database and of
+/// its birth, and it lies within what the caller asks for. `seal` is the last position it covers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (seal is Some && seal->0 <= through && same_database && same_birth),
+))]
+pub(super) fn history_opens(seal: Option<u64>, through: u64, same_database: bool, same_birth: bool) -> bool {
+    match seal {
+        Some(last) => last <= through && same_database && same_birth,
+        None => false,
+    }
+}
+
+/// Whether more seals follow the last one of a page. `seal` is the last position it covers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (seal is Some && seal->0 < through)))]
+pub(super) fn history_goes_on(seal: Option<u64>, through: u64) -> bool {
+    match seal {
+        Some(last) => last < through,
+        None => false,
+    }
+}
+
+/// The first byte of a sealed token of pending deadlines says which of the two it is.
+pub(super) const PENDING_CURSOR: u8 = 1;
+pub(super) const PENDING_WATERMARK: u8 = 2;
+
+/// How a list of pending deadlines resumes.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Resumes {
+    Cursor,
+    Watermark,
+    /// The token is not of the kind that the caller presents it as.
+    Refused,
+}
+
+/// `continued` says that the caller presents the token as a continuation, and not as a watermark.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Cursor <==> tag == Some(PENDING_CURSOR) && continued,
+    out is Watermark <==> tag == Some(PENDING_WATERMARK) && !continued,
+))]
+pub(super) fn resumes(tag: Option<u8>, continued: bool) -> Resumes {
+    match tag {
+        Some(tag) if tag == PENDING_CURSOR && continued => Resumes::Cursor,
+        Some(tag) if tag == PENDING_WATERMARK && !continued => Resumes::Watermark,
+        _ => Resumes::Refused,
+    }
+}
+
+/// Whether a token of pending deadlines resumes the question that it comes with. `after` is the size of the key it stopped at.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_question && after > 0)))]
+pub(super) fn token_resumes(same_question: bool, after: usize) -> bool {
+    same_question && after > 0
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_item_larger_than_the_target_leaves_alone() {
+        assert_eq!(room(true, 0, 90, 10, 100), Room::Takes);
+        assert_eq!(room(false, 5, 90, 10, 100), Room::Full);
+        assert_eq!(room(true, 0, 101, 10, 100), Room::TooLarge);
+    }
+
+    #[test]
+    fn a_watermark_is_no_continuation() {
+        assert_eq!(resumes(Some(PENDING_WATERMARK), true), Resumes::Refused);
+        assert_eq!(resumes(None, false), Resumes::Refused);
+    }
+}

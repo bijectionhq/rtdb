@@ -30,12 +30,16 @@ use rtdb_database::delivery::cleared::{Cleared, NoErasable};
 use rtdb_domain::names::RootId;
 use rtdb_trust::{authorization::DirectoryRead, trust_roots::AdmittedCapability};
 
+use reach_step::{CellHeld, CellRead, cell_reach, stands_without_epoch};
 use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, names, pool_told}, basis_bytes};
 
 mod pool_envelope;
 mod pool_watch;
 pub use pool_watch::PoolWatch;
 use super::collaborators::CellHeadsCollaborators;
+mod reach_step;
+mod page_step;
+mod told_step;
 mod database_end;
 mod fork_attachable;
 mod footprint;
@@ -249,6 +253,18 @@ impl NodeHeads {
     }
 
     /// The refusal of a head asked for under a name that has no birth generation for the database.
+    /// Whether `capability` reaches a read of this node's cell. `right` says that it holds the right of the read.
+    fn reaches_cell(&self, read: CellRead, capability: Option<&AdmittedCapability>, right: bool) -> Reply<()> {
+        let held = capability.map(|capability| CellHeld {
+            cell: capability.cell().as_str() == self.access.cell(),
+            cell_wide: matches!(capability.leaf().pool_ceiling, rtdb_trust::capability::PoolCeiling::CellWide),
+            right,
+            every_label: matches!(capability.label_coverage(), LabelCoverage::All),
+        });
+        if !cell_reach(read, held) { return Err(Reason::Unauthorized(Default::default())); }
+        Ok(())
+    }
+
     async fn unnamed(&self, name: &str, published: Option<&str>, pool: &str, db: uuid::Uuid) -> Reason {
         match self.access.unnamed(name, published, pool, db).await {
             Ok(told) => super::name_gone(told),
@@ -354,6 +370,12 @@ impl BoundHeads {
     }
 
     /// `answer` as the caller may hear it ([`within_ceiling`]).
+    /// The watch of this node's pool, for a feed. No feed is of one writer epoch.
+    fn feed_watch(&self) -> Reply<&PoolWatch> {
+        if !stands_without_epoch(self.writer_epoch) { return Err(Reason::Forbidden(Empty {})); }
+        self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))
+    }
+
     fn told<T>(&self, answer: Reply<T>) -> Reply<T> { answer.map_err(|reason| within_ceiling(&self.principal, reason)) }
 
     /// The rights that the bound principal has now, for one release.
@@ -470,41 +492,29 @@ impl BoundHeads {
     }
 
     pub async fn feed_position(&self, request: DecodedFeedPosition) -> Reply<(proto::PoolWatchPosition, AnswerRelease)> {
-        if self.writer_epoch.is_some() {
-            return Err(Reason::Forbidden(Empty {}));
-        }
-        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.feed_watch()?;
         watch.position(&self.heads, &self.principal, request).await
     }
 
     pub async fn pool_watch(&self, request: DecodedPoolWatch) -> Reply<(Cleared<proto::PoolWatchPage>, AnswerRelease)> {
-        if self.writer_epoch.is_some() {
-            return Err(Reason::Forbidden(Empty {}));
-        }
-        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.feed_watch()?;
         watch.poll(&self.heads, &self.principal, request).await
     }
 
     pub async fn pool_head_replay(&self, request: DecodedPoolHeadReplay) -> Reply<(proto::PoolHeadReplayPage, AnswerRelease)> {
-        if self.writer_epoch.is_some() {
-            return Err(Reason::Forbidden(Empty {}));
-        }
-        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.feed_watch()?;
         watch.replay_heads(&self.heads, &self.principal, request).await
     }
 
     pub async fn subscribe_feed(
         &self, selection: DecodedPoolWatch, memory: Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Reply<crate::protocol::PoolFeedSubscription> {
-        if self.writer_epoch.is_some() {
-            return Err(Reason::Forbidden(Empty {}));
-        }
-        let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
+        let watch = self.feed_watch()?;
         watch.subscribe_feed(Arc::clone(&self.heads), Arc::clone(&self.principal), selection, memory).await
     }
 
     pub async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> Result<crate::protocol::Subscription> {
-        if self.writer_epoch.is_some() {
+        if !stands_without_epoch(self.writer_epoch) {
             return Err(Anomaly::from_code(crate::protocol::errors::SUBSCRIPTION_EPOCH, "Subscriptions bind a feed grant"));
         }
         let watch = self.heads.pool_watch.as_ref().ok_or_else(|| Anomaly::from_code(crate::protocol::errors::SUBSCRIPTION_FEED, "The pool change feed is unavailable"))?;
@@ -518,9 +528,7 @@ impl BoundHeads {
         let db = uuid::Uuid::from_bytes(database.0);
         let (route, release) = if let Some(capability) = self.principal.capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            if capability.cell().as_str() != self.heads.access.cell() {
-                return Err(Reason::Unauthorized(Default::default()));
-            }
+            self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
             let now = watch.wall.now();
             capability.check(now).map_err(|error| refusal(&error))?;
             let member = self.principal.tenant_member();
@@ -611,9 +619,7 @@ impl BoundHeads {
         let db = uuid::Uuid::from_bytes(database.0);
         Ok(if let Some(capability) = self.principal.capability() {
             let watch = self.heads.pool_watch.as_ref().ok_or(Reason::Unavailable(Empty {}))?;
-            if capability.cell().as_str() != self.heads.access.cell() {
-                return Err(Reason::Unauthorized(Default::default()));
-            }
+            self.heads.reaches_cell(CellRead::Database, Some(capability), false)?;
             let now = watch.wall.now();
             capability.check(now).map_err(|error| refusal(&error))?;
             let confirmed = admitted_here(watch.confirm_interval(&self.heads, &self.principal, db).await);

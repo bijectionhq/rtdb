@@ -112,7 +112,8 @@ impl PoolWatch {
     ) -> Result<AnswerRelease> {
         let forbidden = || denied("The capability does not admit this database");
         let capability = renewed.capability().ok_or_else(forbidden)?;
-        if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
+        // The permit below judges the right.
+        if !matches!(pool_reach(true, Some(self.held(node, capability, Some(true)))), PoolReach::Served) {
             return Err(forbidden());
         }
         let (sampled, now) = (self.monotonic.now(), self.wall.now());
@@ -140,16 +141,18 @@ impl PoolWatch {
         &self, node: &NodeHeads, principal: &Principal, db: uuid::Uuid, labels: &LabelCoverage, key: Vec<u8>,
     ) -> Result<Option<FeedInterval>> {
         let Some(capability) = principal.capability() else { return Ok(None) };
-        if capability.cell().as_str() != node.access.cell() || capability.pool().as_str() != self.pool.as_str() {
-            return Ok(None);
-        }
         let interval = database_interval(key);
         let target = AccessTarget::Database {
             id: *db.as_bytes(),
             birth_key: &interval.start,
             labels,
         };
-        Ok(capability.rights_on(target, self.wall.now())?.contains(Right::Read).then_some(interval))
+        let reads = capability.rights_on(target, self.wall.now()).map(|rights| rights.contains(Right::Read));
+        match pool_reach(true, Some(self.held(node, capability, reads.as_ref().ok().copied()))) {
+            PoolReach::Served => Ok(Some(interval)),
+            PoolReach::Unjudged => reads.map(|_| None),
+            PoolReach::Forbidden | PoolReach::NotThisPool => Ok(None),
+        }
     }
 
     pub(in crate::cell::heads::route) async fn subscribe(

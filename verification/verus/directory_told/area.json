@@ -1,0 +1,109 @@
+{
+  "summary": "What a caller hears when a sealed database or the feed of a pool did not answer. An end is told only where one is recorded, a read that failed is told as such, and lost history is always told as lost.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/row_deadlines.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/pool_watch.rs",
+    "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::told_step::archive_told": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+    "proof::told_step::dues_told": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+    "proof::told_step::feed_told": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+    "proof::laws::what_nobody_knows_is_no_end": "verification/verus/directory_told/laws.rs",
+    "proof::laws::a_reader_of_some_rows_gets_no_error": "verification/verus/directory_told/laws.rs",
+    "proof::laws::a_fault_of_the_keepers_is_not_the_callers": "verification/verus/directory_told/laws.rs"
+  },
+  "controls": {
+    "a_database_that_nothing_sealed_is_told_as_ended": {
+      "defect": "The deadlines of a database that nothing sealed are told as ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+          "find": "        Unopened::HoldExpired | Unopened::Disposed => DuesTold::Ended,",
+          "replace": "        Unopened::HoldExpired | Unopened::Disposed | Unopened::NotSealed => DuesTold::Ended,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+          "function": "dues_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_of_some_rows_gets_the_error": {
+      "defect": "A reader of some rows gets an error that can name a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+          "find": "        Unopened::Unread if every_row => DuesTold::Error,",
+          "replace": "        Unopened::Unread => DuesTold::Error,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+          "function": "dues_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_read_is_told_as_a_missing_decision": {
+      "defect": "A database that could not be read is told as never sealed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+          "find": "        Unopened::Unread => ArchiveTold::Error,",
+          "replace": "        Unopened::Unread => ArchiveTold::NoDecision,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+          "function": "archive_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lost_history_is_told_as_busy": {
+      "defect": "Lost history of a feed is told as an error that the caller retries.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+          "find": "        FeedFault::Corrupted => FeedTold::IncompleteHistory,",
+          "replace": "        FeedFault::Corrupted => FeedTold::Error,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+          "function": "feed_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mistake_of_this_node_is_told_as_the_callers": {
+      "defect": "A request that this node built wrongly is told as a mistake of the caller.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+          "find": "        FeedFault::Malformed => FeedTold::Internal,",
+          "replace": "        FeedFault::Malformed => FeedTold::InvalidRequest,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/cell/heads/route/told_step.rs",
+          "function": "feed_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
