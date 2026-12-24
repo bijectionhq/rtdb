@@ -1,11 +1,11 @@
 //! Lossless ordered-index entry decoding and encoding fidelity helpers.
 
-use rtdb_value::index_key::{OrderedField, split_ordered_field, split_ordered_place};
+use rtdb_value::index_key::{OrderedField, split_ordered_field, split_ordered_place, split_retained_field};
 use sha2::{Digest, Sha256};
 
 use crate::{
     derive::carries_valid_slices,
-    projection::{Kind, Ordered, Projection, VersionId},
+    projection::{KeyForm, Kind, Ordered, Projection, VersionId},
     section::{SignedEntry, ValidSlice},
 };
 
@@ -55,12 +55,12 @@ pub struct DecodedOrderedEntry {
     pub filter_values: Vec<OrderedField>,
 }
 
-/// Returns `(partition_arity, key_arity, filter_arity, has_temporal_suffix)` when `projection`
+/// Returns `(partition_arity, key_arity, key_form, filter_arity, has_temporal_suffix)` when `projection`
 /// encodes lossless row-exact ordered entries using `rtdb_value::index_key` scalar framing.
 ///
 /// Returns `None` for non-row-exact or custom-codec projections (`Text`, `SqlText`, `Spatial`,
 /// `Vector`, `Ordered::SqlRows`, `Ordered::TotalClearance`).
-pub fn ordered_entry_layout(projection: &Projection) -> Option<(usize, usize, usize, bool)> {
+pub fn ordered_entry_layout(projection: &Projection) -> Option<(usize, usize, KeyForm, usize, bool)> {
     let Kind::Ordered(ordered) = &projection.kind else {
         return None;
     };
@@ -74,16 +74,19 @@ pub fn ordered_entry_layout(projection: &Projection) -> Option<(usize, usize, us
     Some((
         projection.partitions.len(),
         key_arity,
+        ordered.key_form(),
         projection.filters.len(),
         carries_valid_slices(projection),
     ))
 }
 
 /// Decodes the key bytes of an ordered index entry into `(place, partitions, key_values, id, temporal)`.
+/// The partitions are in the ordered form in every projection, and the key values in the form that the projection gives.
 pub fn decode_ordered_key(
     key: &[u8],
     partition_arity: usize,
     key_arity: usize,
+    key_form: KeyForm,
     has_temporal_suffix: bool,
 ) -> Option<DecodedOrderedKey> {
     let (logical_key, version, valid) = if has_temporal_suffix {
@@ -107,7 +110,7 @@ pub fn decode_ordered_key(
     }
     let mut key_values = Vec::with_capacity(key_arity);
     for _ in 0..key_arity {
-        let (field, next) = split_ordered_field(rest)?;
+        let (field, next) = key_form.split(rest)?;
         key_values.push(field);
         rest = next;
     }
@@ -140,7 +143,7 @@ pub fn decode_filter_payload(
     };
     let mut filter_values = Vec::with_capacity(filter_arity);
     for _ in 0..filter_arity {
-        let (field, next) = rtdb_value::index_key::split_retained_field(rest)?;
+        let (field, next) = split_retained_field(rest)?;
         filter_values.push(field);
         rest = next;
     }
@@ -155,10 +158,11 @@ pub fn decode_ordered_entry(
     entry: &SignedEntry,
     partition_arity: usize,
     key_arity: usize,
+    key_form: KeyForm,
     filter_arity: usize,
     has_temporal_suffix: bool,
 ) -> Option<DecodedOrderedEntry> {
-    let key = decode_ordered_key(&entry.key, partition_arity, key_arity, has_temporal_suffix)?;
+    let key = decode_ordered_key(&entry.key, partition_arity, key_arity, key_form, has_temporal_suffix)?;
     if let Some(key_version) = key.version
         && key_version != entry.version
     {
@@ -180,8 +184,8 @@ pub fn decode_ordered_entry(
 /// Decodes a [`SignedEntry`] produced by `projection`, returning `None` if `projection` is not a
 /// lossless ordered row projection or if `entry` is malformed.
 pub fn decode_projection_entry(projection: &Projection, entry: &SignedEntry) -> Option<DecodedOrderedEntry> {
-    let (partition_arity, key_arity, filter_arity, has_temporal_suffix) = ordered_entry_layout(projection)?;
-    decode_ordered_entry(entry, partition_arity, key_arity, filter_arity, has_temporal_suffix)
+    let (partition_arity, key_arity, key_form, filter_arity, has_temporal_suffix) = ordered_entry_layout(projection)?;
+    decode_ordered_entry(entry, partition_arity, key_arity, key_form, filter_arity, has_temporal_suffix)
 }
 
 #[cfg(test)]
@@ -317,5 +321,38 @@ mod tests {
         let mut corrupt = derived[0].clone();
         corrupt.key.push(0x99);
         assert!(decode_projection_entry(&projection, &corrupt).is_none());
+    }
+
+    /// A total's group keeps the bits of each NaN. The ordered form has one NaN, and the word of another is damage there.
+    #[test]
+    fn a_total_gives_its_group_back_bit_for_bit_and_a_partition_holds_one_nan() {
+        let total = |kind| Projection {
+            kind: Kind::Ordered(kind), partitions: vec!["p".into()], filters: Vec::new(), sums: Vec::new(), typed_recipe: None,
+        };
+        let group_by = || vec!["g".to_owned()];
+        let bits = [0x7fff_ffff_ffff_ffff, 0x7ff0_0000_0000_0001, u64::MAX, f64::NAN.to_bits(), 1 << 63, 0, 1.5_f64.to_bits()];
+        for reading in bits {
+            let value = OrderedField::Float64(f64::from_bits(reading));
+            let row = TestRow {
+                place: b"home".to_vec(), id: b"id-1".to_vec(),
+                version: VersionId { iid: [1; 16], system_from: 10, version: 2, ordinal: 0 }, expires: None,
+                fields: BTreeMap::from([("p".into(), value.clone()), ("g".into(), value)]),
+            };
+            let read = |kind| {
+                let projection = total(kind);
+                let target = IndexTarget::new(rtdb_value::id::TableRef::new("app", "readings"), 0, projection.clone(), &[]);
+                let mut entries = Vec::new();
+                signed(&target, (2, 10), &row, Sign::Plus, &[(0, 100)], true, &mut entries);
+                let decoded = decode_projection_entry(&projection, &entries[0]).expect("decodes a total's entry");
+                let ([OrderedField::Float64(p)], [OrderedField::Float64(g)]) = (&decoded.partitions[..], &decoded.key_values[..])
+                    else { panic!("expected floats") };
+                (p.to_bits(), g.to_bits())
+            };
+            let one = if f64::from_bits(reading).is_nan() { f64::NAN.to_bits() } else { reading };
+            assert_eq!(read(Ordered::Total { group_by: group_by() }), (one, reading));
+            assert_eq!(read(Ordered::KeptTotal { group_by: group_by() }), (one, reading));
+            assert_eq!(read(Ordered::ExpiryFoldedTotal { group_by: group_by(), keeps_erased: false }), (one, reading));
+            assert_eq!(read(Ordered::SlicedRows { columns: group_by() }), (one, one));
+        }
     }
 }

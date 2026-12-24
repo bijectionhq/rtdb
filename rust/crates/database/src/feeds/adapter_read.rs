@@ -3922,6 +3922,7 @@ async fn eval_index_only_rows(
                     entry,
                     planned.descriptor.partitions.len(),
                     planned.descriptor.key_columns.len(),
+                    planned.descriptor.key_form,
                     planned.descriptor.filter_columns.len(),
                     planned.descriptor.carries_valid_slices,
                 )
@@ -4261,6 +4262,7 @@ async fn eval_late_materialize_rows(
                         entry,
                         planned.descriptor.partitions.len(),
                         planned.descriptor.key_columns.len(),
+                        planned.descriptor.key_form,
                         planned.descriptor.filter_columns.len(),
                         planned.descriptor.carries_valid_slices,
                     ) else { return true; };

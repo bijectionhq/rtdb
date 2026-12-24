@@ -12,7 +12,7 @@ use rtdb_value::{
     coord::{TimedCut, Version},
     error::{Anomaly, Result},
     id::TableRef,
-    index_key::{split_ordered_field, split_ordered_place},
+    index_key::{split_ordered_place, split_retained_field},
     schema::{Schema, SchemaId},
     timestamp::Timestamp,
 };
@@ -133,7 +133,7 @@ impl Schema for GroupedExpiryCarries {
             };
             let (_, mut group) = split_ordered_place(&admission.ordered_group).ok_or_else(|| invalid("Invalid ordered expiry place"))?;
             while !group.is_empty() {
-                let (_, rest) = split_ordered_field(group).ok_or_else(|| invalid("Invalid ordered expiry group"))?;
+                let (_, rest) = split_retained_field(group).ok_or_else(|| invalid("Invalid ordered expiry group"))?;
                 group = rest;
             }
             let rows = i64::try_from(admission.rows).ok().filter(|rows| *rows > 0)
@@ -293,6 +293,35 @@ mod tests {
         let (total, boundary) = reopened.grouped_carries_at(&section, carry.group(), reopened.head(), Timestamp(15), 0).unwrap();
         assert_eq!((total.rows, boundary), (1, Some(Timestamp(20))));
         assert_eq!(reopened.grouped_carries_at(&section, carry.group(), reopened.head(), Timestamp::MAX, 0).unwrap().0.rows, 3);
+    }
+
+    /// A group keeps the bits of a NaN. The ordered form refuses most of them, so the checkpoint reads the retained form.
+    #[test]
+    fn a_checkpoint_keeps_the_group_of_every_nan() {
+        struct Reading(u64);
+        impl RowImage for Reading {
+            fn place(&self) -> &[u8] { b"home" }
+            fn id(&self) -> &[u8] { panic!("expiry summaries do not read row identities") }
+            fn version(&self) -> VersionId { panic!("expiry summaries do not read row versions") }
+            fn field(&self, _: &str) -> FieldValue<'_> { FieldValue::Float64(f64::from_bits(self.0)) }
+            fn append_unit_digests(&self, _: &mut Vec<u8>) {}
+        }
+        let projection = Projection {
+            kind: Kind::Ordered(Ordered::KeptTotal { group_by: vec!["group".into()] }),
+            partitions: Vec::new(), filters: Vec::new(), typed_recipe: None, sums: Vec::new(),
+        };
+        let covered = BTreeSet::from(["subject".into()]);
+        let admitted = AdmittedKeptTotal::admit(&projection, ErasedColumns::Columns(&covered)).unwrap();
+        let section = SectionKey { table: TableRef::new("app", "events"), generation: 0, identity: projection.identity() };
+        let mut carries = GroupedExpiryCarries::default();
+        for bits in [0x7fff_ffff_ffff_ffff, 0x7ff0_0000_0000_0001, u64::MAX, f64::NAN.to_bits(), 1 << 63, 0] {
+            let carry = admitted.contribution(&Reading(bits)).unwrap();
+            let at = TimedCut { basis: Cut::new([4; 16], 1), system_time: Timestamp(10) };
+            carries.admit(section.clone(), &carry, at, false).unwrap();
+        }
+        let read = GroupedExpiryCarries::try_decode(&carries.encode().unwrap()).unwrap();
+        assert_eq!(read.0.len(), 6);
+        assert_eq!(read.0, carries.0);
     }
 
     #[test]

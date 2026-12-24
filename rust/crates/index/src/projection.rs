@@ -2,7 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::index_key::{FieldValue, KeyRange, ordered_bytes, ordered_field, ordered_place, prefix_range, retained_field};
+use rtdb_value::index_key::{
+    FieldValue, KeyRange, OrderedField, ordered_bytes, ordered_field, ordered_place, prefix_range, retained_field, split_ordered_field,
+    split_retained_field,
+};
 use rtdb_text::Analyzer;
 use rtdb_value::{error::{Anomaly, Result}, time::RowVersion};
 use sha2::{Digest as _, Sha256};
@@ -180,6 +183,41 @@ impl Ordered {
             Self::TotalClearance { scope, .. } => scope,
         }
     }
+
+    /// The form that the key of an entry holds [`Self::columns`] in. A total keeps the bits of a NaN in its group.
+    pub(crate) fn key_form(&self) -> KeyForm {
+        KeyForm(match self {
+            Self::Total { .. } | Self::KeptTotal { .. } | Self::ExpiryFoldedTotal { .. } => Form::Retained,
+            Self::Rows { .. } | Self::SlicedRows { .. } | Self::SqlRows { .. } | Self::TotalClearance { .. } => Form::Ordered,
+        })
+    }
+}
+
+/// How the entries of one projection hold their key columns. Only [`Projection::key_form`] gives one, so the reader of an
+/// entry has the form that its writer had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyForm(Form);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Form {
+    Ordered,
+    Retained,
+}
+
+impl KeyForm {
+    fn append(self, row: &dyn RowImage, column: &str, key: &mut Vec<u8>) -> bool {
+        match self.0 {
+            Form::Ordered => row.append_ordered_field(column, key),
+            Form::Retained => retained_field(&row.field(column), key),
+        }
+    }
+
+    pub(crate) fn split(self, key: &[u8]) -> Option<(OrderedField, &[u8])> {
+        match self.0 {
+            Form::Ordered => split_ordered_field(key),
+            Form::Retained => split_retained_field(key),
+        }
+    }
 }
 
 /// The key before a vector cell path, row id, version and valid slice.
@@ -287,6 +325,14 @@ impl Drop for OtherBuild {
 }
 
 impl Projection {
+    /// The form that the key of an entry holds the columns of the projection in, after its partitions.
+    pub fn key_form(&self) -> KeyForm {
+        match &self.kind {
+            Kind::Ordered(ordered) => ordered.key_form(),
+            Kind::Text { .. } | Kind::SqlText { .. } | Kind::Spatial { .. } | Kind::Vector { .. } => KeyForm(Form::Ordered),
+        }
+    }
+
     /// The two expiry-folding projections admitted by typed whole-row unit coverage.
     pub fn is_expiry_folded_count(identity: &[u8; 32]) -> bool {
         use std::sync::LazyLock;
@@ -448,14 +494,11 @@ impl Projection {
     }
 
     fn derive_ordered(&self, ordered: &Ordered, row: &dyn RowImage) -> Derived {
-        let retained = match ordered {
-            Ordered::Total { .. } | Ordered::KeptTotal { .. } | Ordered::ExpiryFoldedTotal { .. } => true,
-            Ordered::Rows { .. } | Ordered::SlicedRows { .. } | Ordered::SqlRows { .. } => false,
-            Ordered::TotalClearance { scope, column } => {
-                if self.prefix(row).is_none() { return Derived::default(); }
-                return crate::total::clearance_entries(row, scope, column);
-            }
-        };
+        if let Ordered::TotalClearance { scope, column } = ordered {
+            if self.prefix(row).is_none() { return Derived::default(); }
+            return crate::total::clearance_entries(row, scope, column);
+        }
+        let form = ordered.key_form();
         let mut key = Vec::with_capacity(
             row.place().len().saturating_add(row.id().len()).saturating_add(32),
         );
@@ -464,9 +507,7 @@ impl Projection {
             if !row.append_ordered_field(partition, &mut key) { return Derived::default(); }
         }
         for column in ordered.columns() {
-            let appended = if retained { retained_field(&row.field(column), &mut key) }
-                else { row.append_ordered_field(column, &mut key) };
-            if !appended { return Derived::default(); }
+            if !form.append(row, column, &mut key) { return Derived::default(); }
         }
         key.reserve(row.id().len().saturating_add(2));
         ordered_bytes(row.id(), &mut key);

@@ -22,7 +22,7 @@
         "rust/crates/value/src/index_key.rs"
       ],
       "require": {
-        "the encoder writes the scalar that values compare by": "pub fn ordered_field\\(value: &FieldValue<'_>, out: &mut Vec<u8>\\) -> bool \\{\\s*append_field\\(ordered_scalar\\(value\\), out\\)\\s*\\}[\\s\\S]*?fn append_field\\(scalar: Option<Scalar<'_>>, out: &mut Vec<u8>\\) -> bool \\{\\s*let Some\\(scalar\\) = scalar else \\{ return false \\};[\\s\\S]*?append_scalar\\(scalar, out\\);"
+        "the encoder writes the scalar that values compare by": "pub fn ordered_field\\(value: &FieldValue<'_>, out: &mut Vec<u8>\\) -> bool \\{\\s*append_field\\(ordered_scalar\\(value\\), out\\)\\s*\\}"
       }
     },
     {

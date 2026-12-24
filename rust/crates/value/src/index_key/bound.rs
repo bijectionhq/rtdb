@@ -138,3 +138,12 @@ pub fn successor(prefix: &[u8]) -> Vec<u8> {
     }
     Vec::new()
 }
+
+/// The keys every key `prefix` begins lie in.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out.0@ == prefix@, out.1@ == successor_spec(prefix@),
+))]
+pub fn prefix_range(prefix: Vec<u8>) -> (Vec<u8>, Vec<u8>) {
+    let end = successor(prefix.as_slice());
+    (prefix, end)
+}

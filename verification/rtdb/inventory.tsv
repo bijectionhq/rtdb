@@ -9507,3 +9507,20 @@ verification/verus/served_exit/laws.rs	-	verus	keep	r-w1-core	A node whose serve
 verification/verus/served_exit/laws.rs	served_exit	verus	keep	r-w1-core	A node whose served log is lost leaves its pool only with another node's fresh proof that the keepers take segments and the pool's one exit in ten minutes, and a failed probe leaves the asked node serving (served_exit)	design	active
 verification/verus/served_exit/proof.rs	-	verus	keep	r-w1-core	A node whose served log is lost leaves its pool only with another node's fresh proof that the keepers take segments and the pool's one exit in ten minutes, and a failed probe leaves the asked node serving (served_exit)	design	active
 verification/verus/served_exit/proof.rs	served_exit	verus	keep	r-w1-core	A node whose served log is lost leaves its pool only with another node's fresh proof that the keepers take segments and the pool's one exit in ten minutes, and a failed probe leaves the asked node serving (served_exit)	design	active
+rust/crates/value/src/lex.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+rust/crates/value/src/big_endian.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+rust/crates/value/src/float_bits.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+rust/crates/value/src/index_key/bound.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+rust/crates/value/src/index_key/ordered.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+rust/crates/value/src/index_key/field.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+rust/crates/value/src/index_key/place.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+rust/crates/value/src/index_key/value.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+rust/crates/value/src/index_key/fields.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+rust/crates/value/src/index_key.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	inferred	active
+rust/crates/value/src/float_order.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	inferred	active
+verification/verus/key_reading/area.json	-	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+verification/verus/key_reading/area.json	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+verification/verus/key_reading/laws.rs	-	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+verification/verus/key_reading/laws.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+verification/verus/key_reading/proof.rs	-	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
+verification/verus/key_reading/proof.rs	key_reading	verus	keep	r-w1-core	Keys are read back and damaged keys refused (key_reading)	design	active
