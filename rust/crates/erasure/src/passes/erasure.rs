@@ -1038,6 +1038,9 @@ impl Collector {
     /// interrupted rewrites and later positions without a successful archive review. An unread deadline pages. Each erase
     /// is reported under the reason it waits for itself, and under the error of the pass where it has none. An erase that
     /// raised an incident of its own is not reported twice, and never keeps the others from being reported.
+    ///
+    /// A pass that is asked to stop ([`rtdb_effects::act::stops`]) returns after the position it is at. The positions after it
+    /// have no outcome then, and its due stays.
     pub async fn run_erasures(&self, issuer: Uuid) -> Result<BTreeMap<u64, EraseOutcome>> {
         // With no list no deadline can be read, so any of the erases may be near its own.
         let (positions, prepared) = self.storage.purge_positions(issuer).await.inspect_err(|error| {
@@ -1171,6 +1174,7 @@ impl Collector {
         let mut staged_pending = Vec::new();
         let mut joined_pending = Vec::new();
         let mut incidents = Vec::new();
+        let mut settled_one = false;
         for (&position, state) in inventory.iter_mut() {
             let (entry, subjects) = erase_ledger::subjects(self.storage.store().as_ref(), &domain, issuer, position).await?;
             *state = PassState::Loaded(entry.erase_by);
@@ -1367,6 +1371,10 @@ impl Collector {
             marks.publish().await?;
             state.finish();
             outcomes.insert(position, outcome);
+            // Only after a position that this pass settled anew, which the next pass finds covered. A position that waits lawfully
+            // could otherwise use up every pass and keep the later ones from their turn.
+            settled_one |= *state == PassState::Complete && outcomes.get(&position).is_some_and(|done| !done.reached.is_empty());
+            if settled_one && rtdb_effects::act::stops() { break; }
         }
         if !incidents.is_empty() {
             return Err(ErasureIncident::failure(&incidents));

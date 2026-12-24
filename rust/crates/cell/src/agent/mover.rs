@@ -3,9 +3,10 @@ use std::{cmp::Reverse, collections::{BTreeMap, BTreeSet}, net::SocketAddr, sync
 use futures::{StreamExt, channel::mpsc, stream::FuturesUnordered};
 use rtdb_identity::{NodeIdentity, Standing};
 use rtdb_store::register::{Db, NodeId};
-use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, logkeeper_contract::effects::WallClock};
+use {rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}}, logkeeper_contract::effects::{Monotonic, WallClock}};
 use tokio_util::sync::CancellationToken;
 
+use rtdb_cell_due::due_runner::limits::within_limits;
 use rtdb_cell_membership::{dispatch::DispatchBudget, membership::WriterPeer};
 use crate::databases::catalog_name;
 use crate::handoff::{PreWarmAbort, PreWarmConfig, PreWarmPort, PreWarmReady};
@@ -13,7 +14,7 @@ use crate::lifecycle::{acts::WakeBasis, dispatch_unavailable};
 use crate::peer::{Answer, Dialer, NodeRef, Request, Verdict};
 use crate::seat::SeatKind;
 
-use super::{NodePresence, key_watch::QUESTIONS_AT_ONCE, residency::{InUse, NodeServing, WakeKind, not_held}};
+use super::{NodePresence, asked_passes::{AskedPasses, Begun, PASS_ANSWERED_WITHIN, due_kind}, key_watch::QUESTIONS_AT_ONCE, residency::{InUse, NodeServing, WakeKind, not_held}};
 
 pub(super) const TAKEOVER_WITHIN: Duration = Duration::from_secs(30);
 /// How long a move waits for one target while another can still be asked.
@@ -58,6 +59,8 @@ pub struct Mover {
     followers: Dialer,
     pace: Duration,
     pub(super) exit: CancellationToken,
+    /// The maintenance that this node runs for dues, its own and those of other nodes.
+    asked_passes: Arc<AskedPasses>,
 }
 
 impl Mover {
@@ -67,6 +70,7 @@ impl Mover {
     ) -> Result<Self> {
         Ok(Self {
             residency, presence, exit,
+            asked_passes: Arc::default(),
             followers: Dialer::new(network.clone(), identity.clone(), FOLLOWER_DIAL_WITHIN, Arc::clone(&wall))?,
             dialer: Dialer::new(network, identity, TAKEOVER_WITHIN, Arc::clone(&wall))?,
             wall,
@@ -243,7 +247,11 @@ impl Mover {
         let database = DatabaseId::from(db.0);
         let (verdict, hold) = self.residency.maintenance_seat(database, budget).await?;
         let progress = match (verdict, hold) {
-            (Verdict::Accept { .. }, Some(hold)) => self.residency.maintain_held(hold, work, self).await?,
+            (Verdict::Accept { .. }, Some(hold)) => match self.asked_passes.begin(db, work, self.dialer.monotonic().now()) {
+                Begun::Running => crate::peer::MaintenanceProgress::StillRunning,
+                Begun::Failed(error) => return Err(error),
+                Begun::Pass(_pass) => self.residency.maintain_held(hold, work).await?,
+            },
             (Verdict::Redirect { to: Some(NodeRef { node, .. }) }, None) => {
                 let Some(candidate) = self.remote_peer(db, budget).await?
                     .filter(|candidate| candidate.node().as_str() == node.as_str())
@@ -278,17 +286,29 @@ impl Mover {
     /// The writer that a claimed due asks for here. The head can name this node while nothing here writes the database, after
     /// its seat was released or its handoff failed. No other node seals over a live one, so every due would come back to a
     /// node that refuses it. This node seals its own head onward for the due.
-    async fn hold_for_due(&self, db: Db) -> Result<InUse> {
+    async fn hold_for_due(residency: &Arc<NodeServing>, clock: &Arc<dyn Monotonic>, db: Db) -> Result<InUse> {
         let id = DatabaseId::from(db.0);
-        if let Some(hold) = self.residency.use_holding_for(id, WakeKind::Demand)? { return Ok(hold); }
-        let (acts, residency) = (Arc::clone(self.residency.acts()), Arc::clone(&self.residency));
-        self.residency.acts().started().to_its_end(async move {
-            let _kept = acts.residency().tenancy(db);
-            acts.wake(db, WakeBasis::Reevaluate, SeatKind::Serving).await?;
-            residency.serve_woken(db).await;
-            Ok(())
-        }).await?;
-        self.residency.use_holding_for(id, WakeKind::Demand)?.ok_or_else(not_held)
+        let hold = match residency.use_holding_for(id, WakeKind::Demand)? {
+            Some(hold) => hold,
+            None => {
+                let (acts, serving) = (Arc::clone(residency.acts()), Arc::clone(residency));
+                residency.acts().started().once_it_has_the_turn(Arc::clone(clock), async move {
+                    let _kept = acts.residency().tenancy(db);
+                    acts.wake(db, WakeBasis::Reevaluate, SeatKind::Serving).await?;
+                    serving.serve_woken(db).await;
+                    Ok(())
+                }).await?;
+                residency.use_holding_for(id, WakeKind::Demand)?.ok_or_else(not_held)?
+            }
+        };
+        if let Err(error) = residency.require_in_tenure(db, &hold).await {
+            drop(hold);
+            if error.is_not_here() {
+                let _ = residency.acts().release_stale(db, &DispatchBudget::standard(clock)).await;
+            }
+            return Err(error);
+        }
+        Ok(hold)
     }
 
     /// The Home writer runs the exact job claimed by the sending due runner.
@@ -301,39 +321,57 @@ impl Mover {
         if marker.db() != Some(db) || !seats.registers().timers().holds_job_claim(&marker, claimant, now).await? {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The peer holds no claim for this scope job"));
         }
-        let hold = self.hold_for_due(db).await?;
-        if let Err(error) = self.residency.require_in_tenure(db, &hold).await {
-            drop(hold);
-            if error.is_not_here() {
-                let _ = self.residency.acts().release_stale(db, &DispatchBudget::standard(self.dialer.monotonic())).await;
-            }
-            return Err(error);
-        }
+        let hold = Self::hold_for_due(&self.residency, self.dialer.monotonic(), db).await?;
         self.residency.run_hold_close(hold).await
     }
 
-
-
-
-
-    /// The current local writer serves the pool's already-claimed obligation.
+    /// The current local writer serves the pool's already-claimed obligation, under the limits of the act of a due.
+    ///
+    /// The pass runs to its end though the asker left, and one pass of a kind runs for a database at a time: a second one
+    /// would cancel the jobs of the first. An asker that comes meanwhile, or that waits for longer than its question lasts,
+    /// gets `StillRunning`. If the pass then fails, the next asker gets that failure, so that its due counts it.
     pub(crate) async fn maintain_here(
         &self, db: Db, work: &rtdb_cell_due::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
     ) -> Result<crate::peer::MaintenanceProgress> {
+        use crate::peer::MaintenanceProgress;
         let seats = self.residency.seats();
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         if !seats.registers().timers().holds_maintenance_claim(seats.pool(), db, work, claimant, now).await? {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_EXECUTOR, "The peer holds no maintenance claim"));
         }
-        let hold = self.hold_for_due(db).await?;
-        if let Err(error) = self.residency.require_in_tenure(db, &hold).await {
-            drop(hold);
-            if error.is_not_here() {
-                let _ = self.residency.acts().release_stale(db, &DispatchBudget::standard(self.dialer.monotonic())).await;
+        let clock = Arc::clone(self.dialer.monotonic());
+        let pass = match self.asked_passes.begin(db, work, clock.now()) {
+            Begun::Running => return Ok(MaintenanceProgress::StillRunning),
+            Begun::Failed(error) => return Err(error),
+            Begun::Pass(pass) => pass,
+        };
+        let (residency, asked, timer) = (Arc::clone(&self.residency), work.clone(), Arc::clone(&clock));
+        let (kind, subject) = (due_kind(work), format!("asked/{db}"));
+        let running = self.residency.acts().started().to_its_end(async move {
+            let ended = within_limits(clock.as_ref(), kind, &subject, async {
+                let hold = Self::hold_for_due(&residency, &clock, db).await?;
+                residency.maintain_held(hold, &asked).await
+            }).await;
+            let result = match ended.result {
+                Ok(MaintenanceProgress::Done | MaintenanceProgress::RetryAt { .. }) if ended.stopped_short => Ok(MaintenanceProgress::RetrySoon),
+                // It did nothing, and the due comes back as it does for a pass that goes on.
+                Err(error) if error.code == rtdb_cell_records::errors::TURN_KEPT => Ok(MaintenanceProgress::StillRunning),
+                result => result,
+            };
+            match &result {
+                Err(error) => pass.failed(asked, error.clone(), clock.now()),
+                Ok(_) => drop(pass),
             }
-            return Err(error);
+            result
+        });
+        tokio::select! {
+            biased;
+            answer = running => {
+                self.asked_passes.told(db, work);
+                answer
+            }
+            () = timer.sleep(PASS_ANSWERED_WITHIN) => Ok(MaintenanceProgress::StillRunning),
         }
-        self.residency.maintain_held(hold, work, self).await
     }
 
     pub(crate) async fn serve_woken(&self, db: Db) { self.residency.serve_woken(db).await }
@@ -560,6 +598,7 @@ fn maintenance_fire_outcome(
 
     match progress {
         MaintenanceProgress::Done => FireOutcome::Done,
+        MaintenanceProgress::StillRunning => FireOutcome::NotYet,
         MaintenanceProgress::RetrySoon => {
             if matches!(work, MaintenanceWork::ExpireIndex(_)) {
                 FireOutcome::NotYet
@@ -695,6 +734,11 @@ fn quiet_maintenance_progress_rearms_for_early_fast_clock_and_multi_horizon_rece
         maintenance_fire_outcome(&pass, MaintenanceProgress::Done, 121_000, 1_000),
         FireOutcome::Done
     );
+
+    // Of a pass that goes on nothing is known, so no due ends on it and none counts it as failed.
+    for work in [&pass, &expiry] {
+        assert_eq!(maintenance_fire_outcome(work, MaintenanceProgress::StillRunning, 11_000, 1_000), FireOutcome::NotYet);
+    }
 
     // Index stage expiry preserves NotYet for early retries and Done once settled.
     assert_eq!(

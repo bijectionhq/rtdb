@@ -727,7 +727,6 @@ impl NodeServing {
         &self,
         hold: InUse,
         work: &rtdb_cell_due::due_runner::MaintenanceWork,
-        _mover: &super::mover::Mover,
     ) -> Result<crate::peer::MaintenanceProgress> {
         use crate::peer::MaintenanceProgress;
         use rtdb_cell_due::due_runner::MaintenanceWork;

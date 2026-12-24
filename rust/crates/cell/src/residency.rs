@@ -127,7 +127,9 @@ impl Tenancy {
 
     #[allow(clippy::expect_used, reason = "Only `drop` takes the turn.")]
     pub async fn lock_turn(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        let wait = rtdb_effects::act::waits_for_turn();
         let turn = self.turn.as_ref().expect("live tenancy owns its turn").lock().await;
+        wait.taken();
         crate::lifecycle::begun();
         turn
     }

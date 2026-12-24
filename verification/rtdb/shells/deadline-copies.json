@@ -145,7 +145,7 @@
       "require": {
         "a quiet member is driven past a lapsed turn before the deadline margin": "if\\s+!late\\s+\\{\\s+(?://[^\\n]*\\s+)*let\\s+lapsed\\s+=\\s+matches!\\(images,\\s+Standing::Owed\\s+\\{\\s+held:\\s+rtdb_erasure::ImagesHeld::Turns\\s+\\{\\s+current:\\s+true\\s+\\},\\s+\\.\\.\\s+\\}\\);[\\s\\S]*?if\\s+\\(lapsed\\s+\\|\\|\\s+drive\\s+!=\\s+Drive::Waits\\)\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.drive_frame_drops\\(issuer,\\s+member,\\s+\\&collector,\\s+erase\\)\\.await",
         "the work a member still owes an erase starts before the incident": "if\\s+!late\\s+\\{[\\s\\S]*?match\\s+frames\\s+\\{\\s+Standing::Settled\\s+=>\\s+Drive::Waits,\\s+Standing::Owed\\s+\\{\\s+drive,\\s+\\.\\.\\s+\\}\\s+=>\\s+drive\\s+\\},\\s+match\\s+images\\s+\\{\\s+Standing::Settled\\s+=>\\s+Drive::Waits,\\s+Standing::Owed\\s+\\{\\s+drive,\\s+\\.\\.\\s+\\}\\s+=>\\s+drive\\s+\\},\\s+\\]\\.into_iter\\(\\)\\.max\\(\\)[\\s\\S]*?if\\s+\\(lapsed\\s+\\|\\|\\s+drive\\s+!=\\s+Drive::Waits\\)\\s+\\&\\&\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.drive_frame_drops\\(issuer,\\s+member,\\s+\\&collector,\\s+erase\\)\\.await",
-        "a parked member is woken only for an erase its newest root does not show": "let\\s+_turn\\s+=\\s+turn\\.lock\\(\\)\\.await;\\s+if\\s+!writer_helps\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+mover\\.prune_parked_history\\(member\\)\\.await"
+        "a parked member is woken only for an erase its newest root does not show": "let\\s+_turn\\s+=\\s+had_turn\\(&turn\\)\\.await;\\s+if\\s+!writer_helps\\.await\\?\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+mover\\.prune_parked_history\\(member\\)\\.await"
       }
     },
     {

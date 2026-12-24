@@ -439,6 +439,7 @@ class ReclamationShellTests(ShellCase):
             ("Ok(Reader::Absent(since)) => unneeded = unneeded.earliest(since),\n                    Err(error) => {\n                        if erase_err", "Ok(Reader::Absent(_)) => {}\n                    Err(error) => {\n                        if erase_err"),
             ("let decision = match family.decide(db, key, None, evidence, ended, ReachReaders::Any).await {", "let decision = RemovalDecision::Keep(KeepReason::LiveClaim);"),
             ("RemovalDecision::Keep(_) => continue,", "RemovalDecision::Keep(_) => {}"),
+            ("if !deleted.is_empty() && rtdb_effects::act::stops() {\n                pending += 1;\n", "if !deleted.is_empty() && rtdb_effects::act::stops() {\n"),
             ("match self.root_custody(family, db, key).await? {", "match RootCustody::Unheld {"),
             ("                    if let Some(held) = family.takes_custody(reader, key).await? {",
              "                    if let Some(held) = Some(Rooted::assumed(key.clone())) {"),
@@ -1069,6 +1070,9 @@ class ReclamationShellTests(ShellCase):
         self.check_rejected_replacements(
             "page-successors", law, "type PassState = pass_state::PassState<Timestamp, &'static str>;",
             ("type PassState = Option<Timestamp>;",),
+        )
+        self.check_rejected_replacements(
+            "page-successors", law, "if settled_one && rtdb_effects::act::stops() { break; }", ("if rtdb_effects::act::stops() { break; }",),
         )
 
     def test_absence_cannot_end_erasure_work(self):

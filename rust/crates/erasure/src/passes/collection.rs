@@ -2882,6 +2882,11 @@ impl Reclamation<'_> {
         probed.sort_by_key(|(key, ..)| durable_roots::root_key_position(db, key).is_none());
         let mut withdrawn: Option<WithdrawnRoots> = None;
         for (key, claims_of_key, probe) in probed {
+            // After a deletion, so that every pass gets on. The rest keeps the due.
+            if !deleted.is_empty() && rtdb_effects::act::stops() {
+                pending += 1;
+                break;
+            }
             let names_root = durable_roots::root_key_position(db, key).is_some();
             if withdrawn.is_none() && !names_root {
                 withdrawn = Some(self.withdrawn_roots(family, db).await?);
@@ -3285,6 +3290,10 @@ impl Reclamation<'_> {
         }
         let replication = log.map_or(logkeeper_contract::Replication::Standard, |log| log.verifier.replication());
         collected.deleted += self.collect_orphans(&mut family, db_id, None, None, replication, &BTreeSet::new()).await?.deleted;
+        // The claims that a pass left when it was asked to stop are no uploads that the sweep has to wait for and tell of.
+        if rtdb_effects::act::stopped_short() {
+            return Ok((collected, DisposalProgress::Remaining { until: self.next_disposal_pass() }));
+        }
         if collected.pending > 0
             && !self.certified_leaf_birth_release(&mut family, db_id, &mut collected).await?
         {
@@ -3680,6 +3689,11 @@ impl Reclamation<'_> {
         let mut batch = RetirementBatch::new(db_id);
         let mut reached = Vec::new();
         for together in listed.chunks(PROBED_TOGETHER) {
+            // After a deletion, so that every pass gets on. The rest stays listed, so the disposal is not complete.
+            if count > 0 && rtdb_effects::act::stops() {
+                kept = true;
+                break;
+            }
             let mut probed = Vec::with_capacity(together.len());
             for key in together {
                 let probe = if rtdb_unit_store::unit_name::KeyFamily::of(key)?.requires_close() {

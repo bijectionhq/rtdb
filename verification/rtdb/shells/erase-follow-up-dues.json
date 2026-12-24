@@ -97,7 +97,7 @@
         "rust/crates/cell/src/node_dues.rs"
       ],
       "require": {
-        "a suspended database is woken for the due of an erase and gives its answer": "async fn wake_suspended_for_held_copies\\(&self, db: Db\\) -> Result<bool> \\{[^}]*?else \\{ return Ok\\(false\\) \\};\\s*let turn = self\\.wake_turn\\(db\\);\\s*let _turn = turn\\.lock\\(\\)\\.await;\\s*mover\\.finish_parked_erases\\(db\\)\\.await\\s*\\}"
+        "a suspended database is woken for the due of an erase and gives its answer": "async fn wake_suspended_for_held_copies\\(&self, db: Db\\) -> Result<bool> \\{[^}]*?else \\{ return Ok\\(false\\) \\};\\s*let turn = self\\.wake_turn\\(db\\);\\s*let _turn = had_turn\\(&turn\\)\\.await;\\s*mover\\.finish_parked_erases\\(db\\)\\.await\\s*\\}"
       }
     }
   ]

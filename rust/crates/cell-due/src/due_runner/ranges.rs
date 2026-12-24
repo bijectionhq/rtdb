@@ -59,6 +59,16 @@ impl DueRunner {
         Arc::new(charge)
     }
 
+    /// [`Self::promotion_after_join`], or `None` after one escalation ceiling. The one standby of a shard can hang until the
+    /// hard limit of its act ([`limits::STOPPED_AFTER`]), and so can those of the other shards that hold every promotion.
+    async fn promotion_within(&self, standby: &mut Option<Standby>) -> Option<Arc<tokio::sync::OwnedSemaphorePermit>> {
+        tokio::select! {
+            biased;
+            charge = self.promotion_after_join(standby) => Some(charge),
+            () = self.monotonic.sleep(self.config.escalation_ceiling) => None,
+        }
+    }
+
     /// One tenure of an owned shard. Acquisition reconciles this shard alone: [`DueRegisters::repair_page`] publishes what its
     /// summary announced and pages its queue; nothing else in the pool is listed. The tenure ends when the node no longer
     /// ranks first for the shard (asked before every batch and again before every fire in it), when a review stops it, or
@@ -321,6 +331,10 @@ impl ShardDesk<'_> {
 
     /// Fires the next invitation of the batch, or parks it as the standby once it holds the shard up for too long.
     /// `false`: it failed.
+    ///
+    /// Where it can be no standby either, the shard drops it and goes on. Its item stands at the time of its claim, which is
+    /// one escalation ceiling away at most, and the listing that follows every batch finds it again. A second slow act of a
+    /// shard gets no further than that while the first one is the standby.
     async fn fire(&mut self, split: bool) -> bool {
         let Some(work) = self.batch.pop_front() else { return true };
         let runner = Arc::clone(self.runner);
@@ -337,7 +351,11 @@ impl ShardDesk<'_> {
         tokio::select! {
             biased;
             returned = &mut fire => returned,
-            charge = self.runner.promotion_after_join(self.standby) => {
+            promoted = self.runner.promotion_within(self.standby) => {
+                let Some(charge) = promoted else {
+                    tracing::warn!(key, shard = self.family.shard.as_str(), "A due act went back, because an earlier one of its shard did not end");
+                    return true;
+                };
                 let mut task = JoinSet::new();
                 let held = Arc::clone(&charge);
                 task.spawn(async move {

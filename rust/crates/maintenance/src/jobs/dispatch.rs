@@ -80,8 +80,8 @@ impl JobDispatcher {
         cancellation: &CancellationToken,
     ) -> Result<bool> {
         let mut owed = false;
-        for owner in writer.retirement_owners().await? {
-            if cancellation.is_cancelled() { return Ok(true); }
+        for (visited, owner) in writer.retirement_owners().await?.into_iter().enumerate() {
+            if cancellation.is_cancelled() || (visited > 0 && rtdb_effects::act::stops()) { return Ok(true); }
             let result = match owner {
                 RetirementOwner::Local(root) => self.jobs.retire_stage_sections(db_id, root, table, &writer).await,
                 RetirementOwner::Unavailable(shard) => {
@@ -267,8 +267,12 @@ where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
     let mut running = FuturesUnordered::new();
     let mut decisions = Vec::new();
     let mut failure = None;
+    let mut worked = false;
     loop {
         while !cancellation.is_cancelled() && running.len() < TABLE_CONCURRENCY {
+            // A pass that was asked to stop begins no further job once one of these is through, and ends those that run: a job
+            // that was cut off would begin again from its start. What is queued is planned again.
+            if worked && !queued.is_empty() && rtdb_effects::act::stops() { break; }
             let Some(request) = queued.iter().position(|request| !active.contains(request.job.table()))
                 .and_then(|index| queued.remove(index)) else { break; };
             let table = request.job.table().clone();
@@ -278,6 +282,7 @@ where F: std::future::Future<Output = Result<Option<Decision>>> + Send {
         }
         let Some((table, result)) = running.next().await else { break; };
         active.remove(&table);
+        worked = true;
         match result {
             Ok(decision) => decisions.extend(decision),
             Err(error) => {

@@ -32,6 +32,10 @@ pub const DROP_QUARANTINE: Code = Code::new("rtdb.cell/drop-quarantine", Kind::I
 pub const DATABASE_UNDER_WAY: Code = Code::new("rtdb.multi/database-under-way", Kind::Unavailable(UnavailableKind::Unavailable));
 pub const DUE_CONFIG: Code = Code::new("rtdb.multi/due-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DUE_EXECUTOR: Code = Code::new("rtdb.cell/due-executor", Kind::Fault(FaultKind::Internal));
+/// The act of a due did not end within its hard limit and was stopped. The due stays and is tried again.
+pub const DUE_STOPPED: Code = Code::new("rtdb.cell/due-stopped", Kind::Unavailable(UnavailableKind::Unavailable));
+/// Another act has the turn of the database for longer than this one waits. This one did nothing after it began to wait.
+pub const TURN_KEPT: Code = Code::new("rtdb.cell/turn-kept", Kind::Busy(BusyKind::Busy));
 pub const DUE_KEY: Code = Code::new("rtdb.directory/due-key", Kind::Incorrect(IncorrectKind::Invalid));
 pub const EXTENSION_UNSUPPORTED: Code =
     Code::new("rtdb.cell/extension-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));

@@ -1,20 +1,22 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_cell_due::due_runner::{DueRunner, late::RowDueReading};
+use rtdb_cell_due::due_runner::{DueRunner, late::RowDueReading, limits::longest_steps};
 use rtdb_observe::{CatalogMetric, CatalogMetrics, CatalogRows};
 use rtdb_value::error::Result;
 
 /// `monitoring/rtdb-alerts.yml` names both series and the label `waits`.
 const LATE_AGE_SECONDS: &str = "rtdb_row_due_late_oldest_age_seconds";
 const IDLE_SECONDS: &str = "rtdb_due_shards_idle_seconds";
+const LONGEST_STEP_SECONDS: &str = "rtdb_due_longest_step_seconds";
 
 struct RowDueMetrics {
     runner: Arc<DueRunner>,
     memory: Arc<MemoryBudget>,
 }
 
-/// Exports how late the oldest row due of this node's shards is, and for how long nothing worked on a shard. No series names a
+/// Exports how late the oldest row due of this node's shards is, and for how long nothing worked on a shard. Also the
+/// longest step of an act that was asked to stop, by kind. No series names a
 /// database.
 pub(crate) fn register_row_dues(
     metrics: &crate::metrics::Registry, runner: Arc<DueRunner>,
@@ -25,8 +27,13 @@ pub(crate) fn register_row_dues(
 
 impl CatalogMetrics for RowDueMetrics {
     fn metrics(&self) -> Result<CatalogRows<CatalogMetric>> {
-        let reservation = self.memory.reserve(1024)?;
-        Ok(CatalogRows::new(gauges(self.runner.row_dues()), reservation))
+        let reservation = self.memory.reserve(8192)?;
+        let mut rows = gauges(self.runner.row_dues());
+        rows.extend(longest_steps().map(|(kind, millis)| CatalogMetric::Gauge {
+            name: LONGEST_STEP_SECONDS.into(), tags: BTreeMap::from([("kind".into(), kind.into())]), unit: None,
+            value: millis as f64 / 1_000.0,
+        }));
+        Ok(CatalogRows::new(rows, reservation))
     }
 }
 

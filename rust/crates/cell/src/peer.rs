@@ -251,6 +251,9 @@ pub enum MaintenanceProgress {
     /// No maintenance work is owed right now, but a surviving bounded receipt file remains whose
     /// earliest horizon (`at_micros`) has not yet been covered by a folded keeper witness.
     RetryAt { at_micros: i64 },
+    /// The pass goes on at the writer, for this question or an earlier one. Nothing is known of its end, so the due stays and
+    /// the asker comes back.
+    StillRunning,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

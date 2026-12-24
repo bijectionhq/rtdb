@@ -275,6 +275,14 @@ pub struct NodePoolDueWork {
     waking: parking_lot::Mutex<std::collections::HashMap<Uuid, std::sync::Weak<tokio::sync::Mutex<()>>>>,
 }
 
+/// A turn of [`NodePoolDueWork::wake_turn`]. The limit on a due's wait for its database covers this one too.
+async fn had_turn(turn: &tokio::sync::Mutex<()>) -> tokio::sync::MutexGuard<'_, ()> {
+    let wait = rtdb_effects::act::waits_for_turn();
+    let had = turn.lock().await;
+    wait.taken();
+    had
+}
+
 impl NodePoolDueWork {
     fn wake_turn(&self, member: Db) -> Arc<tokio::sync::Mutex<()>> {
         let mut waking = self.waking.lock();
@@ -331,7 +339,7 @@ impl NodePoolDueWork {
         &self, mover: &crate::agent::mover::Mover, member: Db, writer_helps: impl Future<Output = Result<bool>> + Send,
     ) -> Result<()> {
         let turn = self.wake_turn(member);
-        let _turn = turn.lock().await;
+        let _turn = had_turn(&turn).await;
         if !writer_helps.await? { return Ok(()); }
         mover.prune_parked_history(member).await
     }
@@ -491,7 +499,7 @@ impl PoolDueWork for NodePoolDueWork {
         let head = self.log.database(db.0).head().await.map_err(log_error)?;
         let (Head::Cold(..), Some(mover)) = (&head.value, &self.family_peers) else { return Ok(false) };
         let turn = self.wake_turn(db);
-        let _turn = turn.lock().await;
+        let _turn = had_turn(&turn).await;
         mover.finish_parked_erases(db).await
     }
 
@@ -1018,7 +1026,7 @@ impl NodeDueExecutor {
         &self, issuer: Db, visit: impl Future<Output = Result<T>> + Send + 'static,
     ) -> Result<T> {
         let (acts, monotonic) = (Arc::clone(&self.acts), Arc::clone(self.log.monotonic()));
-        self.acts.started().to_its_end(async move {
+        self.acts.started().once_it_has_the_turn(Arc::clone(&monotonic), async move {
             let _kept = acts.residency().tenancy(issuer);
             if acts.residency().get(issuer).and_then(|tenancy| tenancy.held()).is_some() {
                 acts.release_stale(issuer, &DispatchBudget::standard(&monotonic)).await?;
@@ -1047,7 +1055,7 @@ impl NodeDueExecutor {
         &self, db: Db, seat: impl Future<Output = Result<Outcome>> + Send + 'static,
     ) -> Result<Outcome> {
         let (acts, work) = (Arc::clone(&self.acts), Arc::clone(&self.work));
-        self.acts.started().to_its_end(async move {
+        self.acts.started().once_it_has_the_turn(Arc::clone(self.log.monotonic()), async move {
             let _kept = acts.residency().tenancy(db);
             let outcome = seat.await?;
             work.serve_woken(db).await;

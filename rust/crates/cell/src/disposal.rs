@@ -395,6 +395,8 @@ impl DisposalRunner {
         let order = DropOrder { holds, over_restore, destroyed: &destroyed, owed: &owed, dropped: &dropped };
         let step = self.databases.collection().dispose(self.databases.opener(), &self.log, ended, order).await?;
         let now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
+        // It has more to delete and waits for nothing, so it is no deferral.
+        if step != DisposalStep::Gone && rtdb_effects::act::stopped_short() { return Ok(Some(now)); }
         let next = disposal_retry(step, self.deferrals(ended.db(), step), now);
         // A whole-database destroy can lift the hold before the expiry in the terminal register.
         if let DisposalStep::Remaining { until } = step

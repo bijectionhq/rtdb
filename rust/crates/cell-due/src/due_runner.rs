@@ -56,6 +56,7 @@ mod claims;
 mod firing;
 pub mod late;
 mod leave_step;
+pub mod limits;
 mod ranges;
 pub mod row_deadlines;
 mod tenure;
@@ -305,7 +306,7 @@ pub enum FireOutcome {
     /// ceiling, and not a failure.
     Deferred,
     /// The act belongs to the shard's next owner (a control replica's membership view ranks another node first during
-    /// churn): re-checked after a shard review, and not a failure.
+    /// churn), or a row deadline found no free wake here: re-checked after a shard review, and not a failure.
     Rerouted,
     /// The node drains and stopped the act, or the act failed because the node drains. The item is due at once for the
     /// shard's next owner, and it is no failure.

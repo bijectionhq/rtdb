@@ -1496,6 +1496,16 @@ An arm that meets a claim marks it `rearmed`; the claim's settle then re-times t
 Row-deadline reconciliation clears a deadline only by its id and armed deadline, never a claimed or backed-off successor.
 `DueRunner::run_claimed` schedules renewal every quarter of the escalation ceiling (`Attempt::Renew`).
 Retirement or exhaustion of the measured lease window can stop local polling without establishing a remote outcome.
+The act of a due runs under the limits of `due_runner/limits.rs`.
+After five minutes it is asked to stop at its next step, and its due is taken up again at once.
+After an hour it is dropped, and its due fails under `rtdb.cell/due-stopped`, so a claim is renewed for at most an hour and stands one escalation ceiling longer.
+That module says why every write and delete of a dropped act may land late.
+Three waits have limits of their own, so that an act that hangs does not hold up its neighbours: 30 seconds for the turn of a database, one escalation ceiling for a wake permit, and one for the standby of the shard.
+The due then goes back as one whose time has not come, and the shard goes on.
+While a standby hangs, a second slow act of the same shard is dropped each time it would need that place.
+A maintenance pass that a peer runs for a due goes on without its asker.
+The peer answers `StillRunning` after 15 seconds and to every further question about that work, which keeps the due, and it begins no second pass beside the first.
+A pass that then fails tells the next asker.
 A shard tenure checks rank before every fire, stops admitting on rank loss and drains already started work.
 
 The node agent joins `DueRunner::run` for its pool.
