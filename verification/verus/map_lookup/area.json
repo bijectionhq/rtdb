@@ -1,0 +1,49 @@
+{
+  "summary": "What a map holds at a key (rtdb_value::lookup::at): the entry whose key compares equal, and nothing where no key does. It is claimed for a key type whose order is lawful, over a map that was built under it. The law a_number_finds_its_own_entry proves both for u64 and is the example for other key types.",
+  "caller_sources": [
+    "rust/crates/value/src/epochs.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::lookup::at": "rust/crates/value/src/lookup.rs",
+    "proof::laws::a_number_finds_its_own_entry": "verification/verus/map_lookup/laws.rs"
+  },
+  "controls": {
+    "a_held_entry_is_not_found": {
+      "defect": "A lookup answers nothing for a key that the map holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lookup.rs",
+          "find": "    let found = map.get(key);",
+          "replace": "    let found: Option<&'a V> = None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/lookup.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_entry_answers": {
+      "defect": "A lookup answers without saying which entry it found.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/lookup.rs",
+          "find": "    stands(map) ==> match out {\n        Some(value) => exists|held: K| #[trigger] map@.contains_key(held) && same(*key, held) && map@[held] == *value,",
+          "replace": "    stands(map) ==> match out {\n        Some(value) => exists|held: K| #[trigger] map@.contains_key(held) && map@[held] == *value,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/map_lookup/laws.rs",
+          "function": "a_number_finds_its_own_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

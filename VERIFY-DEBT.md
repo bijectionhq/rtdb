@@ -7947,3 +7947,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the Verus area `sketch_bytes` with its four controls, the build of `rtdb-format` and `cargo test --locked -p rtdb-format --lib hll`.
 - **What a refusal tells is read under contract (value, 2026-12-24, by reading).** New area `refusal_reading` over `error/reading.rs`: dimension, pool and unit of a refusal, its retry, effect and fate under a doubt, and the name that is told. An `undone_by` refusal is of the `CutUndone` kind whatever kind its code has; a debug assertion said so before.
   Owes `verification/run.py` on `refusal_reading` with its controls; the build of every crate that calls `Anomaly::with_context` or `Anomaly::moved`; `cargo test --locked -p rtdb-value --lib error`.
+- **A lookup in an ordered map has a contract (value, 2026-12-24, by reading).** New area `map_lookup` over `lookup.rs`. Its law for `u64` keys is the example for other key types.
+  Owes `verification/run.py` on `map_lookup` with its controls; `cargo test --locked -p rtdb-value --lib lookup`.
