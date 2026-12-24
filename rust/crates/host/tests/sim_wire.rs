@@ -1157,7 +1157,7 @@ fn write_wire_receipt(
     buggify_sweep: &BuggifySweepStats,
 ) {
     if let Ok(path) = std::env::var(env_var) {
-        let buggify_snap = buggify_sweep.snapshot();
+        let buggify_snap = buggify_sweep.stats().sites;
         let buggify_sites: serde_json::Map<String, serde_json::Value> = buggify_snap
             .iter()
             .map(|(site, s)| {
@@ -1181,7 +1181,7 @@ fn write_wire_receipt(
             "coverage_min_seeds": 1,
             "required_gates": required,
             "buggify_compiled": rtdb_effects::buggify::is_compiled(),
-            "buggify_fires": buggify_sweep.total_fires(),
+            "buggify_fires": buggify_sweep.stats().total_fires(),
             "buggify_sites": buggify_sites,
             "failures": [],
         });
@@ -1267,7 +1267,7 @@ fn wire_framing_and_backpressure_seeded_dst_sweep() {
         "sim_wire(pgwire): swept {} seeds across {workers} workers in {elapsed:.2}s ({rate:.2} seeds/s), buggify_compiled={} fires={}, sometimes={all_sometimes:?}",
         seeds.len(),
         rtdb_effects::buggify::is_compiled(),
-        buggify_sweep.total_fires(),
+        buggify_sweep.stats().total_fires(),
     );
     write_wire_receipt(
         "RTDB_SIM_WIRE_RECEIPT_PATH",
@@ -2264,7 +2264,7 @@ fn adapter_wire_framing_and_backpressure_seeded_dst_sweep() {
         "sim_wire(adapter+flight): swept {} seeds across {workers} workers in {elapsed:.2}s ({rate:.2} seeds/s), buggify_compiled={} fires={}, sometimes={all_sometimes:?}",
         seeds.len(),
         rtdb_effects::buggify::is_compiled(),
-        buggify_sweep.total_fires(),
+        buggify_sweep.stats().total_fires(),
     );
     write_wire_receipt(
         "RTDB_SIM_ADAPTER_WIRE_RECEIPT_PATH",

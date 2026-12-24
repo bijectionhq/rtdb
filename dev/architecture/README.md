@@ -462,7 +462,7 @@ Flight SQL and pgwire obtain SQL control classifications, result schemas and cur
   Memory media sit behind `rtdb-host`'s `memory` feature (over `rtdb-log/memory`, the in-process keeper set on Logkeeper's production `KeeperStore`), which only `rtdb-ffi` and tests enable; their virtual-clock keepers (`MemoryMedia::simulated`, over `rtdb-log/sim` and `logkeeper-keeper/sim`) sit behind its `sim` feature, which only deterministic simulation and tests enable.
   No production build (the `rtdb` binary, `rtdb-ffi`) enables a `sim`, `test-support`, `test-fixtures`, `buggify` or `deterministic` feature, nor depends on `logkeeper-testkit` or `rtdb-typed-memory`.
 - `rtdb-identity-issuer` launches the certificate issuer with its configured identity providers and reads the create-only PoolDomain record from `rtdb-identity::issuer_records` for data-pool certificates.
-- `rtdb-sim` hosts the lean distributed CoW multiverse simulation harness (`sim_tree`) over `rtdb-host` without client-facing HTTP/gRPC/FlightSQL servers (`default-features = false, features = ["sim", "test-support"]`). No production build links it.
+- `rtdb-sim` hosts the cluster simulation, a world of the engine `dst-engine` that `sim_tree` and `stack dst run rtdb-cluster` search, over `rtdb-host` without client-facing HTTP/gRPC/FlightSQL servers (`default-features = false, features = ["sim", "test-support"]`). No production build links it.
 - `rtdb-host::metrics` installs concrete observers and exposes their measurements to process exporters.
 - `rtdb-cli` (the `rtdb` binary) runs the process its configuration document names (`rtdb run --config FILE`) and the operator verbs.
 

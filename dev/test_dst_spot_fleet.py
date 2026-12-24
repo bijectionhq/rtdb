@@ -153,13 +153,13 @@ class SpotFleet(unittest.TestCase):
             fleet = json.loads(cli("merge", self.write("a", a), self.write("b", worker(9, 1))))
             self.assertFalse(fleet["passed"])
 
-    def test_plan_tree_seeds_sancov_and_frontier_s3(self):
+    def test_plan_tree_seeds_and_sancov(self):
         specs = json.loads(cli(
             "plan", "--workers-count", "3",
             "--sim-seeds", "0", "--model-seeds", "0", "--wire-seeds", "0",
             "--tree-seeds", "10", "--first-seed", "100",
             "--profile", "dst", "--cores", "64",
-            "--sancov", "--frontier-s3",
+            "--sancov",
         ))
         self.assertEqual(len(specs), 3)
         self.assertEqual([s["tree_seeds"] for s in specs], [4, 3, 3])
@@ -170,11 +170,6 @@ class SpotFleet(unittest.TestCase):
             parsed = parser.parse_args(tokens)
             self.assertEqual(parsed.tree_seeds, spec["tree_seeds"])
             self.assertTrue(parsed.sancov)
-            self.assertEqual(
-                parsed.frontier_s3_uri,
-                "s3://bijection-sccache-227022023689-eu-north-1/dst-frontier-v1/rtdb/frontier.json",
-            )
-            self.assertEqual(parsed.frontier_s3_rw_mode, "READ_WRITE")
 
     def test_bootstrap_eu_north_1_graviton4_spot_wiring(self):
         for instance_type, expected_cores in (("c8g.16xlarge", 64), ("c8g.24xlarge", 96)):
@@ -186,10 +181,6 @@ class SpotFleet(unittest.TestCase):
             self.assertEqual(spec["linker"], "mold")
             self.assertTrue(spec["sancov"])
             self.assertEqual(spec["sccache_s3_uri"], "s3://bijection-sccache-227022023689-eu-north-1/rust-v1/")
-            self.assertEqual(
-                spec["frontier_s3_uri"],
-                "s3://bijection-sccache-227022023689-eu-north-1/dst-frontier-v1/rtdb/frontier.json",
-            )
             env = spec["env"]
             self.assertEqual(env["SCCACHE_BUCKET"], "bijection-sccache-227022023689-eu-north-1")
             self.assertEqual(env["SCCACHE_REGION"], "eu-north-1")
@@ -197,7 +188,6 @@ class SpotFleet(unittest.TestCase):
             self.assertEqual(env["RUSTC_WRAPPER"], "sccache")
             self.assertIn("-fuse-ld=mold", env["RUSTFLAGS"])
             self.assertIn("--sancov", spec["worker_command"])
-            self.assertIn("dst-frontier-v1/rtdb/frontier.json", spec["worker_command"])
             shell_out = cli("bootstrap", "--instance-type", instance_type, "--format", "shell")
             self.assertEqual(shell_out, spec["user_data"])
             self.assertIn("export SCCACHE_BUCKET=bijection-sccache-227022023689-eu-north-1", shell_out)

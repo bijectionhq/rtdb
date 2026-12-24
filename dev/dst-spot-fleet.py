@@ -5,8 +5,7 @@ Run each plan command from the repo root and collect receipts even when a
 worker exits nonzero. A gate missing locally can be satisfied by another worker.
 Use 'merge worker-*.json > fleet.json' then 'summary fleet.json'.
 Use 'bootstrap' to render eu-north-1 Graviton4 (`c8g.16xlarge` / `c8g.24xlarge`)
-spot worker user-data wired with S3 sccache, `dst-frontier-v1` corpus sync,
-`mold` fast linker, and workspace-only `--sancov`.
+spot worker user-data wired with S3 sccache, `mold` fast linker, and workspace-only `--sancov`.
 """
 
 import argparse
@@ -24,7 +23,6 @@ DEFAULT_SPOT_INSTANCE_TYPE = "c8g.16xlarge"
 DEFAULT_SCCACHE_BUCKET = "bijection-sccache-227022023689-eu-north-1"
 DEFAULT_SCCACHE_S3_URI = f"s3://{DEFAULT_SCCACHE_BUCKET}"
 DEFAULT_SCCACHE_KEY_PREFIX = "rust-v1/"
-DEFAULT_FRONTIER_S3_URI = f"{DEFAULT_SCCACHE_S3_URI}/dst-frontier-v1/rtdb/frontier.json"
 
 
 def target_package(target: str) -> str:
@@ -41,9 +39,6 @@ def plan(args):
         raise ValueError("seed ranges must fit unsigned 64-bit sweep bounds")
 
     sancov = bool(getattr(args, "sancov", False))
-    frontier_s3 = bool(getattr(args, "frontier_s3", False))
-    frontier_s3_uri = getattr(args, "frontier_s3_uri", None) or (DEFAULT_FRONTIER_S3_URI if frontier_s3 else None)
-    frontier_rw_mode = getattr(args, "frontier_s3_rw_mode", "READ_WRITE")
 
     fast_count = (n * args.fast_crypto_pct + 50) // 100
     if 0 < args.fast_crypto_pct < 100:
@@ -73,8 +68,6 @@ def plan(args):
             cmd.append("--fast-crypto")
         if sancov:
             cmd.append("--sancov")
-        if frontier_s3_uri and tree > 0:
-            cmd.extend(["--frontier-s3-uri", frontier_s3_uri, "--frontier-s3-rw-mode", frontier_rw_mode])
         if any(1 < count < 8 for count in (sim, model)):
             cmd.insert(0, "RTDB_DST_ALLOW_SHORT_RUN=1")
         spec = dict(worker=i, first_seed=first, sim_seeds=sim, model_seeds=model,
@@ -84,8 +77,6 @@ def plan(args):
             spec["tree_seeds"] = tree
         if sancov:
             spec["sancov"] = True
-        if frontier_s3_uri and tree > 0:
-            spec["frontier_s3_uri"] = frontier_s3_uri
         specs.append(spec)
         offset += width
     return specs
@@ -98,8 +89,6 @@ def render_spot_bootstrap(
     sccache_bucket: str = DEFAULT_SCCACHE_BUCKET,
     sccache_prefix: str = DEFAULT_SCCACHE_KEY_PREFIX,
     sccache_rw_mode: str = "READ_WRITE",
-    frontier_s3_uri: str = DEFAULT_FRONTIER_S3_URI,
-    frontier_rw_mode: str = "READ_WRITE",
     sancov: bool = True,
     worker_command: str | None = None,
 ) -> dict:
@@ -123,8 +112,6 @@ def render_spot_bootstrap(
             "--shards", str(cores),
             "--workers", str(cores),
             "--build-jobs", str(cores),
-            "--frontier-s3-uri", frontier_s3_uri,
-            "--frontier-s3-rw-mode", frontier_rw_mode,
         ]
         if sancov:
             cmd.append("--sancov")
@@ -144,7 +131,6 @@ def render_spot_bootstrap(
         "SCCACHE_MULTILEVEL_CHAIN": "disk,s3",
         "SCCACHE_MULTILEVEL_WRITE_ERROR_POLICY": "ignore",
         "SCCACHE_CACHE_ZSTD_LEVEL": "3",
-        "RTDB_DST_FRONTIER_S3_URI": frontier_s3_uri,
         "RUSTFLAGS": "-Cforce-frame-pointers=yes --cfg aes_armv8 --cfg tokio_unstable -C link-arg=-fuse-ld=mold",
     }
 
@@ -176,7 +162,6 @@ def render_spot_bootstrap(
         "linker": "mold",
         "sancov": sancov,
         "sccache_s3_uri": f"s3://{sccache_bucket}/{sccache_prefix}",
-        "frontier_s3_uri": frontier_s3_uri,
         "env": env_vars,
         "worker_command": worker_command,
         "user_data": "\n".join(lines),
@@ -304,9 +289,6 @@ def main():
     p.add_argument("--fast-crypto-pct", type=int, default=0)
     p.add_argument("--cores", type=int, default=64, help="parallel sweep processes per VM")
     p.add_argument("--sancov", action="store_true", help="enable workspace-only LLVM sancov instrumentation")
-    p.add_argument("--frontier-s3", action="store_true", help="sync sim_tree frontier corpus with S3")
-    p.add_argument("--frontier-s3-uri", type=str, default=None, help="override S3 frontier corpus URI")
-    p.add_argument("--frontier-s3-rw-mode", choices=("READ_ONLY", "READ_WRITE"), default="READ_WRITE")
 
     b = sub.add_parser("bootstrap")
     b.add_argument("--region", default=DEFAULT_SPOT_REGION)
@@ -314,8 +296,6 @@ def main():
     b.add_argument("--sccache-bucket", default=DEFAULT_SCCACHE_BUCKET)
     b.add_argument("--sccache-prefix", default=DEFAULT_SCCACHE_KEY_PREFIX)
     b.add_argument("--sccache-rw-mode", choices=("READ_ONLY", "READ_WRITE"), default="READ_WRITE")
-    b.add_argument("--frontier-s3-uri", default=DEFAULT_FRONTIER_S3_URI)
-    b.add_argument("--frontier-rw-mode", choices=("READ_ONLY", "READ_WRITE"), default="READ_WRITE")
     b.add_argument("--sancov", dest="sancov", action="store_true", default=True)
     b.add_argument("--no-sancov", dest="sancov", action="store_false")
     b.add_argument("--worker-command", default=None)
@@ -335,8 +315,6 @@ def main():
                 sccache_bucket=args.sccache_bucket,
                 sccache_prefix=args.sccache_prefix,
                 sccache_rw_mode=args.sccache_rw_mode,
-                frontier_s3_uri=args.frontier_s3_uri,
-                frontier_rw_mode=args.frontier_rw_mode,
                 sancov=args.sancov,
                 worker_command=args.worker_command,
             )

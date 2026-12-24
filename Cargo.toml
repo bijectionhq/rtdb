@@ -106,6 +106,10 @@ logkeeper-net = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "1
 logkeeper-proto = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "190d512500875f2470757733f82949d56a1e33c1" }
 logkeeper-keeper = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "190d512500875f2470757733f82949d56a1e33c1" }
 logkeeper-testkit = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "190d512500875f2470757733f82949d56a1e33c1" }
+# The simulation engine and the fault sites have no tie to the other crates of that repository, so they have a revision of
+# their own, which must be one: the engine decides for the sites of the crate that it links.
+dst-engine = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d7288132d7e1961f27617d990778b14be2c7b7da" }
+fault-sites = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "d7288132d7e1961f27617d990778b14be2c7b7da" }
 keyhome = { git = "https://github.com/bijectionhq/logkeeper.git", rev = "190d512500875f2470757733f82949d56a1e33c1" }
 rtdb-cell = { path = "rust/crates/cell" }
 rtdb-cell-due = { path = "rust/crates/cell-due" }

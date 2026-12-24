@@ -1,4 +1,4 @@
-//! Lean deterministic simulation test harness (`sim_tree`) decoupled from HTTP/gRPC/FlightSQL
+//! The cluster simulation (`sim_tree`, and `examples/dst-rtdb.rs` for `stack dst`), decoupled from HTTP/gRPC/FlightSQL
 //! server stacks (`rtdb-adapter-server`, `rtdb-flight-sql`, `rtdb-grpc`, `rtdb-native-api`,
 //! `rtdb-pgwire`, `arrow-flight`).
 //!

@@ -1566,6 +1566,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dst-engine"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=d7288132d7e1961f27617d990778b14be2c7b7da#d7288132d7e1961f27617d990778b14be2c7b7da"
+dependencies = [
+ "fault-sites",
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1684,6 +1695,11 @@ name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
+
+[[package]]
+name = "fault-sites"
+version = "0.1.0"
+source = "git+https://github.com/bijectionhq/logkeeper.git?rev=d7288132d7e1961f27617d990778b14be2c7b7da#d7288132d7e1961f27617d990778b14be2c7b7da"
 
 [[package]]
 name = "ff"
@@ -4112,6 +4128,7 @@ dependencies = [
 name = "rtdb-effects"
 version = "0.1.0"
 dependencies = [
+ "fault-sites",
  "futures-util",
  "libc",
  "logkeeper-contract",
@@ -5428,6 +5445,7 @@ dependencies = [
 name = "rtdb-sim"
 version = "0.1.0"
 dependencies = [
+ "dst-engine",
  "logkeeper-contract",
  "mimalloc",
  "rtdb-auth",

@@ -12,6 +12,7 @@ buggify = []
 sancov = []
 
 [dependencies]
+fault-sites.workspace = true
 logkeeper-contract = { workspace = true, features = ["host"] }
 libc = "0.2"
 rtdb-value.workspace = true

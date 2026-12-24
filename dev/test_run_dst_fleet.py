@@ -254,129 +254,14 @@ class FleetTests(unittest.TestCase):
             self.assertIsNone(fleet.apply_fast_linker_env(env_custom, platform="linux"))
         self.assertEqual(env_custom["RUSTFLAGS"], "-C link-arg=-fuse-ld=gold")
 
-    def test_frontier_merge_and_s3_sync_with_offline_fallback(self):
-        c1 = {
-            "version": 1,
-            "records": [
-                {
-                    "suite": "sim_tree",
-                    "depth": 3,
-                    "rarity_score_milli": 5000,
-                    "feature_mask": 0b0101,
-                    "edge_count": 120,
-                    "root_seed": 7,
-                    "steps": [{"depth": 1, "step_offset": 0, "mutation": "CrashBeforeFsync", "child_seed": 11}],
-                },
-                {
-                    "suite": "sim_tree",
-                    "depth": 1,
-                    "rarity_score_milli": 1000,
-                    "feature_mask": 0b0001,
-                    "edge_count": 20,
-                    "root_seed": 1,
-                    "steps": [],
-                },
-            ],
-        }
-        c2 = {
-            "version": 1,
-            "records": [
-                {
-                    "suite": "sim_tree",
-                    "depth": 3,
-                    "rarity_score_milli": 6200,
-                    "feature_mask": 0b1000,
-                    "edge_count": 150,
-                    "root_seed": 7,
-                    "steps": [{"depth": 1, "step_offset": 0, "mutation": "CrashBeforeFsync", "child_seed": 11}],
-                },
-                {
-                    "suite": "vopr_tree",
-                    "depth": 4,
-                    "rarity_score_milli": 9100,
-                    "feature_mask": 0b1111,
-                    "edge_count": 400,
-                    "root_seed": 42,
-                    "steps": [],
-                },
-            ],
-        }
-        merged = fleet.merge_frontier_corpora([c1, c2], max_entries=2)
-        self.assertEqual(len(merged["records"]), 2)
-        self.assertEqual(merged["records"][0]["suite"], "vopr_tree")
-        self.assertEqual(merged["records"][1]["root_seed"], 7)
-        self.assertEqual(merged["records"][1]["rarity_score_milli"], 6200)
-        self.assertEqual(merged["records"][1]["feature_mask"], 0b1101)
-
+    def test_sim_tree_suite_scheduling(self):
         with tempfile.TemporaryDirectory() as tmp:
-            dest = Path(tmp) / "frontier.json"
-            with patch.object(fleet.shutil, "which", return_value=None), redirect_stderr(io.StringIO()):
-                self.assertFalse(fleet.download_frontier_s3(fleet.DEFAULT_FRONTIER_S3_URI, dest))
-                fleet.save_frontier_file(dest, merged)
-                self.assertFalse(fleet.upload_frontier_s3(dest, fleet.DEFAULT_FRONTIER_S3_URI, "READ_WRITE"))
-            with patch.object(fleet.shutil, "which", return_value="/usr/bin/aws"), \
-                    patch.object(fleet.subprocess, "run") as run:
-                run.return_value.returncode = 0
-                run.return_value.stderr = ""
-                self.assertFalse(fleet.upload_frontier_s3(dest, fleet.DEFAULT_FRONTIER_S3_URI, "READ_ONLY"))
-                run.assert_not_called()
-                self.assertTrue(fleet.upload_frontier_s3(dest, fleet.DEFAULT_FRONTIER_S3_URI, "READ_WRITE"))
-                run.assert_called_once()
-
-    def test_sim_tree_suite_scheduling_and_frontier_roundtrip(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            frontier_file = Path(tmp) / "frontier.json"
             receipt_file = Path(tmp) / "receipt.json"
-            fleet.save_frontier_file(
-                frontier_file,
-                {
-                    "version": 1,
-                    "records": [
-                        {
-                            "suite": "sim_tree",
-                            "depth": 2,
-                            "rarity_score_milli": 3000,
-                            "feature_mask": 0b11,
-                            "edge_count": 50,
-                            "root_seed": 99,
-                            "steps": [],
-                        }
-                    ],
-                },
-            )
-
             def fake_run(binary, test, env, nocapture):
                 self.assertEqual(binary, Path("/sim_tree"))
                 self.assertEqual(test, "sim_tree_seeded_fleet_sweep")
-                self.assertIn("RTDB_VOPR_FRONTIER_FILE", env)
-                shard_frontier = Path(env["RTDB_VOPR_FRONTIER_FILE"])
-                self.assertTrue(shard_frontier.is_file())
                 first = int(env["RTDB_SIM_TREE_FIRST"])
                 count = int(env["RTDB_SIM_TREE_SEEDS"])
-                fleet.save_frontier_file(
-                    shard_frontier,
-                    {
-                        "version": 1,
-                        "records": [
-                            {
-                                "suite": "sim_tree",
-                                "depth": 3,
-                                "rarity_score_milli": 7500 + first,
-                                "feature_mask": 0b11111,
-                                "edge_count": 200 + first,
-                                "root_seed": first,
-                                "steps": [
-                                    {
-                                        "depth": 1,
-                                        "step_offset": 0,
-                                        "mutation": "CrashBeforeFsync",
-                                        "child_seed": first * 10,
-                                    }
-                                ],
-                            }
-                        ],
-                    },
-                )
                 receipt = {
                     "suite": "sim_tree",
                     "seeds": list(range(first, first + count)),
@@ -399,7 +284,6 @@ class FleetTests(unittest.TestCase):
                 "--tree-seeds", "2",
                 "--shards", "2",
                 "--sancov",
-                "--frontier-file", str(frontier_file),
                 "--receipt", str(receipt_file),
             ]
             with patch.object(sys, "argv", argv), \
@@ -413,6 +297,19 @@ class FleetTests(unittest.TestCase):
             self.assertTrue(summary["passed"])
             self.assertTrue(summary["sancov"])
             self.assertIn("sim_tree", summary["suites"])
-            merged = fleet.load_frontier_file(frontier_file)
-            self.assertEqual(len(merged["records"]), 3)
-            self.assertEqual(merged["records"][0]["depth"], 3)
+
+    def test_a_suite_that_came_to_no_fault_site_fails(self):
+        def summary(sites):
+            data = {
+                "seeds": [1], "required_gates": [], "coverage_min_seeds": 8, "sometimes_hits": {},
+                "buggify_compiled": True, "buggify_sites": sites, "failures": [],
+            }
+            suite = fleet.Suite("sim", Path("/sim"), "sweep", 1, "RTDB_SIM", "RTDB_SIM_RECEIPT_PATH", "sim")
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                return fleet.summarize_suite(suite, [fleet.ShardResult(1, 1, 0.0, 1.0, True, data, "")])
+        counts = {"active_seeds": 0, "hits": 0, "fires": 0}
+        self.assertTrue(summary({"a": counts | {"hits": 1}})["passed"])
+        for sites in ({}, {"a": counts}):
+            entry = summary(sites)
+            self.assertFalse(entry["passed"])
+            self.assertIn("FAULT SITES NOT MEASURED in sim", entry["receipt"]["failures"][0]["signature"])
