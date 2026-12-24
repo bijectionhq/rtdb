@@ -8961,3 +8961,11 @@ verification/verus/shared_once/laws.rs	-	verus	keep	r-w1-core	What a read holds 
 verification/verus/shared_once/laws.rs	shared_once	verus	keep	r-w1-core	What a read holds of others (no Lean rule): each shared handle once, and none of either list lost (shared_once)	design	active
 verification/verus/shared_once/proof.rs	-	verus	keep	r-w1-core	What a read holds of others (no Lean rule): each shared handle once, and none of either list lost (shared_once)	design	active
 verification/verus/shared_once/proof.rs	shared_once	verus	keep	r-w1-core	What a read holds of others (no Lean rule): each shared handle once, and none of either list lost (shared_once)	design	active
+rust/crates/format/src/event/stored_op.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
+rust/crates/value/src/time/event_op.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
+verification/verus/stored_op/area.json	-	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
+verification/verus/stored_op/area.json	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
+verification/verus/stored_op/laws.rs	-	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
+verification/verus/stored_op/laws.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
+verification/verus/stored_op/proof.rs	-	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active
+verification/verus/stored_op/proof.rs	stored_op	verus	keep	r-w1-core	Header of a stored event (no Lean rule): the operation that it tells is the one of the event (stored_op)	design	active

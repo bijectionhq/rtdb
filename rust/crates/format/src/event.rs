@@ -162,6 +162,7 @@ impl PieceKey {
 }
 
 mod operation;
+mod stored_op;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod unit_set;
 pub use operation::Operation;
@@ -282,10 +283,7 @@ pub struct StoredEvent {
 
 impl StoredEvent {
     pub fn header(&self) -> EventHeader {
-        EventHeader { position: self.position, commit_position: self.commit_position, iid: self.iid, system_from: self.system_from, valid_time: self.valid_time, op: match &self.operation {
-            StoredOperation::Put(_) => EventOp::Put, StoredOperation::Delete(_) => EventOp::Delete, StoredOperation::Erase => EventOp::Erase,
-            StoredOperation::Redacted => EventOp::Redacted,
-        } }
+        EventHeader { position: self.position, commit_position: self.commit_position, iid: self.iid, system_from: self.system_from, valid_time: self.valid_time, op: stored_op::told(&self.operation) }
     }
 
     /// Commits the original fact and its coordinates independently of Arrow
