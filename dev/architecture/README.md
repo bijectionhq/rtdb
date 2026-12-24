@@ -82,7 +82,7 @@ External connectors submit data through RTDB's transaction surface and own upstr
 [SQL numbers and casts](sql-numbers-proposal.md) records twelve decided rules with their commits. The last three are open to a veto.
 [SQL takes the columns and backfills of a typed table from its definition](sql-backfill-proposal.md) says how SQL and XTQL show them. The `rtdb.v1` feed does not yet.
 [Which readers an erase tells](erase-labels-proposal.md) is a proposal, and nothing in it is built.
-[An erase that is done needs less memory](settled-erases-proposal.md) is a proposal, and nothing in it is built.
+[An erase that is done needs less memory](settled-erases-proposal.md) is a proposal, of which only the record of the settled erases is built.
 [A text index that keeps no counts in the head](text-count-build-proposal.md) is a proposal, and only its refusals and the reading of due rows are built.
 [A raised history floor and the cold archive](archive-floor-proposal.md) is a proposal, and only its first rule is built.
 [Old row addresses leave the head](row-address-pages-proposal.md) is a proposal, and nothing in it is built. It lists every section of the head and what trims it.
