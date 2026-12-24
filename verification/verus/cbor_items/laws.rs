@@ -11,6 +11,7 @@ fn a_written_number_is_read(bytes: &[u8], n: Ghost<u64>, tail: Ghost<Seq<u8>>)
 {
     let mut input = Reader::new(bytes);
     let read = input.u64();
+    assert(bytes@ == begun(Kind::Unsigned, n@ as u64, tail@));
     assert(read is Some);
     proof { one_head(Kind::Unsigned, n@, tail@, read->0, input.rest()); }
     assert(read == Some(n@) && input.rest() == tail@);
@@ -43,6 +44,7 @@ fn a_written_byte_string_is_read(bytes: &[u8], part: Ghost<Seq<u8>>, tail: Ghost
     let mut input = Reader::new(bytes);
     let read = input.bytes();
     assert(read is Some);
+    assert(read->0.len() == read->0@.len());
     proof { one_part(Kind::Bytes, part@, tail@, read->0@, input.rest()); }
     assert(read->0@ == part@ && input.rest() == tail@);
 }
