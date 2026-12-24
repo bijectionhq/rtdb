@@ -3354,8 +3354,8 @@ class HistoryShellTests(ShellCase):
         shell = "predicate-erasure"
         self.check_rejected_replacements(
             shell, "typed endpoints must have the same variant",
-            "if end.is_some_and(|end| std::mem::discriminant(start) != std::mem::discriminant(end)) {",
-            ("if false {",),
+            "if !start.is_of_type(end) { return Err(RangeFault::TwoTypes); }",
+            ("if false { return Err(RangeFault::TwoTypes); }",),
         )
 
     def test_disposal_paging_uses_the_keeper_interval_upper_bound(self):

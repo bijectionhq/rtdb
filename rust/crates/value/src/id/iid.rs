@@ -1,0 +1,68 @@
+//! The internal id of a row: sixteen bytes that its key follows from.
+//!
+//! `verification/verus/row_identity` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+use super::placed;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Default, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize))]
+pub struct Iid(pub [u8; 16]);
+
+/// Why bytes or a row have no iid.
+#[derive(Clone, Copy)]
+pub(super) enum IidFault {
+    Length,
+    PastTheEnd,
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl IidFault {
+    pub(super) fn text(self) -> &'static str {
+        match self {
+            Self::Length => "An IID contains exactly 16 bytes",
+            Self::PastTheEnd => "Trie row exceeds IID vector length",
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Iid {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out == self.0))]
+    pub fn as_bytes(&self) -> &[u8; 16] { &self.0 }
+
+    /// The iid of a placed row: its place's four bytes, then the first twelve of `home`, its iid at `Home`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.0@ == place@ + home.0@.subrange(0, 12)))]
+    pub fn placed(place: [u8; 4], home: &Self) -> Self { Self(placed::at(place, &home.0)) }
+
+    /// The iid with exactly these bytes.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> bytes@.len() == 16,
+        out matches Ok(iid) ==> iid.0@ == bytes@,
+        out matches Err(fault) ==> fault is Length,
+    ))]
+    pub(super) fn exactly(bytes: &[u8]) -> Result<Self, IidFault> {
+        if bytes.len() != 16 { return Err(IidFault::Length); }
+        let held = [
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15],
+        ];
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(held@ =~= bytes@); }
+        Ok(Self(held))
+    }
+
+    /// The iid of row `row`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> row < iids@.len(),
+        out matches Ok(iid) ==> iid == iids@[row as int],
+        out matches Err(fault) ==> fault is PastTheEnd,
+    ))]
+    pub(super) fn of_row(iids: &[Self], row: u32) -> Result<Self, IidFault> {
+        let row = row as usize;
+        if row < iids.len() { Ok(iids[row]) } else { Err(IidFault::PastTheEnd) }
+    }
+}

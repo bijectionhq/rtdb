@@ -10,10 +10,10 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/id.rs"
+        "rust/crates/value/src/id/table.rs"
       ],
       "require": {
-        "held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)": "pub const LEGAL_HOLD_TABLE: \\(&str, &str\\) = \\(\"sys\", \"held\"\\);\\s*pub fn matches_legal_hold_table\\(schema: &str, table: &str\\) -> bool \\{\\s*\\(schema, table\\) == LEGAL_HOLD_TABLE\\s*\\}\\s*impl TableRef \\{\\s*pub fn is_legal_hold\\(&self\\) -> bool \\{\\s*matches_legal_hold_table\\(&self\\.schema, &self\\.table\\)\\s*\\}"
+        "held-copy routing uses the canonical sys.held identity (SHARD-v2 R33, R75)": "pub const LEGAL_HOLD_SCHEMA: &str = \"sys\";\\s*pub const LEGAL_HOLD_NAME: &str = \"held\";[\\s\\S]*?pub fn matches_legal_hold_table\\(schema: &str, table: &str\\) -> bool \\{ schema == LEGAL_HOLD_SCHEMA && table == LEGAL_HOLD_NAME \\}[\\s\\S]*?pub fn is_legal_hold\\(&self\\) -> bool \\{ matches_legal_hold_table\\(self\\.schema\\.as_str\\(\\), self\\.table\\.as_str\\(\\)\\) \\}"
       }
     },
     {

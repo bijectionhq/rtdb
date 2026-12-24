@@ -214,10 +214,10 @@
     },
     {
       "paths": [
-        "rust/crates/value/src/id.rs"
+        "rust/crates/value/src/id/table.rs"
       ],
       "require": {
-        "the receipts and the held copies with their index tables survive a restore": "pub fn survives_restore\\(table: &TableRef\\) -> bool \\{\\s*\\(table\\.schema\\.as_str\\(\\), table\\.table\\.as_str\\(\\)\\) == RECEIPTS_TABLE \\|\\| table\\.stores_legal_holds\\(\\)\\s*\\}"
+        "the receipts and the held copies with their index tables survive a restore": "pub fn survives_restore\\(table: &TableRef\\) -> bool \\{\\s*\\(table\\.schema\\.as_str\\(\\) == RECEIPTS_SCHEMA && table\\.table\\.as_str\\(\\) == RECEIPTS_NAME\\) \\|\\| table\\.stores_legal_holds\\(\\)\\s*\\}"
       }
     }
   ]

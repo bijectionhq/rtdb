@@ -1,0 +1,123 @@
+//! What a placement class says of its rows, and which classes a table may declare.
+//!
+//! `verification/verus/row_identity` mounts this file.
+
+#![allow(unexpected_cfgs)]
+
+use super::{placement_class::PlacementClass, placing::PlacedBy};
+#[cfg(verus_keep_ghost)]
+use super::placement_class::placed_by_column;
+#[cfg(verus_keep_ghost)]
+use vstd::{prelude::*, utf8::encode_utf8};
+
+/// The column of a typed row that holds the place its key carries (SHARD-v2): the column a typed table is placed by.
+pub const KEY_PLACE_COLUMN: &str = "_place";
+
+pub const ID_COLUMN: &str = "_id";
+
+/// Why a table can't declare a class.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum ClassFault {
+    NamelessGroup,
+    NoColumn,
+    InternalColumn,
+}
+
+#[cfg(not(verus_keep_ghost))]
+impl ClassFault {
+    pub(super) fn text(self) -> &'static str {
+        match self {
+            Self::NamelessGroup => "A locality group needs a name",
+            Self::NoColumn => "A placement needs a locality column",
+            Self::InternalColumn => "A table cannot be placed by an internal column",
+        }
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A column that only the engine writes: its name starts with an underscore, and it is not the id.
+pub open spec fn is_internal(column: Seq<char>) -> bool {
+    encode_utf8(column).len() > 0 && encode_utf8(column)[0] == 95 && column != ID_COLUMN@
+}
+
+pub open spec fn may_be_declared(class: PlacementClass) -> bool {
+    &&& class matches PlacementClass::Group { name, .. } ==> encode_utf8(name@).len() > 0
+    &&& placed_by_column(class) matches Some(column) ==> encode_utf8(column).len() > 0 && !is_internal(column)
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PlacementClass {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Home <==> placed_by_column(*self) is None,
+        out is Id <==> placed_by_column(*self) == Some(ID_COLUMN@),
+    ))]
+    pub fn placed_by(&self) -> PlacedBy {
+        match self.column() {
+            None => PlacedBy::Home,
+            Some(column) => if column == ID_COLUMN { PlacedBy::Id } else { PlacedBy::Column },
+        }
+    }
+
+    /// Whether a row's place follows from its `_id` alone, so a delete or erase by id can address it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (placed_by_column(*self) == Some(ID_COLUMN@))))]
+    pub fn placed_by_id(&self) -> bool { matches!(self.placed_by(), PlacedBy::Id) }
+
+    /// Whether a typed table's rows are placed by the place their keys carry (SHARD-v2): the catalog's own declaration for
+    /// a typed table that is placed, which no client names. A typed definition's `place_by` is a presence marker that
+    /// lowers to this class; only that lowering constructs it.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (placed_by_column(*self) == Some(KEY_PLACE_COLUMN@))))]
+    pub fn placed_by_key_place(&self) -> bool {
+        match self.column() {
+            Some(column) => column == KEY_PLACE_COLUMN,
+            None => false,
+        }
+    }
+
+    /// The column other than `_id` whose value places a row: `None` for a home table and for a table placed by id,
+    /// whose rows' iids follow from `_id` alone.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is None <==> placed_by_column(*self) is None || placed_by_column(*self) == Some(ID_COLUMN@),
+        out matches Some(column) ==> placed_by_column(*self) == Some(column@),
+    ))]
+    pub(super) fn locality_column(&self) -> Option<&str> {
+        match self.column() {
+            Some(column) => if column == ID_COLUMN { None } else { Some(column) },
+            None => None,
+        }
+    }
+
+    /// Checks a class that a SQL `PLACE BY` states: no empty locality column, no internal one other than `_id`, and no
+    /// group without a name.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> may_be_declared(*self),
+        out matches Err(fault) ==> (fault is NamelessGroup
+            <==> (*self matches PlacementClass::Group { name, .. } && encode_utf8(name@).len() == 0)),
+    ))]
+    pub(super) fn declarable(&self) -> Result<(), ClassFault> {
+        if let Self::Group { name, .. } = self {
+            if name.as_str().as_bytes().is_empty() { return Err(ClassFault::NamelessGroup); }
+        }
+        let Some(column) = self.column() else { return Ok(()); };
+        let bytes = column.as_bytes();
+        if bytes.is_empty() { return Err(ClassFault::NoColumn); }
+        if bytes[0] == b'_' && column != ID_COLUMN { return Err(ClassFault::InternalColumn); }
+        Ok(())
+    }
+
+    /// Checks a class of the catalog, which may also be the one that a typed definition lowers to.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> may_be_declared(*self)
+            || (*self matches PlacementClass::PlaceBy { column } && column@ == KEY_PLACE_COLUMN@),
+    ))]
+    pub(super) fn declarable_in_catalog(&self) -> Result<(), ClassFault> {
+        if let Self::PlaceBy { column } = self {
+            if column.as_str() == KEY_PLACE_COLUMN { return Ok(()); }
+        }
+        self.declarable()
+    }
+}

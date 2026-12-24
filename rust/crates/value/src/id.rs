@@ -1,39 +1,43 @@
 use crate::error::{Anomaly, Result};
-use serde::{Deserialize, Serialize};
-use std::{any::Any, fmt, str::FromStr, sync::Arc};
-
-#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct Iid(pub [u8; 16]);
+use std::{any::Any, fmt, sync::Arc};
 
 impl Iid {
     pub const MIN: Self = Self([0; 16]);
     pub const MAX: Self = Self([u8::MAX; 16]);
 
     pub fn from_slice(bytes: &[u8]) -> Result<Self> {
-        let bytes: [u8; 16] = bytes.try_into().map_err(|_| {
-            Anomaly::from_code(crate::errors::INVALID_IID, "An IID contains exactly 16 bytes")
-                .with_context("length", bytes.len().into())
-        })?;
-        Ok(Self(bytes))
+        Self::exactly(bytes).map_err(|fault| {
+            Anomaly::from_code(crate::errors::INVALID_IID, fault.text()).with_context("length", bytes.len().into())
+        })
     }
-
-    pub fn as_bytes(&self) -> &[u8; 16] { &self.0 }
-
-    /// The iid of a placed row: its place's four bytes, then the first twelve of `home`, its iid at `Home`.
-    pub fn placed(place: [u8; 4], home: &Self) -> Self { Self(placed::at(place, &home.0)) }
 }
 
+mod entity;
+pub use entity::{EntityId, Keyword, TypedRange};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod handle;
 pub use handle::Handle;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod iid;
+pub use iid::Iid;
 mod place;
 pub use place::Place;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod placed;
 mod placement_class;
 pub use placement_class::PlacementClass;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod placement_rule;
+pub use placement_rule::KEY_PLACE_COLUMN;
 mod placing;
 pub use placing::{Addressed, Keyed, Locality, PlacedBy, addressed, keyed, locality};
+mod table;
+pub use table::{TableRef, matches_legal_hold_table, survives_restore};
+
+/// The table of the retry receipts. It has no index table.
+pub const RECEIPTS_TABLE: (&str, &str) = (table::RECEIPTS_SCHEMA, table::RECEIPTS_NAME);
+/// The table of the copies under a legal hold.
+pub const LEGAL_HOLD_TABLE: (&str, &str) = (table::LEGAL_HOLD_SCHEMA, table::LEGAL_HOLD_NAME);
 
 /// The refusal of a placement declaration that changes a table's class: a class, `Home` included, never changes once
 /// the table holds a declaration or a row.
@@ -43,9 +47,6 @@ pub const PLACEMENT_IMMUTABLE: &str = "rtdb.place/immutable";
 pub const PLACEMENT_LOCALITY: &str = "rtdb.place/locality";
 /// The refusal of a malformed placement class: an empty or internal locality column, or an empty group name.
 pub const PLACEMENT_INVALID: &str = "rtdb.place/invalid";
-
-/// The column of a typed row that holds the place its key carries (SHARD-v2): the column a typed table is placed by.
-pub const KEY_PLACE_COLUMN: &str = "_place";
 
 /// Derives places and row keys for one table without exposing its key material.
 pub trait RowKeying: Send + Sync {
@@ -59,46 +60,13 @@ pub trait RowKeying: Send + Sync {
 }
 
 impl PlacementClass {
-    pub fn placed_by(&self) -> PlacedBy {
-        match self.column() {
-            None => PlacedBy::Home,
-            Some("_id") => PlacedBy::Id,
-            Some(_) => PlacedBy::Column,
-        }
-    }
-
-    /// Whether a row's place follows from its `_id` alone, so a delete or erase by id can address it.
-    pub fn placed_by_id(&self) -> bool { matches!(self.placed_by(), PlacedBy::Id) }
-
-    /// Whether a typed table's rows are placed by the place their keys carry (SHARD-v2): the catalog's own declaration for
-    /// a typed table that is placed, which no client names. A typed definition's `place_by` is a presence marker that
-    /// lowers to this class; only that lowering constructs it.
-    pub fn placed_by_key_place(&self) -> bool { self.column() == Some(KEY_PLACE_COLUMN) }
-
     /// Checks a catalog placement, including the marker emitted by a typed definition.
-    pub fn validate_catalog(&self) -> Result<()> {
-        match self {
-            Self::PlaceBy { column } if column == KEY_PLACE_COLUMN => Ok(()),
-            _ => self.validate(),
-        }
-    }
+    pub fn validate_catalog(&self) -> Result<()> { self.declarable_in_catalog().map_err(|fault| Anomaly::from_code(crate::errors::PLACEMENT_INVALID, fault.text())) }
 
     /// Refuses [`PLACEMENT_INVALID`] for an empty locality column, an internal column other than `_id`, or an empty group
     /// name. A SQL `PLACE BY` goes through it; a typed definition's placement names no column, so [`KEY_PLACE_COLUMN`]
     /// is refused here like any internal column.
-    pub fn validate(&self) -> Result<()> {
-        let invalid = |message: &str| Anomaly::from_code(crate::errors::PLACEMENT_INVALID, message.to_owned());
-        if let Self::Group { name, .. } = self && name.is_empty() {
-            return Err(invalid("A locality group needs a name"));
-        }
-        match self.column() {
-            Some("") => Err(invalid("A placement needs a locality column")),
-            Some(column) if column.starts_with('_') && column != "_id" => {
-                Err(invalid("A table cannot be placed by an internal column"))
-            }
-            _ => Ok(()),
-        }
-    }
+    pub fn validate(&self) -> Result<()> { self.declarable().map_err(|fault| Anomaly::from_code(crate::errors::PLACEMENT_INVALID, fault.text())) }
 }
 
 /// Indexed rows must keep the same IID for every operation sharing those rows.
@@ -108,7 +76,7 @@ pub trait IidReader {
 
 impl IidReader for [Iid] {
     fn iid(&self, row: u32) -> Result<Iid> {
-        self.get(row as usize).copied().ok_or_else(|| Anomaly::from_code(crate::errors::TRIE_ROW, "Trie row exceeds IID vector length"))
+        Iid::of_row(self, row).map_err(|fault| Anomaly::from_code(crate::errors::TRIE_ROW, fault.text()))
     }
 }
 
@@ -118,28 +86,12 @@ impl IidReader for Vec<Iid> {
 
 impl fmt::Display for Iid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for byte in self.0 { write!(f, "{byte:02x}")?; }
-        Ok(())
+        f.write_str(&crate::ordered_hex::hex_bytes(&self.0))
     }
 }
 
 impl fmt::Debug for Iid {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { fmt::Display::fmt(self, f) }
-}
-
-impl FromStr for Iid {
-    type Err = Anomaly;
-    fn from_str(value: &str) -> Result<Self> {
-        if value.len() != 32 || !value.is_ascii() {
-            return Err(Anomaly::from_code(crate::errors::INVALID_IID, "An IID is 32 hexadecimal digits"));
-        }
-        let mut bytes = [0; 16];
-        for (idx, byte) in bytes.iter_mut().enumerate() {
-            *byte = value.get(idx * 2..idx * 2 + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok())
-                .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_IID, "Invalid hexadecimal IID"))?;
-        }
-        Ok(Self(bytes))
-    }
 }
 
 /// The keys the hashes of a lineage's value-derived statistics are taken under: the column HLL sketches of the
@@ -183,10 +135,6 @@ impl StatsSeed {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(from = "String", into = "String")]
-pub struct Keyword(String);
-
 impl Keyword {
     /// Accepts a Clojure keyword spelling, with or without its leading colon.
     pub fn parse(value: impl AsRef<str>) -> Result<Self> {
@@ -195,28 +143,18 @@ impl Keyword {
         if name.is_empty() || name.starts_with(':') || name.chars().any(char::is_whitespace) {
             return Err(Anomaly::from_code(crate::errors::INVALID_KEYWORD, "Invalid keyword spelling"));
         }
-        Ok(Self(name.to_owned()))
+        Ok(Self::named(name.to_owned()))
     }
-    pub fn as_str(&self) -> &str { &self.0 }
     pub fn retained_bytes(&self) -> usize { self.0.capacity() }
-    pub fn from_name(name: impl Into<String>) -> Self { Self(name.into()) }
+    pub fn from_name(name: impl Into<String>) -> Self { Self::named(name.into()) }
 }
 
 impl From<String> for Keyword { fn from(value: String) -> Self { Self::from_name(value) } }
 impl From<Keyword> for String {
-    fn from(value: Keyword) -> Self { value.0 }
+    fn from(value: Keyword) -> Self { value.into_text() }
 }
 impl fmt::Display for Keyword {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, ":{}", self.0) }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub enum EntityId {
-    String(String),
-    Keyword(Keyword),
-    Integer(i64),
-    Uuid([u8; 16]),
-    Binary(Vec<u8>),
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, ":{}", self.as_str()) }
 }
 
 impl EntityId {
@@ -236,27 +174,6 @@ impl EntityId {
         let handle = self.handle();
         *integer = handle.word();
         handle.parts(integer)
-    }
-
-    fn handle(&self) -> Handle<'_> {
-        match self {
-            Self::String(value) => Handle::String(value.as_bytes()),
-            Self::Keyword(value) => Handle::Keyword(value.as_str().as_bytes()),
-            Self::Integer(value) => Handle::Integer(*value),
-            Self::Uuid(value) => Handle::Uuid(value),
-            Self::Binary(value) => Handle::Binary(value),
-        }
-    }
-
-    /// Complete typed handle bytes. The enclosing value frames its length.
-    /// No logical identifier equality depends on the IID digest.
-    pub fn handle_bytes(&self) -> Vec<u8> {
-        let mut integer = [0; 8];
-        let (tag, payload) = self.handle_parts(&mut integer);
-        let mut handle = Vec::with_capacity(payload.len() + 1);
-        handle.push(tag);
-        handle.extend_from_slice(payload);
-        handle
     }
 
     pub fn from_handle_bytes(handle: &[u8]) -> Result<Self> {
@@ -286,98 +203,23 @@ impl EntityId {
     }
 }
 
-/// A half-open range of entity ids in [`EntityId`]'s order, over its order-preserving encoding, the complete typed
-/// handle ([`EntityId::handle_bytes`]): one tag byte, 0 for a string, 1 for a keyword, 2 for an integer, 3 for a uuid
-/// and 4 for binary, then the payload: the UTF-8 bytes of a string or a keyword's name, the integer's eight bytes
-/// big-endian with the sign bit flipped, the uuid's sixteen bytes, or the binary bytes. Unsigned lexicographic order of
-/// encodings is the ids' order, across types and within each.
-///
-/// A bound is any byte string, not only an id's encoding, so a range can name every id of one type: `[2]` to `[3]`
-/// holds every integer id. Entity ids carry no float or timestamp, so the encoding has none to mis-order.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct TypedRange {
-    start: Vec<u8>,
-    end: Option<Vec<u8>>,
-}
-
 /// The refusal of a typed range that holds no id: its end at or below its start.
 pub const INVALID_TYPED_RANGE: &str = "rtdb/invalid-typed-range";
 
 impl TypedRange {
     /// `[start, end)` over encodings; no `end` is unbounded. Refuses [`INVALID_TYPED_RANGE`] unless `start < end`.
     pub fn new(start: Vec<u8>, end: Option<Vec<u8>>) -> Result<Self> {
-        if end.as_ref().is_some_and(|end| *end <= start) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_TYPED_RANGE, "A typed range's end must lie above its start"));
-        }
-        Ok(Self { start, end })
+        Self::stated(start, end).map_err(|fault| Anomaly::from_code(crate::errors::INVALID_TYPED_RANGE, fault.text()))
     }
 
     /// `[start, end)` between two ids of one type; refuses [`INVALID_TYPED_RANGE`] for ids of two types, whose range
     /// would hold every id of each type between theirs. A range over every id of a type is [`Self::new`] over its tag.
     pub fn between(start: &EntityId, end: Option<&EntityId>) -> Result<Self> {
-        if end.is_some_and(|end| std::mem::discriminant(start) != std::mem::discriminant(end)) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_TYPED_RANGE, "A typed range's ends must be ids of one type"));
-        }
-        Self::new(start.handle_bytes(), end.map(EntityId::handle_bytes))
+        Self::among(start, end).map_err(|fault| Anomaly::from_code(crate::errors::INVALID_TYPED_RANGE, fault.text()))
     }
-
-    pub fn start(&self) -> &[u8] { &self.start }
-
-    pub fn end(&self) -> Option<&[u8]> { self.end.as_deref() }
-
-    /// Whether `id` lies in the range.
-    pub fn contains(&self, id: &EntityId) -> bool {
-        let mut integer = [0; 8];
-        let (tag, payload) = id.handle_parts(&mut integer);
-        let at_or_above = |bound: &[u8]| (tag, payload) >= encoding_parts(bound);
-        at_or_above(&self.start) && self.end.as_deref().is_none_or(|end| !at_or_above(end))
-    }
-}
-
-/// An encoding's tag and payload; the empty encoding sorts below every tag.
-fn encoding_parts(bound: &[u8]) -> (u8, &[u8]) {
-    match bound.split_first() {
-        Some((tag, payload)) => (*tag, payload),
-        None => (0, &[]),
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-pub struct TableRef {
-    pub schema: String,
-    pub table: String,
-}
-
-/// The table of the retry receipts. It has no index table.
-pub const RECEIPTS_TABLE: (&str, &str) = ("rtdb", "receipts");
-
-/// Whether an in-place restore leaves the rows of `table` as they are, those written after its cut too. This is the one
-/// list of such tables, for reads, merges, rebuilt roots, the census and the embedded host:
-/// - the receipts: a row is the evidence that its key was used;
-/// - the copies under a legal hold, with their index tables: the erase that made a copy stays applied across the
-///   restore, so the copy is the only image left of its source. A released copy was erased, and its erase stays too.
-///   Copies whose erase never closed are no such image. The next writer removes them, after a restore too.
-///
-/// The cut of a fork still limits them, since the child starts with what its parent held there.
-pub fn survives_restore(table: &TableRef) -> bool {
-    (table.schema.as_str(), table.table.as_str()) == RECEIPTS_TABLE || table.stores_legal_holds()
-}
-
-pub const LEGAL_HOLD_TABLE: (&str, &str) = ("sys", "held");
-
-pub fn matches_legal_hold_table(schema: &str, table: &str) -> bool {
-    (schema, table) == LEGAL_HOLD_TABLE
 }
 
 impl TableRef {
-    pub fn is_legal_hold(&self) -> bool { matches_legal_hold_table(&self.schema, &self.table) }
-
-    /// Whether this is the table of the held copies or one of its index tables.
-    pub fn stores_legal_holds(&self) -> bool {
-        let base = self.table.split_once('$').map_or(self.table.as_str(), |(base, _)| base);
-        matches_legal_hold_table(&self.schema, base)
-    }
-
     pub fn new(schema: impl Into<String>, table: impl Into<String>) -> Self {
         Self { schema: schema.into(), table: table.into() }
     }
@@ -401,17 +243,6 @@ impl TableRef {
     }
 
     pub fn schema_and_table(&self) -> String { format!("{}/{}", self.schema, self.table) }
-}
-
-const RETIRED_OWNED_SCHEMA_PREFIX: &str = "rtdb_owned_";
-
-impl TableRef {
-    /// The schemas whose tables only the database writes.
-    pub fn engine_schema(schema: &str) -> bool {
-        matches!(schema, "rtdb" | "store" | "xt" | "information_schema" | "pg_catalog")
-    }
-
-    pub fn retired_owned_schema(schema: &str) -> bool { schema.starts_with(RETIRED_OWNED_SCHEMA_PREFIX) }
 }
 
 impl fmt::Display for TableRef {
@@ -514,7 +345,7 @@ impl RowIids {
 
     /// The column other than `_id` whose value places a row: `None` for a home table and for a table placed by id,
     /// whose rows' iids follow from `_id` alone.
-    pub fn locality_column(&self) -> Option<&str> { self.class.column().filter(|column| *column != "_id") }
+    pub fn locality_column(&self) -> Option<&str> { self.class.locality_column() }
 
     /// The place of a row whose locality value is `locality`: `Home` for a home table (SHARD-v1 §7).
     pub fn place(&self, locality: &EntityId) -> Place { self.iids.place_of(&self.class, locality) }

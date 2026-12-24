@@ -1,0 +1,625 @@
+{
+  "summary": "A row's identity: the bytes of a typed id and the ranges over them, the sixteen bytes of an iid, which table names belong to the engine or survive a restore, and which placement classes a table may declare. A range holds an id exactly when the id's handle lies between its bounds, so a range over one tag holds the ids of one type. Every index table of the held copies survives a restore with them.",
+  "caller_sources": [
+    "rust/crates/value/src/id.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::table::survives_restore": "rust/crates/value/src/id/table.rs",
+    "proof::table::matches_legal_hold_table": "rust/crates/value/src/id/table.rs",
+    "proof::table::is_led_by": "rust/crates/value/src/id/table.rs",
+    "proof::table::is_based_on": "rust/crates/value/src/id/table.rs",
+    "proof::table::TableRef::is_legal_hold": "rust/crates/value/src/id/table.rs",
+    "proof::table::TableRef::stores_legal_holds": "rust/crates/value/src/id/table.rs",
+    "proof::table::TableRef::engine_schema": "rust/crates/value/src/id/table.rs",
+    "proof::table::TableRef::retired_owned_schema": "rust/crates/value/src/id/table.rs",
+    "proof::entity::Keyword::as_str": "rust/crates/value/src/id/entity.rs",
+    "proof::entity::Keyword::into_text": "rust/crates/value/src/id/entity.rs",
+    "proof::entity::Keyword::named": "rust/crates/value/src/id/entity.rs",
+    "proof::entity::EntityId::handle": "rust/crates/value/src/id/entity.rs",
+    "proof::entity::EntityId::handle_bytes": "rust/crates/value/src/id/entity.rs",
+    "proof::entity::EntityId::is_of_type": "rust/crates/value/src/id/entity.rs",
+    "proof::entity::TypedRange::stated": "rust/crates/value/src/id/entity.rs",
+    "proof::entity::TypedRange::among": "rust/crates/value/src/id/entity.rs",
+    "proof::entity::TypedRange::start": "rust/crates/value/src/id/entity.rs",
+    "proof::entity::TypedRange::end": "rust/crates/value/src/id/entity.rs",
+    "proof::entity::TypedRange::contains": "rust/crates/value/src/id/entity.rs",
+    "proof::entity::reaches": "rust/crates/value/src/id/entity.rs",
+    "proof::iid::Iid::as_bytes": "rust/crates/value/src/id/iid.rs",
+    "proof::iid::Iid::placed": "rust/crates/value/src/id/iid.rs",
+    "proof::iid::Iid::exactly": "rust/crates/value/src/id/iid.rs",
+    "proof::iid::Iid::of_row": "rust/crates/value/src/id/iid.rs",
+    "proof::placement_class::PlacementClass::placed_by": "rust/crates/value/src/id/placement_rule.rs",
+    "proof::placement_class::PlacementClass::placed_by_id": "rust/crates/value/src/id/placement_rule.rs",
+    "proof::placement_class::PlacementClass::placed_by_key_place": "rust/crates/value/src/id/placement_rule.rs",
+    "proof::placement_class::PlacementClass::locality_column": "rust/crates/value/src/id/placement_rule.rs",
+    "proof::placement_class::PlacementClass::declarable": "rust/crates/value/src/id/placement_rule.rs",
+    "proof::placement_class::PlacementClass::declarable_in_catalog": "rust/crates/value/src/id/placement_rule.rs",
+    "proof::laws::a_range_over_one_tag_holds_one_type": "verification/verus/row_identity/laws.rs",
+    "proof::laws::a_placed_iid_reads_back": "verification/verus/row_identity/laws.rs",
+    "proof::laws::an_index_of_the_held_copies_survives": "verification/verus/row_identity/laws.rs",
+    "proof::laws::the_catalog_takes_a_declared_class": "verification/verus/row_identity/laws.rs"
+  },
+  "controls": {
+    "held_copies_do_not_survive": {
+      "defect": "A restore drops the held copies.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "find": " || table.stores_legal_holds()\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "function": "survives_restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_table_of_the_schema_is_held": {
+      "defect": "Every table of the schema is the table of the held copies.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "find": "{ schema == LEGAL_HOLD_SCHEMA && table == LEGAL_HOLD_NAME }",
+          "replace": "{ schema == LEGAL_HOLD_SCHEMA }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "function": "matches_legal_hold_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_text_is_led": {
+      "defect": "A text shorter than its head starts with it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "find": "if text.len() < head.len() { return false; }",
+          "replace": "if text.len() < head.len() { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "function": "is_led_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_name_is_an_index": {
+      "defect": "Every name is an index table of the base.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "find": "\n    out\n}",
+          "replace": "\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "function": "is_based_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_name_in_any_schema": {
+      "defect": "A table with the name of the held copies is theirs in every schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "find": "{ matches_legal_hold_table(self.schema.as_str(), self.table.as_str()) }",
+          "replace": "{ self.table.as_str() == LEGAL_HOLD_NAME }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "function": "is_legal_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_indexes_in_any_schema": {
+      "defect": "An index table of the held copies is looked for in every schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "find": "self.schema.as_str() == LEGAL_HOLD_SCHEMA && is_based_on(",
+          "replace": "is_based_on("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "function": "stores_legal_holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_catalog_schema_is_not_the_engines": {
+      "defect": "The schema pg_catalog is open to clients.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "find": " || schema == \"pg_catalog\"\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "function": "engine_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_of_the_prefix_is_retired": {
+      "defect": "A schema that the prefix starts with is retired.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "find": "is_led_by(schema.as_bytes(), RETIRED_OWNED_SCHEMA_PREFIX.as_bytes())",
+          "replace": "is_led_by(RETIRED_OWNED_SCHEMA_PREFIX.as_bytes(), schema.as_bytes())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "function": "retired_owned_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_keyword_shows_no_name": {
+      "defect": "A keyword shows an empty name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "{ self.0.as_str() }",
+          "replace": "{ \"\" }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "as_str",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_keyword_gives_no_name": {
+      "defect": "A keyword gives an empty name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "{ self.0 }",
+          "replace": "{ String::new() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "into_text",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_keyword_loses_its_name": {
+      "defect": "A keyword is built without its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "{ Self(name) }",
+          "replace": "{ Self(String::new()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_keyword_reads_as_a_string": {
+      "defect": "A keyword has the handle of a string.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "Handle::Keyword(value.as_str().as_bytes())",
+          "replace": "Handle::String(value.as_str().as_bytes())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "handle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_handle_is_empty": {
+      "defect": "A handle has no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "        bytes\n    }",
+          "replace": "        Vec::new()\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "handle_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_id_has_one_type": {
+      "defect": "Any two ids have one type.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "        left.parts(&left_word).0 == right.parts(&right_word).0\n",
+          "replace": "        true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "is_of_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_range_is_admitted": {
+      "defect": "A range may end at its start.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "if !matches!(lex_native::compare(start.as_slice(), end.as_slice()), Ordering::Less)",
+          "replace": "if matches!(lex_native::compare(start.as_slice(), end.as_slice()), Ordering::Greater)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "stated",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_spans_two_types": {
+      "defect": "A range may run between ids of two types.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "                if !start.is_of_type(end) { return Err(RangeFault::TwoTypes); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "among",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_shows_no_start": {
+      "defect": "A range shows an empty start.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "{ self.start.as_slice() }",
+          "replace": "{ &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_shows_no_end": {
+      "defect": "A bounded range shows no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "Some(end) => Some(end.as_slice()),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_ignores_its_end": {
+      "defect": "A range holds the ids above its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "Some(end) => !reaches(tag, payload, end.as_slice()),",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "contains",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_type_reaches_the_bound": {
+      "defect": "An id of a lower type is at or above the bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "return tag > bound[0];",
+          "replace": "return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_iid_shows_zeros": {
+      "defect": "An iid shows other bytes than its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/iid.rs",
+          "find": "{ &self.0 }",
+          "replace": "{ &[0; 16] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/iid.rs",
+          "function": "as_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_is_lost": {
+      "defect": "A placed row loses its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/iid.rs",
+          "find": "placed::at(place, &home.0)",
+          "replace": "placed::at([0; 4], &home.0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/iid.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_iid_of_zeros_is_read": {
+      "defect": "Sixteen bytes read as zeros.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/iid.rs",
+          "find": "Ok(Self(held))",
+          "replace": "Ok(Self([0; 16]))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/iid.rs",
+          "function": "exactly",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_row_has_the_first_iid": {
+      "defect": "Every row has the iid of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/iid.rs",
+          "find": "Ok(iids[row])",
+          "replace": "Ok(iids[0])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/iid.rs",
+          "function": "of_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_id_counts_as_a_column": {
+      "defect": "A table placed by its id needs a stated value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "find": "Some(column) => if column == ID_COLUMN { PlacedBy::Id } else { PlacedBy::Column },",
+          "replace": "Some(_) => PlacedBy::Column,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "function": "placed_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_placed_table_follows_its_id": {
+      "defect": "Every placed table is placed by its id.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "find": "matches!(self.placed_by(), PlacedBy::Id)",
+          "replace": "!self.is_home()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "function": "placed_by_id",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_home_table_carries_a_place": {
+      "defect": "The keys of a home table carry a place.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "find": "            None => false,",
+          "replace": "            None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "function": "placed_by_key_place",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_id_is_a_locality_column": {
+      "defect": "A table placed by its id asks for a locality value.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "find": "if column == ID_COLUMN { None } else { Some(column) }",
+          "replace": "Some(column)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "function": "locality_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_table_is_placed_by_its_id": {
+      "defect": "A table can not be placed by its id.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "find": "if bytes[0] == b'_' && column != ID_COLUMN {",
+          "replace": "if bytes[0] == b'_' {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "function": "declarable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_catalog_takes_any_class": {
+      "defect": "The catalog takes a malformed class.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "find": "        self.declarable()\n",
+          "replace": "        Ok(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "function": "declarable_in_catalog",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_iid_may_differ": {
+      "defect": "The rule does not say that an iid holds the bytes read.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/iid.rs",
+          "find": "        out matches Ok(iid) ==> iid.0@ == bytes@,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_identity/laws.rs",
+          "function": "a_placed_iid_reads_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_id_may_be_refused": {
+      "defect": "The rule lets a range leave out an id between its bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/entity.rs",
+          "find": "ensures out == self.covers(handle_of(*id))",
+          "replace": "ensures out ==> self.covers(handle_of(*id))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_identity/laws.rs",
+          "function": "a_range_over_one_tag_holds_one_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_surviving_table_may_be_dropped": {
+      "defect": "The rule lets a restore drop a table that survives it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/table.rs",
+          "find": "ensures out == (is_receipts(*table) || holds_copies(*table))",
+          "replace": "ensures out ==> (is_receipts(*table) || holds_copies(*table))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_identity/laws.rs",
+          "function": "an_index_of_the_held_copies_survives",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_catalog_may_refuse_a_declared_class": {
+      "defect": "The rule lets the catalog refuse a class that a statement may declare.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/id/placement_rule.rs",
+          "find": "        out is Ok <==> may_be_declared(*self)\n            ||",
+          "replace": "        out is Ok ==> may_be_declared(*self)\n            ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/row_identity/laws.rs",
+          "function": "the_catalog_takes_a_declared_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

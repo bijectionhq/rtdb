@@ -8395,7 +8395,6 @@ verification/verus/erase_limits/laws.rs	-	verus	keep	r-w7-erase	RTDB.Erase (no L
 verification/verus/erase_limits/laws.rs	erase_limits	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): a full ledger refuses new erases alone, and an erase that arrived late leaves its removal a whole window [dev/architecture/erasure.md] (erase_limits)	design	active
 verification/verus/erase_limits/proof.rs	-	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): a full ledger refuses new erases alone, and an erase that arrived late leaves its removal a whole window [dev/architecture/erasure.md] (erase_limits)	design	active
 verification/verus/erase_limits/proof.rs	erase_limits	verus	keep	r-w7-erase	RTDB.Erase (no Lean rule): a full ledger refuses new erases alone, and an erase that arrived late leaves its removal a whole window [dev/architecture/erasure.md] (erase_limits)	design	active
-rust/crates/value/src/text_lookup.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
 rust/crates/value/src/error/facts.rs	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	inferred	active
 verification/verus/text_lookup/area.json	-	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
 verification/verus/text_lookup/area.json	text_lookup	verus	keep	r-w1-core	The order of texts by their bytes, and what a map holds under a name (no Lean rule) (text_lookup)	design	active
@@ -8466,3 +8465,24 @@ verification/verus/label_lattice/laws.rs	-	verus	keep	r-w1-core	Stored labels of
 verification/verus/label_lattice/laws.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 verification/verus/label_lattice/proof.rs	-	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
 verification/verus/label_lattice/proof.rs	label_lattice	verus	keep	r-w1-core	Stored labels of the pages of a directory (label_lattice)	design	active
+rust/crates/value/src/lex.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/lex_native.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/big_endian.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/index_key/ordered.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/index_key/field.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/id/handle.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/id/entity.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/id/placed.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/id/iid.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/id/place.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/id/placing.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/id/placement_class.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/id/placement_rule.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/id/table.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+rust/crates/value/src/id.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	inferred	active
+verification/verus/row_identity/area.json	-	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+verification/verus/row_identity/area.json	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+verification/verus/row_identity/laws.rs	-	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+verification/verus/row_identity/laws.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+verification/verus/row_identity/proof.rs	-	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
+verification/verus/row_identity/proof.rs	row_identity	verus	keep	r-w1-core	Ids, table names and placement classes (row_identity)	design	active
