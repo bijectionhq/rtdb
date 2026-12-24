@@ -287,4 +287,25 @@ mod tests {
         tokio::time::sleep(KEY_WATCH).await;
         assert!(leases.state.read().entries.is_empty());
     }
+
+    /// A caller that reads a key and goes away leaves no entry without a lease and no closed gate.
+    #[tokio::test]
+    async fn a_slot_dropped_at_any_await_leaves_its_lease_or_nothing() {
+        let awaits = rtdb_effects::cancel::at_every_await(
+            async || Leases::<u8, u8>::new(Arc::new(Clock::default()), rtdb_effects::system::monotonic()),
+            async |leases| {
+                let slot = leases.slot(1);
+                let _gate = slot.lock().await;
+                tokio::task::yield_now().await;
+                assert!(slot.store(7, Duration::from_secs(1)));
+                tokio::task::yield_now().await;
+            },
+            async |leases, _| {
+                let leased = leases.live_cached(&1).is_some();
+                assert_eq!(leases.state.read().entries.len(), usize::from(leased));
+                assert!(leases.slot(1).gate.try_lock().is_ok());
+            },
+        ).await;
+        assert_eq!(awaits, 2);
+    }
 }

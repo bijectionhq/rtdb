@@ -129,6 +129,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_refresh_dropped_at_any_await_gives_its_turn_back() {
+        let awaits = rtdb_effects::cancel::at_every_await(
+            async || FreshViewCoalescer::<u8>::default(),
+            async |heads| heads.run(false, |_| async {
+                tokio::task::yield_now().await;
+                tokio::task::yield_now().await;
+                Ok(1)
+            }).await,
+            async |heads, _| {
+                let mut next = Box::pin(heads.run(true, |_| async { Ok(2) }));
+                assert!(matches!(futures::poll!(&mut next), std::task::Poll::Ready(Ok(2))), "nobody holds the turn");
+            },
+        ).await;
+        assert_eq!(awaits, 2);
+    }
+
+    #[tokio::test]
     async fn concurrent_confirmations_share_only_a_round_that_has_yet_to_start() {
         let heads = FreshViewCoalescer::default();
         let started = AtomicUsize::new(0);

@@ -80,6 +80,8 @@ async fn a_full_register_inventory_starts_one_listing_and_carries_read_authority
 #[derive(Clone, Copy, Debug)]
 enum WriteFault {
     Pending,
+    /// The write waits before it lands, and its answer waits after that.
+    Slow,
     LandedThenUnknown,
     DroppedUnknown,
     BusyRefusal,
@@ -180,6 +182,12 @@ impl rtdb_blob::BlobStore for ContentTaggedStore {
         let fault = self.faults.lock().pop_front();
         match fault {
             Some(WriteFault::Pending) => return std::future::pending().await,
+            Some(WriteFault::Slow) => {
+                tokio::task::yield_now().await;
+                let answer = self.replace(key, tag, bytes).await;
+                tokio::task::yield_now().await;
+                return answer;
+            }
             Some(WriteFault::DroppedUnknown) => return Err(Self::remote_unknown(key)),
             Some(WriteFault::BusyRefusal) => return Err(rtdb_blob::error::Error::IoLaneFull),
             _ => {}
@@ -767,4 +775,62 @@ async fn an_exchange_judges_each_reading_once_and_tells_a_lost_answer_as_unsettl
     assert_eq!(contended, Exchanged::Contended);
     let kept = store.exchange(place, Attempts::UpTo(1), |_: Option<&u64>| Ruling::<u64, ()>::Keep).await.unwrap();
     assert!(matches!(kept, Exchanged::Kept(Some(kept)) if kept.value == 50));
+}
+
+/// A record of 1 whose next replacement waits before it lands and before it answers.
+async fn slow_record() -> (rtdb_store::register::Register<u64>, rtdb_store::register::RegisterKey) {
+    use rtdb_store::register::{GrantClass, Register, RegisterFamily, WriteDiscipline};
+
+    let (faulty, store) = ContentTaggedStore::open();
+    let reg: Register<u64> = store.family(RegisterFamily::new(
+        GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, rtdb_store::register_owner!(), "dropped", 1,
+    ));
+    let key = reg.key("pool", &["row"]).unwrap();
+    reg.create(&key, &1).await.unwrap().applied().unwrap();
+    faulty.push_fault(WriteFault::Slow);
+    (reg, key)
+}
+
+#[tokio::test]
+async fn a_send_dropped_anywhere_keeps_the_doubt_of_a_write_that_may_have_landed() {
+    use rtdb_effects::cancel::{Cut, at_every_await};
+
+    let mut landed_unheard = 0;
+    let awaits = at_every_await(
+        async || {
+            let (reg, key) = slow_record().await;
+            let original = reg.read_identified(&key).await.unwrap().unwrap();
+            let write = reg.prepare_replace(&key, &original, &2).unwrap();
+            (reg, key, tokio::sync::Mutex::new(write))
+        },
+        async |(reg, _, write)| reg.send(&mut *write.lock().await).await,
+        async |(reg, key, write), cut| {
+            let landed = reg.read(&key).await.unwrap().unwrap().value == 2;
+            if let Cut::Dropped = cut && landed {
+                landed_unheard += 1;
+                assert!(write.into_inner().in_doubt(), "a later refusal must not say that nothing was written");
+            }
+        },
+    ).await;
+    assert_eq!((awaits, landed_unheard), (2, 1));
+}
+
+#[tokio::test]
+async fn an_update_dropped_anywhere_changed_the_record_once_or_not_at_all_and_stops_nobody() {
+    use rtdb_effects::cancel::{Cut, at_every_await};
+
+    let awaits = at_every_await(
+        slow_record,
+        async |(reg, key)| reg.cas_update(key, 3, |held| Ok(held.map(|held| held + 1))).await.map(drop),
+        async |(reg, key), cut| {
+            let left = reg.read(&key).await.unwrap().unwrap().value;
+            match cut {
+                Cut::Ended(answer) => assert_eq!((answer.is_ok(), left), (true, 2)),
+                Cut::Dropped => assert!(left == 1 || left == 2),
+            }
+            reg.cas_update(&key, 3, |held| Ok(held.map(|held| held + 1))).await.unwrap();
+            assert_eq!(reg.read(&key).await.unwrap().unwrap().value, left + 1);
+        },
+    ).await;
+    assert_eq!(awaits, 2);
 }

@@ -2,6 +2,7 @@
 //! `Entropy`, `Tick`, `WallTime`, offload, owned tasks and ordered joins): the root-assembled [`Effects`] bundle, the
 //! thread CPU meter (`CpuMeter`, `system::ThreadCpu`), the production bundle (`system::effects`, over
 //! `logkeeper_contract::effects::Host`), and the sole paused-runtime builder (`deterministic::DeterministicEffects`).
+//! `cancel` drops a future at each of its awaits, for the tests of what a caller that leaves leaves behind.
 //! [`actor`] owns the loop of an Active Object over a pure core.
 //! [`plan`] owns the loop of a decision that needs answers from I/O. [`page_read`] is the plan that reads one page of a listing.
 //! This crate defines no clock, timer or randomness port of its own.
@@ -11,6 +12,8 @@
 
 pub mod actor;
 pub mod buggify;
+#[cfg(any(test, feature = "deterministic"))]
+pub mod cancel;
 pub mod core_dumps;
 pub mod cpu;
 pub mod deterministic;

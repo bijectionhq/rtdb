@@ -215,3 +215,23 @@ async fn subscribers_reading_one_advance_share_one_head_read() {
     assert!(answers.iter().all(|answer| matches!(answer, Err(Refusal::NotFound))));
     assert_eq!(started.load(Ordering::SeqCst), 1, "one head-register read per advance on the node");
 }
+
+#[tokio::test]
+async fn a_shared_read_dropped_at_any_await_leaves_the_flights() {
+    let awaits = rtdb_effects::cancel::at_every_await(
+        async || Flights::<u8, u8>::new(),
+        async |flights| {
+            let read = flights.join(1, || async {
+                tokio::task::yield_now().await;
+                tokio::task::yield_now().await;
+                7
+            }.boxed());
+            read.await
+        },
+        async |flights, _| {
+            assert_eq!(flights.in_flight(), 0);
+            assert_eq!(flights.join(1, || async { 8 }.boxed()).await, 8, "the next caller starts a read of its own");
+        },
+    ).await;
+    assert_eq!(awaits, 2);
+}

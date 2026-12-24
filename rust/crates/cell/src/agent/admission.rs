@@ -624,4 +624,32 @@ mod tests {
         let sibling_in_first_six = served[..6].iter().filter(|&&id| id == sibling_db).count();
         assert_eq!(sibling_in_first_six, 3, "sibling DB must not be starved by noisy DB burst: {served:?}");
     }
+
+    /// A recovery that is dropped while it queues, or once it is admitted, gives its place to the next one.
+    #[tokio::test]
+    async fn an_activation_dropped_at_any_await_keeps_no_place() {
+        let options = AdmissionOptions { max_activations: 1, failover_share: 0.0, ..AdmissionOptions::default() };
+        let awaits = rtdb_effects::cancel::at_every_await(
+            async || Admission::new(options, rtdb_effects::system::monotonic()),
+            async |admission| {
+                let held = admission.admit(Activation::Failover, Uuid::from_u128(1), 0, load).await.unwrap();
+                let queued = admission.admit(Activation::Failover, Uuid::from_u128(2), 0, load);
+                let (admitted, ()) = futures::join!(queued, async {
+                    tokio::task::yield_now().await;
+                    drop(held);
+                });
+                let _admitted = admitted.unwrap();
+                tokio::task::yield_now().await;
+            },
+            async |admission, _| {
+                {
+                    let state = admission.state.lock();
+                    assert_eq!((state.activations, state.queued), (0, 0));
+                }
+                let mut next = Box::pin(admission.admit(Activation::Failover, Uuid::from_u128(3), 0, load));
+                assert!(matches!(futures::poll!(&mut next), std::task::Poll::Ready(Ok(_))));
+            },
+        ).await;
+        assert!(awaits >= 2, "it was dropped while it queued and after it");
+    }
 }

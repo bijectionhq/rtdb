@@ -1064,4 +1064,31 @@ mod tests {
             ));
         }
     }
+
+    /// A commit whose caller goes away after the request went out is in doubt, and one that never went out is not.
+    #[tokio::test]
+    async fn a_send_dropped_at_any_await_is_in_doubt_exactly_if_it_went_out() {
+        let cancel = CancellationToken::new();
+        let awaits = rtdb_effects::cancel::at_every_await(
+            async || {
+                let key = SubmissionKey::Session(client_key(&[6; 16], Timestamp(1_000_000)));
+                let sub = Submitting::new(key, Timestamp(0), None, Tick::from_std(tokio::time::Instant::now().into_std()));
+                (tokio::sync::Mutex::new(sub), std::cell::Cell::new(false))
+            },
+            async |(sub, went_out)| {
+                let mut sub = sub.lock().await;
+                sub.send(&cancel, || async {
+                    went_out.set(true);
+                    tokio::task::yield_now().await;
+                    tokio::task::yield_now().await;
+                    Ok(())
+                }).await.is_ok()
+            },
+            async |(sub, went_out), cut| {
+                let open = went_out.get() && cut.ended().is_none();
+                assert_eq!(sub.into_inner().standing(), if open { Standing::InDoubt } else { Standing::Clean });
+            },
+        ).await;
+        assert_eq!(awaits, 2);
+    }
 }

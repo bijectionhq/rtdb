@@ -1096,6 +1096,46 @@ async fn a_suspension_of_an_unopened_database_ends_without_its_caller() {
     assert!(!refused.is_gone());
 }
 
+/// Whoever orders the end of a database that no writer opened leaves at each await in turn. The database then stands as it
+/// did, or the order is carried out, and the writer that signed the birth is parked in both cases.
+#[tokio::test]
+async fn an_order_dropped_at_any_await_is_carried_out_or_never_began() {
+    let db = Db(Uuid::from_u128(96));
+    let sealed = TerminalSealEvidenceRecord { cut_version: Version(10), ..terminal_evidence(db) };
+    for suspends in [true, false] {
+        let awaits = rtdb_effects::cancel::at_every_await(
+            async || {
+                // A terminal seal of an unopened database is refused after its birth is signed, so this one is open.
+                let (trace, acts, _, _) = harness((4, 10, Standing::default()));
+                *trace.unopened.lock() = suspends;
+                (trace, acts)
+            },
+            async |(_, acts)| match suspends {
+                true => acts.act(LifecycleAct::Suspend { db, identity: owners_suspension(db) }).await.map(drop),
+                false => acts.seal_terminal_for_caller(TerminalSeal { db, evidence: sealed.clone() }, None).await.map(drop),
+            },
+            async |(trace, acts), cut| {
+                acts.started().finish().await;
+                let events = trace.events.lock().clone();
+                let (version, _, standing) = trace.standing.lock().clone();
+                let done = match &standing {
+                    Standing::Ended(_) => true,
+                    Standing::Live { service, .. } => matches!(service, Service::Suspended { .. }),
+                };
+                assert!(done || version == 4, "the head moved and the order is not carried out: {standing:?} {events:?}");
+                if let Some(answer) = cut.ended() {
+                    answer.unwrap();
+                    assert!(done);
+                }
+                if let Some(seated) = events.iter().rposition(|event| event.starts_with("seat:")) {
+                    assert!(events[seated..].iter().any(|event| event.starts_with("seal:")), "{events:?}");
+                }
+            },
+        ).await;
+        assert!(awaits >= 1);
+    }
+}
+
 /// The turn comes free after the certificate of the caller has ended.
 #[tokio::test]
 async fn an_act_takes_no_turn_after_the_right_of_its_caller_has_ended() {
