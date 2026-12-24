@@ -884,7 +884,7 @@ class ReadShellTests(ShellCase):
              ""),
             ("if storage.recorded_time(home, below).await?.is_none() { return Ok(false); }",
              "if below == 0 { return Ok(false); }"),
-            ("Timestamp(floor_time.0.saturating_add(1))", "floor_time"),
+            ("floor_time.following_or_last()", "floor_time"),
             ("let last = last.min(seen);", ""),
         ):
             self.check_rejected_replacements(
