@@ -633,7 +633,7 @@ class TrustShellTests(ShellCase):
              "append_lineage_mask(writer_epoch, sections, removals, masked)",
              "append_lineage_mask(writer_epoch, sections, removals, MaskedPlaces::default())"),
             ("the mask of an inherited erase carries what it takes from the places that reactions follow",
-             "Ok(MaskedPlaces { rows, series })", "Ok(MaskedPlaces { rows, series: Vec::new() })"),
+             "Ok(MaskedPlaces { rows, series, unnamed: BTreeSet::new() })", "Ok(MaskedPlaces { rows, series: Vec::new(), unnamed: BTreeSet::new() })"),
             ("the append of a mask keeps the places that it takes from", "        write.masked = masked;\n", ""),
             ("the append of a mask reads the enrollments that it wakes",
              "if (application_batch || wakes_reactions) &&", "if application_batch &&"),

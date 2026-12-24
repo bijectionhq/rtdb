@@ -31,7 +31,7 @@ mod tail_sketches;
 
 pub use frontier::AppliedFrontier;
 pub use rewritten::Rewritten;
-pub use row_lookup::{ErasedRow, MaskedEvidence, RowEvidence, RowLookup, StoredKeptGroups};
+pub use row_lookup::{ConsumedRows, ErasedRow, MaskedEvidence, RowEvidence, RowLookup, StoredKeptGroups};
 
 use sketches::PublishedSketches;
 use tail_sketches::{TailSketches, tail_sketches};

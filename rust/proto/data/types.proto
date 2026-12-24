@@ -659,7 +659,7 @@ message SuspensionIdentity {
   ServingScope scope = 2;
 }
 
-// Why the writer cannot name the changes of a version. A version has one reason, the first of these that holds.
+// Why something is lost. A version whose changes the writer cannot name has one reason, the first of these that holds.
 enum LossReason {
   LOSS_REASON_UNSPECIFIED = 0;
   // It is below the raised history floor.
@@ -668,6 +668,10 @@ enum LossReason {
   LOSS_REASON_INHERITED = 2;
   // It was committed before this line began to sign its row addresses.
   LOSS_REASON_UNSIGNED = 3;
+  // An erase took something of the table that nobody can name any more, not even its place. This is no reason of a version.
+  // It is told to a whole reaction enrollment and says neither how much is lost nor where. The host rebuilds everything that
+  // the reaction derived, at a cut no earlier than through.
+  LOSS_REASON_ERASED = 4;
 }
 
 // The changes at the start of its range that a firing gives up, because the writer cannot name them.

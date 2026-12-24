@@ -17,7 +17,7 @@ use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    changes::{DeclaredReactionKey, KeySelector, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneCursor, LaneProgress, LaneWork, Layout, stale_layout}},
+    changes::{DeclaredReactionKey, KeySelector, LossReason, LostHistory, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneCount, LaneCursor, LaneProgress, LaneWork, Layout, stale_layout}},
     model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier},
 };
 
@@ -247,7 +247,7 @@ pub fn reaction_id(bytes: &[u8]) -> Option<Uuid> {
     Uuid::from_slice(bytes).ok().filter(|id| !id.is_nil())
 }
 
-/// The R63 row address reserved for a reaction wake.
+/// The R63 row address reserved for a reaction wake: of a place, of a lane of it, or of the whole enrollment.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "RowAddress")]
 pub struct ReactionAddress(RowAddress);
@@ -256,15 +256,25 @@ impl TryFrom<RowAddress> for ReactionAddress {
     type Error = &'static str;
 
     fn try_from(row: RowAddress) -> std::result::Result<Self, &'static str> {
-        if Self::parts(&row.row_key).is_some() { Ok(Self(row)) } else { Err("A reaction address has a place and an interest") }
+        if Self::parts(&row.row_key).is_some() { Ok(Self(row)) } else { Err("A reaction address names an interest") }
     }
 }
 
 impl ReactionAddress {
     pub fn new(table: TableRef, place: &[u8], interest: Uuid) -> Option<Self> {
-        if place.is_empty() || place.len() > MAX_KEY_BYTES || interest.is_nil() { return None; }
-        Some(Self(RowAddress { table, row_key: key::write(interest.as_bytes(), None, place) }))
+        if interest.is_nil() { return None; }
+        Some(Self(RowAddress { table, row_key: key::of_place(interest.as_bytes(), place, MAX_KEY_BYTES)? }))
     }
+
+    /// The address of the one wake that tells an enrollment of a loss without naming a place
+    /// ([`LossReason::Erased`]). A caller can settle such a wake. It cannot arm one.
+    pub fn of_enrollment(table: TableRef, interest: Uuid) -> Option<Self> {
+        if interest.is_nil() { return None; }
+        Some(Self(RowAddress { table, row_key: key::of_enrollment(interest.as_bytes()) }))
+    }
+
+    /// Whether `row_key` is that of a whole enrollment.
+    pub fn is_of_enrollment(row_key: &[u8]) -> bool { Self::parts(row_key).is_some_and(|(place, _)| place.is_empty()) }
 
     pub fn prefix(interest: Uuid) -> Vec<u8> { key::start_of(interest.as_bytes(), false) }
 
@@ -303,6 +313,7 @@ impl ReactionAddress {
         Some((Self::new(row.table.clone(), place, id)?, (generation == layout.generation).then_some(start)))
     }
 
+    /// The place and the enrollment. The place is empty for the address of the whole enrollment.
     pub fn parts(row_key: &[u8]) -> Option<(&[u8], Uuid)> {
         let key = key::read(row_key, MAX_KEY_BYTES)?;
         Some((key.place, Uuid::from_bytes(key.id)))
@@ -555,6 +566,9 @@ pub enum ReactionMutation {
         through: Version,
         /// What the caller gives up at the start of the range. The rest is consumed and judged. `None` claims the whole
         /// range as consumed.
+        ///
+        /// For [`LossReason::Erased`] the edit settles the loss of the whole enrollment. `place` is empty then, also where
+        /// the reaction is keyed, and `through` is exactly the loss.
         lost: Option<LostHistory>,
     },
     Lane(ReactionLaneMutation),
@@ -591,9 +605,11 @@ impl ReactionMutation {
             Self::Enroll(interest) => return interest.check(),
             Self::Withdraw { id, .. } => !id.is_nil(),
             Self::Repartition { id, expected_generation, .. } => !id.is_nil() && *expected_generation != Version(0),
-            Self::Advance { interest, place, event, through, lost } =>
-                !interest.is_nil() && !event.is_nil() && !place.is_empty() && place.len() <= MAX_KEY_BYTES
-                    && lost.is_none_or(|lost| lost.through <= *through),
+            Self::Advance { interest, place, event, through, lost } => {
+                let whole = lost.is_some_and(|lost| lost.reason == LossReason::Erased);
+                !interest.is_nil() && !event.is_nil() && key::advance_names(place, MAX_KEY_BYTES, whole)
+                    && lost.is_none_or(|lost| lost.through <= *through && (!whole || lost.through == *through))
+            }
             Self::Lane(edit) => {
                 let (lane, firing) = edit.commit.firing();
                 let through = edit.commit.through();
@@ -601,7 +617,9 @@ impl ReactionMutation {
                 !edit.reaction.is_nil() && !edit.place.is_empty() && edit.place.len() <= MAX_KEY_BYTES
                     && lane.layout_generation != Version(0) && lane.revised_at >= lane.layout_generation
                     && !firing.is_nil() && cursor_valid
-                    && edit.commit.lost().is_none_or(|lost| WriterChangeCursor::commit(lost.through) <= through)
+                    && edit.commit.lost().is_none_or(|lost| {
+                        lost.reason != LossReason::Erased && WriterChangeCursor::commit(lost.through) <= through
+                    })
             }
         };
         if !valid {
@@ -690,6 +708,56 @@ mod gated_tests {
         assert!(keyed(3, WriterChangeCursor::commit(Version(3))).check().is_ok());
         assert!(keyed(3, WriterChangeCursor::event(Version(3), [1; 32])).check().is_err(), "the commit is lost only as a whole");
         assert_eq!([member(2).lost(), keyed(2, WriterChangeCursor::commit(Version(3))).lost()], [given_up(2); 2]);
+    }
+
+    #[test]
+    fn only_the_loss_of_an_enrollment_is_settled_without_a_place_and_exactly() {
+        use crate::changes::{Lost, LostTo};
+
+        let (principal, id) = ([4; 32], Uuid::from_u128(1));
+        let table = crate::model::TableName::new("app", "seats").unwrap();
+        let advance = |place: &[u8], event, through, lost: u64, reason| ReactionMutation::Advance {
+            interest: id, place: place.to_vec(), event, through: Version(through), lost: Some(LostHistory { through: Version(lost), reason }),
+        };
+        let event = Uuid::from_u128(2);
+        assert!(advance(b"", event, 9, 9, LossReason::Erased).check().is_ok());
+        for refused in [advance(b"", event, 9, 9, LossReason::Inherited), advance(b"p", event, 9, 9, LossReason::Erased),
+            advance(b"", event, 9, 8, LossReason::Erased),
+            ReactionMutation::Advance { interest: id, place: Vec::new(), event, through: Version(9), lost: None }]
+        {
+            assert!(refused.check().is_err(), "{refused:?}");
+        }
+
+        let ordinary = ReactionInterest::new(id, table.clone(), Some(Selector::Places([b"p".to_vec()].into())), None).unwrap();
+        let keyed = ReactionInterest::new_keyed(id, table.clone(), None, KeySelector::RowId, LaneCount::ONE).unwrap();
+        for interest in [ordinary, keyed] {
+            let registry = ReactionRegistry::from_enrollments([AdmittedInterest::new(principal, interest, Version(1))]).unwrap();
+            let address = ReactionAddress::of_enrollment(table.table_ref(), id).unwrap();
+            assert!(registry.unnamed_losses(&[TableRef::new("app", "other")].into(), Version(9)).is_empty());
+            let told = |slots: &mut Slots, at| {
+                let losses = registry.unnamed_losses(&[table.table_ref()].into(), Version(at));
+                assert_eq!(losses, [Lost { what: LostHistory { through: Version(at), reason: LossReason::Erased }, to: LostTo::Enrollment(id) }]);
+                let mut decision = ReactionDecision::new(Version(at));
+                registry.tell(&losses[0], &mut decision).unwrap();
+                decision.slots()[&address].apply(Version(at), slots).unwrap()
+            };
+            let settle = |slots: &mut Slots, event, through| {
+                let ops = [Mutation::Reaction(advance(b"", event, through, through, LossReason::Erased))];
+                let decision = registry.decide(Version(50), Some((principal, &ops)), |_, _| Ok(())).unwrap();
+                decision.slots()[&address].apply(Version(50), slots)
+            };
+            let mut slots = Slots::default();
+            let first = told(&mut slots, 9).expect("the loss arms one wake").event_id;
+            slots.fire(REACTION_PURPOSE, first, 1).unwrap();
+            assert_eq!(told(&mut slots, 20), None, "a later loss joins the one that is owed");
+            for through in [9, 21] {
+                let refused = settle(&mut slots, first, through).unwrap_err();
+                assert_eq!(LostHistory::of_anomaly(&refused), Some(LostHistory { through: Version(20), reason: LossReason::Erased }));
+            }
+            assert_eq!(settle(&mut slots, first, 20).unwrap(), None);
+            assert!(slots.is_empty(), "the enrollment owes nothing more");
+            assert!(settle(&mut slots, first, 20).is_err(), "a loss is settled once");
+        }
     }
 
     #[test]

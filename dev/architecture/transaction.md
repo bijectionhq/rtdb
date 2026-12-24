@@ -1010,6 +1010,7 @@ Those leave as the read floor rises, also without an ordered raise. A range that
 An erase blanks a retained edit down to its table, so its commit is named for every place, and the gate reads the committed entry to say whether it was of this one. A source whose committed entry holds an erased sample is retired, as an erased row is.
 Where that entry is no longer retained, the commit counts as an erased source of the place, so no effect rests on it.
 An erase that takes a sample wakes every reaction of the sample's place, at the version of the erase (`InterestIndex::observe_places`).
+A restore below an erase wakes the places that it can still name, and tells every enrollment on a table of a loss where it cannot (`restored_wake::told_of`, `ReactionRegistry::unnamed_losses`). That loss is one wake at `ReactionAddress::of_enrollment`, settled by the firing that names exactly its version.
 The writer takes the places from the fold of the erase (`StagedWrite::erased_series`), and the head keeps only the table. They name no series and no time, so a reaction on a part of the key range is woken as well.
 A page from before the erase then answers an expired cursor with the applied head as its floor. This names no erase and no row. That the cursor has expired rests on the server's word: no evidence shows the reader that an erase was the cause. The reaction does not stop: its handler rebuilds once, and the next page starts at that floor.
 The page sends no erased range, because such a range promises that the rows it leaves standing follow it.

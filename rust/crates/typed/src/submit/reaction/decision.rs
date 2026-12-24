@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_history::row_deadline::{Armed, Slots};
+use rtdb_history::row_deadline::{Armed, REACTION_PURPOSE, Slots};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, ConflictKind, FaultKind, IncorrectKind, Kind, Result},
@@ -14,7 +14,7 @@ use rtdb_domain::{
 use uuid::Uuid;
 
 use super::{enrolled::Enrolled, OwedWork, ReactionAddress, AdmittedInterest, ReactionInterest, ReactionLaneMutation, ReactionMutation, require_stock};
-use crate::{changes::lanes::{LaneCount, stale_layout}, submit::Mutation};
+use crate::{changes::{LossReason, Lost, LostHistory, LostTo, lanes::{LaneCount, stale_layout}}, submit::Mutation};
 
 /// The bounded enrollment view at the owner predecessor, with its matching index.
 #[derive(Clone, Default)]
@@ -40,6 +40,29 @@ impl ReactionRegistry {
     pub fn enrollments(&self) -> impl Iterator<Item = &AdmittedInterest> { self.entries.values() }
 
     pub fn enrollment(&self, id: Uuid) -> Option<&AdmittedInterest> { self.entries.get(&id) }
+
+    /// What an erase took from `tables` without a name, up to `through`: one loss for each enrollment that follows one of them,
+    /// whatever places it selects. Nobody can say any more which places those are.
+    pub fn unnamed_losses(&self, tables: &BTreeSet<TableRef>, through: Version) -> Vec<Lost> {
+        self.entries.values().filter(|entry| tables.contains(&entry.interest.table.table_ref())).map(|entry| Lost {
+            what: LostHistory { through, reason: LossReason::Erased },
+            to: LostTo::Enrollment(entry.interest.id),
+        }).collect()
+    }
+
+    /// Wakes whoever `lost` is told to. Its wake covers what is lost, so `decision` is that of the last version lost.
+    pub fn tell(&self, lost: &Lost, decision: &mut ReactionDecision) -> Result<()> {
+        if lost.what.through != decision.version() { return Err(invalid("A loss is told at the last version that it covers")); }
+        let address = match &lost.to {
+            LostTo::Lane(address) => address.clone(),
+            LostTo::Enrollment(id) => {
+                let entry = self.entries.get(id).ok_or_else(|| stale("The reaction enrollment is absent"))?;
+                ReactionAddress::of_enrollment(entry.interest.table.table_ref(), *id).ok_or_else(invalid_key)?
+            }
+        };
+        decision.observe(address);
+        Ok(())
+    }
 
     /// Judge the selected edits first, then match the owner's resolved changes in the resulting registry.
     pub fn decide(
@@ -90,13 +113,18 @@ impl ReactionRegistry {
                     advances.insert(*interest);
                     let entry = self.entries.get(interest).ok_or_else(|| stale("The reaction enrollment is absent"))?;
                     entry.require_principal(principal)?;
-                    if entry.interest.keyed().is_some() {
+                    // The check admits an empty place only for the loss of a whole enrollment, whatever that selects.
+                    let whole = place.is_empty();
+                    if !whole && entry.interest.keyed().is_some() {
                         return Err(invalid("A keyed reaction requires a guarded lane advance"));
                     }
-                    if *through < entry.enrolled_at || entry.interest.members.as_ref().is_some_and(|filter| !filter.admits(place)) {
+                    if *through < entry.enrolled_at
+                        || !whole && entry.interest.members.as_ref().is_some_and(|filter| !filter.admits(place))
+                    {
                         return Err(invalid("The cursor is outside its reaction enrollment"));
                     }
-                    let address = ReactionAddress::new(entry.interest.table.table_ref(), place, *interest)
+                    let table = entry.interest.table.table_ref();
+                    let address = if whole { ReactionAddress::of_enrollment(table, *interest) } else { ReactionAddress::new(table, place, *interest) }
                         .ok_or_else(|| invalid("The cursor names an invalid custody address"))?;
                     decision.consume(address, *event, *through)?;
                 }
@@ -180,6 +208,8 @@ pub struct ReactionSlotEdit {
     observed: bool,
     consumed: Option<(Uuid, Version)>,
     next_event: Uuid,
+    /// The slot is that of a whole enrollment, which holds a loss and no changes.
+    whole: bool,
 }
 
 impl ReactionDecision {
@@ -197,8 +227,9 @@ impl ReactionDecision {
 
     fn edit(&mut self, address: ReactionAddress) -> &mut ReactionSlotEdit {
         let next_event = address.wake_event(self.version);
+        let whole = ReactionAddress::is_of_enrollment(&address.row().row_key);
         self.slots.entry(address).or_insert_with(|| ReactionSlotEdit {
-            observed: false, consumed: None, next_event,
+            observed: false, consumed: None, next_event, whole,
         })
     }
 
@@ -238,11 +269,20 @@ impl ReactionSlotEdit {
             armed = slots.observe_reaction(version.0, || self.next_event)
                 .map_err(|error| invalid(format!("The reaction wake could not be set: {error:?}")))?;
         }
+        if self.whole { self.require_settled(slots)?; }
         if let Some((event, through)) = self.consumed {
             armed = slots.consume_reaction(event, through.0, || self.next_event)
                 .map_err(|error| stale(format!("The pending reaction wake could not be consumed: {error:?}")))?;
         }
         Ok(armed)
+    }
+
+    /// Refuses to settle the loss of an enrollment with anything but exactly what is owed. A stale event is refused as for any
+    /// other wake.
+    fn require_settled(&self, slots: &Slots) -> Result<()> {
+        let Some((event, through)) = self.consumed else { return Ok(()) };
+        if !slots.get(REACTION_PURPOSE).is_some_and(|slot| slot.is_pending_event(event)) { return Ok(()); }
+        LostHistory::owed_by_enrollment(slots).map_or(Ok(()), |owed| owed.require_settled_by(through))
     }
 }
 

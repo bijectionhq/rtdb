@@ -1,8 +1,9 @@
 //! The row key under which a reaction's deadline stands: a tag, the reaction, for a keyed reaction its layout and lane, and
 //! the place.
 //!
-//! A key names one reaction, one lane and one place, and every writer, sweep and restore reads it back through [`read`]. The
-//! laws are `a_key_reads_back` and `a_key_that_reads_is_the_key`. The Verus area is `reaction_key`.
+//! A key names one reaction, one lane and one place, and every writer, sweep and restore reads it back through [`read`]. A key
+//! without a lane and without a place names the whole enrollment. The laws are `a_key_reads_back`,
+//! `a_key_that_reads_is_the_key` and `no_place_has_the_key_of_an_enrollment`. The Verus area is `reaction_key`.
 
 #![allow(unexpected_cfgs)]
 
@@ -43,12 +44,13 @@ pub open spec fn spelled(key: Parts) -> Seq<u8> {
     }
 }
 
-/// The key names a reaction, a layout that exists and a place of at most `most` bytes.
+/// The key names a reaction, a layout that exists and a place of at most `most` bytes. Only a key without a lane can name no
+/// place.
 pub open spec fn sound(key: Parts, most: int) -> bool {
     &&& key.id.len() == 16
     &&& exists|i: int| 0 <= i < 16 && #[trigger] key.id[i] != 0
-    &&& 0 < key.place.len() <= most
-    &&& key.lane matches Some((generation, _)) ==> generation != 0
+    &&& key.place.len() <= most
+    &&& key.lane matches Some((generation, _)) ==> generation != 0 && 0 < key.place.len()
 }
 
 /// The parts of the bytes, whether or not they are sound.
@@ -97,6 +99,23 @@ pub proof fn a_key_reads_back(key: Parts, most: int)
     } else {
         assert(data.skip(18) =~= key.place);
     }
+}
+
+/// What names the whole enrollment of the reaction.
+pub open spec fn whole(id: Seq<u8>) -> Parts { Parts { id, lane: None, place: Seq::empty() } }
+
+/// Law REACTION-KEY-3. The key of an enrollment is the key of no place and of no lane of any reaction. No place is empty
+/// ([`of_place`]).
+pub proof fn no_place_has_the_key_of_an_enrollment(key: Parts, id: Seq<u8>, most: int)
+    requires
+        sound(key, most),
+        0 < key.place.len(),
+        sound(whole(id), most),
+    ensures spelled(key) != spelled(whole(id)),
+{
+    a_key_reads_back(key, most);
+    a_key_reads_back(whole(id), most);
+    assert(whole(id).place.len() == 0);
 }
 
 /// Law REACTION-KEY-2. Bytes that read as a key are the key of what they name.
@@ -155,7 +174,35 @@ pub(super) fn write(id: &[u8; 16], lane: Option<(u64, u32)>, place: &[u8]) -> Ve
     out
 }
 
-/// What the row key names, or `None` where it is no key of a reaction at a place of at most `most` bytes.
+/// The key of the reaction at `place`, or `None` where `place` is empty or longer than `most` bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Some <==> 0 < place@.len() <= most,
+        out matches Some(key) ==> key@ == spelled(Parts { id: id@, lane: None, place: place@ }),
+))]
+pub(super) fn of_place(id: &[u8; 16], place: &[u8], most: usize) -> Option<Vec<u8>> {
+    if place.is_empty() || place.len() > most { return None; }
+    Some(write(id, None, place))
+}
+
+/// The key of the whole enrollment.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == spelled(whole(id@))))]
+pub(super) fn of_enrollment(id: &[u8; 16]) -> Vec<u8> {
+    let out = start_of(id, false);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(out@ =~= spelled(whole(id@))); }
+    out
+}
+
+/// Whether an advance can name `place`. Only one that settles the loss of a whole enrollment names none, and it names no other.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (place@.len() <= most && ((place@.len() == 0) == settles_enrollment)),
+))]
+pub(super) fn advance_names(place: &[u8], most: usize, settles_enrollment: bool) -> bool {
+    place.len() <= most && place.is_empty() == settles_enrollment
+}
+
+/// What the row key names, or `None` where it is no key of a reaction, or of one at a place of at most `most` bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some == (named(data@, most as int) is Some),
@@ -178,7 +225,7 @@ pub(super) fn read(data: &[u8], most: usize) -> Option<ReactionKey<'_>> {
     } else {
         return None;
     };
-    if place.is_empty() || place.len() > most { return None; }
+    if place.len() > most || place.is_empty() && lane.is_some() { return None; }
     let mut id = [0u8; 16];
     let mut nil = true;
     let mut i = 0usize;
@@ -221,12 +268,21 @@ mod tests {
             let bytes = write(&id, lane, b"place");
             assert_eq!(read(&bytes, 5), Some(ReactionKey { id, lane, place: b"place" }));
             assert_eq!(read(&bytes, 4), None);
-            assert_eq!(read(&write(&id, lane, b""), 5), None);
+            assert_eq!(read(&write(&id, lane, b""), 5).is_some(), lane.is_none(), "only a key without a lane names no place");
             assert_eq!(read(&write(&[0; 16], lane, b"place"), 5), None);
         }
+        assert_eq!(read(&of_enrollment(&id), 5), Some(ReactionKey { id, lane: None, place: b"" }));
+        assert_eq!([of_place(&id, b"", 5), of_place(&id, b"places", 5)], [None, None]);
+        assert_eq!(of_place(&id, b"place", 5), Some(write(&id, None, b"place")));
         assert!(write(&id, Some((9, 1)), b"p").starts_with(&start_of_layout(&id, 9)));
         assert_eq!(read(&write(&id, Some((0, 1)), b"p"), 5), None);
         assert_eq!(read(&start_of_layout(&id, 9), 5), None);
         assert_eq!(read(b"\xff\xfe0123456789abcdefplace", 5), None);
+    }
+
+    #[test]
+    fn an_advance_names_a_place_or_settles_the_enrollment() {
+        assert!(advance_names(b"place", 5, false) && advance_names(b"", 5, true));
+        assert!(!advance_names(b"", 5, false) && !advance_names(b"place", 5, true) && !advance_names(b"places", 5, false));
     }
 }

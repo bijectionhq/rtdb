@@ -953,6 +953,7 @@ fn lost_history(lost: rtdb_typed::changes::LostHistory) -> proto::reaction_edit:
             LossReason::BelowFloor => Reason::BelowFloor,
             LossReason::Inherited => Reason::Inherited,
             LossReason::Unsigned => Reason::Unsigned,
+            LossReason::Erased => Reason::Erased,
         } as i32),
     }
 }
@@ -966,6 +967,7 @@ fn lost_history_of(wire: proto::reaction_edit::LostHistory) -> Result<rtdb_typed
             Ok(Reason::BelowFloor) => LossReason::BelowFloor,
             Ok(Reason::Inherited) => LossReason::Inherited,
             Ok(Reason::Unsigned) => LossReason::Unsigned,
+            Ok(Reason::Erased) => LossReason::Erased,
             Ok(Reason::Unspecified) | Err(_) => return Err(invalid("A loss names a known reason")),
         },
     })
@@ -2202,6 +2204,8 @@ mod tests {
             ReactionMutation::Withdraw { id, owed: OwedWork::GiveUp },
             ReactionMutation::Advance { interest: id, place: b"one".to_vec(), event: uuid::Uuid::from_u128(2), through: Version(8),
                 lost: Some(rtdb_typed::changes::LostHistory { through: Version(5), reason: rtdb_typed::changes::LossReason::Unsigned }) },
+            ReactionMutation::Advance { interest: id, place: Vec::new(), event: uuid::Uuid::from_u128(2), through: Version(8),
+                lost: Some(rtdb_typed::changes::LostHistory { through: Version(8), reason: rtdb_typed::changes::LossReason::Erased }) },
         ];
         for edit in edits {
             let input = Mutation::Reaction(edit);

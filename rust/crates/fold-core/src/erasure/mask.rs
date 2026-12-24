@@ -386,6 +386,21 @@ impl ErasedIids {
         self.erased.keys().copied().chain(exact.filter(|iid| !self.erased.contains_key(iid)))
     }
 
+    /// Whether an erase above `cut` can have taken a version that `iid` had at `cut`. An erase of the whole row names no
+    /// version, so one that never stood there counts too. The mark of an erase that this history reflects ends just before the
+    /// version that reflects it, with every ordinal.
+    pub fn erased_since(&self, iid: Iid, cut: u64) -> bool {
+        self.erased.get(&iid).is_some_and(|mark| mark.version > cut || mark.version == cut && mark.ordinal == u64::MAX)
+            || self.versions_of(iid).any(|(source, admitted)| source.version <= cut && admitted > cut)
+    }
+
+    /// The exactly erased versions of `iid`, each with the version of the erase that named it.
+    fn versions_of(&self, iid: Iid) -> impl Iterator<Item = (EraseMark, u64)> + '_ {
+        let first = EraseMark { time: Timestamp::MIN, version: 0, ordinal: 0 };
+        self.versions.range((iid, first)..).take_while(move |((named, _), _)| *named == iid)
+            .map(|(&(_, source), &(_, admitted))| (source, admitted))
+    }
+
     pub fn t_e(&self, iid: Iid) -> Option<Timestamp> { self.erased.get(&iid).map(|mark| mark.time) }
 
     /// The latest erase mark of `iid`, at or below which its versions read as absent.
@@ -1082,6 +1097,24 @@ mod tests {
 
     fn erase(t_e: i64, table: &TableRef, iids: &[u8]) -> ErasedSubjects {
         ErasedSubjects { t_e: Timestamp(t_e), version: 0, tables: BTreeMap::from([(table.clone(), iids.iter().map(|byte| (Iid([*byte; 16]), u64::MAX)).collect())]), versions: BTreeMap::new() }
+    }
+
+    /// An erase at or below a cut is not one since it. The mark of an erase that this history reflects at version 6 ends just
+    /// before that.
+    #[test]
+    fn an_erase_since_a_cut_is_told_from_one_that_the_cut_had_seen() {
+        let (whole, reflected, exact) = (Iid([1; 16]), Iid([2; 16]), Iid([3; 16]));
+        let at = |version, ordinal| EraseMark { time: Timestamp(1), version, ordinal };
+        let iids = ErasedIids {
+            erased: [(whole, at(6, 3)), (reflected, at(5, u64::MAX))].into_iter().collect(),
+            versions: [((exact, at(4, 0)), (Timestamp(9), 6))].into_iter().collect(),
+            ..Default::default()
+        };
+        for iid in [whole, reflected, exact] {
+            assert!(iids.erased_since(iid, 5) && !iids.erased_since(iid, 6), "{iid:?}");
+        }
+        assert!(!iids.erased_since(exact, 3), "the erased version came after the cut");
+        assert!(!iids.erased_since(Iid([4; 16]), 0));
     }
 
     /// An erase closes the row it names, its table's aggregate and the lineage-wide entry for the receipts before it, and no

@@ -1,5 +1,5 @@
 {
-  "summary": "After a restore, every place whose content differs from what its reactions last saw has a wake pending. The content of the cut differs only where an erase now takes a version that stood there, and the restore wakes the place of each row that an erase names and that had a version it may have consumed (a_restore_wakes_where_an_erase_took_what_was_seen), also once a rewrite has taken the payload out of the files. A restore that no erase concerns wakes nobody (a_restore_without_an_erase_wakes_nobody). Read in the source: that the erase masks name the rows, that the scan finds each version at or below the cut, that the registry is the one of the cut, and that a place with an erased sample is woken with every other place of its table that has a series. A row whose key no kept version names is outside the law.",
+  "summary": "After a restore, every place whose content differs from what its reactions last saw has a wake pending, or every enrollment on its table is told of a loss. The content of the cut differs only where an erase now takes a version that stood there. The restore wakes the place of each row that an erase names, if the files still hold its key and a version that may have been consumed, also once a rewrite has taken the payload out. Where they do not, it tells the enrollments of the table (a_restore_tells_where_an_erase_took_what_was_seen). A restore that no erase concerns tells nobody (a_restore_without_an_erase_tells_nobody). The loss of an enrollment is settled only by the firing that names exactly what is owed (settles), so a later loss stays owed (a_later_loss_stays_owed). Read in the source: that the erase masks name the rows and say which erase is above the cut (`erased_since`), that the scan finds each version at or below the cut that the files hold, that the registry is the one of the cut, that a place with an erased sample is woken with every other place of its table that has a series and that the enrollments of the table are told as well, and that the wake of an enrollment is settled only through `settles`.",
   "flags": [
     "--edition",
     "2024",
@@ -9,13 +9,18 @@
   ],
   "caller_sources": [
     "rust/crates/fold-persisted/src/persisted/read_set/scan.rs",
-    "rust/crates/typed-memory/src/memory/deadlines.rs"
+    "rust/crates/typed-memory/src/memory/deadlines.rs",
+    "rust/crates/fold-persisted/src/head/row_lookup.rs",
+    "rust/crates/typed/src/changes.rs"
   ],
   "required_functions": {
     "proof::restored_wake::may_have_consumed": "rust/crates/history/src/row_deadline/restored_wake.rs",
-    "proof::laws::place_is_woken": "verification/verus/restored_wake/laws.rs",
-    "proof::laws::a_restore_wakes_where_an_erase_took_what_was_seen": "verification/verus/restored_wake/laws.rs",
-    "proof::laws::a_restore_without_an_erase_wakes_nobody": "verification/verus/restored_wake/laws.rs"
+    "proof::restored_wake::told_of": "rust/crates/history/src/row_deadline/restored_wake.rs",
+    "proof::restored_wake::settles": "rust/crates/history/src/row_deadline/restored_wake.rs",
+    "proof::laws::restore_tells": "verification/verus/restored_wake/laws.rs",
+    "proof::laws::a_restore_tells_where_an_erase_took_what_was_seen": "verification/verus/restored_wake/laws.rs",
+    "proof::laws::a_restore_without_an_erase_tells_nobody": "verification/verus/restored_wake/laws.rs",
+    "proof::laws::a_later_loss_stays_owed": "verification/verus/restored_wake/laws.rs"
   },
   "controls": {
     "a_restore_wakes_nobody": {
@@ -48,6 +53,57 @@
         {
           "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
           "function": "may_have_consumed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_without_a_name_is_told_to_nobody": {
+      "defect": "A restore meets an erased row whose key no file holds any more, and tells nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "find": "} else if since_cut {",
+          "replace": "} else if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "function": "told_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_that_the_cut_had_seen_is_told_again": {
+      "defect": "Every restore tells the enrollments of a table of each row that was ever removed from it.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "find": "} else if since_cut {",
+          "replace": "} else if true {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "function": "told_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_earlier_statement_settles_a_later_loss": {
+      "defect": "A firing that names the first loss ends the second one, which its handler never heard of.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "find": "{ owed == stated }",
+          "replace": "{ owed >= stated }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/restored_wake.rs",
+          "function": "settles",
           "category": "postcondition not satisfied"
         }
       ]

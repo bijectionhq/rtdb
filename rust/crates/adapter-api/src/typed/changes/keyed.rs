@@ -32,7 +32,7 @@ pub fn reaction_firing(wire: &proto::LookupReactionLaneRequest) -> Result<Reacti
     ReactionFiring::new(table.table_ref(), &address.row_key, event).ok_or_else(invalid_firing)
 }
 
-/// The pending wake of an unkeyed reaction, where the lookup names the cursor of its host.
+/// The pending wake of an unkeyed reaction, or of a whole enrollment, where the lookup names the cursor of its host.
 pub fn member_wake(wire: &proto::LookupReactionLaneRequest) -> Result<Option<MemberWake>, Status> {
     let Some(host) = &wire.host else { return Ok(None); };
     let invalid_wake = || invalid("A lookup with the cursor of the host requires an exact firing of a reaction without a key");
@@ -145,6 +145,7 @@ pub fn lost_history(wire: &proto::LostHistory) -> Result<LostHistory, Status> {
             Ok(proto::LossReason::BelowFloor) => LossReason::BelowFloor,
             Ok(proto::LossReason::Inherited) => LossReason::Inherited,
             Ok(proto::LossReason::Unsigned) => LossReason::Unsigned,
+            Ok(proto::LossReason::Erased) => LossReason::Erased,
             Ok(proto::LossReason::Unspecified) | Err(_) => return Err(invalid("A loss names a known reason")),
         },
     })
@@ -155,6 +156,7 @@ pub fn lost_history_to_wire(lost: LostHistory) -> proto::LostHistory {
         LossReason::BelowFloor => proto::LossReason::BelowFloor,
         LossReason::Inherited => proto::LossReason::Inherited,
         LossReason::Unsigned => proto::LossReason::Unsigned,
+        LossReason::Erased => proto::LossReason::Erased,
     };
     proto::LostHistory { through: Some(lost.through.0), reason: reason.into() }
 }

@@ -11271,8 +11271,15 @@ impl FollowedPlace {
         last
     }
 
-    /// The reaction's roots with the armed wake of the followed place, fired, and the consumed position of the place.
+    /// Fires the armed wake of the followed place, and answers its event and the consumed position of the place.
     async fn fire(&self) -> (Uuid, Option<Version>) {
+        use rtdb_typed::submit::reaction::ReactionAddress;
+
+        self.fire_at(&ReactionAddress::new(self.table.table_ref(), ADAPTER_PLACE, Self::REACTION).unwrap()).await
+    }
+
+    /// As [`Self::fire`], for the wake at `address`. That of a whole enrollment has consumed no position.
+    async fn fire_at(&self, address: &rtdb_typed::submit::reaction::ReactionAddress) -> (Uuid, Option<Version>) {
         use rtdb_history::row_deadline::{REACTION_PURPOSE, Slot};
         use rtdb_log::deadline::RowDeadlineHead;
         use rtdb_row_deadlines::RowDeadlineIndex;
@@ -11284,10 +11291,11 @@ impl FollowedPlace {
         let objects = self.writer.options.row_deadline_store.clone().unwrap();
         let index = RowDeadlineIndex::new(&objects, &self.writer.options.memory, log.db.cell.as_str(), Db(database))
             .with_lineage(self.writer.head().snapshot().lineage_keys());
-        let address = ReactionAddress::new(self.table.table_ref(), ADAPTER_PLACE, Self::REACTION).unwrap();
         let observed = log.head().await.unwrap();
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed).await.unwrap() else { panic!("expected an open head"); };
-        let after = index.member_progress(roots, &address).await.unwrap().map(|progress| progress.after());
+        let after = if ReactionAddress::is_of_enrollment(&address.row().row_key) { None } else {
+            index.member_progress(roots, address).await.unwrap().map(|progress| progress.after())
+        };
         let Some(Slot::Armed(armed)) = index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE) else { panic!("expected an armed reaction"); };
         let (roots, _) = index.stage_fire(roots, address.row().clone(), REACTION_PURPOSE, armed.event_id, 1 << 40).await.unwrap().unwrap();
         log.publish_row_deadline_fire(observed, roots).await.unwrap();
@@ -11567,6 +11575,54 @@ async fn a_parked_restore_below_an_erase_wakes_the_reaction_of_the_row() {
     let address = ReactionAddress::new(table.table_ref(), ADAPTER_PLACE, FollowedPlace::REACTION).unwrap();
     let slots = index.slots(roots, address.row()).await.unwrap();
     assert!(matches!(slots.get(REACTION_PURPOSE), Some(Slot::Armed(_))), "the erase took the row that the reaction could see at the cut");
+}
+
+/// The place has no series left after the erase, so the restore cannot name it. It tells the enrollment, whose host learns the
+/// version from the lookup and settles exactly that, beside what it rebuilt.
+#[tokio::test]
+async fn a_restore_below_an_erase_tells_the_enrollment_of_a_place_that_nothing_names() {
+    use rtdb_typed::{
+        changes::{LossReason, LostHistory, WriterChangeCursor}, instant::{Edit, Op, Sample},
+        model::{ColumnDef, ColumnType, TableDef, TableName, ValidMode},
+        submit::reaction::{MemberWake, ReactionAddress, ReactionMutation},
+    };
+
+    let samples = TableName::new("app", "samples").unwrap();
+    let define = adapter::Mutation::Define(TableDef {
+        table: samples.clone(), valid_mode: ValidMode::Instant, expires: true,
+        columns: ["value", "label"].map(|name| ColumnDef {
+            name: name.into(), ty: ColumnType::Binary, nullable: false, backfill: None,
+        }).into(), indexes: vec![], place_by: None, domain: None,
+    });
+    let mut followed = FollowedPlace::open_on(samples.clone(), vec![define]).await;
+    let sample = followed.write(vec![adapter::Mutation::InstantSeries(Edit {
+        table: samples.clone(), place: ADAPTER_PLACE.to_vec(), series_id: b"s".to_vec(), label: ADAPTER_PLACE.to_vec(), key_payload: vec![],
+        op: Op::Put(Sample {
+            at_micros: 4, accepted_micros: None, expires_after_micros: None, expires_micros: None, value: b"v".to_vec(),
+            label: ADAPTER_PLACE.to_vec(), units: [UNIT.to_vec()].into(),
+        }),
+    })]).await.unwrap();
+    let (event, _) = followed.fire().await;
+    followed.consume(event, sample).await.unwrap();
+    let time = followed.writer.head().cut().system_time;
+    followed.write(vec![erase_unit(UNIT)]).await.unwrap();
+    followed.cell.reach(time.0 + 10_000);
+    followed.writer.forks().restore_to(time).await.unwrap();
+
+    let address = ReactionAddress::of_enrollment(samples.table_ref(), FollowedPlace::REACTION).unwrap();
+    let (event, _) = followed.fire_at(&address).await;
+    let wake = MemberWake { address, event, host: WriterChangeCursor::commit(sample) };
+    let refused = followed.writer.member_start(&wake, PRINCIPAL).await.unwrap_err();
+    let owed = LostHistory::of_anomaly(&refused).expect("the lookup names the loss");
+    assert_eq!(owed.reason, LossReason::Erased);
+    let settle = |through| vec![put_value(b"derived", b"rebuilt"), adapter::Mutation::Reaction(ReactionMutation::Advance {
+        interest: FollowedPlace::REACTION, place: Vec::new(), event, through,
+        lost: Some(LostHistory { through, reason: LossReason::Erased }),
+    })];
+    let refused = followed.write(settle(Version(owed.through.0 - 1))).await.unwrap_err();
+    assert_eq!(LostHistory::of_anomaly(&refused), Some(owed), "another version settles nothing");
+    followed.write(settle(owed.through)).await.unwrap();
+    assert!(followed.write(settle(owed.through)).await.is_err(), "a loss is settled once");
 }
 
 /// The gate counted the versions of the whole database, so the next change of a quiet place was refused on every retry.

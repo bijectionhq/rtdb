@@ -1,26 +1,30 @@
-// After a restore, a place whose content differs from what its reactions last saw has a wake pending.
+// After a restore, a place whose content differs from what its reactions last saw has a wake pending, or the enrollments on
+// its table are told of a loss.
 //
 // A restore takes the slots, the registry and the content back to its cut. The reactions had then consumed the content of the
 // cut, or a wake was pending there, which the restore brings back. The erases above the cut are the only records that still
 // change the content. So a place differs only by a version of a row that an erase takes now and did not take then.
 //
-// `place_is_woken` makes the judgement of `consumed_row_keys` (hosted) and `wake_consumed` (in memory) over the rows of one
-// place, by reading: a row counts if an erase names it and the history holds a version at or below the cut that may have been
-// consumed. What the hosted files hold of a row is a premise: a row whose every version was removed names no key, and is not
-// among `rows` (transaction.allium).
+// `restore_tells` makes the judgement of `rows_consumed_at` (hosted) over the rows of one place, by reading. The engine in
+// memory keeps the key of every such row, so there it is the judgement of `wake_consumed`. What the files hold of a row is a
+// premise: each version as it was committed, or without its payload, or no longer at all.
 use crate::mask_step::{reads, Slot};
-use crate::restored_wake::may_have_consumed;
+use crate::restored_wake::{may_have_consumed, settles, told_of, Told};
 use crate::time::EventOp;
 use vstd::prelude::*;
 
 verus! {
 
-/// One version of a row at or below the cut.
-pub struct Version {
-    /// What the files hold of it, without the masks.
-    pub held: EventOp,
-    /// An erase names it, by itself or with its row.
+/// One row that had a version at or below the cut.
+pub struct Row {
+    /// What the files hold of each version, without the masks. A rewrite can have removed one.
+    pub versions: Vec<Option<EventOp>>,
+    /// The files hold the key.
+    pub keyed: bool,
+    /// An erase names the row.
     pub named: bool,
+    /// One above the cut does.
+    pub since_cut: bool,
 }
 
 /// What a reaction reads of a version that was committed as `written`, under the erases `slot`.
@@ -28,104 +32,134 @@ pub open spec fn payload(written: EventOp, slot: Option<Slot>, closed: bool) -> 
     reads(written, slot, closed) matches Some(op) && op is Put
 }
 
-/// The files hold a version as it was committed, or without its payload once a rewrite applied its erase.
-pub open spec fn holds(held: EventOp, written: EventOp) -> bool {
-    held == written || (written is Put && held is Redacted)
+/// The files hold a version as it was committed, or without its payload once a rewrite applied its erase, or not at all.
+pub open spec fn holds(held: Option<EventOp>, written: EventOp) -> bool {
+    held matches Some(op) ==> op == written || (written is Put && op is Redacted)
 }
 
-/// A version whose payload the reactions saw at the cut is hidden from them now.
-pub open spec fn differs(version: Version, written: EventOp, at_cut: Option<Slot>, now: Option<Slot>, closed: bool) -> bool {
+/// A version whose payload the reactions saw at the cut is hidden from them now. So an erase above the cut took it.
+pub open spec fn differs(
+    row: Row, at: int, written: EventOp, at_cut: Option<Slot>, now: Option<Slot>, closed: bool,
+) -> bool {
+    &&& 0 <= at < row.versions@.len()
     &&& payload(written, at_cut, false)
     &&& !payload(written, now, closed)
-    &&& holds(version.held, written)
-    &&& version.named <==> now is Some || closed
+    &&& holds(row.versions@[at], written)
+    &&& now is Some || closed ==> row.named
+    &&& row.named ==> row.since_cut
 }
 
-pub open spec fn taken(row: Seq<Version>) -> bool {
-    &&& exists|i: int| 0 <= i < row.len() && (#[trigger] row[i]).named
-    &&& exists|i: int| 0 <= i < row.len() && ((#[trigger] row[i]).held is Put || row[i].held is Redacted)
+pub open spec fn seen(held: Option<EventOp>) -> bool { held matches Some(op) && (op is Put || op is Redacted) }
+
+pub open spec fn consumed(versions: Seq<Option<EventOp>>) -> bool {
+    exists|i: int| 0 <= i < versions.len() && seen(#[trigger] versions[i])
 }
 
-fn row_is_taken(row: &Vec<Version>) -> (out: bool)
+pub open spec fn wakes_place(row: Row) -> bool { row.named && consumed(row.versions@) && row.keyed }
+
+pub open spec fn tells_enrollments(row: Row) -> bool { row.named && !(consumed(row.versions@) && row.keyed) && row.since_cut }
+
+fn row_is_consumed(versions: &Vec<Option<EventOp>>) -> (out: bool)
     ensures
-        out <==> taken(row@),
+        out <==> consumed(versions@),
 {
-    let mut named = false;
-    let mut consumed = false;
+    let mut consumed_yet = false;
     let mut next = 0;
-    while next < row.len()
+    while next < versions.len()
         invariant
-            next <= row.len(),
-            named <==> exists|i: int| 0 <= i < next && (#[trigger] row@[i]).named,
-            consumed <==> exists|i: int| 0 <= i < next && ((#[trigger] row@[i]).held is Put || row@[i].held is Redacted),
-        decreases row.len() - next,
+            next <= versions.len(),
+            consumed_yet <==> exists|i: int| 0 <= i < next && seen(#[trigger] versions@[i]),
+        decreases versions.len() - next,
     {
-        let here = row[next].named;
-        let may = may_have_consumed(row[next].held);
-        proof {
-            let version = row@[next as int];
-            assert(here == version.named);
-            assert(may <==> version.held is Put || version.held is Redacted);
-        }
-        named = named || here;
-        consumed = consumed || may;
+        let may = match &versions[next] {
+            Some(held) => may_have_consumed(*held),
+            None => false,
+        };
+        proof { assert(may <==> seen(versions@[next as int])); }
+        consumed_yet = consumed_yet || may;
         next += 1;
     }
-    named && consumed
+    consumed_yet
 }
 
-/// Whether the restore wakes the reactions of the place that holds `rows`, where `pending` says that a wake was pending at
-/// the cut.
-pub fn place_is_woken(rows: &Vec<Vec<Version>>, pending: bool) -> (out: bool)
+/// Whether the restore wakes the reactions of the place that holds `rows`, and whether it tells the enrollments of the table,
+/// where `pending` says that a wake of the place was pending at the cut.
+pub fn restore_tells(rows: &Vec<Row>, pending: bool) -> (out: (bool, bool))
     ensures
-        out <==> pending || exists|r: int| 0 <= r < rows@.len() && taken((#[trigger] rows@[r])@),
+        out.0 <==> pending || exists|r: int| 0 <= r < rows@.len() && wakes_place(#[trigger] rows@[r]),
+        out.1 <==> exists|r: int| 0 <= r < rows@.len() && tells_enrollments(#[trigger] rows@[r]),
 {
     let mut woken = pending;
+    let mut told = false;
     let mut next = 0;
     while next < rows.len()
         invariant
             next <= rows.len(),
-            woken <==> pending || exists|r: int| 0 <= r < next && taken((#[trigger] rows@[r])@),
+            woken <==> pending || exists|r: int| 0 <= r < next && wakes_place(#[trigger] rows@[r]),
+            told <==> exists|r: int| 0 <= r < next && tells_enrollments(#[trigger] rows@[r]),
         decreases rows.len() - next,
     {
-        let taken_here = row_is_taken(&rows[next]);
-        proof { assert(taken_here <==> taken(rows@[next as int]@)); }
-        woken = woken || taken_here;
+        let row = &rows[next];
+        let mut place = false;
+        let mut enrollments = false;
+        if row.named {
+            match told_of(row_is_consumed(&row.versions), row.keyed, row.since_cut) {
+                Told::Place => { place = true; }
+                Told::Enrollments => { enrollments = true; }
+                Told::Nobody => {}
+            }
+        }
+        proof {
+            assert(place <==> wakes_place(rows@[next as int]));
+            assert(enrollments <==> tells_enrollments(rows@[next as int]));
+        }
+        woken = woken || place;
+        told = told || enrollments;
         next += 1;
     }
-    woken
+    (woken, told)
 }
 
-/// Whichever version of whichever row differs from what the reactions last saw, a wake is pending after the restore, also
-/// where a rewrite has already taken the payload out of the files.
-pub fn a_restore_wakes_where_an_erase_took_what_was_seen(
-    rows: &Vec<Vec<Version>>, pending: bool, Ghost(row): Ghost<int>, Ghost(at): Ghost<int>,
+/// Whichever version of whichever row differs from what the reactions last saw, a wake of the place is pending after the
+/// restore or the enrollments are told, also where a rewrite has removed the whole row from the files.
+pub fn a_restore_tells_where_an_erase_took_what_was_seen(
+    rows: &Vec<Row>, pending: bool, Ghost(row): Ghost<int>, Ghost(at): Ghost<int>,
     Ghost(written): Ghost<EventOp>, Ghost(at_cut): Ghost<Option<Slot>>, Ghost(now): Ghost<Option<Slot>>, Ghost(closed): Ghost<bool>,
-) -> (out: bool)
+) -> (out: (bool, bool))
     requires
         0 <= row < rows@.len(),
-        0 <= at < rows@[row]@.len(),
-        differs(rows@[row]@[at], written, at_cut, now, closed),
+        differs(rows@[row], at, written, at_cut, now, closed),
     ensures
-        out,
+        out.0 || out.1,
 {
     proof {
-        let version = rows@[row]@[at];
-        assert(version.named);
-        assert(version.held is Put || version.held is Redacted);
-        assert(taken(rows@[row]@));
+        assert(rows@[row].named);
+        assert(wakes_place(rows@[row]) || tells_enrollments(rows@[row]));
     }
-    place_is_woken(rows, pending)
+    restore_tells(rows, pending)
 }
 
-/// A restore that no erase concerns wakes nobody whose wake was not pending at its cut.
-pub fn a_restore_without_an_erase_wakes_nobody(rows: &Vec<Vec<Version>>) -> (out: bool)
+/// A restore that no erase concerns wakes nobody whose wake was not pending at its cut, and tells no enrollment.
+pub fn a_restore_without_an_erase_tells_nobody(rows: &Vec<Row>) -> (out: (bool, bool))
     requires
-        forall|r: int, i: int| 0 <= r < rows@.len() && 0 <= i < rows@[r]@.len() ==> !(#[trigger] rows@[r]@[i]).named,
+        forall|r: int| 0 <= r < rows@.len() ==> !(#[trigger] rows@[r]).named,
     ensures
-        !out,
+        !out.0,
+        !out.1,
 {
-    place_is_woken(rows, false)
+    restore_tells(rows, false)
+}
+
+/// A second restore joins its loss to the one that is still owed, and the larger marker stands. The firing that names the
+/// first one is refused, and the one that names the second settles both.
+pub fn a_later_loss_stays_owed(first: u64, later: u64) -> (out: (bool, bool))
+    requires
+        first < later,
+    ensures
+        !out.0,
+        out.1,
+{
+    (settles(later, first), settles(later, later))
 }
 
 }

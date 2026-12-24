@@ -905,7 +905,9 @@ impl DeadlineEdits {
                 };
                 let vacant = slots.get(REACTION_PURPOSE).is_none();
                 let armed = edit.apply(reactions.version(), slots)?;
-                if ReactionAddress::lane_parts(&row.row_key).is_none() {
+                if ReactionAddress::is_of_enrollment(&row.row_key) {
+                    // It holds a loss and no change, so nothing is consumed and no progress stands.
+                } else if ReactionAddress::lane_parts(&row.row_key).is_none() {
                     // A non-keyed reaction's member progress is reaction-cut state: every consume passes it in the
                     // consuming commit, and a slot created fresh starts it at the commit that created it.
                     let stored = index.member_progress(roots, address).await?;
@@ -1250,9 +1252,13 @@ mod tests {
         };
         let reaction = ReactionAddress::new(jobs.table_ref(), place, Uuid::from_u128(1)).unwrap();
         let rows = vec![ErasedRow { table: jobs.table_ref(), key: row_key(place, b"r1") }];
-        assert_eq!(woken(MaskedPlaces { rows, series: Vec::new() }), (vec![reaction.clone()], true));
+        assert_eq!(woken(MaskedPlaces { rows, ..Default::default() }), (vec![reaction.clone()], true));
         // No keyed reaction follows a series.
-        assert_eq!(woken(MaskedPlaces { rows: Vec::new(), series: vec![(jobs.table_ref(), place.to_vec())] }), (vec![reaction], false));
+        assert_eq!(woken(MaskedPlaces { series: vec![(jobs.table_ref(), place.to_vec())], ..Default::default() }), (vec![reaction], false));
+        // Nothing names the place, so each enrollment on the table is told once, also a keyed one and one of another place.
+        let told = [1, 2, 4].map(|id| ReactionAddress::of_enrollment(jobs.table_ref(), Uuid::from_u128(id)).unwrap());
+        let (woken_whole, lanes) = woken(MaskedPlaces { unnamed: [jobs.table_ref()].into(), ..Default::default() });
+        assert_eq!((woken_whole.into_iter().collect::<std::collections::BTreeSet<_>>(), lanes), (told.into(), false));
         assert_eq!(woken(MaskedPlaces::default()), (Vec::new(), false));
     }
 

@@ -286,19 +286,29 @@ async fn rows_at_cut_of(
     Ok(found)
 }
 
-/// The storage keys of those of `iids` whose reactions may have consumed a version at or below `cut`, for a restore to it
-/// ([`may_have_consumed`]). No erase mask is applied. A row whose every version an erase has already rewritten names
-/// no key, and is left out.
+/// What a history still holds of a row at a cut, for a restore to it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ConsumedRow {
+    /// Whether it holds a version that the reactions of the row's place may have consumed ([`may_have_consumed`]).
+    pub consumed: bool,
+    /// The storage key. A row whose every version an erase has already rewritten names none.
+    pub key: Option<Vec<u8>>,
+}
+
+/// What `head` holds of each of `iids` at `cut`, without the erase masks. A row without a version there holds nothing.
 pub async fn consumed_row_keys(
     head: &crate::HeadState, storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, table: &TableRef, iids: &BTreeSet<Iid>, cut: Cut,
-) -> Result<Vec<Vec<u8>>> {
-    if iids.is_empty() { return Ok(Vec::new()); }
+) -> Result<BTreeMap<Iid, ConsumedRow>> {
+    if iids.is_empty() { return Ok(BTreeMap::new()); }
     let open = head.without_masks();
     let resident = open.make_resident(std::slice::from_ref(table)).await?;
     let reader = Reader::history(&resident, storage, Arc::clone(memory))?;
+    let mut rows: BTreeMap<_, _> = iids.iter().map(|iid| (*iid, ConsumedRow::default())).collect();
     let iids: Vec<Iid> = iids.iter().copied().collect();
-    let rows = rows_at_cut_of(&open, &reader, memory, table, &iids, cut).await?;
-    Ok(rows.into_iter().filter(|row| row.consumed).filter_map(|row| row.key).collect())
+    for row in rows_at_cut_of(&open, &reader, memory, table, &iids, cut).await? {
+        rows.insert(row.iid, ConsumedRow { consumed: row.consumed, key: row.key });
+    }
+    Ok(rows)
 }
 
 /// The storage keys of those of `iids` that `head` holds a version of. No erase mask is applied, so a row that a mask hides is

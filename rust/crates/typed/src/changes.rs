@@ -4,9 +4,10 @@ use std::{borrow::Borrow, collections::{BTreeMap, BTreeSet}, num::NonZeroU64, op
 
 use rtdb_value::{coord::{Cut, TimedCut, Version}, timestamp::Timestamp};
 
-use rtdb_value::error::{Anomaly, Kind, NotFoundKind, Result};
+use rtdb_value::error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result};
+use rtdb_history::row_deadline::{Slots, restored_wake::settles};
 use rtdb_index::derive::{Edit, Timeline};
-use crate::{filter::ValidSelect, request_limit::request_limit, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}};
+use crate::{filter::ValidSelect, request_limit::request_limit, interest::{ChangeProjection, Selection}, model::{Row, TableDef, TableName, ValidTime, Value}, submit::reaction::ReactionAddress};
 
 mod transition;
 pub use transition::{ChangeTransition, transition_binding, transition_columns, transition_image};
@@ -110,7 +111,8 @@ pub struct LostHistory {
     pub reason: LossReason,
 }
 
-/// Why a writer cannot name the changes of a version. A version has one reason, the first of these that holds.
+/// Why something is lost. A version whose changes a writer cannot name has one reason, the first of these that holds.
+/// [`Self::Erased`] is no reason of a version.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 pub enum LossReason {
     /// It is below the raised history floor, or below the oldest edits that the head retains of the instant series.
@@ -119,21 +121,56 @@ pub enum LossReason {
     Inherited,
     /// It was committed before this line began to sign its row addresses.
     Unsigned,
+    /// An erase took something of the table that nobody can name any more. The loss says neither how much nor of which place.
+    /// It is told to a whole enrollment, whose handler rebuilds at a cut no earlier than `through`.
+    Erased,
+}
+
+/// A loss, and whoever it is told to.
+///
+/// One wake holds it. A later loss joins the one that is still owed, and the larger `through` stands. It is settled once, by a
+/// firing that names exactly that `through`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Lost {
+    pub what: LostHistory,
+    pub to: LostTo,
+}
+
+/// Whoever a loss is told to.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum LostTo {
+    /// One place of a reaction, or one lane of it.
+    Lane(ReactionAddress),
+    /// Every place of one enrollment, because no place can be named.
+    Enrollment(uuid::Uuid),
 }
 
 impl LossReason {
-    const ALL: [Self; 3] = [Self::BelowFloor, Self::Inherited, Self::Unsigned];
+    const ALL: [Self; 4] = [Self::BelowFloor, Self::Inherited, Self::Unsigned, Self::Erased];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::BelowFloor => "below-floor",
             Self::Inherited => "inherited",
             Self::Unsigned => "unsigned",
+            Self::Erased => "erased",
         }
     }
 }
 
 impl LostHistory {
+    /// What the wake of a whole enrollment holds in `slots`.
+    pub fn owed_by_enrollment(slots: &Slots) -> Option<Self> {
+        slots.wake_observed_through().map(|through| Self { through: Version(through), reason: LossReason::Erased })
+    }
+
+    /// Refuses a firing that does not name exactly this loss of its enrollment, and names it.
+    pub fn require_settled_by(self, through: Version) -> Result<()> {
+        if settles(self.through.0, through.0) { return Ok(()); }
+        Err(self.named_in(Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
+            "The firing does not name what its enrollment lost")))
+    }
+
     /// Names in a refusal what the caller has to give up to get past it.
     pub fn named_in(self, refusal: Anomaly) -> Anomaly {
         refusal.with_context("lost-through", self.through.0.into()).with_context("lost-reason", self.reason.as_str().into())
