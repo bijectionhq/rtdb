@@ -68,6 +68,8 @@ pub struct NodeHandler {
     pub membership: Arc<rtdb_cell_membership::membership::Membership>,
     /// The pool's log over the node's own served log, where it keeps the claims of its pool's readers.
     pub served: rtdb_log::PoolLog,
+    /// Shows other nodes of the pool whether its keepers take a new segment.
+    pub keeper_probe: Option<Arc<rtdb_log::probe::NodeProbe>>,
     /// The partner Cell's import plane, on the Cell's one designated recovery node.
     pub partner: Option<Arc<crate::lifecycle::region_recovery::partner::PartnerRecovery>>,
     /// A source Cell's recovery images of the databases whose writer seat this node holds.
@@ -86,6 +88,15 @@ impl NodeHandler {
             Anomaly::from_code(rtdb_cell_records::errors::SERVED_CLAIMS, "This node keeps no served log")
         })?;
         own.open().await.map(|_| ())
+    }
+
+    /// How many milliseconds ago the roll began that shows that the keepers take a segment, rounded up.
+    async fn probe_keepers(&self) -> Result<u64> {
+        let probe = self.keeper_probe.as_ref().ok_or_else(|| {
+            Anomaly::from_code(rtdb_cell_records::errors::SERVED_CLAIMS, "This node keeps no log of its own")
+        })?;
+        let age = probe.ask().await?.as_nanos().div_ceil(1_000_000);
+        Ok(u64::try_from(age).unwrap_or(u64::MAX))
     }
 
     /// Arms in this pool what a node of another one asks for. The certificate names the asking pool, its published
@@ -140,7 +151,7 @@ impl Handler for NodeHandler {
     async fn handle(&self, request: Request, mut channel: CellChannel) {
         let peer = channel.peer().clone();
         let needs_member = match &request {
-            Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } => true,
+            Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Maintain { .. } | Request::RunScopeJob { .. } => true,
             Request::Act(act) => !peer.scope.is_control() && act.follows_pool_writer(),
             Request::Read(_) => !peer.scope.is_control(),
             _ => false,
@@ -197,7 +208,11 @@ impl Handler for NodeHandler {
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::ProbeKeys(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } => Answer::refused(&peer::unauthenticated()),
+            Request::ProbeKeepers if live_member => match self.probe_keepers().await {
+                Ok(age) => Answer::KeepersTook { age_millis: age },
+                Err(error) => Answer::refused(&error),
+            },
+            Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Maintain { .. } | Request::RunScopeJob { .. } => Answer::refused(&peer::unauthenticated()),
             // A live Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
             Request::Act(act) if asks_as_control || live_member => {
                 let acts = self.node.acts();
@@ -412,7 +427,7 @@ impl Handler for FollowerHandler {
                 }
                 Err(error) => Answer::refused(&error),
             },
-            Request::SealHandoff { .. } | Request::ProbeKeys(_)
+            Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::ProbeKeepers
             | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::PartnerRecovery(_)
             | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. } | Request::Maintain { .. } | Request::RunScopeJob { .. }
             | Request::OpenServedClaims | Request::KeepServedClaim { .. } | Request::ArmDues(_) | Request::PoolKek(_) => {
@@ -438,7 +453,7 @@ pub struct AnalyticalReaderHandler;
 impl Handler for AnalyticalReaderHandler {
     async fn handle(&self, request: Request, mut channel: CellChannel) {
         let answer = match request {
-            Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_)
+            Request::SealHandoff { .. } | Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_)
             | Request::PartnerRecovery(_) | Request::ShipRecoveryImage(_) | Request::RefreshParkRecovery { .. }
             | Request::Maintain { .. } | Request::RunScopeJob { .. } | Request::RootsRotated { .. }
             | Request::OpenServedClaims | Request::KeepServedClaim { .. } | Request::ArmDues(_) | Request::PoolKek(_) => {

@@ -145,6 +145,10 @@ pub enum ControlFamily {
     PoolKekOrder,
     /// What Control waits for in one pool before it deletes expired receipts, copied to where nodes may read it.
     PoolClockStatement,
+    /// Pool-scoped record that a node keeps logs of its own on the pool's keepers, written before the first one is born.
+    ServedLog,
+    /// The last node of a pool that ended itself because its served log was lost.
+    ServedExit,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -262,6 +266,10 @@ pub open spec fn family_named(word: Seq<char>) -> Option<ControlFamily> {
         Some(ControlFamily::PoolKekOrder)
     } else if word == "pool-clock-statement"@ {
         Some(ControlFamily::PoolClockStatement)
+    } else if word == "served-log"@ {
+        Some(ControlFamily::ServedLog)
+    } else if word == "served-exit"@ {
+        Some(ControlFamily::ServedExit)
     } else if word == "membership-log"@ {
         Some(ControlFamily::MembershipHistory(MembershipHistory::Delta))
     } else if word == "membership-view"@ {
@@ -375,6 +383,8 @@ impl ControlFamily {
             Self::UnbornBirth => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateOnly, "unborn-birth", 1),
             Self::PoolKekOrder => RegisterFamily::new(GrantClass::CellControlOnly, WriteDiscipline::Cas, OWNER, "pool-kek-order", 1),
             Self::PoolClockStatement => RegisterFamily::new(GrantClass::CellAdmin, WriteDiscipline::Cas, OWNER, "pool-clock-statement", 1),
+            Self::ServedLog => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "served-log", 1),
+            Self::ServedExit => RegisterFamily::new(GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "served-exit", 1),
         }
     }
 }

@@ -67,6 +67,7 @@ To close it, Logkeeper has to take a nonce from the caller of `Clock::witness`. 
 | `ShipRecoveryImage`, `RefreshParkRecovery` | Database, image | Live entry of the designated pool | Closed. Before, a certificate was enough |
 | `SealHandoff` | The last writer | It must be the sender's own key, with a live entry | Sound |
 | `ProbeKeys`, `Maintain`, `RunScopeJob` | Database | Live entry of the same pool | Sound |
+| `ProbeKeepers` | Nothing | Live entry of the same pool | Small. The receiver rolls its own empty log, at most once a minute |
 | `ArmDues` | Asker and family | Published membership, the share, and the receiver's own records | Sound |
 | `KeepServedClaim` | Database, position | A reader of the pool with a live entry | Sound |
 | `OpenServedClaims` | Nothing but its role | Certificate alone, because a reader that starts has no entry yet | Small. It only opens the receiver's own served log |

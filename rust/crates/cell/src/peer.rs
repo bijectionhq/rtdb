@@ -34,6 +34,7 @@ pub mod control_client;
 pub mod control_entries;
 pub mod idle_owner;
 pub mod image_holders;
+pub mod keeper_probes;
 pub mod node;
 pub mod pool_dues;
 mod relay_admission;
@@ -157,6 +158,8 @@ pub enum Request {
     /// A read follower or analytical reader is about to serve `db` from the unended `segment` through `position`, and asks
     /// this node of its pool to keep the claim in its own served log.
     KeepServedClaim { db: Db, segment: uuid::Uuid, position: u64 },
+    /// A node whose served log is broken asks another node of its pool whether the keepers take a new segment.
+    ProbeKeepers,
     /// A certified node joins its own pool policy before publishing presence.
     RegisterReceiptPolicy(rtdb_cell_records::timing::ValidatedClockBounds),
     /// Live data-pool node advances Control's monotone keeper-witnessed floor (with exact policy/effective bounds) and sweeps up to `limit` expired bounded births.
@@ -255,6 +258,8 @@ pub enum Answer {
     Verdict(Verdict),
     /// The node used its keys once for exactly this question.
     KeysProved(ProbeKeys),
+    /// A quorum of the pool's keepers created an empty segment for this node. That began `age_millis` before this answer.
+    KeepersTook { age_millis: u64 },
     Done,
     Acted(rtdb_cell_records::records::LifecycleOutcome),
     GrantRootRotated(u64),
@@ -311,7 +316,7 @@ fn asks(request: &Request, peer: &Certified) -> Asks {
     match request {
         Request::OpenServedClaims | Request::KeepServedClaim { .. } => Asks::KeepClaims,
         Request::SealHandoff { last_writer, .. } => Asks::Handoff { by_writer: peer.key == *last_writer },
-        Request::ProbeKeys(_) | Request::Maintain { .. } | Request::RunScopeJob { .. } => Asks::PoolWork,
+        Request::ProbeKeys(_) | Request::ProbeKeepers | Request::Maintain { .. } | Request::RunScopeJob { .. } => Asks::PoolWork,
         Request::DisposeRegisters { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreateInstallation { .. }
         | Request::CreatePlaced { .. } | Request::AttachPlaced(_)
@@ -803,6 +808,17 @@ mod tests {
             }
             assert!(!admits(&own, &certified("pool-a"), request), "a member keeps its own served log");
             assert_eq!(&serde_json::from_slice::<Request>(&serde_json::to_vec(request).unwrap()).unwrap(), request);
+        }
+    }
+
+    #[test]
+    fn only_a_member_of_the_pool_asks_a_node_to_probe_the_keepers() {
+        let own = PoolAddress::new("cell-a", "pool-a").unwrap();
+        assert!(admits(&own, &certified("pool-a"), &Request::ProbeKeepers));
+        assert!(!admits(&own, &certified("pool-b"), &Request::ProbeKeepers));
+        assert!(!admits(&own, &certified(CONTROL_POOL), &Request::ProbeKeepers));
+        for role in [PoolRole::Follower, PoolRole::AnalyticalReader] {
+            assert!(!admits(&own, &Certified { role, ..certified("pool-a") }, &Request::ProbeKeepers));
         }
     }
 

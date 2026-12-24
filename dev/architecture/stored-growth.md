@@ -125,6 +125,8 @@ The other rows are small. They are listed so that nobody takes them for bounded.
 | `register/pool-signer` | overwritten | Signer slot of a pool | One per slot | Never |
 | `register/pool-kek-order` | overwritten | Order to replace a key generation | Replaced generation | Never |
 | `register/pool-clock-statement` | overwritten | What Control waits for before it deletes receipts | One per pool | Never |
+| `register/served-log` | stays | That a node keeps logs of its own on the pool's keepers | Node ID, so one per ECS task | Not yet. It goes once both logs are ended |
+| `register/served-exit` | overwritten | The last node that ended itself because its served log was lost | One per pool | Never |
 | `register/pool-domain` | stays | Storage domain of a pool | One per pool | Never |
 | `register/domain-media` | deleted | Names of a domain's media | One per domain | `rtdb move-domain-media` deletes it and binds the new one |
 | `register/fence-enrollment` | deleted | Enrollment of a database in a ledger | Database and ledger | At disposal |

@@ -1,0 +1,166 @@
+{
+  "summary": "A node whose served log is lost. It leaves its pool only when the break has lasted, the keepers took a segment of another node after the break began, it won the pool's one exit in ten minutes, and the log is still broken then. An asked node probes at most once a minute, and a probe that fails leaves it serving.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/host/src/logkeeper_logs/leaving.rs",
+    "rust/crates/cell-records/src/records/served_logs.rs",
+    "rust/crates/log/src/probe.rs"
+  ],
+  "required_functions": {
+    "proof::give_up::begin": "rust/crates/host/src/logkeeper_logs/give_up.rs",
+    "proof::give_up::GiveUp::on": "rust/crates/host/src/logkeeper_logs/give_up.rs",
+    "proof::give_up::GiveUp::step": "rust/crates/host/src/logkeeper_logs/give_up.rs",
+    "proof::exit_limit::exit": "rust/crates/cell-records/src/records/exit_limit.rs",
+    "proof::pace::reply": "rust/crates/log/src/probe/pace.rs",
+    "proof::laws::a_log_that_is_back_keeps_its_node": "verification/verus/served_exit/laws.rs",
+    "proof::laws::old_words_keep_the_node": "verification/verus/served_exit/laws.rs",
+    "proof::laws::an_unknown_exit_is_not_won": "verification/verus/served_exit/laws.rs",
+    "proof::laws::the_rule_is_the_one_that_runs": "verification/verus/served_exit/laws.rs",
+    "proof::laws::two_exits_are_ten_minutes_apart": "verification/verus/served_exit/laws.rs",
+    "proof::laws::an_asked_node_serves_on": "verification/verus/served_exit/laws.rs"
+  },
+  "controls": {
+    "a_word_from_before_the_break_counts": {
+      "defect": "The other node rolled its log before the break, and the node takes that as proof that the keepers work now.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/give_up.rs",
+          "find": "(Stage::Asking { .. }, Told::Took { age, failing }) if age <= failing =>",
+          "replace": "(Stage::Asking { .. }, Told::Took { age, failing }) if age <= failing || failing > 0 =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/give_up.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_exit_counts_as_won": {
+      "defect": "Nobody knows who won the pool's exit, and the node leaves.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/give_up.rs",
+          "find": "(Stage::Winning, Told::NotWon) => Next::Done(Err(Stays::NotWon)),",
+          "replace": "(Stage::Winning, Told::NotWon) =>\n                Next::Ask(Act::Look { won: true }, GiveUp { stage: Stage::Looking { won: true } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/give_up.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_node_leaves_without_a_last_look": {
+      "defect": "The log came back while the exit was won, and the node leaves all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/give_up.rs",
+          "find": "(Stage::Winning, Told::Won) =>\n                Next::Ask(Act::Look { won: true }, GiveUp { stage: Stage::Looking { won: true } }),",
+          "replace": "(Stage::Winning, Told::Won) => Next::Ask(Act::Leave, GiveUp { stage: Stage::Leaving }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/give_up.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_break_is_enough": {
+      "defect": "A keeper restarts, and the node looks for the way out at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/give_up.rs",
+          "find": "    if failing >= GIVE_UP_AFTER_MILLIS {\n        Next::Ask",
+          "replace": "    if failing > 0 {\n        Next::Ask"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/logkeeper_logs/give_up.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nodes_leave_one_after_another": {
+      "defect": "Every node of the pool leaves as soon as it sees the row of the one before.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/exit_limit.rs",
+          "find": "0 <= at && at <= now && now - at >= EXIT_EVERY_MILLIS",
+          "replace": "0 <= at && at <= now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/exit_limit.rs",
+          "function": "exit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_probe_is_repeated_at_once": {
+      "defect": "Each question after a failed probe rolls the probe log again.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/probe/pace.rs",
+          "find": "        Some(LastRoll { age, took }) if age < ROLL_EVERY_MILLIS =>",
+          "replace": "        Some(LastRoll { age, took }) if took && age < ROLL_EVERY_MILLIS =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/probe/pace.rs",
+          "function": "reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_broken_node_gives_its_word": {
+      "defect": "The asked node's own served log doesn't work, and it answers with an earlier probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/probe/pace.rs",
+          "find": "    if !works {\n        return Reply::Refuse;",
+          "replace": "    if !works && last.is_none() {\n        return Reply::Refuse;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/probe/pace.rs",
+          "function": "reply",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_probe_ends_the_service": {
+      "defect": "The probe rolls the log that the asked node serves from, so a failed one leaves that log without a writer.",
+      "mutate": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "find": "Reply::Roll => Asked { last:",
+          "replace": "Reply::Roll => Asked { serves: question.takes, last:"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/served_exit/laws.rs",
+          "function": "an_asked_node_serves_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

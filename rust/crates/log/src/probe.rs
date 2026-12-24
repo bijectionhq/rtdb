@@ -3,12 +3,26 @@
 //! A roll fences the segment before it places the next one, so a roll that fails leaves its log without a writer. No node
 //! may probe with the log that it serves from. A [`ProbeLog`] therefore computes its own database and takes none from its
 //! caller. The register takes no segment for it that could hold a record ([`crate::scoped_head`]).
+//!
+//! [`NodeProbe`] rolls it for the other nodes of the pool, at most once a minute ([`pace`]). A roll that fails changes
+//! nothing but the probe log and what this object remembers, so the node serves on.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use bytes::Bytes;
+use logkeeper_contract::effects::Monotonic;
 use logkeeper_contract::{Birth, CellId, DbRef, HeadReads, Heads, Lsn, Next, NodeId, PoolId, SealEnvelope, SegmentId};
+use rtdb_effects::HeldSince;
 use rtdb_value::error::{Anomaly, Result};
+
+use crate::served::Revocations;
+use pace::{LastRoll, Reply, reply};
+
+mod pace;
+
+/// How long a roll may take. Longer counts as a failed one.
+const ROLL_WITHIN: Duration = Duration::from_secs(20);
 
 /// Its hash domain. Neither this nor the served log's is a prefix of the other, so the two IDs of a node differ.
 const DOMAIN: &[u8] = b"rtdb/probe-log\0";
@@ -57,6 +71,63 @@ impl ProbeLog {
             _ => Err(Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, "The probe log's new segment has no writer")),
         }
     }
+}
+
+/// The last roll, and whether it is known that its segment was taken.
+#[derive(Clone, Copy)]
+struct Rolled {
+    began: HeldSince,
+    took: bool,
+}
+
+/// Monitor Object: what this node answers when another one of its pool asks whether the keepers take a new segment.
+pub struct NodeProbe {
+    log: ProbeLog,
+    served: Arc<Revocations>,
+    clock: Arc<dyn Monotonic>,
+    last: parking_lot::Mutex<Option<Rolled>>,
+    turn: tokio::sync::Mutex<()>,
+}
+
+impl NodeProbe {
+    /// `served` is the node's own served log. The probe only looks whether it works.
+    pub fn new(log: ProbeLog, served: Arc<Revocations>, clock: Arc<dyn Monotonic>) -> Self {
+        Self { log, served, clock, last: parking_lot::Mutex::default(), turn: tokio::sync::Mutex::new(()) }
+    }
+
+    /// How long ago the roll began that shows that the keepers take a new segment. An error is no such word: the roll
+    /// failed, or this node's own served log doesn't work.
+    pub async fn ask(&self) -> Result<Duration> {
+        // One question at a time rolls, and those that waited get its answer.
+        let _turn = self.turn.lock().await;
+        let last = *self.last.lock();
+        let seen = last.map(|last| LastRoll {
+            age: u64::try_from(last.began.elapsed(self.clock.as_ref()).as_millis()).unwrap_or(u64::MAX), took: last.took,
+        });
+        match (reply(self.served.works(), seen), last) {
+            (Reply::Refuse, _) => return Err(no_word("The asked node's own served log does not work")),
+            (Reply::Repeat { took: true }, Some(last)) => return Ok(last.began.elapsed(self.clock.as_ref())),
+            (Reply::Repeat { .. }, _) => return Err(no_word("The last probe of the keepers failed")),
+            (Reply::Roll, _) => {}
+        }
+        let began = HeldSince::now(self.clock.as_ref());
+        // Noted before the roll, so one whose question is cut off counts as failed and is not tried again at once.
+        *self.last.lock() = Some(Rolled { began, took: false });
+        let rolled = match tokio::time::timeout(ROLL_WITHIN, self.log.roll()).await {
+            Ok(rolled) => rolled,
+            Err(_) => Err(no_word("The probe of the keepers took too long")),
+        };
+        if let Err(error) = rolled {
+            tracing::warn!(code = %error.code.name, "The keepers did not take a segment of this node's probe log");
+            return Err(error);
+        }
+        *self.last.lock() = Some(Rolled { began, took: true });
+        Ok(began.elapsed(self.clock.as_ref()))
+    }
+}
+
+fn no_word(why: &'static str) -> Anomaly {
+    Anomaly::from_code(crate::errors::LOG_UNAVAILABLE, why)
 }
 
 #[cfg(test)]

@@ -436,6 +436,8 @@ struct NodeSettings {
     log_client: Arc<logkeeper::Log>,
     /// Watches this node's served log. `None` in a process that keeps none.
     served_watch: Option<Arc<crate::logkeeper_logs::ServedLogWatch>>,
+    /// Shows other nodes of the pool that its keepers take a new segment.
+    keeper_probe: Option<Arc<rtdb_log::probe::NodeProbe>>,
     access: rtdb_cell::head_access::HeadAccess,
     own_log: rtdb_log::PoolLog,
     pool_keks: Arc<dyn rtdb_cell::pool_kek::PoolKeks>,
@@ -875,7 +877,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders,
     };
     let follower_read_target = follower_read_target.unwrap_or(DEFAULT_FOLLOWER_READ_TARGET);
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, served_watch: logs.served_watch().cloned(), access, own_log, pool_keks, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, log_client: logs.client()?, served_watch: logs.served_watch().cloned(), keeper_probe: logs.keeper_probe().cloned(), access, own_log, pool_keks, runtime, standing, store_admitted, configuration, allocation_limit_bytes, memory,
         recovery_coverage: region_recovery.as_ref().map(|recovery| Arc::clone(&recovery.coverage)),
         recovery_shipping: region_recovery.and_then(|recovery| recovery.shipping),
         peer, client, local, client_tls, advertise_host, cache_dir, local_compaction, drain_within, agent, history_policy,
@@ -1390,6 +1392,25 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
             }
         });
     }
+    if let Some(watch) = settings.served_watch.clone() {
+        use rtdb_cell::peer::keeper_probes::{ASK_WITHIN, KeeperProbes};
+        let node = rtdb_store::register::NodeId::new(agent.node_id());
+        let dialer = Dialer::new(settings.network.clone(), settings.identity.clone(), ASK_WITHIN, Arc::clone(effects.wall()))?;
+        let stopping = Arc::clone(&agent);
+        let leaving = crate::logkeeper_logs::Leaving {
+            watch,
+            probes: KeeperProbes::new(
+                dialer, registers.control_records(), agent.seats().cell().clone(), pool.clone(), node.clone(),
+            ),
+            records: registers.control_records(), pool: pool.clone(), node, wall: Arc::clone(effects.wall()),
+            stop: Box::new(move || {
+                let agent = Arc::clone(&stopping);
+                Box::pin(async move { agent.mover().drain().await })
+            }),
+        };
+        let cancellation = cancellation.clone();
+        driver.spawn(async move { leaving.run(cancellation).await; Ok(()) });
+    }
     let handler = Arc::new(NodeHandler {
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
         extension_protocols: vec![
@@ -1410,6 +1431,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia, supervision: Supe
         grpc: None,
         roots_rotated, membership, partner, images,
         served: settings.own_log.clone(),
+        keeper_probe: settings.keeper_probe,
         pool_keks: settings.pool_keks,
         asked: AskedWindows::new(Arc::clone(effects.monotonic())),
         controls: rtdb_cell::peer::control_entries::ControlEntries::new(

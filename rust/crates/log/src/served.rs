@@ -203,6 +203,8 @@ pub struct Break {
 struct Breaks {
     begun: u64,
     now: Option<Break>,
+    /// An open or an append succeeded once.
+    worked: bool,
 }
 
 /// One open or append. Dropped without a verdict it was cancelled: its break stays, and the settler is woken to open the
@@ -215,7 +217,9 @@ struct Attempt<'a> {
 impl Attempt<'_> {
     fn succeeded(mut self) {
         self.judged = true;
-        self.log.breaks.lock().now = None;
+        let mut breaks = self.log.breaks.lock();
+        breaks.now = None;
+        breaks.worked = true;
     }
 
     fn failed(mut self, error: Anomaly) -> Anomaly {
@@ -274,6 +278,12 @@ impl Revocations {
     /// The break that stands. One that an attempt in flight has only begun counts too: a keeper that never answers
     /// gives no refusal.
     pub fn broken(&self) -> Option<Break> { self.breaks.lock().now }
+
+    /// Whether the log took an open or an append, and refused none since. One in flight says nothing against it.
+    pub fn works(&self) -> bool {
+        let breaks = self.breaks.lock();
+        breaks.worked && breaks.now.is_none_or(|standing| standing.code.is_none())
+    }
 
     /// The database that this served log is.
     pub fn database(&self) -> Uuid { Uuid::from_u128(self.opener.db.db.0) }

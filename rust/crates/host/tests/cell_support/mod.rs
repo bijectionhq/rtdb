@@ -806,6 +806,7 @@ impl Cell {
             partner: None,
             images: None,
             served: logs.of(&pool).await?,
+            keeper_probe: None,
             pool_keks,
             asked: AskedWindows::new(Arc::clone(effects.monotonic())),
             controls: peer::control_entries::ControlEntries::new(

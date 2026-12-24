@@ -62,7 +62,7 @@ groups:
         # The node's own log of what it served before a segment ended. It stays while the gauge does, so it needs no "for".
         expr: rtdb_served_log_failing_seconds{job="rtdb"} > 60
         annotations:
-          summary: The served log of node {{ $labels.rtdb_node_id }} (served segment {{ $labels.segment }}) takes no record, so reads of an open segment fail on every database that this node writes, and a write there can answer that its outcome is unknown. If no other node reports it, stop the ECS task whose ID is the node ID. If several do, bring their keepers or the head register back and stop none. See monitoring/README.adoc
+          summary: The served log of node {{ $labels.rtdb_node_id }} (served segment {{ $labels.segment }}) takes no record, so reads of an open segment fail on every database that this node writes, and a write there can answer that its outcome is unknown. If no other node reports it, the node hands its databases over and ends itself within minutes. If it does not, stop the ECS task whose ID is the node ID. If several do, bring their keepers or the head register back and stop none. See monitoring/README.adoc
         expr: increase(logkeeper_writer_key_rival_batches_total{job="rtdb"}[1h]) > 0
         annotations:
           summary: Two different batches of one segment carry the signature of the same writer key, so the key is in other hands

@@ -212,6 +212,14 @@ A node has a second log of its own, the probe log (`rtdb_log::probe`), which sho
 A seal fences the old segment before it places the next one, so a node never probes with the served log.
 Each segment of the probe log ends before its first position, and the register takes no other for it (`own_log::admits`), so no keeper takes a record of it.
 No loss can be declared for a served log, so one that lost its keepers for good ends only with its ECS task.
+A node whose break lasted for a minute therefore tries once a minute to end itself (`host/src/logkeeper_logs/give_up.rs`).
+It asks up to three other nodes of its pool whether the keepers take a new segment (`ProbeKeepers`), and counts only a probe that began after its own break.
+An asked node answers only while its own served log works. It rolls its probe log at most once a minute and gives everybody the same answer with its age, so a failed probe leaves it serving.
+Then the node has to win the row `served-exit` of its pool, which one node gets in ten minutes, by its own clock. If nobody knows who won, it stays.
+If its log is still broken, it logs an incident, hands its databases over as in a normal stop, and ends. ECS starts a task with a new node ID, and so with a new served log.
+The only node of a pool never ends itself, and neither does one whose pool can't show that the keepers work.
+Before the first of a node's two own logs is born, the register row `served-log/<node>` is written (`log/src/row_first.rs`). It stays when the node ends, so that what the node left on the keepers can be found.
+Both rows are in the grant class `pool-mutable`, which a pool's nodes may write already, so no AWS policy changes.
 Such a process starts only after a node of its pool opened its served log for it (`OpenServedClaims`), and refuses to start after 60 seconds without one.
 Such a process starts no retirement worker.
 Under `LocalSingleKeeper` the client builds its own transport, so only the head store is held.

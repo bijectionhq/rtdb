@@ -2,7 +2,8 @@
 //!
 //! No loss can be declared for a served log. If its segment has lost its keepers for good, the node keeps no new claim: what
 //! it serves of an open segment fails, on every database that it writes, until its process ends. The next process has
-//! another node ID, and so an empty served log of its own.
+//! another node ID, and so an empty served log of its own. A node that was told of here ends itself where it can
+//! ([`super::leaving`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -65,6 +66,11 @@ impl ServedLogWatch {
         self.seen.lock().as_ref().is_some_and(|seen| seen.number == number && seen.told)
     }
 
+    /// The break that an operator was told of, and how long it has been seen.
+    pub(super) fn told_break(&self) -> Option<(u64, Duration)> {
+        self.standing().filter(|(now, _)| self.told(now.number)).map(|(now, lasted)| (now.number, lasted))
+    }
+
     /// Tells of a break once, when it has lasted for [`TOLD_AFTER`]. Answers whether it told.
     pub(super) async fn look(&self) -> bool {
         let Some((standing, lasted)) = self.standing() else { return false };
@@ -84,7 +90,7 @@ impl ServedLogWatch {
             node = %self.node, served_log = %self.revocations.database(),
             segment = segment.map_or_else(|| "unknown".to_owned(), |segment| segment.to_string()),
             seconds = lasted.as_secs(), code = standing.code.unwrap_or("no answer"),
-            "The served log of this node does not open or takes no record, so reads of an open segment fail on every database that this node writes. If no other node reports it, stop the ECS task whose ID is the node ID",
+            "The served log of this node does not open or takes no record, so reads of an open segment fail on every database that this node writes. If no other node reports it, the node ends itself within minutes, and if it does not, stop the ECS task whose ID is the node ID",
         );
         true
     }

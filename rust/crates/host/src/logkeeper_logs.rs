@@ -27,7 +27,9 @@ use rtdb_log::{CellLimits, PoolLog, head_annex::ControlKind};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_log::database_scope::{CellWriteFence, KeyTombstone, SegmentKeyReconciliation, UnretiredSegmentPage};
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
+use rtdb_log::probe::{NodeProbe, ProbeLog};
 use rtdb_log::recovery_history::{RecoveryHistory, SegmentShipper};
+use rtdb_log::row_first::RowFirst;
 use rtdb_log::served::{ClaimKeeper, PoolClaims, Revocations};
 use rtdb_value::error::{Anomaly, Result};
 use futures::{FutureExt, future::BoxFuture};
@@ -35,9 +37,12 @@ use futures::{FutureExt, future::BoxFuture};
 use settling::{Settling, SettlingAct, SettlingNews, SettlingSource};
 
 mod advance_reads;
+mod give_up;
+mod leaving;
 mod served_watch;
 mod settling;
 
+pub(crate) use leaving::Leaving;
 pub(crate) use served_watch::ServedLogWatch;
 
 #[cfg(test)]
@@ -255,6 +260,8 @@ pub(crate) struct LogkeeperLogs {
     claims: ClaimKeeper,
     /// Tells of a break of this node's own served log. `None` in a process that keeps none.
     served_watch: Option<Arc<ServedLogWatch>>,
+    /// Shows other nodes of the pool that its keepers take a new segment. `None` in a process that keeps no log.
+    keeper_probe: Option<Arc<NodeProbe>>,
 }
 
 /// How often a node re-reads the keeper hints.
@@ -354,6 +361,9 @@ impl LogkeeperLogs {
 
     /// Who tells an operator of a served log that does not come back.
     pub(crate) fn served_watch(&self) -> Option<&Arc<ServedLogWatch>> { self.served_watch.as_ref() }
+
+    /// What other nodes of the pool ask when their served log is broken.
+    pub(crate) fn keeper_probe(&self) -> Option<&Arc<NodeProbe>> { self.keeper_probe.as_ref() }
 
     /// A pool member's own served log. A reader that writes nothing has none to recover or settle.
     fn own_claims(&self) -> Result<&Arc<Revocations>> {
@@ -507,18 +517,29 @@ impl LogkeeperLogs {
         .with_root_time(cold_root_time);
         let tier = Arc::new(tier);
         let _ = built.set(Arc::downgrade(&tier));
-        let claims = match (&writes, readers) {
-            // What a node serves from unended tails is kept in its own served log, the same database across restarts.
+        let (claims, keeper_probe) = match (&writes, readers) {
+            // What a node serves from unended tails is kept in its own served log, the same database across restarts. Its
+            // probe log is another one, and a row names the node before either is born.
             (KeeperWrites::Pool(_), None) => {
                 let roles = tier.log().map_err(tier_error)?;
                 let node = logkeeper_contract::NodeId(identity.node().as_uuid().as_u128());
                 let served = tier.scoped_heads().served_database(&roles, node).map_err(rtdb_log::log_error)?;
-                ClaimKeeper::Own(Arc::new(Revocations::over(
-                    Arc::clone(&roles) as Arc<dyn logkeeper_contract::Heads>, roles as Arc<dyn logkeeper_contract::HeadReads>,
-                    served, Arc::clone(&verifier),
-                )))
+                let row = leaving::NodeRow {
+                    records: feed_keys.clone(), pool: Pool::new(own.name.as_str()),
+                    node: rtdb_store::register::NodeId::new(identity.node().to_string()),
+                };
+                let heads: Arc<dyn logkeeper_contract::Heads> =
+                    Arc::new(RowFirst::new(Arc::clone(&roles) as Arc<dyn logkeeper_contract::Heads>, Arc::new(row)));
+                let probe = ProbeLog::of(
+                    Arc::clone(&heads), Arc::clone(&roles) as Arc<dyn logkeeper_contract::HeadReads>, cell.clone(), own.clone(), node,
+                );
+                let revocations = Arc::new(Revocations::over(
+                    heads, roles as Arc<dyn logkeeper_contract::HeadReads>, served, Arc::clone(&verifier),
+                ));
+                let probe = NodeProbe::new(probe, Arc::clone(&revocations), Arc::clone(effects.monotonic()));
+                (ClaimKeeper::Own(revocations), Some(Arc::new(probe)))
             }
-            (KeeperWrites::Nothing, Some(pool)) => ClaimKeeper::Pool(pool),
+            (KeeperWrites::Nothing, Some(pool)) => (ClaimKeeper::Pool(pool), None),
             (KeeperWrites::Pool(_), Some(_)) | (KeeperWrites::Nothing, None) => return Err(Anomaly::from_code(
                 crate::errors::CERTIFICATE_ROLE, "A pool member keeps its own served claims, and any other process asks its pool",
             )),
@@ -549,6 +570,7 @@ impl LogkeeperLogs {
             advances: advance_reads::AdvanceReads::new(),
             claims,
             served_watch,
+            keeper_probe,
         }))
     }
 
