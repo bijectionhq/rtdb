@@ -52,6 +52,8 @@ mod call_step;
 
 /// The largest request or reply message the service decodes or encodes.
 pub const MAX_MESSAGE_BYTES: usize = crate::protocol::change_feed::MAX_GRPC_MESSAGE_BYTES;
+/// The largest request of a call without a credential that names at most one pool.
+pub(crate) const MAX_PUBLIC_REQUEST_BYTES: usize = 1024;
 
 type Replies<T> = BoxStream<'static, Result<T, Status>>;
 
@@ -599,8 +601,10 @@ impl CellService {
             CellCall::ForkFilterOpening => {
                 unary_route!(service, request, fork_filter_opening, proto::ForkFilterOpeningRequest, proto::ForkFilterOpeningReply)
             }
-            CellCall::GrantRoots => unary_route!(service, request, grant_roots, proto::GrantRootsRequest, proto::GrantRootsReply),
-            CellCall::RotateGrantRoot => unary_route!(service, request, rotate_grant_root, proto::RotateGrantRootRequest, proto::RotateGrantRootReply),
+            CellCall::GrantRoots => unary_route!(service, request, grant_roots, proto::GrantRootsRequest, proto::GrantRootsReply,
+                crate::protocol::decode::data::RequestCodec::default(), Some(MAX_PUBLIC_REQUEST_BYTES), Some(MAX_MESSAGE_BYTES)),
+            CellCall::RotateGrantRoot => unary_route!(service, request, rotate_grant_root, proto::RotateGrantRootRequest, proto::RotateGrantRootReply,
+                crate::protocol::decode::data::RequestCodec::default(), Some(rtdb_trust::rotation::Rotation::MAX_REQUEST_BYTES), Some(MAX_MESSAGE_BYTES)),
             CellCall::FeedPosition => {
                 unary_route!(service, request, feed_position, proto::FeedPositionRequest, proto::FeedPositionReply)
             }
@@ -738,6 +742,36 @@ mod tests {
             let status = Status::from_header_map(response.headers()).expect("a call without an admission is refused in the headers");
             assert_ne!(status.code(), tonic::Code::Unimplemented, "{path}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_call_without_a_credential_is_refused_by_the_length_that_it_declares() {
+        let service = CellService::new(
+            CellRoutes::default(), None, rtdb_effects::system::monotonic(), rtdb_effects::system::wall(),
+        );
+        for (path, most) in [
+            (cell_paths::GRANT_ROOTS, MAX_PUBLIC_REQUEST_BYTES),
+            (cell_paths::ROTATE_GRANT_ROOT, rtdb_trust::rotation::Rotation::MAX_REQUEST_BYTES),
+        ] {
+            for (declared, refused) in [(most, false), (most + 1, true)] {
+                let mut frame = vec![0];
+                frame.extend((declared as u32).to_be_bytes());
+                let body = Body::new(String::from_utf8(frame).unwrap());
+                let response = service.dispatch(http::Request::post(path).body(body).unwrap()).await.unwrap();
+                let status = Status::from_header_map(response.headers()).expect("a refused call has its status in the headers");
+                assert_eq!(status.code() == tonic::Code::OutOfRange, refused, "{path} {declared}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_largest_rotation_fits_its_request() {
+        let request = proto::RotateGrantRootRequest {
+            root_id: "r".repeat(128), from_version: u64::MAX,
+            next_rule: vec![b' '; 4 * 16 * 1024].into(), maximum_scope: vec![b' '; 4 * 16 * 1024].into(),
+            signatures: vec![vec![1; rtdb_trust::rotation::Rotation::MAX_SIGNATURE_BYTES].into(); rtdb_trust::capability::MAX_KEYS],
+        };
+        assert!(request.encoded_len() <= rtdb_trust::rotation::Rotation::MAX_REQUEST_BYTES);
     }
 
     #[test]
