@@ -179,3 +179,19 @@ pub fn read_set<'a>(input: &mut &'a [u8]) -> Result<Chunks, Malformed> {
     *input = rest;
     Ok(chunks)
 }
+
+#[cfg(not(verus_keep_ghost))]
+impl Malformed {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::Number(why) => why.reason(),
+            Self::Count => "its chunk count exceeds its bytes",
+            Self::PastSpace => "a chunk starts past the identifier space",
+            Self::Bit => "a single identifier's bit is past its word",
+            Self::LiteralLength => "a literal word is truncated",
+            Self::LiteralSingle => "a literal word holds a single identifier",
+            Self::Kind => "a chunk's kind is unknown",
+            Self::Form => "a chunk is empty, is a full literal, touches a fill it belongs to or runs past the identifier space",
+        }
+    }
+}

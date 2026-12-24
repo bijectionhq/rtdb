@@ -304,8 +304,10 @@ fn scan(
     Ok(())
 }
 
-fn misread(why: Misread) -> Anomaly {
-    damaged(match why {
+fn misread(why: Misread) -> Anomaly { damaged(reason(why)) }
+
+fn reason(why: Misread) -> &'static str {
+    match why {
         Misread::Truncated => "Truncated float page",
         Misread::Page => "Invalid float page header",
         Misread::Scale => "Invalid decimal scale or exception count",
@@ -313,7 +315,7 @@ fn misread(why: Misread) -> Anomaly {
         Misread::Length => "Decimal page length does not match its exceptions",
         Misread::Row => "Invalid decimal exception index",
         Misread::Spare => "Trailing float stream bytes",
-    })
+    }
 }
 
 #[cfg(test)]

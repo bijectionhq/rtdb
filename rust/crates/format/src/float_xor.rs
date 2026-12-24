@@ -38,8 +38,8 @@ pub fn decode(bytes: &[u8], count: usize) -> Result<Vec<f64>> {
     Ok(values.into_iter().map(f64::from_bits).collect())
 }
 
-fn misread(why: Misread) -> Anomaly {
-    let message = match why {
+fn reason(why: Misread) -> &'static str {
+    match why {
         Misread::Count => "its value count exceeds its bytes",
         Misread::Truncated => "it ends inside a value",
         Misread::Unopened => "a value reuses a window none opened",
@@ -48,8 +48,11 @@ fn misread(why: Misread) -> Anomaly {
         Misread::Loose => "a window is not the one that its value opens",
         Misread::Spare => "bytes follow its last value",
         Misread::Padding => "a padding bit is set",
-    };
-    crate::errors::XOR_FLOAT_STREAM.because(format_args!("A Gorilla XOR float stream is malformed: {message}"))
+    }
+}
+
+fn misread(why: Misread) -> Anomaly {
+    crate::errors::XOR_FLOAT_STREAM.says(format!("A Gorilla XOR float stream is malformed: {}", reason(why)))
 }
 
 #[cfg(test)]

@@ -809,7 +809,7 @@ impl MetadataFile {
     pub fn read_file(mut file: ArrowFile) -> Result<Self> {
         if file.page_count() != 1 { return Err(damaged("Trie metadata must contain exactly one Arrow record batch")); }
         let batch = file.read_page(0).map_err(stored)?;
-        let index = batch.schema().index_of("nodes").map_err(damaged)?;
+        let index = batch.schema().index_of("nodes").map_err(|error| damaged(error.to_string()))?;
         let nodes = batch.column(index).as_any().downcast_ref::<UnionArray>().ok_or_else(|| damaged("Trie metadata nodes must be a union"))?;
         let DataType::Union(fields, _) = nodes.data_type() else { return Err(damaged("Missing metadata union schema")); };
         let typed_columns = fields.iter().find(|(_, field)| field.name() == "leaf").is_some_and(|(_, leaf)| {
@@ -942,9 +942,9 @@ impl MetadataFile {
     pub fn column_sketches(&self) -> Result<Option<BTreeMap<String, Vec<u8>>>> {
         use base64::{Engine, engine::general_purpose::STANDARD};
         let Some(encoded) = self.schema.metadata().get(COLUMN_SKETCHES) else { return Ok(None); };
-        let encoded: BTreeMap<String, String> = serde_json::from_str(encoded).map_err(damaged)?;
+        let encoded: BTreeMap<String, String> = serde_json::from_str(encoded).map_err(|error| damaged(error.to_string()))?;
         encoded.into_iter().map(|(name, sketch)| {
-            let bytes = STANDARD.decode(sketch).map_err(damaged)?;
+            let bytes = STANDARD.decode(sketch).map_err(|error| damaged(error.to_string()))?;
             Ok((name, crate::hll::Hll::from_bytes(bytes)?.into_bytes()))
         }).collect::<Result<_>>().map(Some)
     }
@@ -1446,7 +1446,7 @@ fn build_field_values(field: &Field, values: &[Value]) -> Result<ArrayRef> {
     }
 }
 
-fn child_index(value: i32) -> Result<usize> { usize::try_from(value).map_err(damaged) }
+fn child_index(value: i32) -> Result<usize> { usize::try_from(value).map_err(|error| damaged(error.to_string())) }
 
 /// Refuses stored nodes that do not lead from the last one to each of the others, or whose leaves are not one for each page
 /// from the first on. Whether the data file has a page beyond them is for the holder of its page count to compare.
@@ -1489,7 +1489,7 @@ fn stored_leaf(field: &Field, leaves: &ArrayRef, offset: usize, typed_columns: b
     let pages = leaves.column(child("data-page-idx")?).as_any().downcast_ref::<arrow_array::Int32Array>().ok_or_else(|| damaged("Metadata leaf has no page index"))?;
     if pages.is_null(offset) { return Err(damaged("Metadata leaf has no page index")); }
     let columns = child("columns")?;
-    Ok(MetadataNode::Leaf { data_page_index: usize::try_from(pages.value(offset)).map_err(damaged)?,
+    Ok(MetadataNode::Leaf { data_page_index: usize::try_from(pages.value(offset)).map_err(|error| damaged(error.to_string()))?,
         columns: stored_columns(fields.get(columns).ok_or_else(|| damaged("Missing metadata field: columns"))?, leaves.column(columns), offset, typed_columns),
     })
 }
@@ -1535,7 +1535,7 @@ fn required<'a>(fields: &'a StructFields<Value>, key: &str) -> Result<&'a Value>
     fields.get(key).ok_or_else(|| damaged(format!("Missing metadata field: {key}")))
 }
 
-fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_TRIE_METADATA.because(error) }
+fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { crate::errors::CORRUPT_TRIE_METADATA.says(message) }
 
 fn unread(error: std::io::Error) -> Anomaly { crate::errors::CORRUPT_TRIE_METADATA.unread(error) }
 

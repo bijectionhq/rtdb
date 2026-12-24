@@ -37,20 +37,18 @@ impl Bloom {
     pub fn to_bytes(&self) -> Vec<u8> { write_filter(&self.marks) }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<Self> {
-        match read_filter(bytes) {
-            Ok(marks) => Ok(Self { marks }),
-            Err(why) => Err(invalid(match why {
-                Misread::Count => "IID filter is missing its bit count",
-                Misread::Size => "IID filter bit count is out of range",
-                Misread::Length => "IID filter length does not match its bit count",
-                Misread::Spare => "IID filter sets bits past its bit count",
-            })),
-        }
+        let marks = read_filter(bytes).map_err(|why| crate::errors::INVALID_IID_FILTER.says(reason(why)))?;
+        Ok(Self { marks })
     }
 }
 
-fn invalid(message: &str) -> Anomaly {
-    crate::errors::INVALID_IID_FILTER.because(message)
+fn reason(why: Misread) -> &'static str {
+    match why {
+        Misread::Count => "IID filter is missing its bit count",
+        Misread::Size => "IID filter bit count is out of range",
+        Misread::Length => "IID filter length does not match its bit count",
+        Misread::Spare => "IID filter sets bits past its bit count",
+    }
 }
 
 #[cfg(test)]

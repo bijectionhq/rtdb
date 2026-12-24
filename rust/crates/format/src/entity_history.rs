@@ -131,7 +131,7 @@ impl HistoryRange {
 
     fn verified_footer(self, bytes: &[u8]) -> Result<(arrow_ipc::Footer<'_>, usize)> {
         verify(bytes, self.length, self.digest)?;
-        let place = footer_in(bytes).map_err(damaged)?;
+        let place = footer_in(bytes).map_err(|error| damaged(error.to_string()))?;
         let footer_length = place.len();
         let footer = arrow_ipc::root_as_footer(bytes.get(place).ok_or_else(|| damaged("Arrow footer passes its file"))?)
             .map_err(|error| damaged(format!("Unable to get root as footer: {error:?}")))?;
@@ -165,18 +165,18 @@ fn load_decoder(footer: arrow_ipc::Footer<'_>, schema: SchemaRef, bytes: &Buffer
     let mut decoder = FileDecoder::new(schema, footer.version());
     if let Some(dictionaries) = footer.dictionaries() {
         for block in dictionaries {
-            decoder.read_dictionary(block, &block_slice(bytes, block)?).map_err(damaged)?;
+            decoder.read_dictionary(block, &block_slice(bytes, block)?).map_err(|error| damaged(error.to_string()))?;
         }
     }
     Ok(decoder)
 }
 
 fn decode_batch(decoder: &FileDecoder, block: &arrow_ipc::Block, bytes: &Buffer) -> Result<RecordBatch> {
-    decoder.read_record_batch(block, bytes).map_err(damaged)?.ok_or_else(|| damaged("History range has no batch"))
+    decoder.read_record_batch(block, bytes).map_err(|error| damaged(error.to_string()))?.ok_or_else(|| damaged("History range has no batch"))
 }
 
 fn block_slice(bytes: &Buffer, block: &arrow_ipc::Block) -> Result<Buffer> {
-    let (metadata, body) = file_block(block, 0..bytes.len() as u64).map_err(damaged)?.within(bytes.len())
+    let (metadata, body) = file_block(block, 0..bytes.len() as u64).map_err(|error| damaged(error.to_string()))?.within(bytes.len())
         .ok_or_else(|| damaged("Arrow block exceeds its file"))?;
     let (start, length) = (metadata.start, body.end - metadata.start);
     if length < 4 || (length < 8 && bytes.get(start..start + 4) == Some(&[0xff; 4][..])) {
@@ -443,7 +443,7 @@ fn untiled(fault: Fault) -> &'static str {
 
 const MISPLACED: &str = "Entity history directory has an invalid page range";
 
-fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_ENTITY_HISTORY.because(error) }
+fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { crate::errors::CORRUPT_ENTITY_HISTORY.says(message) }
 fn invalid(error: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::ENTITY_HISTORY, error.to_string()) }
 
 #[test]

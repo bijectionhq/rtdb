@@ -163,21 +163,10 @@ impl Iterator for Bits {
     }
 }
 
-fn malformed(why: Malformed) -> Anomaly {
-    corrupt(match why {
-        Malformed::Number(why) => why.reason(),
-        Malformed::Count => "its chunk count exceeds its bytes",
-        Malformed::PastSpace => "a chunk starts past the identifier space",
-        Malformed::Bit => "a single identifier's bit is past its word",
-        Malformed::LiteralLength => "a literal word is truncated",
-        Malformed::LiteralSingle => "a literal word holds a single identifier",
-        Malformed::Kind => "a chunk's kind is unknown",
-        Malformed::Form => "a chunk is empty, is a full literal, touches a fill it belongs to or runs past the identifier space",
-    })
-}
+fn malformed(why: Malformed) -> Anomaly { corrupt(why.reason()) }
 
 fn corrupt(message: &str) -> Anomaly {
-    crate::errors::SEGMENT_BITMAP.because(format_args!("A segment bitmap is malformed: {message}"))
+    crate::errors::SEGMENT_BITMAP.says(format!("A segment bitmap is malformed: {message}"))
 }
 
 #[cfg(test)]

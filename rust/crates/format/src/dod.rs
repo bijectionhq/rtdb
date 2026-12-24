@@ -105,11 +105,13 @@ pub(crate) fn scan(
     Ok((if from > to { 0..0 } else { start..end }, out))
 }
 
-fn misread(why: Misread) -> Anomaly {
-    damaged(match why {
+fn misread(why: Misread) -> Anomaly { damaged(reason(why)) }
+
+fn reason(why: Misread) -> &'static str {
+    match why {
         Misread::Order => "Expected ordered timestamp stream",
         Misread::Truncated => "Truncated series page",
-    })
+    }
 }
 
 #[cfg(test)]

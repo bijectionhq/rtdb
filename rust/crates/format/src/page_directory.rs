@@ -298,7 +298,7 @@ impl PageDirectory {
         encoded: &str, reserve: impl FnOnce(usize) -> Result<Arc<MemoryReservation>>,
     ) -> Result<(Self, PageDecoder)> {
         let charge = reserve(allocation_bound(encoded.len())?)?;
-        let bytes = STANDARD.decode(encoded).map_err(damaged)?;
+        let bytes = STANDARD.decode(encoded).map_err(|error| damaged(error.to_string()))?;
         Self::decode_bytes(&bytes, charge)
     }
 
@@ -458,7 +458,7 @@ fn allocation_bound(encoded_bytes: usize) -> Result<usize> {
         .ok_or_else(|| invalid("Page directory allocation exceeds addressable memory"))
 }
 
-fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_PAGE_DIRECTORY.because(error) }
+fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { crate::errors::CORRUPT_PAGE_DIRECTORY.says(message) }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::PAGE_DIRECTORY, message.to_string())

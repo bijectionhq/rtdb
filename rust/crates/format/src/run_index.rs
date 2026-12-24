@@ -100,8 +100,8 @@ impl IidBlock {
     }
 
     fn original_bytes<'a>(&self, bytes: &'a [u8]) -> Result<&'a [u8]> {
-        let start = usize::try_from(self.range.start).map_err(damaged)?;
-        let end = usize::try_from(self.range.end).map_err(damaged)?;
+        let start = usize::try_from(self.range.start).map_err(|error| damaged(error.to_string()))?;
+        let end = usize::try_from(self.range.end).map_err(|error| damaged(error.to_string()))?;
         let block = bytes.get(start..end).ok_or_else(|| damaged("Missing original physical IID block"))?;
         self.verify(block)?;
         Ok(block)
@@ -389,7 +389,7 @@ const NOT_ONE_LEAF: &str = "Run index leaf must name a page of the file that has
 
 fn unread(error: std::io::Error) -> Anomaly { crate::errors::CORRUPT_RUN_INDEX.unread(error) }
 
-fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_RUN_INDEX.because(error) }
+fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { crate::errors::CORRUPT_RUN_INDEX.says(message) }
 
 fn invalid(error: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::RUN_INDEX, error.to_string())
