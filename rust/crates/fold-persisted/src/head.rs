@@ -994,7 +994,8 @@ impl HeadState {
         self.meta.definition_at_version(table, cut.basis.version()).map_or(0, |definition| definition.generation)
     }
 
-    /// Checks the erase premise of the particular observation under this admitted head.
+    /// Checks the erase premise of the particular observation under this admitted head. Masks that left the rows of a settled
+    /// erase in the ledger are enough: an erase retires every recorded answer that names one of its rows before it settles.
     pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure) -> Result<()> {
         let masks = self.snapshot().lineage_erasures();
         erasure.check(
