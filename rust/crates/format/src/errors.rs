@@ -291,7 +291,7 @@ mod tests {
         assert_eq!(crate::hll::Hll::from_bytes(vec![0; 3]).unwrap_err().kind, damage);
         assert_eq!(crate::bloom::BloomFilter::from_bytes(&[1, 2, 3]).unwrap_err().kind, damage);
         assert_eq!(crate::trie::Bloom::from_bytes(&[1, 2, 3]).unwrap_err().kind, damage);
-        assert_eq!(crate::segment_bitmap::UnitSegmentBitmap::decode(b"RSB").unwrap_err().kind, damage);
+        assert_eq!(crate::segment_bitmap::UnitSegmentBitmap::decode_from(&mut &[1][..]).unwrap_err().kind, damage);
         assert_eq!(crate::float_xor::decode(&[], 1).unwrap_err().kind, damage);
         assert_eq!(crate::timeseries::VersionedRetractions::decode_exact(&[1]).unwrap_err().kind, damage);
         assert_eq!(crate::timeseries::TimeSeriesExtents::read(b"RTDBTS03").err().unwrap().kind, damage);

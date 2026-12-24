@@ -33,7 +33,11 @@ pub const FILL: u64 = 2;
 /// Why bytes are no set.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub enum Malformed {
-    Number(varint::Issue),
+    /// A number is cut off.
+    Truncated,
+    /// A number exceeds its width.
+    Overflow,
+    NonMinimal,
     Count,
     PastSpace,
     Bit,
@@ -108,6 +112,20 @@ pub open spec fn set_in(input: Seq<u8>) -> Option<(Seq<Chunk>, Seq<u8>)> {
 
 }
 
+/// Takes the next number. A refusal leaves the cursor where it was.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Ok(number) ==> parse((*old(input))@, u64::MAX) == Ok((number, (*final(input))@)),
+    out is Err ==> parse((*old(input))@, u64::MAX) is Err && *final(input) == *old(input),
+))]
+fn read_number(input: &mut &[u8]) -> Result<u64, Malformed> {
+    match varint::consume(input) {
+        Ok(number) => Ok(number),
+        Err(varint::Issue::Truncated) => Err(Malformed::Truncated),
+        Err(varint::Issue::Overflow) => Err(Malformed::Overflow),
+        Err(varint::Issue::NonMinimal) => Err(Malformed::NonMinimal),
+    }
+}
+
 /// Takes the chunk after one that ends at `end`. A refusal leaves the cursor where it was.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Ok(chunk) ==> chunk_in((*old(input))@, end as int) == Some((chunk, (*final(input))@)),
@@ -115,13 +133,13 @@ pub open spec fn set_in(input: Seq<u8>) -> Option<(Seq<Chunk>, Seq<u8>)> {
 ))]
 fn read_chunk<'a>(input: &mut &'a [u8], end: u64) -> Result<Chunk, Malformed> {
     let mut rest: &'a [u8] = *input;
-    let gap = match varint::consume(&mut rest) {
+    let gap = match read_number(&mut rest) {
         Ok(gap) => gap,
-        Err(why) => return Err(Malformed::Number(why)),
+        Err(why) => return Err(why),
     };
-    let header = match varint::consume(&mut rest) {
+    let header = match read_number(&mut rest) {
         Ok(header) => header,
-        Err(why) => return Err(Malformed::Number(why)),
+        Err(why) => return Err(why),
     };
     let word = match end.checked_add(gap) {
         Some(word) => word,
@@ -154,9 +172,9 @@ fn read_chunk<'a>(input: &mut &'a [u8], end: u64) -> Result<Chunk, Malformed> {
 ))]
 pub fn read_set<'a>(input: &mut &'a [u8]) -> Result<Chunks, Malformed> {
     let mut rest: &'a [u8] = *input;
-    let count = match varint::consume(&mut rest) {
+    let count = match read_number(&mut rest) {
         Ok(count) => count,
-        Err(why) => return Err(Malformed::Number(why)),
+        Err(why) => return Err(why),
     };
     // Every chunk takes at least two bytes, so a count the bytes cannot carry is refused before it is allocated.
     if count > rest.len() as u64 / 2 { return Err(Malformed::Count); }
@@ -184,7 +202,9 @@ pub fn read_set<'a>(input: &mut &'a [u8]) -> Result<Chunks, Malformed> {
 impl Malformed {
     pub fn reason(self) -> &'static str {
         match self {
-            Self::Number(why) => why.reason(),
+            Self::Truncated => "it ends inside a number",
+            Self::Overflow => "a number exceeds its width",
+            Self::NonMinimal => "a number is not minimal",
             Self::Count => "its chunk count exceeds its bytes",
             Self::PastSpace => "a chunk starts past the identifier space",
             Self::Bit => "a single identifier's bit is past its word",

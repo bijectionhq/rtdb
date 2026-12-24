@@ -25,8 +25,6 @@ use wire::{FILL, LITERAL, Malformed, SINGLE};
 mod chunks;
 mod wire;
 
-const MAGIC: &[u8; 4] = b"RSB1";
-
 /// The compressed, canonical set of the segment identifiers one unit is stored in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UnitSegmentBitmap {
@@ -95,7 +93,7 @@ impl UnitSegmentBitmap {
         *self = self.difference(other);
     }
 
-    /// Appends the set's wire form, without its magic, to `out`: the form a containing encoding embeds.
+    /// Appends the set's wire form to `out`.
     pub fn encode_into(&self, out: &mut Vec<u8>) {
         varint::append(out, self.chunks.as_slice().len() as u64);
         let mut end = 0;
@@ -113,25 +111,10 @@ impl UnitSegmentBitmap {
         }
     }
 
-    /// Reads one set's wire form, without its magic, from the front of `input`, advancing it past the set.
+    /// Reads one set's wire form from the front of `input`, advancing it past the set.
     /// On any refusal the original cursor is unchanged.
     pub fn decode_from(cursor: &mut &[u8]) -> Result<Self> {
         wire::read_set(cursor).map(|chunks| Self { chunks }).map_err(malformed)
-    }
-
-    /// The standalone wire form: the magic `RSB1` and the set.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut out = MAGIC.to_vec();
-        self.encode_into(&mut out);
-        out
-    }
-
-    /// The set a standalone wire form `bytes` holds; refuses a wrong magic, a non-canonical form or a trailing byte.
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        let mut rest = bytes.strip_prefix(MAGIC.as_slice()).ok_or_else(|| corrupt("it does not begin with its magic"))?;
-        let set = Self::decode_from(&mut rest)?;
-        if !rest.is_empty() { return Err(corrupt("bytes follow its last chunk")); }
-        Ok(set)
     }
 }
 
@@ -196,6 +179,19 @@ mod tests {
     }
 
     fn of(ids: &BTreeSet<u64>) -> UnitSegmentBitmap { ids.iter().copied().collect() }
+
+    fn encoded(set: &UnitSegmentBitmap) -> Vec<u8> {
+        let mut out = Vec::new();
+        set.encode_into(&mut out);
+        out
+    }
+
+    /// The set of bytes that hold nothing more.
+    fn decoded(mut bytes: &[u8]) -> Result<UnitSegmentBitmap> {
+        let set = UnitSegmentBitmap::decode_from(&mut bytes)?;
+        assert!(bytes.is_empty(), "bytes follow the set");
+        Ok(set)
+    }
 
     fn assert_canonical(set: &UnitSegmentBitmap) {
         for pair in set.chunks.as_slice().windows(2) {
@@ -279,19 +275,19 @@ mod tests {
             let ids = sample(seed, spread);
             let set = of(&ids);
             let reversed: UnitSegmentBitmap = ids.iter().rev().copied().collect();
-            assert_eq!(set.encode(), reversed.encode(), "insertion order does not reach the bytes");
-            assert_eq!(UnitSegmentBitmap::decode(&set.encode()).unwrap(), set);
+            assert_eq!(encoded(&set), encoded(&reversed), "insertion order does not reach the bytes");
+            assert_eq!(decoded(&encoded(&set)).unwrap(), set);
         }
-        assert_eq!(UnitSegmentBitmap::decode(&UnitSegmentBitmap::new().encode()).unwrap(), UnitSegmentBitmap::new());
+        assert_eq!(decoded(&encoded(&UnitSegmentBitmap::new())).unwrap(), UnitSegmentBitmap::new());
         let sparse: UnitSegmentBitmap = [3, 64 * 1_000 + 5].into_iter().collect();
-        assert_eq!(sparse.encode(), [b"RSB1".as_slice(), &[2, 0, 3 << 2, 0xe7, 0x07, 5 << 2]].concat());
+        assert_eq!(encoded(&sparse), [2, 0, 3 << 2, 0xe7, 0x07, 5 << 2]);
     }
 
     #[test]
     fn a_sparse_unit_costs_a_few_bytes_per_segment() {
         let set: UnitSegmentBitmap = (0..1_000u64).map(|n| n * 977 + 13).collect();
-        let bytes = set.encode().len();
-        assert!(bytes <= 4 + 2 + 1_000 * 4, "{bytes} bytes for a thousand scattered segments");
+        let bytes = encoded(&set).len();
+        assert!(bytes <= 2 + 1_000 * 4, "{bytes} bytes for a thousand scattered segments");
     }
 
     #[test]
@@ -308,8 +304,7 @@ mod tests {
 
     #[test]
     fn a_malformed_wire_form_is_refused() {
-        let refused = |bytes: &[u8]| UnitSegmentBitmap::decode(&[b"RSB1".as_slice(), bytes].concat()).unwrap_err().code;
-        assert_eq!(UnitSegmentBitmap::decode(b"RSB").unwrap_err().code, crate::errors::SEGMENT_BITMAP.code());
+        let refused = |bytes: &[u8]| decoded(bytes).unwrap_err().code;
         assert_eq!(refused(&[1, 0, 0x80, 0x02]), crate::errors::SEGMENT_BITMAP.code(), "a bit past its word");
         assert_eq!(refused(&[1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0]), crate::errors::SEGMENT_BITMAP.code(), "a literal with one identifier");
         assert_eq!(refused(&[1, 0, 1, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), crate::errors::SEGMENT_BITMAP.code(), "a full literal");
@@ -318,7 +313,6 @@ mod tests {
         assert_eq!(refused(&[1, 0, 3]), crate::errors::SEGMENT_BITMAP.code(), "an unknown kind");
         assert_eq!(refused(&[1, 0, 0x80, 0x00]), crate::errors::SEGMENT_BITMAP.code(), "a number that is not minimal");
         assert_eq!(refused(&[9, 0, 0]), crate::errors::SEGMENT_BITMAP.code(), "a count the bytes cannot carry");
-        assert_eq!(refused(&[1, 0, 0, 0]), crate::errors::SEGMENT_BITMAP.code(), "a trailing byte");
         let past = [&[1u8][..], &[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x04], &[0]].concat();
         assert_eq!(refused(&past), crate::errors::SEGMENT_BITMAP.code(), "a chunk past the identifier space");
     }

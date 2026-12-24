@@ -38,6 +38,7 @@
     "proof::laws::a_fill_is_whole": "verification/verus/segment_chunks/laws.rs",
     "proof::laws::equal_sets_have_equal_chunks": "verification/verus/segment_chunks/laws.rs",
     "proof::laws::a_merge_decides_each_identifier": "verification/verus/segment_chunks/laws.rs",
+    "proof::wire::read_number": "rust/crates/format/src/segment_bitmap/wire.rs",
     "proof::wire::read_chunk": "rust/crates/format/src/segment_bitmap/wire.rs",
     "proof::wire::read_set": "rust/crates/format/src/segment_bitmap/wire.rs",
     "proof::laws::a_bit_names_one_word": "verification/verus/segment_chunks/laws.rs",
@@ -384,6 +385,23 @@
         {
           "file": "rust/crates/format/src/segment_bitmap/chunks.rs",
           "function": "merged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_number_is_read_as_zero": {
+      "defect": "A number that is cut off is read as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/wire.rs",
+          "find": "        Err(varint::Issue::Truncated) => Err(Malformed::Truncated),",
+          "replace": "        Err(varint::Issue::Truncated) => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/segment_bitmap/wire.rs",
+          "function": "read_number",
           "category": "postcondition not satisfied"
         }
       ]

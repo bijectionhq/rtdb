@@ -7993,3 +7993,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes `verification/run.py` on `text_lookup` with its controls; `cargo test --locked -p rtdb-value --lib text_`; `cargo test --locked -p rtdb-value --lib error::facts`.
 - **The page filter has a control for its answer (format, 2026-12-24, by reading).** The area `packed_bits` gains `the_last_place_is_not_looked_at`, which breaks what `admits_entry` promises. The shipped source is unchanged.
   Owes `verification/run.py` on `packed_bits` with that control.
+- **A segment bitmap has only the form that a containing record embeds (format, 2026-12-24, by reading).** The standalone form with the magic `RSB1` had no writer and no reader outside its tests, so `encode`, `decode` and the magic are gone. `wire::read_number` gives each cause of a bad number its own refusal, and `decode_from` has no branch. Stored bytes, codes and messages are the same.
+  Owes the Verus area `segment_chunks` with its controls, the build of `rtdb-format` and `rtdb-catalog`, and `cargo test --locked -p rtdb-format --lib segment_bitmap`.
