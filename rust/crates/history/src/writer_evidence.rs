@@ -29,8 +29,10 @@ pub(crate) fn authenticate_frame(
     Ok(())
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod check;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod commit;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod path;

@@ -56,6 +56,7 @@ impl RoundJudge<'_> {
 
 /// One round of signed positions, referring to its membership by the segment ID in its stamps.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct IdleRound {
     pub through: Lsn,
     pub stamps: Stamps,

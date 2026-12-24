@@ -5,10 +5,10 @@
 
 use crate::timestamp::Timestamp;
 use logkeeper_law::{Lease, Verdict, WitnessedTime};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub open spec fn nanoseconds(duration: (u64, u32)) -> int {
@@ -44,7 +44,7 @@ pub open spec fn due(ceiling: Timestamp, duration: (u64, u32), witnessed: Option
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (out is Some) == (nanoseconds(duration) <= u64::MAX as int * 1_000),
         out matches Some(us) ==> {
@@ -58,7 +58,7 @@ pub(super) fn checked_micros_up(duration: (u64, u32)) -> Option<u64> {
     if micros > u64::MAX as u128 { None } else { Some(micros as u64) }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (out is Some) == (fence(ceiling, duration) <= i64::MAX),
         out matches Some(deadline) ==> deadline.0 == fence(ceiling, duration),
@@ -71,7 +71,7 @@ pub(super) fn arm(ceiling: Timestamp, duration: (u64, u32)) -> Option<Timestamp>
 
 /// The instant `reserve` before the deadline that is `recorded` after `ceiling`, both in whole microseconds. `None` where
 /// the range does not hold that deadline, or where the reserve is longer than the whole bound.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (out is Some) == (reserve <= recorded && ceiling.0 as int + recorded as int <= i64::MAX),
         out matches Some(by) ==> by.0 as int == ceiling.0 as int + recorded as int - reserve as int,
@@ -85,7 +85,7 @@ pub fn arm_less(ceiling: Timestamp, recorded: u64, reserve: u64) -> Option<Times
 
 /// Whether a witnessed upper bound leaves more than `reserve` before the deadline that is `recorded` after `ceiling`.
 /// A deadline that the range does not hold leaves nothing.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (reserve <= recorded && in_reserve(ceiling.0 as int, recorded as nat, reserve as nat, witnessed_upper.0 as int)),
 ))]
 pub(super) fn before_reserve(ceiling: Timestamp, recorded: u64, reserve: u64, witnessed_upper: Timestamp) -> bool {
@@ -95,7 +95,7 @@ pub(super) fn before_reserve(ceiling: Timestamp, recorded: u64, reserve: u64, wi
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         (out is Some) == (rate < 1_000_000 &&
             nanoseconds(duration) <= u64::MAX as int * 1_000 &&
@@ -108,7 +108,7 @@ pub(super) fn before_reserve(ceiling: Timestamp, recorded: u64, reserve: u64, wi
 pub(super) fn with_rate_margin(
     ceiling: Timestamp, duration: (u64, u32), rate: u32,
 ) -> Option<Timestamp> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { logkeeper_law::timer_precision(); }
     let length = checked_micros_up(duration)?;
     let wait = logkeeper_law::checked_key_lease_wait_us(length, rate)?;
@@ -119,6 +119,7 @@ pub(super) fn with_rate_margin(
 /// Whether kept evidence can still be asked for.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Answering {
     /// Every claim on it has lapsed.
     Ended,
@@ -128,7 +129,7 @@ pub enum Answering {
 
 /// Evidence for claims that each start at or before `last` and last at most `duration` ends only when all of them have
 /// lapsed at the same witness. Neither silence nor an unrepresentable deadline ends it.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Ended ==> forall|start: Timestamp, horizon: Timestamp|
             start.0 <= last.0 && #[trigger] within(start, duration, horizon) ==>
@@ -144,7 +145,7 @@ pub(super) fn answering(last: Timestamp, duration: (u64, u32), witnessed: Option
 
 /// The end half of Logkeeper's lease. Silence never ends a claim.
 /// A witnessed lower bound ends it at the deadline, including equality.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == match witnessed_lo { Some(t) => deadline.0 <= t.0, None => false },
 ))]
 pub(super) fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bool {
@@ -155,14 +156,14 @@ pub(super) fn lapsed(deadline: Timestamp, witnessed_lo: Option<Timestamp>) -> bo
 
 /// The holder half of Logkeeper's lease. A use is allowed only at a
 /// fresh witnessed upper bound strictly before the first arming.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (witnessed_upper.0 < deadline.0),
 ))]
 pub(super) fn before(deadline: Timestamp, witnessed_upper: Timestamp) -> bool {
     Lease::<()>::pending_at(deadline.0).usable(WitnessedTime::at_most(witnessed_upper.0))
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == due(ceiling, duration, witnessed),
 ))]
 pub(super) fn expired_deadline(

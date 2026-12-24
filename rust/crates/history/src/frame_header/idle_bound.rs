@@ -11,7 +11,7 @@ use logkeeper_contract::{ClockBounds, Lsn, PositionState, SafeLowerBound, Segmen
 
 use super::idle::IdleRound;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// What an earlier append round proves, after Logkeeper checked its signatures.
@@ -21,7 +21,7 @@ pub struct Folded {
     pub bound: SafeLowerBound,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// Nobody chose a nonce for this round, so it can be a replay. It then says "no earlier than" and nothing from above.
@@ -142,15 +142,15 @@ pub open spec fn rounds_widen(floor: ClockBounds, rounds: Seq<IdleRound>, n: nat
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (one@ == other@)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (one@ == other@)))]
 fn same(one: &[u8; 32], other: &[u8; 32]) -> bool {
     let same = *one == *other;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { if one@ == other@ { assert(*one =~= *other); } }
     same
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == unasked(*nonce)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == unasked(*nonce)))]
 fn is_unasked(nonce: &Option<[u8; 32]>) -> bool {
     match nonce {
         Some(nonce) => same(nonce, &ZERO_NONCE),
@@ -158,12 +158,12 @@ fn is_unasked(nonce: &Option<[u8; 32]>) -> bool {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == fresh(*round, at)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fresh(*round, at)))]
 fn is_fresh(round: &IdleRound, at: Lsn) -> bool {
     if round.through.0 != at.0 || is_unasked(&round.stamps.nonce) { return false; }
     let votes = &round.stamps.stamps;
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= votes@.len(), votes@ == round.stamps.stamps@,
             round.through.0 == at.0, !unasked(round.stamps.nonce),
@@ -172,7 +172,7 @@ fn is_fresh(round: &IdleRound, at: Lsn) -> bool {
     ))]
     while i < votes.len() {
         if votes[i].accepted.0 >= at.0 {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { assert(!before(round.stamps.stamps@[i as int], at)); }
             return false;
         }
@@ -181,12 +181,12 @@ fn is_fresh(round: &IdleRound, at: Lsn) -> bool {
     true
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == appended(*round, at)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == appended(*round, at)))]
 fn is_append(round: &IdleRound, at: Lsn) -> bool {
     if round.through.0 >= at.0 || !is_unasked(&round.stamps.nonce) { return false; }
     let votes = &round.stamps.stamps;
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= votes@.len(), votes@ == round.stamps.stamps@,
             round.through.0 < at.0, unasked(round.stamps.nonce),
@@ -198,7 +198,7 @@ fn is_append(round: &IdleRound, at: Lsn) -> bool {
         if vote.accepted.0 < round.through.0 || vote.accepted.0 >= at.0 || !same(&vote.nonce, &ZERO_NONCE)
             || !matches!(vote.state, PositionState::Open)
         {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { assert(!holds(round.stamps.stamps@[i as int], round.through, at)); }
             return false;
         }
@@ -209,7 +209,7 @@ fn is_append(round: &IdleRound, at: Lsn) -> bool {
 
 /// A vote of each round that name one position and not one chain. Every pair is compared, because a vote for another position
 /// may stand between the two.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is None) == joined(*one, *other),
     out matches Some((i, j)) ==> {
         &&& one.stamps.segment == other.stamps.segment && i < one.stamps.stamps@.len() && j < other.stamps.stamps@.len()
@@ -220,7 +220,7 @@ fn crossing(one: &IdleRound, other: &IdleRound) -> Option<(usize, usize)> {
     if one.stamps.segment.0 != other.stamps.segment.0 { return None; }
     let (votes, others) = (&one.stamps.stamps, &other.stamps.stamps);
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= votes@.len(), votes@ == one.stamps.stamps@, others@ == other.stamps.stamps@,
             one.stamps.segment == other.stamps.segment,
@@ -230,7 +230,7 @@ fn crossing(one: &IdleRound, other: &IdleRound) -> Option<(usize, usize)> {
     while i < votes.len() {
         let vote = &votes[i];
         let mut j = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 j <= others@.len(), i < votes@.len(), *vote == votes@[i as int],
                 votes@ == one.stamps.stamps@, others@ == other.stamps.stamps@, one.stamps.segment == other.stamps.segment,
@@ -239,7 +239,7 @@ fn crossing(one: &IdleRound, other: &IdleRound) -> Option<(usize, usize)> {
         ))]
         while j < others.len() {
             if vote.accepted.0 == others[j].accepted.0 && !same(&vote.chain, &others[j].chain) {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! { assert(!agree(one.stamps.stamps@[i as int], other.stamps.stamps@[j as int])); }
                 return Some((i, j));
             }
@@ -257,7 +257,7 @@ pub(super) struct Place {
     pub vote: usize,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub(super) open spec fn stood(place: Place, rounds: Seq<IdleRound>) -> bool {
@@ -271,7 +271,7 @@ pub(super) open spec fn standing(place: Place, rounds: Seq<IdleRound>) -> Signed
 } // verus!
 
 /// Two votes, from whichever rounds, that name one position of one segment and not one chain there.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is None) == one_history(rounds@),
     out matches Some((one, other)) ==> {
         &&& stood(one, rounds@) && stood(other, rounds@)
@@ -281,7 +281,7 @@ pub(super) open spec fn standing(place: Place, rounds: Seq<IdleRound>) -> Signed
 ))]
 pub(super) fn two_histories(rounds: &[IdleRound]) -> Option<(Place, Place)> {
     let mut a = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             a <= rounds@.len(),
             forall|k: int, m: int| 0 <= k < a && 0 <= m < a ==> #[trigger] joined(rounds@[k], rounds@[m]),
@@ -289,7 +289,7 @@ pub(super) fn two_histories(rounds: &[IdleRound]) -> Option<(Place, Place)> {
     ))]
     while a < rounds.len() {
         let mut b = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 b <= a + 1, a < rounds@.len(),
                 forall|m: int| 0 <= m < b ==> #[trigger] joined(rounds@[m], rounds@[a as int]),
@@ -297,13 +297,13 @@ pub(super) fn two_histories(rounds: &[IdleRound]) -> Option<(Place, Place)> {
         ))]
         while b <= a {
             if let Some((i, j)) = crossing(&rounds[b], &rounds[a]) {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! { assert(!joined(rounds@[b as int], rounds@[a as int])); }
                 return Some((Place { round: b, vote: i }, Place { round: a, vote: j }));
             }
             b += 1;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|k: int, m: int| 0 <= k < a + 1 && 0 <= m < a + 1 implies #[trigger] joined(rounds@[k], rounds@[m]) by {
                 if m == a {
@@ -320,13 +320,13 @@ pub(super) fn two_histories(rounds: &[IdleRound]) -> Option<(Place, Place)> {
 }
 
 /// Whether these are the rounds of a Beacon at `at`. Its signatures are not looked at here.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == whole(rounds@, at)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == whole(rounds@, at)))]
 pub(super) fn is_whole(rounds: &[IdleRound], at: Lsn) -> bool {
     if rounds.len() == 0 { return false; }
     let last = rounds.len() - 1;
     if !is_fresh(&rounds[last], at) { return false; }
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= last, last == rounds@.len() - 1, forall|k: int| 0 <= k < i ==> appended(#[trigger] rounds@[k], at),
         decreases last - i,
@@ -338,16 +338,16 @@ pub(super) fn is_whole(rounds: &[IdleRound], at: Lsn) -> bool {
     two_histories(rounds).is_none()
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == among@.contains(segment)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == among@.contains(segment)))]
 fn is_named(segment: SegmentId, among: &[SegmentId]) -> bool {
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant i <= among@.len(), forall|k: int| 0 <= k < i ==> #[trigger] among@[k] != segment,
         decreases among@.len() - i,
     ))]
     while i < among.len() {
         if among[i].0 == segment.0 {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { assert(among@[i as int] == segment); }
             return true;
         }
@@ -356,17 +356,17 @@ fn is_named(segment: SegmentId, among: &[SegmentId]) -> bool {
     false
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == needed(segment, own, rounds@)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == needed(segment, own, rounds@)))]
 fn is_needed(segment: SegmentId, own: SegmentId, rounds: &[Folded]) -> bool {
     if segment.0 == own.0 { return false; }
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant i <= rounds@.len(), segment != own, forall|k: int| 0 <= k < i ==> (#[trigger] rounds@[k]).segment != segment,
         decreases rounds@.len() - i,
     ))]
     while i < rounds.len() {
         if rounds[i].segment.0 == segment.0 {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { assert(rounds@[i as int].segment == segment); }
             return true;
         }
@@ -377,7 +377,7 @@ fn is_needed(segment: SegmentId, own: SegmentId, rounds: &[Folded]) -> bool {
 
 /// The time that the Beacon at `at` proves: the latest of its rounds, under the bounds of them all. `older` are the earlier
 /// segments whose membership the Beacon names. There has to be room for a commit above the time.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     (out is Some) == {
         &&& asked.under().valid() && in_order(own, at, older@, rounds@)
         &&& latest(asked, rounds@, rounds@.len()) < i64::MAX - 1
@@ -394,7 +394,7 @@ pub(super) fn lower_bound(
     let mut under = asked.clock_bounds();
     if !under.is_valid() { return None; }
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= rounds@.len(), under.valid(),
             proven == latest(asked, rounds@, i as nat), under == widest(asked, rounds@, i as nat),
@@ -406,12 +406,12 @@ pub(super) fn lower_bound(
         let placed = round.through.0 < at.0 && (i == 0 || rounds[i - 1].through.0 < round.through.0)
             && (round.segment.0 == own.0 || is_named(round.segment, older));
         if !placed {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { assert(!stands(rounds@, i as int, own, at, older@)); }
             return None;
         }
         let Some(wider) = under.union(round.bound.clock_bounds()) else {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { assert(!stands(rounds@, i as int, own, at, older@)); }
             return None;
         };
@@ -421,7 +421,7 @@ pub(super) fn lower_bound(
         i += 1;
     }
     let mut j = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant j <= older@.len(), forall|k: int| 0 <= k < j ==> #[trigger] needed(older@[k], own, rounds@),
         decreases older@.len() - j,
     ))]
@@ -434,7 +434,7 @@ pub(super) fn lower_bound(
 }
 
 /// The bounds of the floor and of every signature in `rounds`, together.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(bounds) ==> bounds.valid() && bounds == rounds_widen(floor, rounds@, rounds@.len()),
     (out is Some) == {
         &&& floor.valid()
@@ -448,7 +448,7 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
     let mut under = floor;
     let mut signed = false;
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= rounds@.len(), floor.valid(), under.valid(), under == rounds_widen(floor, rounds@, i as nat),
             signed == (exists|m: int| 0 <= m < i && (#[trigger] rounds@[m]).stamps.stamps@.len() > 0),
@@ -458,10 +458,10 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
     ))]
     while i < rounds.len() {
         let votes = &rounds[i].stamps.stamps;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost start = under; }
         let mut k = 0;
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 k <= votes@.len(), i < rounds@.len(), votes@ == rounds@[i as int].stamps.stamps@,
                 under.valid(), under == votes_widen(start, votes@, k as nat),
@@ -470,14 +470,14 @@ pub(super) fn signed_bounds(floor: ClockBounds, rounds: &[IdleRound]) -> Option<
         ))]
         while k < votes.len() {
             let Some(wider) = under.union(votes[k].clock_bounds) else {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! { assert(!rounds@[i as int].stamps.stamps@[k as int].clock_bounds.valid()); }
                 return None;
             };
             under = wider;
             k += 1;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             if votes@.len() > 0 { assert(rounds@[i as int].stamps.stamps@.len() > 0); }
             assert(under == rounds_widen(floor, rounds@, (i + 1) as nat));

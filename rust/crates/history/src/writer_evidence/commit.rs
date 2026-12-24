@@ -9,11 +9,12 @@
 
 use logkeeper_contract::{BatchSeal, Digest32, Lsn, SegmentId};
 use crate::writer_evidence::{BatchEnd, VerifiedSeal};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// The segment that continues another from exactly `after`, with a seal of its own writer.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Continuation {
     pub after: BatchEnd,
     pub base: Lsn,
@@ -24,6 +25,7 @@ pub struct Continuation {
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 // lean-link: commit_evidence
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Standing {
     Committed,
     SignedOnly,
@@ -32,6 +34,7 @@ pub enum Standing {
 /// Why a reply proves no decision.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Unsettled {
     /// The writer signed another decision at the cut, or none.
     Other,
@@ -39,7 +42,7 @@ pub enum Unsettled {
     Unshown,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 pub open spec fn end_of(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSeal>, n: int) -> BatchEnd {
     if n == 0 { BatchEnd { segment, last: seal.last, chain: seal.chain } } else { links[n - 1].tip() }
@@ -104,8 +107,8 @@ pub proof fn advances(segment: SegmentId, seal: BatchSeal, links: Seq<VerifiedSe
 /// Whether signatures show `at` committed, for a batch that `seal` seals in `segment`. `None` when the links do not each
 /// extend the one before, `next` does not continue the last, or `held`, the end a quorum's votes hold, is not this batch's:
 /// such a proof is refused, never read as a weaker one.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out.is_some() == connected(segment, *seal, links@, next, held),
     out matches Some(shown) ==>
         shown == (claimed(*seal, links@, links@.len() as int, at) || next.is_some() || held.is_some()),
@@ -123,13 +126,13 @@ pub fn shown(
     let mut end = BatchEnd { segment, last: seal.last, chain: seal.chain };
     if let Some(held) = &held {
         let exact = held.segment.0 == segment.0 && held.last.0 == seal.last.0 && held.chain == seal.chain;
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { if exact { assert(held.chain =~= seal.chain); } }
         if !exact { return None; }
     }
     let mut committed = seal.commit.0 >= at.0;
     let mut i = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= links@.len(),
             end == end_of(segment, *seal, links@, i as int),
@@ -141,11 +144,11 @@ pub fn shown(
     while i < links.len() {
         let link = &links[i];
         if link.segment_id().0 != segment.0 || !link.seal().links_after(end.last, &end.chain) {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { assert(!extends(segment, *seal, links@, i as int)); }
             return None;
         }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(extends(segment, *seal, links@, i as int));
             if link.value().commit.0 >= at.0 { assert(links@[i as int].value().commit.0 >= at.0); }
@@ -154,11 +157,11 @@ pub fn shown(
         end = link.end();
         i += 1;
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { advances(segment, *seal, links@, links@.len() as int); }
     let Some(next) = next else { return Some(committed || held.is_some()); };
     let exact = next.after.segment.0 == end.segment.0 && next.after.last.0 == end.last.0 && next.after.chain == end.chain;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { if exact { assert(next.after.chain =~= end.chain); } }
     if !exact || next.base.0 == 0 || next.base.0 - 1 != end.last.0 || next.seal.seal().commit.0 < next.base.0 {
         return None;
@@ -168,8 +171,8 @@ pub fn shown(
 
 /// What a reply's decision may claim. `signed` is the decision commitment in the authenticated frame at the reply's cut,
 /// `stated` the commitment of what the reply says and the caller sent, and `shown` what [`shown`] answered for that frame.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Ok ==> signed == Some(*stated),
     (out matches Ok(Standing::Committed)) == (signed == Some(*stated) && shown),
     (out matches Ok(Standing::SignedOnly)) == (signed == Some(*stated) && !shown && replayed),
@@ -180,7 +183,7 @@ pub fn settle(signed: Option<Digest32>, stated: &Digest32, shown: bool, replayed
         None => false,
         Some(signed) => {
             let same = *signed == *stated;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! { if same { assert(*signed =~= *stated); } }
             same
         }
@@ -195,8 +198,8 @@ pub fn settle(signed: Option<Digest32>, stated: &Digest32, shown: bool, replayed
 ///
 /// Nothing here names a key, a request or an outcome: the commitment no longer opens, so two decisions at one cut would
 /// give the same answer.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == attested(signed, shown)))]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == attested(signed, shown)))]
 pub fn attests(signed: Option<Digest32>, shown: bool) -> Option<Standing> {
     match signed {
         None => None,

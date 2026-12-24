@@ -26,6 +26,7 @@ pub enum HeaderInput<'a> {
     Restored { fields: RestoredControlFields },
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod restored;
 pub use restored::RestoredControlFields;
 
@@ -94,7 +95,9 @@ impl RestoredRecordOpening {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod coordinates;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod header;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod placement;
@@ -106,14 +109,17 @@ pub use header::{ContinuingHeader, ContinuingTime, ExtensionBytes, FrameHeader, 
 pub(crate) use placement::open_receipt;
 pub(crate) use version_line::alignment;
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::VERSION_UNMAPPED)))]
 fn unmapped_version() -> Anomaly {
     Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position's version is outside the version range")
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::VERSION_UNMAPPED)))]
 fn unaligned_cut() -> Anomaly {
     Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "The predecessor cut is outside the aligned frame offset range")
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::VERSION_UNMAPPED)))]
 fn unheld_version() -> Anomaly {
     Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A version names no record of this stream")
 }
@@ -126,6 +132,7 @@ fn unsupported_stream(at: FrameCoordinates) -> Anomaly {
     ))
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::STREAM_MISALIGNED)))]
 fn misaligned(at: Lsn, version: Version, offset: i64) -> Anomaly {
     Anomaly::from_code(crate::errors::STREAM_MISALIGNED, format!(
         "The record at log position {} holds version {}, not the one at the stream's offset {offset}",
@@ -163,6 +170,7 @@ pub const FRAME_OVERHEAD_MAX: usize = FRAME_ENVELOPE_MAX_BYTES + FRAME_HEADER_MA
 
 mod idle;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod idle_bound;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;
@@ -397,10 +405,12 @@ fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
     rtdb_value::field::array(bytes).ok_or_else(malformed)
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::FRAME_HEADER)))]
 fn malformed() -> Anomaly {
     Anomaly::from_code(crate::errors::FRAME_HEADER, "Invalid committed frame header")
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::FRAME_EXTENSION_UNSUPPORTED)))]
 pub fn extension_unsupported() -> Anomaly {
     Anomaly::from_code(crate::errors::FRAME_EXTENSION_UNSUPPORTED, "The frame requires an installed extension")
 }

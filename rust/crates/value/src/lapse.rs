@@ -30,6 +30,7 @@
 
 use std::time::Duration;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod deadline;
 pub use deadline::{Answering, arm_less};
 

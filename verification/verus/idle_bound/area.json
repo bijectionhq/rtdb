@@ -76,8 +76,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/frame_header/idle_bound.rs",
-          "find": "        None => true,\n    }\n}\n\n#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out == fresh",
-          "replace": "        None => false,\n    }\n}\n\n#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out == fresh"
+          "find": "        None => true,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fresh",
+          "replace": "        None => false,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == fresh"
         }
       ],
       "expect": [
@@ -195,8 +195,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/frame_header/idle_bound.rs",
-          "find": "            return true;\n        }\n        i += 1;\n    }\n    false\n}\n\n#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out == needed",
-          "replace": "            return true;\n        }\n        i += 1;\n    }\n    true\n}\n\n#[cfg_attr(all(verus_keep_ghost, not(feature = \"verus\")), verus_spec(out => ensures out == needed"
+          "find": "            return true;\n        }\n        i += 1;\n    }\n    false\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == needed",
+          "replace": "            return true;\n        }\n        i += 1;\n    }\n    true\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == needed"
         }
       ],
       "expect": [

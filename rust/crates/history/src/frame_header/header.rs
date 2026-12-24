@@ -14,13 +14,14 @@ use rtdb_value::{error::Result, timestamp::Timestamp};
 use super::{commitment::{self, Commitment}, coordinates::{FrameAddress, FrameCoordinates}, idle::IdleRound};
 use crate::lineage::Birth;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::{commitment::{named, recorded}, coordinates::has_own_number};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ContinuingTime {
     Untimed,
     Committed(Timestamp),
@@ -30,6 +31,7 @@ pub enum ContinuingTime {
 
 /// Public facts authenticated by the writer's seal.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub enum FrameHeader {
     Genesis {
         segment: SegmentId,
@@ -44,12 +46,14 @@ pub enum FrameHeader {
 
 /// An opaque header with the common v10 prefix checked.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct ExtensionBytes {
     pub(super) segment: SegmentId,
     pub(super) encoded: Vec<u8>,
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct ContinuingHeader {
     pub segment: SegmentId,
     pub idle_rounds: Vec<IdleRound>,
@@ -63,6 +67,7 @@ pub struct ContinuingHeader {
 /// Authenticated widening floor and rolled-over predecessor segment headers
 /// attached to an idle Beacon frame (`IDLE_BEACON`).
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Clone)))]
 pub struct IdleEvidence {
     /// Minimum [`logkeeper_contract::ClockBounds`] floor under which the writer
     /// widened the idle Beacon's signed rounds (`stamp.clock_bounds.union(floor)`).
@@ -77,7 +82,7 @@ pub struct IdleEvidence {
 /// Additional evidence carried by a continuing frame's public commitment.
 pub type HeaderCommitment = Commitment<IdleEvidence>;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The restore that a commitment names.
@@ -143,10 +148,10 @@ impl FrameHeader {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ContinuingHeader {
     /// The restore commitment, where the frame is a `Restored` marker's.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures recorded(out) == restored(self.commitment)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures recorded(out) == restored(self.commitment)))]
     pub fn restore_digest(&self) -> Option<[u8; 32]> {
         match &self.commitment {
             Some(Commitment::Restore(digest)) => Some(*digest),
@@ -155,13 +160,13 @@ impl ContinuingHeader {
     }
 
     /// The decision commitment, where the frame records a typed decision.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures recorded(out) == named(self.commitment)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures recorded(out) == named(self.commitment)))]
     pub fn decision_digest(&self) -> Option<[u8; 32]> {
         commitment::decision(&self.commitment)
     }
 
     /// Whether the frame commits to neither a restore nor a decision.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == (restored(self.commitment) is None && named(self.commitment) is None),
     ))]
     pub fn idle_only_commitment(&self) -> bool {
@@ -172,7 +177,7 @@ impl ContinuingHeader {
     }
 
     /// The segments before this one whose rounds the Beacon folds, `None` where there is none.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Some) == (self.commitment matches Some(Commitment::IdleTail(evidence)) && !evidence.tail@.is_empty()),
         out matches Some(tail) ==> (self.commitment matches Some(Commitment::IdleTail(evidence)) && *tail == evidence.tail),
     ))]
@@ -185,7 +190,7 @@ impl ContinuingHeader {
 
     /// Authenticated widening floor recorded on an idle Beacon header, defaulting
     /// to [`logkeeper_contract::ClockBounds::EXACT`] when absent.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == match self.commitment {
             Some(Commitment::IdleTail(evidence)) => evidence.floor,
             _ => ClockBounds::EXACT,
@@ -199,7 +204,7 @@ impl ContinuingHeader {
     }
 
     /// The commit time. The lower bound of an idle Beacon is none.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Some(time) ==> self.time == ContinuingTime::Committed(time),
         out is None ==> !(self.time is Committed),
     ))]
@@ -211,28 +216,28 @@ impl ContinuingHeader {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl FrameHeader {
     /// A header that only its owner interprets, by the bytes that were read.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         !out.readable(), out.envelope() == Some(encoded@), out.on_segment() == segment, out.digest_said() == digest@,
     ))]
     pub(super) fn extension(tag: u8, segment: SegmentId, digest: [u8; 32], encoded: Vec<u8>) -> Self {
         Self::Extension { tag, digest, bytes: ExtensionBytes { segment, encoded } }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self is Genesis)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Genesis)))]
     pub fn is_genesis(&self) -> bool {
         matches!(self, Self::Genesis { .. })
     }
 
     /// Whether this opening requires the frame extension's interpreter.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == !self.readable()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !self.readable()))]
     pub fn requires_extension(&self) -> bool {
         matches!(self, Self::Extension { .. })
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Some) == !self.readable(),
         out matches Some(bytes) ==> self.envelope() == Some(bytes@),
     ))]
@@ -243,7 +248,7 @@ impl FrameHeader {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == (match *self { Self::Genesis { birth, .. } => Some(birth), _ => None }),
     ))]
     pub fn birth(&self) -> Option<Birth> {
@@ -253,7 +258,7 @@ impl FrameHeader {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Ok) == self.readable(),
         out matches Ok(coordinates) ==> self.stands() == Some(coordinates),
     ))]
@@ -266,7 +271,7 @@ impl FrameHeader {
     }
 
     /// What the frame at `at` binds besides its database.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Ok) == (self.stands() matches Some(line) && line.versioned(at) && has_own_number(line.stream)),
         out matches Ok(address) ==> (self.stands() matches Some(line) && line.names(at, address)),
     ))]
@@ -277,7 +282,7 @@ impl FrameHeader {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == (match *self {
             Self::Genesis { digest, .. } => digest,
             Self::Extension { digest, .. } => digest,
@@ -293,7 +298,7 @@ impl FrameHeader {
     }
 
     /// The commitment to the typed decision that the frame records. An extension has none a reader may rely on.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures recorded(out) == named(self.evidence())))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures recorded(out) == named(self.evidence())))]
     pub fn decision_digest(&self) -> Option<[u8; 32]> {
         match self {
             Self::Continuing(header) => header.decision_digest(),
@@ -301,7 +306,7 @@ impl FrameHeader {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Ok) == self.readable(),
         out matches Ok(digest) ==> recorded(digest) == restored(self.evidence()),
     ))]
@@ -314,7 +319,7 @@ impl FrameHeader {
     }
 
     /// The committed time opened by a continuing frame's header.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Ok) == self.readable(),
         out matches Ok(Some(time)) ==> self.time() == ContinuingTime::Committed(time),
         out matches Ok(None) ==> !(self.time() is Committed),
@@ -328,7 +333,7 @@ impl FrameHeader {
     }
 
     /// The lower bound authenticated by a committed single-log idle Beacon.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out matches Some(time) ==> self.time() == ContinuingTime::Idle(time),
         out is None ==> !(self.time() is Idle),
     ))]
@@ -340,7 +345,7 @@ impl FrameHeader {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.on_segment()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.on_segment()))]
     pub fn segment(&self) -> SegmentId {
         match self {
             Self::Genesis { segment, .. } => *segment,
@@ -351,7 +356,7 @@ impl FrameHeader {
 
     /// Authenticated widening floor recorded on an idle Beacon header, or `None`
     /// for non-idle headers.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Some) == (self.time() is Idle),
         out matches Some(floor) ==> floor == match self.evidence() {
             Some(Commitment::IdleTail(evidence)) => evidence.floor,
