@@ -945,13 +945,27 @@ impl<'a> ProgramRun<'a> {
                     Value::Null | Value::Undefined => Ok(None),
                     _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, message)),
                 };
-                let lhs = value(left)?;
-                if truth::absorbs(and, boolean(&lhs)?) {
-                    lhs
-                } else {
-                    let rhs = value(right)?;
-                    boolean(&rhs)?;
-                    if and { sql_and(lhs, rhs) } else { sql_or(lhs, rhs) }
+                let mut operand = |node: &ProgramNode| -> Result<Value> {
+                    let operand = value(node)?;
+                    boolean(&operand)?;
+                    Ok(operand)
+                };
+                match operand(left) {
+                    Ok(lhs) if truth::absorbs(and, truth_of(&lhs)) => lhs,
+                    Ok(lhs) => {
+                        let rhs = operand(right)?;
+                        if and { sql_and(lhs, rhs) } else { sql_or(lhs, rhs) }
+                    }
+                    // The other operand can decide alone, so that the order of the two decides nothing.
+                    Err(error) if is_of_a_row(&error) => {
+                        ctx.check_cancelled()?;
+                        match operand(right) {
+                            Ok(rhs) if truth::absorbs(and, truth_of(&rhs)) => rhs,
+                            Err(other) if !is_of_a_row(&other) => return Err(other),
+                            _ => return Err(error),
+                        }
+                    }
+                    Err(error) => return Err(error),
                 }
             }
             SelectionNode::Between { operand, low, high, symmetric, order, .. } => {
@@ -1003,6 +1017,12 @@ fn spread(len: usize, positions: impl IntoIterator<Item = usize>, values: Vec<Va
 
 fn value_at(column: &[Value], row: usize) -> Result<Value> {
     column.get(row).cloned().ok_or_else(row_missing)
+}
+
+/// Whether `error` says that an expression has no value for a row, and not that the query stops, such as for want of memory.
+fn is_of_a_row(error: &Anomaly) -> bool {
+    use rtdb_value::error::{IncorrectKind, Kind, LimitKind};
+    matches!(error.kind, Kind::Incorrect(_)) && !matches!(error.kind, Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::MemoryBudget)))
 }
 
 fn row_missing() -> Anomaly {

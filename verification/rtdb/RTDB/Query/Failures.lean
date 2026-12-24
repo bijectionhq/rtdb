@@ -10,8 +10,9 @@ the condition of a join and an output column can fail for a row: a division, a c
 
 * `Fallible` is a plan of such predicates (`Plan.Test`). `settled` is the plan of `Plan` that it is where nothing fails.
 * `Fails q` says that the query as written can fail: an expression has no value for a row that some allowed run of the
-  plan beneath gives it. The conjuncts of one WHERE are one predicate that fails where any of them does (`both`), because
-  they may be tested in any order. A selection above another one asks only the rows that this one passes (`andThen`).
+  plan beneath gives it. The conjuncts of one WHERE are one predicate that fails where one of them does and no other is
+  false (`both`), so their order decides nothing (`both_comm`, `both_assoc`). A selection above another one asks only the
+  rows that this one passes (`andThen`).
 * `Faithful new old` is the law of a rewrite: each answer of `new` is an allowed answer of `old`, and `new` fails only if
   `old` could.
 * `Step` lists the rules with what production asks of a predicate that can fail (`can_fail::infallible`,
@@ -34,8 +35,18 @@ variable {Row : Type} [DecidableEq Row]
 /-- What is read of an expression: a failure has no truth value, so it admits no row. -/
 def value (t : Option Truth) : Truth := t.getD none
 
-/-- Two conjuncts of one WHERE. They may be tested in any order, so either can fail. -/
-def both (a b : Option Truth) : Option Truth := a.bind fun s => b.map (conj s)
+/-- Two conjuncts of one WHERE: false wins over a failure, whichever of the two it is (Rust `ProgramRun::connective`). -/
+def both : Option Truth → Option Truth → Option Truth
+  | some (some false), _ => some (some false)
+  | _, some (some false) => some (some false)
+  | some s, some t => some (conj s t)
+  | _, _ => none
+
+theorem both_comm (a b : Option Truth) : both a b = both b a := by
+  rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rfl
+
+theorem both_assoc (a b c : Option Truth) : both (both a b) c = both a (both b c) := by
+  rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rcases c with _ | (_ | (_ | _)) <;> rfl
 
 /-- `b` is tested only where `a` admits the row (Rust `can_fail::tested_in_order`). -/
 def andThen (a b : Option Truth) : Option Truth := a.bind fun s =>
@@ -49,13 +60,14 @@ theorem admits_both (a b : Option Truth) : admits (value (both a b)) = admits (c
 theorem admits_andThen (a b : Option Truth) : admits (value (andThen a b)) = admits (conj (value a) (value b)) := by
   rcases a with _ | (_ | (_ | _)) <;> rcases b with _ | (_ | (_ | _)) <;> rfl
 
-theorem both_fails_left {a : Option Truth} (b : Option Truth) (h : a = none) : both a b = none := by
+/-- A failure beside a predicate that admits the row is a failure of the two. -/
+theorem both_fails_beside {a b : Option Truth} (h : a = none) (passes : admits (value b) = true) : both a b = none := by
   subst h
-  rfl
-
-theorem both_fails_right (a : Option Truth) {b : Option Truth} (h : b = none) : both a b = none := by
-  subst h
-  cases a <;> rfl
+  rcases b with _ | (_ | (_ | _))
+  · rfl
+  · rfl
+  · exact absurd passes (by decide)
+  · rfl
 
 theorem both_fails {a b : Option Truth} (h : both a b = none) : a = none ∨ b = none := by
   cases a with
@@ -64,7 +76,9 @@ theorem both_fails {a b : Option Truth} (h : both a b = none) : a = none ∨ b =
     cases b with
     | none => exact Or.inr rfl
     | some t =>
-      change some (conj s t) = none at h
+      have known : both (some s) (some t) = some (conj s t) := by
+        rcases s with _ | (_ | _) <;> rcases t with _ | (_ | _) <;> rfl
+      rw [known] at h
       exact nomatch h
 
 theorem andThen_fails {a b : Option Truth} (h : andThen a b = none) :
@@ -193,8 +207,9 @@ inductive Step : Fallible Row → Fallible Row → Prop where
   /-- The upper predicate stays behind the lower one. -/
   | mergeSelections (p p' : Test Row) (q : Fallible Row) :
       Step (.select (fun r => andThen (p' r) (p r)) q) (.select p (.select p' q))
-  /-- The conjuncts of one WHERE, in any order. -/
-  | splitSelection (p p' : Test Row) (q : Fallible Row) :
+  /-- The lower conjunct meets rows for which the upper one is false, so it is one that cannot fail. Those that can stay
+  one selection, in any order (`restateSelection`, `both_comm`). -/
+  | splitSelection (p p' : Test Row) (never : Never p') (q : Fallible Row) :
       Step (.select p (.select p' q)) (.select (fun r => both (p r) (p' r)) q)
   /-- The upper predicate then meets the rows that the lower one leaves out. -/
   | swapSelections (p p' : Test Row) (never : Never p') (q : Fallible Row) :
@@ -303,15 +318,15 @@ theorem step_faithful {new old : Fallible Row} (step : Step new old) : Faithful 
       · rcases andThen_fails e with below | ⟨passes, above⟩
         · exact Or.inl (Or.inr ⟨x, r, hx, m, below⟩)
         · exact Or.inr ⟨_, r, ⟨x, hx, rfl⟩, List.mem_filter.mpr ⟨m, passes⟩, above⟩
-  | splitSelection p p' q =>
+  | splitSelection p p' never q =>
     constructor
     · exact (rule_refines (.splitSelection (fun r => value (p r)) (fun r => value (p' r)) q.settled)).trans
         (rule_refines (.restateSelection (fun r => value (both (p r) (p' r)))
           (fun r => conj (value (p r)) (value (p' r))) (fun r => admits_both (p r) (p' r)) q.settled))
     · rintro ((h | ⟨x, r, hx, m, e⟩) | ⟨_, r, ⟨x, hx, rfl⟩, m, e⟩)
       · exact Or.inl h
-      · exact Or.inr ⟨x, r, hx, m, both_fails_right (p r) e⟩
-      · exact Or.inr ⟨x, r, hx, (List.mem_filter.mp m).1, both_fails_left (p' r) e⟩
+      · exact absurd e (never r)
+      · exact Or.inr ⟨x, r, hx, (List.mem_filter.mp m).1, both_fails_beside e (List.mem_filter.mp m).2⟩
   | swapSelections p p' never q =>
     refine ⟨rule_refines (.swapSelections (fun r => value (p r)) (fun r => value (p' r)) q.settled), ?_⟩
     rintro ((h | ⟨_, r, _, _, e⟩) | ⟨_, r, ⟨x, hx, rfl⟩, m, e⟩)
@@ -378,7 +393,7 @@ theorem step_faithful {new old : Fallible Row} (step : Step new old) : Faithful 
       · exact Or.inl (Or.inl h)
       · exact absurd e (never a)
       · exact Or.inl (Or.inr h)
-      · exact Or.inr ⟨x, y, a, b, hx, hy, (List.mem_filter.mp ma).1, mb, both_fails_left (p a) e⟩
+      · exact Or.inr ⟨x, y, a, b, hx, hy, (List.mem_filter.mp ma).1, mb, both_fails_beside e (List.mem_filter.mp ma).2⟩
   | conditionIntoRight kind allowed on p never make l r =>
     constructor
     · exact (rule_refines (.conditionIntoRight kind allowed (fun a b => value (on a b)) (fun b => value (p b)) make
@@ -389,7 +404,7 @@ theorem step_faithful {new old : Fallible Row} (step : Step new old) : Faithful 
       · exact Or.inl (Or.inl h)
       · exact Or.inl (Or.inr h)
       · exact absurd e (never b)
-      · exact Or.inr ⟨x, y, a, b, hx, hy, ma, (List.mem_filter.mp mb).1, both_fails_left (p b) e⟩
+      · exact Or.inr ⟨x, y, a, b, hx, hy, ma, (List.mem_filter.mp mb).1, both_fails_beside e (List.mem_filter.mp mb).2⟩
   | selectIntoCondition on make p own reads asked l r =>
     constructor
     · exact (rule_refines (.restateCondition .inner (fun a b => conj (value (own a b)) (value (on a b)))
@@ -556,6 +571,20 @@ theorem a_failing_selection_does_not_move_below_another :
       | succ n => simp [divides] at e
     subst zero
     exact absurd kept (by decide)
+
+/-- Without `Never`, `splitSelection` is no step: `n <> 0` is false for the row 0, and the plan divides by it first. -/
+theorem a_failing_conjunct_does_not_stand_below_another :
+    ¬ Faithful (.select positive (.select divides (.rows [0])))
+      (.select (fun r => both (positive r) (divides r)) (.rows [0])) := by
+  intro law
+  have fails : (Fallible.select positive (.select divides (.rows [0]))).Fails :=
+    Or.inl (Or.inr ⟨[0], 0, List.Perm.refl _, List.mem_singleton.mpr rfl, rfl⟩)
+  rcases law.failures fails with h | ⟨x, r, hx, m, e⟩
+  · exact h
+  · have zero : r = 0 := List.mem_singleton.mp ((List.Perm.mem_iff hx).mp m)
+    subst zero
+    change (some (some false) : Option Truth) = none at e
+    exact nomatch e
 
 /-- A condition that can fail does not run below a join whose other side has no row. -/
 theorem a_failing_condition_does_not_move_below_a_join_without_pairs (make : Option Nat × Option Nat → Nat) :

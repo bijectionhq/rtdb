@@ -152,15 +152,13 @@ impl Tests {
         self.0.into_iter().map(|(stage, conjunct)| Some((stage, change(conjunct)?))).collect::<Option<Vec<_>>>().map(Self)
     }
 
-    /// The tests that `rises` holds for, with each that can fail behind one of them, and the rest, which run first.
+    /// The tests that `rises` holds for, with each that can fail beside or behind one of them, and the rest, which run
+    /// first. A test that is false for a row keeps those of its own stage from failing for it.
     pub(crate) fn split(mut self, rises: impl Fn(&Expr) -> bool) -> (Self, Self) {
         self.0.sort_by_key(|(stage, _)| *stage);
-        let mut lowest = None;
-        let (above, below) = self.0.into_iter().partition(|(stage, conjunct)| {
-            let above = rises(conjunct) || lowest.is_some_and(|lowest| lowest < *stage) && !decides(conjunct);
-            if above { lowest = lowest.or(Some(*stage)); }
-            above
-        });
+        let lowest = self.0.iter().find(|(_, conjunct)| rises(conjunct)).map(|(stage, _)| *stage);
+        let (above, below) = self.0.into_iter().partition(|(stage, conjunct)|
+            rises(conjunct) || lowest.is_some_and(|lowest| lowest <= *stage) && !decides(conjunct));
         (Self(above), Self(below))
     }
 
@@ -287,6 +285,9 @@ mod tests {
         let key = Expr::binary(BinaryOp::Eq, column(0, ScalarType::I64), Expr::binary(BinaryOp::Divide, one(), column(1, ScalarType::I64)));
         let staged = Tests::of(key.clone()).then(Tests::of(divides(2)));
         assert_eq!(staged_conjuncts(staged.condition().unwrap()), [(0, key), (1, divides(2))]);
+        // What can fail rises with a test beside it, because that one can be false for the row.
+        let (above, below) = Tests::of(Expr::binary(BinaryOp::And, divides(1), positive(0))).split(|test| *test == positive(0));
+        assert_eq!((above.into_conjuncts(), below.is_empty()), (vec![divides(1), positive(0)], true));
         // What can fail rises with a test below it, and what cannot stays.
         let (above, below) = Tests::of(positive(0)).then(Tests::of(divides(1))).then(Tests::of(positive(2))).split(|test| *test == positive(0));
         assert_eq!((above.into_conjuncts().len(), below.into_conjuncts()), (2, vec![positive(2)]));

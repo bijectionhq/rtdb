@@ -82,3 +82,28 @@ fn common_value_operands_require_parentheses_around_predicates_and_boolean_opera
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
+
+#[tokio::test]
+async fn a_false_operand_wins_over_a_failure_in_every_order() {
+    let rows = "(VALUES (0, 0), (1, 1), (0, 1), (2, 0)) AS t(a, b)";
+    // Each division fails in a row in which the other one, or the comparison, is false.
+    let (first, second, third) = ("1 / a > 0", "a <> 0", "1 / (a - 2) < 0");
+    for [x, y, z] in [[first, second, third], [first, third, second], [second, first, third], [second, third, first], [third, first, second], [third, second, first]] {
+        for predicate in [format!("{x} AND {y} AND {z}"), format!("{x} AND ({y} AND {z})"), format!("({x} AND {y} AND {z}) IS TRUE")] {
+            let sql = format!("SELECT a, b FROM {rows} WHERE {predicate}");
+            assert_eq!(query(&sql, vec![]).await.unwrap(), [vec![V::I64(1), V::I64(1)]], "{sql}");
+        }
+    }
+    for predicate in ["1 / a > 0 OR a = 0", "a = 0 OR 1 / a > 0"] {
+        let sql = format!("SELECT COUNT(*) FROM {rows} WHERE {predicate}");
+        assert_eq!(query(&sql, vec![]).await.unwrap(), [vec![V::I64(3)]], "{sql}");
+    }
+    // Nothing excuses the row 0 here.
+    for predicate in ["1 / a > 0 AND b < 2", "b < 2 AND 1 / a > 0", "1 / a > 0 AND 1 / b > 0", "1 / a > 0 OR b > 1"] {
+        let error = query(&format!("SELECT a FROM {rows} WHERE {predicate}"), vec![]).await.unwrap_err();
+        assert_eq!(error.code.name, "rtdb.lang/division-by-zero", "{predicate}");
+    }
+    // The correlated conjunct is false for the row that fails, so the subquery that runs as a join does not fail either.
+    let sql = "SELECT l.k FROM (VALUES (1)) AS l(k) WHERE EXISTS (SELECT 1 FROM (VALUES (1, 1), (9, 0)) AS r(k, b) WHERE 1 / r.b > 0 AND r.k = l.k)";
+    assert_eq!(query(sql, vec![]).await.unwrap(), [vec![V::I64(1)]]);
+}

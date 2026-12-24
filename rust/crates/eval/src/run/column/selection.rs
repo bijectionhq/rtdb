@@ -189,7 +189,7 @@ impl ProgramRun<'_> {
                     });
                 }
                 match self.eval_vector_case(None, branches, otherwise, data_type, batch, mask, ctx) {
-                    Err(error) if len > 1 && matches!(error.kind, rtdb_value::error::Kind::Incorrect(_)) => {
+                    Err(error) if len > 1 && is_of_a_row(&error) => {
                         // A branch-wide pass can reach a later row first. Replay nonvolatile branches
                         // in input order to report the first reached value error.
                         for row in mask.iter() {
@@ -242,25 +242,7 @@ impl ProgramRun<'_> {
             }
             SelectionNode::And { left, right, .. } | SelectionNode::Or { left, right, .. } => {
                 let and = matches!(node, SelectionNode::And { .. });
-                let message = if and {
-                    "AND requires boolean operands"
-                } else {
-                    "OR requires boolean operands"
-                };
-                let left = self
-                    .eval_vector(left, batch, mask, ctx)?
-                    .boolean(len, ctx, message)?;
-                // The right operand is read where the left one does not absorb (`truth::absorbs`): not false
-                // for AND, not true for OR.
-                let demand = !&tested_bits(&left, if and { Definite::IsFalse } else { Definite::IsTrue });
-                let active = filtered_mask(mask, &demand, ctx)?;
-                if active.is_empty() {
-                    return boolean_result(left, ctx);
-                }
-                let right = self.eval_vector(right, batch, &active, ctx)?
-                    .boolean(active.len(), ctx, message)?;
-                let right = if active.len() == len { right } else { expand_boolean(&demand, &right)? };
-                boolean_result(kleene(&left, &right, and), ctx)
+                boolean_result(self.connective(and, left, right, batch, mask, ctx)?, ctx)
             }
             SelectionNode::In {
                 input,
@@ -315,6 +297,54 @@ impl ProgramRun<'_> {
                 boolean_result(result, ctx)
             }
         }
+    }
+
+    /// AND (`and`) or OR of two operands. An operand that fails for a row fails the row only where the other one does not
+    /// absorb it, so the order in which the operands are written decides nothing (Lean `Query.Failures.both`).
+    fn connective(
+        &mut self,
+        and: bool,
+        left: &ProgramNode,
+        right: &ProgramNode,
+        batch: &ColumnBatch,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<BooleanArray> {
+        let len = mask.len();
+        let message = if and { "AND requires boolean operands" } else { "OR requires boolean operands" };
+        // The truth that decides alone (`truth::absorbs`): false for AND, true for OR.
+        let absorbing = if and { Definite::IsFalse } else { Definite::IsTrue };
+        let first = match self.eval_vector(left, batch, mask, ctx).and_then(|value| value.boolean(len, ctx, message)) {
+            Err(error) if is_of_a_row(&error) => {
+                ctx.check_cancelled()?;
+                if len == 1 {
+                    return match self.eval_vector(right, batch, mask, ctx).and_then(|value| value.boolean(len, ctx, message)) {
+                        Ok(right) if tested_bits(&right, absorbing).value(0) => Ok(right),
+                        Err(other) if !is_of_a_row(&other) => Err(other),
+                        _ => Err(error),
+                    };
+                }
+                // Only the rows for which the left operand fails read the right one in its place. Row by row, each operand
+                // is evaluated once for a row, however deep the connectives are nested.
+                let mut truths = arrow_array::builder::BooleanBuilder::with_capacity(len);
+                for row in mask.iter() {
+                    ctx.check_cancelled()?;
+                    let truth = self.connective(and, left, right, batch, &RowMask::One(row), ctx)?;
+                    truths.append_option(truth.iter().next().ok_or_else(row_missing)?);
+                }
+                return Ok(truths.finish());
+            }
+            result => result?,
+        };
+        // The right operand is read where the left one does not absorb.
+        let demand = !&tested_bits(&first, absorbing);
+        let active = filtered_mask(mask, &demand, ctx)?;
+        if active.is_empty() {
+            return Ok(first);
+        }
+        let second = self.eval_vector(right, batch, &active, ctx)?.boolean(active.len(), ctx, message)?;
+        let second = if active.len() == len { second } else { expand_boolean(&demand, &second)? };
+        Ok(kleene(&first, &second, and))
     }
 
     #[allow(clippy::too_many_arguments)]

@@ -57,12 +57,12 @@ pub(crate) fn select_beneath_apply(query: &Arc<Relation>) -> Result<Option<Rewri
         RelationNode::Mark { input, dependent, .. } => (input, dependent, true, false, false),
         _ => return Ok(None),
     };
-    let mut tested = false;
-    let tests: Vec<_> = conjuncts(predicate.clone()).into_iter().map(|conjunct| {
+    let atoms = conjuncts(predicate.clone());
+    // One that can fail moves with all the others or not at all: any of them can be false for a row that it fails for.
+    let together = of_input && atoms.iter().all(|conjunct| moves_into(conjunct, input.schema()));
+    let tests: Vec<_> = atoms.into_iter().map(|conjunct| {
         let can_fail = !decides(&conjunct);
-        // One that can fail behind a test for true is kept from rows by it, and the test need not move with it.
-        let moves = !(tested && can_fail) && moves_below(can_fail, leaves_out);
-        tested |= matches!(conjunct, Expr::Unary { op: UnaryOp::IsTrue, .. });
+        let moves = moves_below(can_fail, leaves_out) && (together || !can_fail);
         let place = if moves && of_input && moves_into(&conjunct, input.schema()) { Place::Left }
             else if moves && of_dependent && moves_into(&conjunct, dependent.schema()) { Place::Right }
             else { Place::Above };

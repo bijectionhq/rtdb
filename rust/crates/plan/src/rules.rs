@@ -30,7 +30,7 @@ use crate::backfill::{beneath_backfill, passes_rows};
 use crate::join_order::{Alike, Joins, Part, further_tests, run_of};
 use crate::one_page::{Page, one_page};
 use crate::test_places::{Place, Placed, Selects, placed, stacked};
-use crate::can_fail::{Tests, decides, staged_conjuncts, tested_in_order};
+use crate::can_fail::{Tests, decides, tested_in_order};
 use crate::selection_step::moves_below;
 use equalities::{constant_equality, equality_constants, input_equalities};
 pub(crate) use equalities::EqualityClasses;
@@ -155,14 +155,18 @@ pub(crate) fn select_constant(query: &Arc<Relation>) -> Option<Rewrite> {
 }
 
 /// `Rule.restateSelection`, `Rule.splitSelection`: a conjunction, with the equalities to constants that it implies, as a
-/// stack of selections. The conjunct with the least `order` is tested first, within the stages of `staged_conjuncts`.
+/// stack of selections. The conjunct with the least `order` is tested first. Those that can fail stay one selection, above
+/// the others and in the stages of `staged_conjuncts`: a row for which one of them is false must not fail for another one.
 pub(crate) fn split_selection<K: Ord>(query: &Arc<Relation>, mut order: impl FnMut(&Expr) -> K) -> Result<Option<Rewrite>> {
     let Some((input, predicate @ Expr::Binary { op: BinaryOp::And, .. })) = selection(query) else { return Ok(None) };
-    let mut staged = staged_conjuncts(predicate.clone());
-    let known: Vec<_> = staged.iter().map(|(_, conjunct)| conjunct.clone()).collect();
-    staged.extend(equality_constants(&known, input.schema()).into_iter().map(|implied| (0, implied)));
-    staged.sort_by_cached_key(|(stage, conjunct)| (*stage, order(conjunct)));
-    Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), staged.into_iter().map(|(_, conjunct)| conjunct).collect())?)))
+    let (partial, total) = Tests::of(predicate.clone()).split(|conjunct| !decides(conjunct));
+    // One selection already.
+    if total.is_empty() { return Ok(None); }
+    let mut selections: Vec<_> = total.each().cloned().collect();
+    selections.extend(equality_constants(&selections, input.schema()).into_iter().filter(decides));
+    selections.sort_by_cached_key(&mut order);
+    selections.extend(partial.condition());
+    Ok(Some(Rewrite::to(query, stacked(Arc::clone(input), selections)?)))
 }
 
 /// `Rule.mergeSelections`.

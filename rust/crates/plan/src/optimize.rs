@@ -1243,6 +1243,17 @@ mod tests {
     }
 
     #[test]
+    fn conjuncts_that_can_fail_stay_one_selection_above_the_others() {
+        let [a, b] = [0, 1].map(field);
+        let query = base_scan(vec![a.clone(), b.clone()]).filter(conjunction(vec![divides(&a), divides(&b), equals(&a, 1)])).unwrap();
+        let prepared = prepare(Arc::new(query)).unwrap();
+        let RelationNode::Filter { input, predicate } = prepared.node() else { panic!("Expected the selection: {prepared:?}") };
+        assert_eq!(predicate, &conjunction(vec![divides(&a), divides(&b)]));
+        assert_eq!(scan_predicates(input), [equals(&a, 1)]);
+        assert_eq!(prepare(Arc::clone(&prepared)).unwrap(), prepared);
+    }
+
+    #[test]
     fn a_selection_that_can_fail_lets_the_others_through_to_the_join() {
         let [a, b] = [0, 1].map(field);
         let on = Expr::binary(BinaryOp::Lt, a.expression(), b.expression());
