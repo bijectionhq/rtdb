@@ -1622,7 +1622,7 @@ fn a_birth_below_a_flushed_table_of_its_source_is_refused() {
         rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)))
         .step(Version(4), &flush(0, 3, 101)).unwrap();
     let child = SpaceId([4; 32]);
-    assert_eq!(source.reincarnate(child, Version(2)).unwrap_err().code, crate::errors::FORK_PAST_ROOT);
+    assert_eq!(source.reincarnate(child, Version(2)).unwrap_err().code, crate::errors::INSTALL_REFUSED);
     assert_eq!(source.reincarnate(child, Version(3)).unwrap().at(), Version(3), "the birth's own version is covered");
 }
 

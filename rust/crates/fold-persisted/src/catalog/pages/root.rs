@@ -495,12 +495,16 @@ impl BoundedCatalog {
     /// parent root's cut that it folded are the parent's, and their files are judged by their data-through.
     /// A birth's cap stands at `basis` and holds only the files at or below it. So an image with a table flushed past
     /// `basis` is refused: the child would show that file's rows as if no cap were there.
+    /// This judges how far each table is flushed, not each file's data-through. That is enough, because a flush keys its
+    /// file at the version it flushes to, and a rewrite at the highest of its inputs (`TrieKey::compacted`). The catalog
+    /// does not compare a file's key with its tail, so a writer that keyed a file higher would go unnoticed here.
+    /// The refusal is a fault that no retry passes, not a wrong request: a writer publishes no such root.
     pub fn reincarnate(&self, child: SpaceId, basis: Version) -> Result<Self> {
         if child == self.root.database_id {
             return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "A fork cannot reuse its source catalog space"));
         }
         if !self.image_complete(basis) {
-            return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "The source catalog holds a file past the version of the birth"));
+            return Err(Anomaly::from_code(crate::errors::INSTALL_REFUSED, "The source catalog holds a file past the version of the birth"));
         }
         let mut next = self.clone();
         next.tables.clear_pruning_frontiers();

@@ -2151,6 +2151,10 @@ class HistoryShellTests(ShellCase):
             "if !self.image_complete(basis) {",
             ("if false {", "if !self.image_complete(self.frontier()) {", "if self.image_complete(basis) {"),
         )
+        self.check_rejected_replacements(
+            "birth-compose", "a birth refuses an image with a table flushed past the version its cap stands at",
+            'INSTALL_REFUSED, "The source catalog holds', ('FORK_PAST_ROOT, "The source catalog holds',),
+        )
 
     def test_a_birth_takes_the_parents_deadlines_only_to_continue_it(self):
         for law, original, replacement in (

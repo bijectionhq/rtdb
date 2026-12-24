@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/root.rs"
       ],
       "require": {
-        "a birth refuses an image with a table flushed past the version its cap stands at": "pub fn reincarnate\\(&self, child: SpaceId, basis: Version\\) -> Result<Self> \\{\\s*if child == self\\.root\\.database_id \\{[^}]*\\}\\s*if !self\\.image_complete\\(basis\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,[^}]*\\}\\s*let mut next = self\\.clone\\(\\);"
+        "a birth refuses an image with a table flushed past the version its cap stands at": "pub fn reincarnate\\(&self, child: SpaceId, basis: Version\\) -> Result<Self> \\{\\s*if child == self\\.root\\.database_id \\{[^}]*\\}\\s*if !self\\.image_complete\\(basis\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::INSTALL_REFUSED,[^}]*\\}\\s*let mut next = self\\.clone\\(\\);"
       }
     }
   ]
