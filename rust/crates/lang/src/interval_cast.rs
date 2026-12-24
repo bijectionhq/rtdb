@@ -4,6 +4,7 @@ use bigdecimal::RoundingMode;
 use num_traits::ToPrimitive;
 use regex::Regex;
 use rtdb_value::{
+    cut_tick::{Cut, cut_tick},
     error::{Anomaly, Result},
     logical::{IntervalUnit, LogicalType, ScalarType},
     numeric::integer,
@@ -185,14 +186,7 @@ fn normalize(parts: IntervalParts, qualifier: &IntervalQualifier) -> Result<Inte
     let nanos = i128::from(parts.nanos);
     let whole_days = nanos / DAY;
     let days = i128::from(parts.days);
-    let second_precision = || {
-        alter_interval_precision(
-            nanos,
-            qualifier
-                .fractional_precision
-                .ok_or_else(overflow)?,
-        )
-    };
+    let second_precision = || cut_second(parts.nanos, qualifier).map(i128::from);
     let (days, nanos) = match (qualifier.start, qualifier.end) {
         (F::Day, None) => (days + whole_days, 0),
         (F::Day, Some(F::Hour)) => (
@@ -220,10 +214,12 @@ fn normalize(parts: IntervalParts, qualifier: &IntervalQualifier) -> Result<Inte
     })
 }
 
-fn alter_interval_precision(nanos: i128, precision: i64) -> Result<i128> {
-    let precision = crate::fractional_precision(precision, true)?;
-    let factor = 10i128.pow(9 - precision);
-    Ok(nanos.div_euclid(factor) * factor)
+/// The nanoseconds cut toward zero to the fraction digits of the qualifier, for an interval and for the text of a
+/// qualifier with two fields. So both give one result, and a negative interval is cut as its size is. The text of a
+/// single SECOND is not cut: it keeps every nanosecond.
+fn cut_second(nanos: i64, qualifier: &IntervalQualifier) -> Result<i64> {
+    let digits = crate::fractional_precision(qualifier.fractional_precision.ok_or_else(overflow)?, true)?;
+    cut_tick(nanos, 10i64.pow(9 - digits), Cut::TowardZero).ok_or_else(overflow)
 }
 
 fn invalid(qualifier: &IntervalQualifier) -> Anomaly {
@@ -280,31 +276,15 @@ fn multi(text: &str, qualifier: &IntervalQualifier) -> Result<IntervalParts> {
             (F::Minute, Some(F::Second)) => (0, 0, part(2)? * 60 + part(3)?, captures.get(4)),
             _ => return Err(invalid(qualifier)),
         };
-    let fraction = if let Some(fraction) = fraction {
-        let precision = crate::fractional_precision(
-            qualifier
-                .fractional_precision
-                .ok_or_else(overflow)?,
-            true,
-        )?;
-        let digits = fraction.as_str();
-        let count = digits.len().min(precision as usize);
-        let value = digits
-            .bytes()
-            .take(count)
-            .fold(0i128, |value, digit| value * 10 + i128::from(digit - b'0'));
-        value * 10i128.pow(9 - count as u32)
-    } else {
-        0
-    };
-    let nanos = i64::try_from(seconds * SECOND + fraction).map_err(|_| overflow())?;
+    // A digit behind the ninth is less than a nanosecond.
+    let billionths = fraction.map_or(0, |fraction| {
+        let digits = fraction.as_str().bytes().chain(std::iter::repeat(b'0'));
+        digits.take(9).fold(0i128, |value, digit| value * 10 + i128::from(digit - b'0'))
+    });
+    let nanos = i64::try_from(sign * (seconds * SECOND + billionths)).map_err(|_| overflow())?;
     Ok(IntervalParts {
         months: i32::try_from(sign * months).map_err(|_| overflow())?,
         days: i32::try_from(sign * days).map_err(|_| overflow())?,
-        nanos: if sign < 0 {
-            nanos.checked_neg().ok_or_else(overflow)?
-        } else {
-            nanos
-        },
+        nanos: if fraction.is_some() { cut_second(nanos, qualifier)? } else { nanos },
     })
 }

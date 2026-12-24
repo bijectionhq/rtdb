@@ -9267,3 +9267,12 @@ verification/verus/decimal_total/laws.rs	decimal_total	verus	keep	r-w4-query	A S
 verification/verus/decimal_total/proof.rs	-	verus	keep	r-w4-query	A SUM of decimals or durations is judged once, at its exact total, so its outcome is a function of the multiset of its rows (decimal_total; Lean RTDB.Query.Aggregates.sumNarrowed_perm)	design	active
 verification/verus/decimal_total/proof.rs	decimal_total	verus	keep	r-w4-query	A SUM of decimals or durations is judged once, at its exact total, so its outcome is a function of the multiset of its rows (decimal_total; Lean RTDB.Query.Aggregates.sumNarrowed_perm)	design	active
 verification/rtdb/shells/judged-totals.json	-	shell	keep	r-w4-query	A sum of decimals or durations is judged at its total (decimal_total)	design	active
+rust/crates/value/src/cut_tick.rs	interval_cut	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
+rust/crates/lang/src/interval_cast.rs	interval_cut	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
+verification/verus/interval_cut/area.json	-	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
+verification/verus/interval_cut/area.json	interval_cut	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
+verification/verus/interval_cut/laws.rs	-	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
+verification/verus/interval_cut/laws.rs	interval_cut	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
+verification/verus/interval_cut/proof.rs	-	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
+verification/verus/interval_cut/proof.rs	interval_cut	verus	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active
+verification/rtdb/shells/interval-cut.json	-	shell	keep	r-w4-query	An interval and its text are cut toward zero alike (interval_cut)	design	active

@@ -1,0 +1,37 @@
+{
+  "summary": "An interval cast to two fields that end in SECOND cuts a negative interval as it cuts its size, toward zero, whether it reads an interval or the text of one.",
+  "caller_sources": [
+    "rust/crates/lang/src/interval_cast.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::laws::a_sign_does_not_move_a_cut": "verification/verus/interval_cut/laws.rs",
+    "proof::cut_tick::cut_tick": "rust/crates/value/src/cut_tick.rs"
+  },
+  "controls": {
+    "a_negative_interval_is_cut_downward": {
+      "defect": "A cut toward zero of a negative value goes to the tick before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cut_tick.rs",
+          "find": "if cut is TowardZero && value < 0 {",
+          "replace": "if cut is TowardZero && value < 0 && tick == 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/interval_cut/laws.rs",
+          "function": "a_sign_does_not_move_a_cut",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/cut_tick.rs",
+          "function": "cut_tick",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

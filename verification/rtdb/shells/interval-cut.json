@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/lang/src/interval_cast.rs"
+      ],
+      "require": {
+        "an interval is cut by the one function": "let\\ second_precision\\ =\\ \\|\\|\\ cut_second\\(parts\\.nanos,\\ qualifier\\)\\.map\\(i128::from\\);",
+        "the text of an interval is cut by the one function": "nanos:\\ if\\ fraction\\.is_some\\(\\)\\ \\{\\ cut_second\\(nanos,\\ qualifier\\)\\?\\ \\}\\ else\\ \\{\\ nanos\\ \\},",
+        "an interval is cut toward zero": "cut_tick\\(nanos,\\ 10i64\\.pow\\(9\\ \\-\\ digits\\),\\ Cut::TowardZero\\)"
+      }
+    }
+  ]
+}

@@ -1135,6 +1135,18 @@ class ReadShellTests(ShellCase):
             with self.subTest(law=law):
                 self.check_rejected_replacements("judged-totals", law, original, (mutant,))
 
+    def test_an_interval_and_its_text_are_cut_by_one_function(self):
+        for law, original, mutant in (
+            ("an interval is cut by the one function", "let second_precision = || cut_second(parts.nanos, qualifier).map(i128::from);",
+             "let second_precision = || Ok(nanos);"),
+            ("the text of an interval is cut by the one function", "nanos: if fraction.is_some() { cut_second(nanos, qualifier)? } else { nanos },",
+             "nanos,"),
+            ("an interval is cut toward zero", "cut_tick(nanos, 10i64.pow(9 - digits), Cut::TowardZero)",
+             "cut_tick(nanos, 10i64.pow(9 - digits), Cut::Before)"),
+        ):
+            with self.subTest(law=law):
+                self.check_rejected_replacements("interval-cut", law, original, (mutant,))
+
     def test_embedded_submit_dispatches_authenticated_census_premises(self):
         law = "the embedded Submit judge recognizes the authenticated place census premise (R77)"
         for original in (

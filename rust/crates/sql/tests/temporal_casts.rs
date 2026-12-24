@@ -135,6 +135,24 @@ async fn interval_sql_qualifiers_keep_source_dependent_output_types() {
 }
 
 #[tokio::test]
+async fn an_interval_and_its_text_are_cut_toward_zero_alike() {
+    for (text, interval, qualifier, expected) in [
+        ("-0 0:0:1.5", "PT-1.5S", "DAY TO SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: -1_000_000_000 }),
+        ("0 0:0:1.5", "PT1.5S", "DAY TO SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 1_000_000_000 }),
+        ("-0:0:0.999999", "PT-0.999999S", "HOUR TO SECOND(3)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: -999_000_000 }),
+        ("-0:0.9", "PT-0.9S", "MINUTE TO SECOND(0)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: 0 }),
+        ("-2:0.25", "PT-2M-0.25S", "MINUTE TO SECOND(1)", V::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: -120_200_000_000 }),
+        ("-1 10:10:10.111111111", "-P1DT10H10M10.111111111S", "DAY TO SECOND(7)",
+            V::IntervalMonthDayNano { months: 0, days: -1, nanoseconds: -36_610_111_111_100 }),
+    ] {
+        for source in [format!("'{text}'"), format!("INTERVAL '{interval}'")] {
+            let answer = query(&format!("SELECT CAST({source} AS INTERVAL {qualifier})"), "UTC").await.unwrap();
+            assert_eq!(answer, (expected.logical_type(), expected.clone()), "{source} {qualifier}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn interval_overflow_uses_the_same_diagnostic_for_arithmetic_and_casts() {
     for sql in [
         "SELECT INTERVAL '1' HOUR * 2147483647",
