@@ -8183,3 +8183,14 @@ verification/verus/record_operation/laws.rs	-	verus	keep	r-w1-core	Framing of a 
 verification/verus/record_operation/laws.rs	record_operation	verus	keep	r-w1-core	Framing of a critical operation (no Lean rule): a log record carries exactly one length-delimited field under a placed tag, and no two operations have the same bytes (record_operation)	design	active
 verification/verus/record_operation/proof.rs	-	verus	keep	r-w1-core	Framing of a critical operation (no Lean rule): a log record carries exactly one length-delimited field under a placed tag, and no two operations have the same bytes (record_operation)	design	active
 verification/verus/record_operation/proof.rs	record_operation	verus	keep	r-w1-core	Framing of a critical operation (no Lean rule): a log record carries exactly one length-delimited field under a placed tag, and no two operations have the same bytes (record_operation)	design	active
+rust/crates/value/src/coord/line.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	inferred	active
+rust/crates/writer/src/pipeline/seat.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	inferred	active
+rust/crates/writer/src/pipeline/seat/occupancy.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	inferred	active
+rust/crates/writer/src/pipeline/seat/phase.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	inferred	active
+rust/crates/writer/src/pipeline/seat/view.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	design	active
+verification/verus/seat_view/area.json	-	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	design	active
+verification/verus/seat_view/area.json	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	design	active
+verification/verus/seat_view/laws.rs	-	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	design	active
+verification/verus/seat_view/laws.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	design	active
+verification/verus/seat_view/proof.rs	-	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	design	active
+verification/verus/seat_view/proof.rs	seat_view	verus	keep	r-w1-core	What the writer seat shows of its prefix, and how it leaves a tenure (seat_view)	design	active
