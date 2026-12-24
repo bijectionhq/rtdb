@@ -65,11 +65,17 @@ pub(super) async fn behind_its_timer(
 
 impl Seats {
     /// Whether the parent moves. A suspended parent is refused, except to the restore that this suspension admitted: it
-    /// keeps the head it is about to undo.
+    /// keeps the head it is about to undo. A cut that a restore took back is refused.
+    ///
+    /// Each fork asks this once its edge is open. An erase pass reads the edges before it takes unit postings, so a fork whose
+    /// edge it does not see finds every restore from before that erase here (`posting_wait.rs` in `rtdb-erasure`).
     pub(super) async fn require_fork_parent(
         &self, log: &DatabaseLog, observed: &rtdb_log::scoped_head::HeadObservation, version: Version,
         kept_by: Option<AdmittedRestore>,
     ) -> Result<bool> {
+        if let Some(mark) = observed.undone_restore(&log.db, version)? {
+            return Err(Anomaly::cut_undone(log.database().into_bytes(), mark.at, mark.position, mark.cap_time_micros()));
+        }
         if matches!(&observed.head.value, Head::End { .. }) { return Ok(false); }
         if let Some((fence, _)) = crate::lifecycle::move_fence::MoveFence::open(log, observed).await? {
             let runtime = self.open_fork_runtime(log, observed).await?;
@@ -165,11 +171,6 @@ impl Seats {
         let parent_log = self.log(parent);
         let (observed, moving) = self.forkable_parent(parent, &parent_log, version).await?;
         let fixed_parent = (moving || matches!(&observed.head.value, Head::End { .. })).then_some(&observed);
-        if let Some(mark) = observed.undone_restore(&parent_log.db, rtdb_value::coord::Version(fork.cut.position))? {
-            let cap_time = mark.cap_time_micros();
-            return Err(Anomaly::cut_undone(*parent.0.as_bytes(), mark.at, mark.position, cap_time));
-        }
-
         self.verify_fork_log_cut_at(parent, &observed, fork.cut, seal).await?;
 
         let expiry = DueMarker::of_db(self.pool.clone(), fork.expires_at, DueKind::Fork, child);

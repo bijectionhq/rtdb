@@ -410,7 +410,7 @@
         "rust/crates/erasure/src/passes/erasure/posting_wait.rs"
       ],
       "require": {
-        "the postings wait for every living member below the issuer, as its newest root shows it": "let scope = plan\\.scope\\(self\\.issuer\\)\\.await\\?;\\s*let members = plan\\.members\\(self\\.issuer, &scope\\)\\.await\\?;[\\s\\S]*?members\\.iter\\(\\)\\.filter\\(\\|member\\| member\\.database != self\\.issuer && in_subtree\\(&family, member\\)\\)[\\s\\S]*?resolved: !ended && !unposted && self\\.resolved\\(member\\)\\.await\\? \\}\\);[\\s\\S]*?if may_take\\(&standing\\.values\\(\\)\\.copied\\(\\)\\.collect::<Vec<_>>\\(\\)\\)"
+        "the postings wait for every living member below the issuer, as its newest root shows it": "for database in plan\\.scope\\(self\\.issuer\\)\\.await\\? \\{[\\s\\S]*?attempts\\.extend\\(recorded\\.edges[\\s\\S]*?let members = plan\\.members\\(self\\.issuer, &plan\\.scope\\(self\\.issuer\\)\\.await\\?\\)\\.await\\?;[\\s\\S]*?members\\.iter\\(\\)\\.filter\\(\\|member\\| member\\.database != self\\.issuer && in_subtree\\(&family, member\\)\\)[\\s\\S]*?let resolved = !ended && !unposted && self\\.resolved\\(member\\)\\.await\\?;[\\s\\S]*?standing\\.insert\\(child, Below::Unborn \\{ parent_restored \\}\\);[\\s\\S]*?if may_take\\(&standing\\.values\\(\\)\\.copied\\(\\)\\.collect::<Vec<_>>\\(\\)\\)"
       }
     },
     {

@@ -22,22 +22,42 @@ pub(super) struct Standing {
     pub(super) unposted: bool,
 }
 
+/// A database that can come to read a posting of the issuer.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) enum Below {
+    Rooted(Standing),
+    /// An attempt to fork that has no root yet. Its parent resolved the erase or is waited for itself, and named every version
+    /// of its history but those that a restore of it took back. A cut from before that restore still shows them.
+    Unborn { parent_restored: bool },
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn answered(member: Standing) -> bool { member.ended || member.resolved || member.unposted }
+pub(super) open spec fn answered(member: Below) -> bool {
+    match member {
+        Below::Rooted(member) => member.ended || member.resolved || member.unposted,
+        Below::Unborn { parent_restored } => !parent_restored,
+    }
+}
 
 }
 
 /// Whether the postings wait for `member`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !answered(member)))]
-pub(super) const fn waits_for(member: Standing) -> bool { !member.ended && !member.resolved && !member.unposted }
+pub(super) const fn waits_for(member: Below) -> bool {
+    match member {
+        Below::Rooted(member) => !member.ended && !member.resolved && !member.unposted,
+        Below::Unborn { parent_restored } => parent_restored,
+    }
+}
 
 /// Whether the postings may go. They wait for one member as for many.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out <==> forall|i: int| 0 <= i < members@.len() ==> answered(#[trigger] members@[i]),
 ))]
-pub(super) fn may_take(members: &[Standing]) -> bool {
+pub(super) fn may_take(members: &[Below]) -> bool {
     let mut next: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -63,9 +83,16 @@ mod tests {
     #[test]
     fn one_living_member_that_has_not_resolved_keeps_every_posting() {
         let sleeps = Standing { ended: false, resolved: false, unposted: false };
-        let (ended, resolved) = (Standing { ended: true, ..sleeps }, Standing { resolved: true, ..sleeps });
-        let unposted = Standing { unposted: true, ..sleeps };
+        let ended = Below::Rooted(Standing { ended: true, ..sleeps });
+        let resolved = Below::Rooted(Standing { resolved: true, ..sleeps });
+        let unposted = Below::Rooted(Standing { unposted: true, ..sleeps });
         assert!(may_take(&[]) && may_take(&[resolved, ended, unposted]));
-        assert!(!may_take(&[resolved, sleeps, ended, unposted]));
+        assert!(!may_take(&[resolved, Below::Rooted(sleeps), ended, unposted]));
+    }
+
+    #[test]
+    fn a_fork_under_way_keeps_the_postings_only_where_its_parent_was_restored() {
+        assert!(may_take(&[Below::Unborn { parent_restored: false }]));
+        assert!(!may_take(&[Below::Unborn { parent_restored: true }]));
     }
 }

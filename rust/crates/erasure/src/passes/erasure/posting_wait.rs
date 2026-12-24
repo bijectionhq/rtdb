@@ -12,7 +12,7 @@ use rtdb_typed::seek::is_units;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use super::{plan::{ErasePlan, Member, family, in_subtree}, taken_step::{Standing, may_take, waits_for}};
+use super::{plan::{ErasePlan, Member, family, in_subtree}, taken_step::{Below, Standing, may_take, waits_for}};
 use crate::passes::collector::Collector;
 
 /// The erases by unit whose rows an entry of `issuer` names, and which its members resolve each for itself.
@@ -31,19 +31,27 @@ impl<'a> PostingWait<'a> {
         Self { collector, issuer, erases: own.into_iter().chain(named).collect() }
     }
 
-    /// The living members below the issuer whose newest root does not show one of the erases resolved, as they stand now.
-    /// None where the postings may go.
+    /// The living members below the issuer whose newest root does not show one of the erases resolved, as they stand now, and the
+    /// forks under way that can still show a version which nobody named. None where the postings may go.
+    ///
+    /// The edges are read before the members. An edge goes only after its child is linked, so an attempt that opened its edge
+    /// before is seen here as the one or the other. One that opens its edge later judges its parent again behind it, and is
+    /// refused at a cut that a restore took back (`Seats::require_fork_parent`). Any other cut shows only versions that an entry
+    /// of the parent names, and a fork resolves the erase before it writes a version of its own.
     pub(super) async fn members(&self) -> Result<BTreeSet<Uuid>> {
         if self.erases.is_empty() { return Ok(BTreeSet::new()); }
         let store = self.collector.storage.store().as_ref();
         let plan = ErasePlan::over(&self.collector.storage);
-        let scope = plan.scope(self.issuer).await?;
-        let members = plan.members(self.issuer, &scope).await?;
+        let (mut replaced, mut attempts) = (BTreeSet::new(), Vec::new());
+        for database in plan.scope(self.issuer).await? {
+            let recorded = lineage::lineage(store, database).await?;
+            attempts.extend(recorded.edges.into_iter().filter(|(_, edge)| !edge.loss).map(|(child, _)| (database, child)));
+        }
+        let members = plan.members(self.issuer, &plan.scope(self.issuer).await?).await?;
         let family = match members.iter().find(|member| member.database == self.issuer) {
             Some(own) => family(self.issuer, &own.losses(store).await?),
             None => BTreeSet::from([self.issuer]),
         };
-        let mut replaced = BTreeSet::new();
         for member in &members {
             if let Some(birth) = lineage::lineage(store, member.database).await?.born_of && birth.birth == Birth::DeclaredLoss {
                 replaced.insert(birth.database);
@@ -53,7 +61,15 @@ impl<'a> PostingWait<'a> {
         for member in members.iter().filter(|member| member.database != self.issuer && in_subtree(&family, member)) {
             let ended = replaced.contains(&member.database) || self.collector.ended(member.database).await?;
             let unposted = !member.catalog.table_catalog().tables().keys().any(is_units);
-            standing.insert(member.database, Standing { ended, unposted, resolved: !ended && !unposted && self.resolved(member).await? });
+            let resolved = !ended && !unposted && self.resolved(member).await?;
+            standing.insert(member.database, Below::Rooted(Standing { ended, resolved, unposted }));
+        }
+        for (parent, child) in attempts {
+            let child = Uuid::parse_str(&child).map_err(|_| super::corrupt("A fork edge names no database"))?;
+            if members.iter().any(|member| member.database == child) { continue; }
+            let Some(parent) = members.iter().find(|member| member.database == parent && in_subtree(&family, member)) else { continue };
+            let parent_restored = self.collector.storage.open_head(&parent.catalog)?.is_some_and(|image| image.restore_links().next().is_some());
+            standing.insert(child, Below::Unborn { parent_restored });
         }
         if may_take(&standing.values().copied().collect::<Vec<_>>()) { return Ok(BTreeSet::new()); }
         Ok(standing.into_iter().filter(|(_, member)| waits_for(*member)).map(|(database, _)| database).collect())

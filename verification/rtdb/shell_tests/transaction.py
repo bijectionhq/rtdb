@@ -1609,7 +1609,7 @@ class TransactionShellTests(ShellCase):
             ("a pass that takes the postings asks for the members again right before it writes",
              "wait.require_nobody().await?;", ("",)),
             ("the postings wait for every living member below the issuer, as its newest root shows it",
-             "self.resolved(member).await? });", ("true });",)),
+             "self.resolved(member).await?;\n            standing", ("true;\n            standing",)),
         ):
             self.check_rejected_replacements("erased-units", law, original, mutants)
 

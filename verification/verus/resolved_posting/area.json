@@ -1,5 +1,5 @@
 {
-  "summary": "Which versions of a closed unit an entry names before the unit posting goes. A member that resolves an erase finds every posting, unless the erase was decided in its own history, so it names each version that no entry names. A pass takes the postings only when every living member below the issuer has resolved the erase. That an entry names each version that stood in the history where it was decided, and which members there are when the pass writes, stay with the callers.",
+  "summary": "Which versions of a closed unit an entry names before the unit posting goes. A member that resolves an erase finds every posting, unless the erase was decided in its own history, so it names each version that no entry names. A pass takes the postings only when every living member below the issuer has resolved the erase, and no fork is under way whose parent was restored. That an entry names each version that stood in the history where it was decided, and which members there are when the pass writes, stay with the callers.",
   "caller_sources": [
     "rust/crates/fold-core/src/erasure/mask.rs",
     "rust/crates/erasure/src/passes/erasure/posting_wait.rs"
@@ -90,8 +90,25 @@
       "mutate": [
         {
           "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
-          "find": "&& !member.unposted }",
-          "replace": "&& !member.unposted && false }"
+          "find": "&& !member.unposted,",
+          "replace": "&& !member.unposted && false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "function": "waits_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_under_way_from_before_a_restore_is_not_waited_for": {
+      "defect": "A fork that is still under way is not waited for although its parent was restored. Its cut can show a version that the restore took back and that no entry names.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/taken_step.rs",
+          "find": "=> parent_restored,",
+          "replace": "=> false,"
         }
       ],
       "expect": [

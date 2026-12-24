@@ -1,5 +1,5 @@
 use crate::posting_step::{Posting, decided_here, under_erase};
-use crate::taken_step::{Standing, answered, may_take};
+use crate::taken_step::{Below, answered, may_take};
 use vstd::prelude::*;
 
 verus! {
@@ -39,26 +39,33 @@ pub(crate) fn an_ordinary_read_finds_no_erased_posting(shared: Option<u64>, eras
     assert(hides(posting, erased_at, version));
 }
 
-// LAW: a posting goes only after each version of its unit is named that stands in the history of a living member. `stands` says
-// which versions the files of a member post, and `named` which ones an entry of the member or of a database above it names. The
-// first premise is what `a_hidden_posting_has_its_version_named` gives for a member that has resolved: it found each version by
-// its posting, or an entry named it. So the postings had to be there when it resolved, and the pass did not take them before.
+// LAW: a posting goes only after each version of its unit is named that a living database below the issuer can show. `stands`
+// says which versions the files of a member post, and `named` which ones an entry of the member or of a database above it
+// names. The first premise is what `a_hidden_posting_has_its_version_named` gives for a member that has resolved: it found each
+// version by its posting, or an entry named it. So the postings had to be there when it resolved.
+// A fork under way has written nothing. It shows what its parent held at the cut, and an entry of the parent names each of these
+// versions but those that a restore of the parent took back (`undone`).
 pub(crate) fn a_posting_goes_only_after_every_version_is_named(
-    members: &[Standing], Ghost(stands): Ghost<spec_fn(int, u64) -> bool>, Ghost(named): Ghost<spec_fn(int, u64) -> bool>,
+    below: &[Below], Ghost(stands): Ghost<spec_fn(int, u64) -> bool>, Ghost(named): Ghost<spec_fn(int, u64) -> bool>,
+    Ghost(undone): Ghost<spec_fn(int, u64) -> bool>,
 ) -> (taken: bool)
     requires
-        forall|i: int, version: u64| 0 <= i < members@.len() && members@[i].resolved && #[trigger] stands(i, version) ==> named(i, version),
-        forall|i: int, version: u64| 0 <= i < members@.len() && members@[i].unposted ==> !#[trigger] stands(i, version),
+        forall|i: int, version: u64| 0 <= i < below@.len() && #[trigger] stands(i, version) ==> match below@[i] {
+            Below::Rooted(member) => (member.resolved ==> named(i, version)) && !member.unposted,
+            Below::Unborn { parent_restored } => named(i, version) || (undone(i, version) && parent_restored),
+        },
     ensures
         taken ==> forall|i: int, version: u64|
-            0 <= i < members@.len() && !members@[i].ended && #[trigger] stands(i, version) ==> named(i, version),
+            0 <= i < below@.len() && !(below@[i] is Rooted && below@[i]->Rooted_0.ended) && #[trigger] stands(i, version)
+                ==> named(i, version),
 {
-    let taken = may_take(members);
+    let taken = may_take(below);
     proof {
         if taken {
             assert forall|i: int, version: u64|
-                0 <= i < members@.len() && !members@[i].ended && #[trigger] stands(i, version) implies named(i, version) by {
-                assert(answered(members@[i]));
+                0 <= i < below@.len() && !(below@[i] is Rooted && below@[i]->Rooted_0.ended) && #[trigger] stands(i, version)
+                    implies named(i, version) by {
+                assert(answered(below@[i]));
             }
         }
     }
