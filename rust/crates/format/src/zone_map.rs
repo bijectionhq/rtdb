@@ -32,16 +32,16 @@ pub use crate::page_facts::{
 };
 pub use crate::zone_skip::ZoneMapDecision;
 
-/// Fixed serialized width of one [`PageZoneMap`] entry in `RTDBDIR3`.
-pub const PAGE_ZONE_MAP_LEN: usize = 57;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod entry;
+pub use entry::{PAGE_ZONE_MAP_LEN, PageZoneMap};
 
-const KNOWN_FLAGS: u8 = FLAG_HAS_ALL_ERASED_BEFORE_EPOCH
-    | FLAG_HAS_UNLABELED_OR_CONTROL
-    | FLAG_ALL_ROWS_UNIT_BOUND
-    | FLAG_EXACT_UNIT_BITSET
-    | FLAG_EMPTY_PAGE
-    | FLAG_SINGLE_UNIT_TAG
-    | FLAG_PLACE_LABELS;
+const _: () = assert!(entry::EPOCH == FLAG_HAS_ALL_ERASED_BEFORE_EPOCH);
+const _: () = assert!(entry::EMPTY == FLAG_EMPTY_PAGE);
+const _: () = assert!(entry::TAG == FLAG_SINGLE_UNIT_TAG);
+const _: () = assert!(
+    entry::FREE == FLAG_HAS_UNLABELED_OR_CONTROL | FLAG_ALL_ROWS_UNIT_BOUND | FLAG_EXACT_UNIT_BITSET | FLAG_EMPTY_PAGE | FLAG_PLACE_LABELS
+);
 
 /// Derives a domain-separated 32-byte zone-map salt from an erasure-puncturable run salt.
 pub fn derive_zone_map_salt(unit_salt: &[u8; 32]) -> [u8; 32] {
@@ -465,28 +465,6 @@ impl ZoneMapDecision {
     }
 }
 
-/// Compact, erasure-safe per-page summary stored inside a sealed `PageDirectory`.
-///
-/// Guarantees zero false negatives: whenever a page contains at least one readable row
-/// matching a filter, [`PageZoneMap::may_match`] is guaranteed to return `true`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PageZoneMap {
-    /// 64-bit bloom/bitset of salted/hashed or interned label/place IDs present in this page.
-    pub label_bloom_or_bitset: u64,
-    /// 64-bit bloom/bitset of salted/hashed or interned erasure units referenced by rows in this page.
-    pub erasure_unit_bloom: u64,
-    /// If `Some(epoch)`, every row in this page is logically erased at or before `epoch`.
-    pub all_erased_before_epoch: Option<u64>,
-    /// Minimum `_valid_from` timestamp (microseconds) across rows in this page (`i64::MAX` when empty).
-    pub min_valid_from: i64,
-    /// Maximum `_valid_to` timestamp (microseconds) across rows in this page (`i64::MIN` when empty).
-    pub max_valid_to: i64,
-    /// Compact soundness flags (`FLAG_*`).
-    pub flags: u8,
-    /// Optional salted 128-bit digest of an erasure unit attached to every row on the page.
-    pub single_unit_salted_tag: Option<[u8; 16]>,
-}
-
 impl PageZoneMap {
     /// Constructs a zone map representing an empty page.
     pub const fn empty() -> Self {
@@ -612,18 +590,7 @@ impl PageZoneMap {
     /// Refuses a stored summary that no writer makes: with an unknown flag, with a flag that says other than its field, or
     /// with bounds out of order. A read passes over pages by a summary, so a wrong one hides rows.
     pub fn validate(&self) -> std::result::Result<(), &'static str> {
-        if (self.flags & !KNOWN_FLAGS) != 0 {
-            return Err("Unknown PageZoneMap flags");
-        }
-        if ((self.flags & FLAG_HAS_ALL_ERASED_BEFORE_EPOCH) != 0) != self.all_erased_before_epoch.is_some()
-            || ((self.flags & FLAG_SINGLE_UNIT_TAG) != 0) != self.single_unit_salted_tag.is_some()
-        {
-            return Err("PageZoneMap flags differ from its fields");
-        }
-        if !self.is_empty() && self.min_valid_from > self.max_valid_to {
-            return Err("PageZoneMap valid-time bounds are inverted");
-        }
-        Ok(())
+        entry::check(self).map_err(|why| why.reason())
     }
 
     /// Evaluates whether this page may contain rows matching `filter` in O(1) time.
@@ -657,52 +624,11 @@ impl PageZoneMap {
     }
 
     /// Encodes this zone map into `bytes` using the fixed [`PAGE_ZONE_MAP_LEN`]-byte layout.
-    pub fn encode_into(&self, bytes: &mut Vec<u8>) {
-        let mut wire_flags = self.flags & KNOWN_FLAGS;
-        if self.all_erased_before_epoch.is_some() {
-            wire_flags |= FLAG_HAS_ALL_ERASED_BEFORE_EPOCH;
-        } else {
-            wire_flags &= !FLAG_HAS_ALL_ERASED_BEFORE_EPOCH;
-        }
-        if self.single_unit_salted_tag.is_some() {
-            wire_flags |= FLAG_SINGLE_UNIT_TAG;
-        } else {
-            wire_flags &= !FLAG_SINGLE_UNIT_TAG;
-        }
-
-        bytes.extend_from_slice(&self.label_bloom_or_bitset.to_le_bytes());
-        bytes.extend_from_slice(&self.erasure_unit_bloom.to_le_bytes());
-        bytes.extend_from_slice(&self.all_erased_before_epoch.unwrap_or(0).to_le_bytes());
-        bytes.extend_from_slice(&self.min_valid_from.to_le_bytes());
-        bytes.extend_from_slice(&self.max_valid_to.to_le_bytes());
-        bytes.push(wire_flags);
-        bytes.extend_from_slice(&self.single_unit_salted_tag.unwrap_or([0u8; 16]));
-    }
+    pub fn encode_into(&self, bytes: &mut Vec<u8>) { entry::write_entry(bytes, self) }
 
     /// Decodes one fixed-width [`PAGE_ZONE_MAP_LEN`]-byte zone map entry.
     pub fn decode(slice: &[u8; PAGE_ZONE_MAP_LEN]) -> Result<Self> {
-        let truncated = || damaged("Truncated PageZoneMap");
-        let mut input = slice.as_slice();
-        let label_bloom_or_bitset = field::u64_le(&mut input).ok_or_else(truncated)?;
-        let erasure_unit_bloom = field::u64_le(&mut input).ok_or_else(truncated)?;
-        let raw_epoch = field::u64_le(&mut input).ok_or_else(truncated)?;
-        let min_valid_from = field::array(&mut input).map(i64::from_le_bytes).ok_or_else(truncated)?;
-        let max_valid_to = field::array(&mut input).map(i64::from_le_bytes).ok_or_else(truncated)?;
-        let [flags] = field::array(&mut input).ok_or_else(truncated)?;
-        let tag = field::array(&mut input).ok_or_else(truncated)?;
-        let all_erased_before_epoch = ((flags & FLAG_HAS_ALL_ERASED_BEFORE_EPOCH) != 0).then_some(raw_epoch);
-        let single_unit_salted_tag = ((flags & FLAG_SINGLE_UNIT_TAG) != 0).then_some(tag);
-        let map = Self {
-            label_bloom_or_bitset,
-            erasure_unit_bloom,
-            all_erased_before_epoch,
-            min_valid_from,
-            max_valid_to,
-            flags,
-            single_unit_salted_tag,
-        };
-        map.validate().map_err(damaged)?;
-        Ok(map)
+        entry::read_entry(slice).map_err(|why| damaged(why.reason()))
     }
 }
 
@@ -1068,7 +994,7 @@ fn value_as_label_bytes(value: &Value) -> Option<&[u8]> {
     }
 }
 
-fn damaged(error: impl std::fmt::Display) -> Anomaly { crate::errors::CORRUPT_PAGE_DIRECTORY.because(error) }
+fn damaged(message: impl rtdb_value::error::Wording) -> Anomaly { crate::errors::CORRUPT_PAGE_DIRECTORY.says(message) }
 
 fn invalid(message: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::PAGE_DIRECTORY, message.to_string())
