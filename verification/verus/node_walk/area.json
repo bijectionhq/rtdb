@@ -1,7 +1,7 @@
 {
   "summary": "The one walk over the nodes of a plan lists every node once, each before its inputs and the inputs in their written order. A check over a whole plan reads this list.",
   "caller_sources": [
-    "rust/crates/plan/src/decorrelate.rs",
+    "rust/crates/plan/src/rules/decorrelate.rs",
     "rust/crates/plan/src/relation.rs",
     "rust/crates/plan/src/rewrite.rs"
   ],

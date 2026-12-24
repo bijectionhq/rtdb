@@ -1,41 +1,101 @@
-//! Rewrites applies into joins where the dependent plan's correlation lifts into a join condition, porting the
-//! decorrelation rules of the reference's logical plan (`xtdb.logical-plan`).
+//! Dependent plans as joins, porting the decorrelation rules of the reference's logical plan (`xtdb.logical-plan`).
 //!
-//! Every rewrite keeps the schema of the relation it replaces.
+//! Each rule rewrites one node and never walks the plan: `optimize` walks it from the root with `select_beneath_apply`, and
+//! then from the leaves with the others. Lean `RTDB.Query.Apply` proves each, where it says what an apply gives.
 //! A rule answers `Ok(None)` where it does not apply, which keeps the apply; an error building a rewrite fails the plan.
 
 use std::sync::Arc;
-use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
+use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, Ids, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
-use super::{Ids, apply_push, can_fail::{Tests, aggregates_infallibly, infallible, tested_in_order}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
-    selection_step::moves_below, with_children};
+use crate::{apply_push, can_fail::{Tests, aggregates_infallibly, infallible, tested_in_order}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
+    selection_step::moves_below};
+use super::{Rewrite, all_of, conjuncts, selection, stacked};
 
-pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
-    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || decorrelate_at(relation, ids))
+/// An apply whose dependent plan may be evaluated once rather than for each input row.
+#[derive(Clone, Copy)]
+struct Applied<'a> {
+    query: &'a Arc<Relation>,
+    input: &'a Arc<Relation>,
+    dependent: &'a Arc<Relation>,
+    correlation: Correlation<'a>,
+    kind: ApplyKind,
+    output: Option<&'a Field>,
 }
 
-fn decorrelate_at(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
-    match relation.node() {
-        // The selection is seen before the apply or mark beneath it, which it may turn into a semi- or anti-join.
-        RelationNode::Filter { input, predicate } if selects_through(input) && !predicate.volatility().is_volatile() =>
-            filter_over(Arc::clone(input), conjuncts(predicate), ids),
-        RelationNode::Apply { input, dependent, arguments, kind, output } => {
-            let input = decorrelate(Arc::clone(input), ids)?;
-            let dependent = decorrelate(Arc::clone(dependent), ids)?;
-            apply(input, dependent, arguments, *kind, output.as_ref(), relation.schema(), ids)
-        }
-        RelationNode::Mark { input, dependent, arguments, condition, comparison, output } => {
-            let input = decorrelate(Arc::clone(input), ids)?;
-            let dependent = decorrelate(Arc::clone(dependent), ids)?;
-            decorrelate_mark(input, dependent, arguments, condition.as_ref(), comparison, output, relation.schema())
-        }
-        _ => with_children(&relation, |child| decorrelate(Arc::clone(child), ids)),
+impl<'a> Applied<'a> {
+    fn of(query: &'a Arc<Relation>) -> Option<Self> {
+        let RelationNode::Apply { input, dependent, arguments, kind, output } = query.node() else { return None };
+        movable(dependent, arguments).then_some(Self { query, input, dependent, correlation: Correlation { arguments }, kind: *kind, output: output.as_ref() })
+    }
+
+    /// The rewrite of the apply to `plan`, where that holds each of its columns.
+    fn answered_by(&self, plan: Arc<Relation>) -> Result<Option<Rewrite>> {
+        Ok(restore(plan, self.query.schema())?.map(|plan| Rewrite::to(self.query, plan)))
+    }
+
+    /// The cross apply of `input` to `dependent`, with the arguments of this one, as a join.
+    fn crossed(&self, input: &Arc<Relation>, dependent: &Arc<Relation>, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
+        let schema = ApplyKind::Inner.result_schema(input.schema(), dependent.schema(), None)?;
+        let query = Arc::new(Relation::new(schema, RelationNode::Apply {
+            input: Arc::clone(input), dependent: Arc::clone(dependent),
+            arguments: self.correlation.arguments.to_vec(), kind: ApplyKind::Inner, output: None,
+        })?);
+        apply_as_join(&query, ids)?.map(|rewrite| rewrite.of(&query)).transpose()
     }
 }
 
-fn selects_through(input: &Relation) -> bool { matches!(input.node(), RelationNode::Apply { .. } | RelationNode::Mark { .. }) }
+/// `Semantics.selection_on_apply_input`, `selection_on_apply_dependent`: each conjunct over an apply or a mark that reads
+/// only the input or only the dependent rows moves into them, as the reference's `push-selection-down-past-apply` does.
+/// A selection stays above an apply that checks its dependent's cardinality, whose error it must not suppress.
+pub(crate) fn select_beneath_apply(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
+    let Some((applied, predicate)) = selection(query) else { return Ok(None) };
+    let mut node = applied.node().clone();
+    let (input, dependent, of_input, of_dependent, leaves_out) = match &mut node {
+        // An inner, semi or anti apply leaves out an input row for the dependent rows that it has or lacks.
+        RelationNode::Apply { input, dependent, kind, .. } => (input, dependent, apply_push::selection_moves(*kind, true),
+            apply_push::selection_moves(*kind, false), matches!(kind, ApplyKind::Inner | ApplyKind::Semi | ApplyKind::Anti)),
+        RelationNode::Mark { input, dependent, .. } => (input, dependent, true, false, false),
+        _ => return Ok(None),
+    };
+    let (free, guarded) = behind_a_test(conjuncts(predicate.clone()));
+    let (movable, staying) = free.into_iter().partition::<Vec<_>, _>(|conjunct| moves_below(!infallible(conjunct), leaves_out));
+    let (input_only, mut kept) = split_pushable(movable, input.schema(), of_input);
+    kept.extend(staying);
+    let (dependent_only, mut kept) = split_pushable(kept, dependent.schema(), of_dependent);
+    kept.extend(guarded);
+    if input_only.is_empty() && dependent_only.is_empty() { return Ok(None); }
+    *input = stacked(Arc::clone(input), all_of(input_only))?;
+    *dependent = stacked(Arc::clone(dependent), all_of(dependent_only))?;
+    let applied = Arc::new(Relation::new(applied.schema().clone(), node)?);
+    Ok(Some(Rewrite::to(query, stacked(applied, all_of(kept))?)))
+}
+
+/// Whether `query` selects on the mark of the apply `input`, which `select_applied_mark` then reads as it is written.
+pub(crate) fn selects_applied_mark(query: &Relation, input: &Relation) -> bool {
+    let RelationNode::Apply { output: Some(output), .. } = input.node() else { return false };
+    selection(query).is_some_and(|(_, predicate)| mark_test(&conjuncts(predicate.clone()), output.id).is_some())
+}
+
+/// `Semantics.a_selected_mark_is_its_join`: a selection on the mark of an apply as a semi or anti join.
+pub(crate) fn select_applied_mark(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
+    let Some((applied, predicate)) = selection(query) else { return Ok(None) };
+    let Some(apply) = Applied::of(applied) else { return Ok(None) };
+    let Some(output) = apply.output else { return Ok(None) };
+    let mut kept = conjuncts(predicate.clone());
+    let Some((position, negated)) = mark_test(&kept, output.id) else { return Ok(None) };
+    let joined = match apply.kind {
+        ApplyKind::Exists => exists_join(&apply, output, negated)?,
+        ApplyKind::Mark => mark_apply_join(&apply, output, negated)?,
+        ApplyKind::Scalar => quantified_join(&apply, output, negated)?,
+        _ => None,
+    };
+    let Some(joined) = joined else { return Ok(None) };
+    kept.remove(position);
+    Ok(restore(finish(joined, kept)?, query.schema())?.map(|plan| Rewrite::to(query, plan)))
+}
 
 /// The parameters an apply binds from its input, and what each is bound to.
+#[derive(Clone, Copy)]
 struct Correlation<'a> { arguments: &'a [(usize, Expr)] }
 
 impl Correlation<'_> {
@@ -108,54 +168,32 @@ pub(crate) fn numbers_rows(expression: &Expr) -> bool {
     found
 }
 
-/// The apply rebuilt over its rewritten children, as a join where one of the reference's rules applies.
-fn apply(input: Arc<Relation>, dependent: Arc<Relation>, arguments: &[(usize, Expr)], kind: ApplyKind, output: Option<&Field>, schema: &Schema, ids: &mut Ids) -> Result<Arc<Relation>> {
-    if let Some(rewritten) = rewrite(&input, &dependent, arguments, kind, output, schema, ids)? { return Ok(rewritten); }
-    Ok(Arc::new(Relation::new(schema.clone(), RelationNode::Apply { input, dependent, arguments: arguments.to_vec(), kind, output: output.cloned() })?))
-}
+type Rule = fn(&Applied<'_>, &mut Ids) -> Result<Option<Rewrite>>;
 
 /// The apply as a join, where one of the reference's rules applies.
-fn rewrite(input: &Arc<Relation>, dependent: &Arc<Relation>, arguments: &[(usize, Expr)], kind: ApplyKind, output: Option<&Field>, schema: &Schema, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
-    if !movable(dependent, arguments) { return Ok(None); }
-    let correlation = Correlation { arguments };
-    if !correlation.references(dependent) { return uncorrelated(input, dependent, kind, output, schema, ids); }
-    if let Some(rewritten) = keyed_collection(input, dependent, &correlation, kind, output, schema, ids)? {
-        return Ok(Some(rewritten));
+pub(crate) fn apply_as_join(query: &Arc<Relation>, ids: &mut Ids) -> Result<Option<Rewrite>> {
+    let Some(apply) = Applied::of(query) else { return Ok(None) };
+    if !apply.correlation.references(apply.dependent) { return uncorrelated(&apply, ids); }
+    let rules: &[Rule] = match apply.kind {
+        ApplyKind::Inner => &[keyed_collection, singleton_outer_join, lateral, column_table, grouped_lateral, ungrouped_aggregate, peel_inner],
+        ApplyKind::Left => &[keyed_collection, lateral, column_table, ungrouped_aggregate],
+        ApplyKind::Single => &[keyed_collection, ungrouped_aggregate, lateral],
+        ApplyKind::Semi | ApplyKind::Anti => &[lateral],
+        ApplyKind::Scalar => &[keyed_collection, ungrouped_aggregate, scalar_single],
+        ApplyKind::Exists => &[exists_mark],
+        ApplyKind::Mark => &[apply_mark],
+        _ => &[],
+    };
+    for rule in rules {
+        if let Some(rewrite) = rule(&apply, ids)? { return Ok(Some(rewrite)); }
     }
-    match (kind, output) {
-        (ApplyKind::Inner, _) => {
-            if let Some(joined) = singleton_outer_join(input, dependent, &correlation, schema, ids)? {
-                return Ok(Some(joined));
-            }
-            if let Some(joined) = lateral(input, dependent, &correlation, kind, schema, ids)? { return Ok(Some(joined)); }
-            if let Some(unnested) = column_table(input, dependent, &correlation, false, ids)? { return restore(unnested, schema); }
-            if let Some(grouped) = grouped_lateral(input, dependent, &correlation, schema, ids)? { return Ok(Some(grouped)); }
-            if let Some(grouped) = ungrouped_aggregate(input, dependent, &correlation, kind, None, schema, ids)? { return Ok(Some(grouped)); }
-            peel_inner(input, dependent, &correlation, schema, ids)
-        }
-        (ApplyKind::Left, _) => {
-            if let Some(joined) = lateral(input, dependent, &correlation, kind, schema, ids)? { return Ok(Some(joined)); }
-            if let Some(unnested) = column_table(input, dependent, &correlation, true, ids)? { return restore(unnested, schema); }
-            ungrouped_aggregate(input, dependent, &correlation, kind, None, schema, ids)
-        }
-        (ApplyKind::Single, _) => {
-            if let Some(grouped) = ungrouped_aggregate(input, dependent, &correlation, kind, None, schema, ids)? { return Ok(Some(grouped)); }
-            lateral(input, dependent, &correlation, kind, schema, ids)
-        }
-        (ApplyKind::Semi | ApplyKind::Anti, _) => lateral(input, dependent, &correlation, kind, schema, ids),
-        (ApplyKind::Scalar, Some(output)) => match ungrouped_aggregate(input, dependent, &correlation, kind, Some(output), schema, ids)? {
-            Some(grouped) => Ok(Some(grouped)),
-            None => scalar_single(input, dependent, &correlation, output, ids),
-        },
-        (ApplyKind::Exists, Some(output)) => exists_mark(input, dependent, &correlation, output, ids),
-        (ApplyKind::Mark, Some(output)) => apply_mark(input, dependent, &correlation, output),
-        _ => Ok(None),
-    }
+    Ok(None)
 }
 
 /// Rule 1: `R A⊗ E = R ⊗ E` where E reads no parameter bound from R.
 /// A scalar apply becomes the single join the binder plans for an uncorrelated scalar subquery, which keeps its cardinality check.
-fn uncorrelated(input: &Arc<Relation>, dependent: &Arc<Relation>, kind: ApplyKind, output: Option<&Field>, schema: &Schema, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
+fn uncorrelated(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
+    let Applied { input, dependent, kind, output, .. } = *apply;
     if !matches!(kind, ApplyKind::Scalar) && !input.schema().ids().is_disjoint(&dependent.schema().ids()) { return Ok(None); }
     let joined = match (kind, output) {
         (ApplyKind::Inner, _) => Arc::new(Relation::join(Arc::clone(input), Arc::clone(dependent), JoinKind::Cross, None)?),
@@ -192,13 +230,14 @@ fn uncorrelated(input: &Arc<Relation>, dependent: &Arc<Relation>, kind: ApplyKin
         }
         _ => return Ok(None),
     };
-    restore(joined, schema)
+    apply.answered_by(joined)
 }
 
 /// Rule 2: `R A⊗ (σp E) = R ⊗p E` where E reads no parameter bound from R, for the relational applies.
 /// Projections the correlated selection was beneath are evaluated over the join, as rule 4 does for a cross apply; for a
 /// left or single join, computed columns stay null on rows the join supplies nulls for.
-fn lateral(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, kind: ApplyKind, schema: &Schema, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
+fn lateral(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
+    let Applied { input, dependent, ref correlation, kind, .. } = *apply;
     let Some(lifted) = lift(dependent, correlation, if matches!(kind, ApplyKind::Semi | ApplyKind::Anti) { Needed::Existence } else { Needed::Rows })? else { return Ok(None) };
     if !input.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
     let mut conditions = lifted.filters.map(|filter| correlation.substitute(filter));
@@ -247,7 +286,7 @@ fn lateral(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Corre
         }).collect();
         Arc::new(joined.extend(extended)?)
     } else { joined };
-    restore(rows, schema)
+    apply.answered_by(rows)
 }
 
 /// Peels any stack of projections, renames and extensions over an `Aggregate`, inlining them onto the aggregate's columns.
@@ -357,9 +396,8 @@ fn ascending(field: &Field) -> SortExpr {
 }
 
 // With one preserved row, the original outer join visits its matches in dependent-source order.
-fn singleton_outer_join(
-    input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, schema: &Schema, ids: &mut Ids,
-) -> Result<Option<Arc<Relation>>> {
+fn singleton_outer_join(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
+    let Applied { input, dependent, ref correlation, .. } = *apply;
     let RelationNode::Join { left, right, kind, condition } = dependent.node() else { return Ok(None) };
     let (preserved, supplied) = match kind {
         JoinKind::Left => (left, right),
@@ -394,14 +432,12 @@ fn singleton_outer_join(
     let joined = Arc::new(Relation::join(probe, base, JoinKind::Left, Some(condition))?);
     let inner = joined_field(&joined, inner.id)?;
     let order = vec![ascending(&outer), ascending(inner)];
-    restore(Arc::new(joined.sort(order)?), schema)
+    apply.answered_by(Arc::new(joined.sort(order)?))
 }
 
 // Group the dependent rows before joining, so the collector never sees a synthetic null-extended row.
-fn keyed_collection(
-    input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, kind: ApplyKind,
-    output: Option<&Field>, schema: &Schema, ids: &mut Ids,
-) -> Result<Option<Arc<Relation>>> {
+fn keyed_collection(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
+    let Applied { input, dependent, ref correlation, kind, output, .. } = *apply;
     if !matches!(kind, ApplyKind::Scalar | ApplyKind::Inner | ApplyKind::Left | ApplyKind::Single) { return Ok(None); }
     let Some((outputs, aggregate)) = peel_projections(dependent) else { return Ok(None) };
     let RelationNode::Aggregate { input: source, groups, aggregates } = aggregate.node() else { return Ok(None) };
@@ -423,7 +459,7 @@ fn keyed_collection(
     if aggregate.field.data_type != declared || aggregate.order_by.iter().any(|order| !i64_column(base.schema(), &order.expr)) {
         return Ok(None);
     }
-    let target = output.or_else(|| schema.get(projected.field.id));
+    let target = output.or_else(|| apply.query.schema().get(projected.field.id));
     let Some(target) = target.filter(|target| target.data_type == declared || target.data_type == declared.clone().maybe()) else {
         return Ok(None);
     };
@@ -442,22 +478,16 @@ fn keyed_collection(
     let expressions = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
         .chain([NamedExpr { field: target.clone(), expr: collected }]).collect();
     let sorted = Arc::new(joined.sort(vec![ascending(&outer)])?);
-    restore(Arc::new(sorted.project(expressions)?), schema)
+    apply.answered_by(Arc::new(sorted.project(expressions)?))
 }
 
 /// Rule 9: `R A⊗ (G F1 E) = G columns(R),F' (R A⟕ E)`, for a scalar, single, inner or left apply over an aggregate
 /// without groups. The ordinality the input is numbered with is the key the rule requires of R, so duplicate input rows
 /// stay apart; every aggregate counts only the rows matched for that input row, so unmatched rows aggregate as the empty
 /// input the apply would have given them.
-fn ungrouped_aggregate(
-    input: &Arc<Relation>,
-    dependent: &Arc<Relation>,
-    correlation: &Correlation<'_>,
-    kind: ApplyKind,
-    output: Option<&Field>,
-    schema: &Schema,
-    ids: &mut Ids,
-) -> Result<Option<Arc<Relation>>> {
+fn ungrouped_aggregate(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
+    let Applied { input, dependent, ref correlation, kind, output, .. } = *apply;
+    let schema = apply.query.schema();
     let Some((outputs, aggregate)) = peel_projections(dependent) else { return Ok(None) };
     let RelationNode::Aggregate { input: source, groups, aggregates } = aggregate.node() else { return Ok(None) };
     if !groups.is_empty() || !aggregates.iter().all(empty_group_safe) || correlation.in_fractions(aggregates) { return Ok(None); }
@@ -498,7 +528,7 @@ fn ungrouped_aggregate(
             }
             _ => return Ok(None),
         };
-        return restore(Arc::new(joined.project(expressions)?), schema);
+        return apply.answered_by(Arc::new(joined.project(expressions)?));
     }
     if input.schema().fields().iter().any(|field| crate::validate_equality_types(&field.data_type, &field.data_type).is_err()) { return Ok(None); }
     let number = hidden(ids.next()?, "_row_number", LogicalType::Scalar(ScalarType::I64));
@@ -564,7 +594,7 @@ fn ungrouped_aggregate(
         }
         _ => return Ok(None),
     };
-    restore(Arc::new(grouped.project(expressions)?), schema)
+    apply.answered_by(Arc::new(grouped.project(expressions)?))
 }
 
 /// Unnests a correlated `ColumnTable` with `outer: true` for rule 9, returning the rows and the predicate selecting
@@ -651,7 +681,9 @@ fn outer_column_table(input: &Arc<Relation>, source: &Arc<Relation>, correlation
 /// Rule 2 for a scalar subquery: `R A_scalar (π v (σp E)) = π columns(R),v (R ⟕¹p E)` where E reads no parameter bound
 /// from R, as the reference's single-join apply becomes a single join.
 /// The single join rejects an input row that more than one row of E matches, as the apply's cardinality check does.
-fn scalar_single(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, output: &Field, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
+fn scalar_single(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
+    let Applied { input, dependent, ref correlation, output, .. } = *apply;
+    let Some(output) = output else { return Ok(None) };
     let [source] = dependent.schema().fields() else { return Ok(None) };
     let Some(lifted) = lift(dependent, correlation, Needed::Rows)? else { return Ok(None) };
     if !input.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
@@ -680,12 +712,14 @@ fn scalar_single(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: 
     };
     let expressions = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
         .chain([NamedExpr { field: output.clone(), expr: value }]).collect();
-    Ok(Some(Arc::new(joined.project(expressions)?)))
+    apply.answered_by(Arc::new(joined.project(expressions)?))
 }
 
 /// Rule 2 for a standalone `EXISTS` apply (e.g. projected in SELECT or inside a disjunction): turns `R A_exists (σp E)`
 /// into a shared `Mark` join whose nullable mark is tested with `IS TRUE` to keep the non-nullable Boolean output.
-fn exists_mark(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, output: &Field, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
+fn exists_mark(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
+    let Applied { input, dependent, ref correlation, output, .. } = *apply;
+    let Some(output) = output else { return Ok(None) };
     let Some(lifted) = lift(dependent, correlation, Needed::Existence)? else { return Ok(None) };
     if !input.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
     let mut conditions = lifted.filters.map(|filter| correlation.substitute(filter));
@@ -700,11 +734,13 @@ fn exists_mark(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &C
     })?);
     let expressions = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
         .chain([NamedExpr { field: output.clone(), expr: Expr::unary(UnaryOp::IsTrue, mark.expression()) }]).collect();
-    Ok(Some(Arc::new(marked.project(expressions)?)))
+    apply.answered_by(Arc::new(marked.project(expressions)?))
 }
 
 /// Rule 2 for a standalone `Mark` apply: turns `R A_mark (π c (σp E))` into an uncorrelated `Mark` join.
-fn apply_mark(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, output: &Field) -> Result<Option<Arc<Relation>>> {
+fn apply_mark(apply: &Applied<'_>, _: &mut Ids) -> Result<Option<Rewrite>> {
+    let Applied { input, dependent, ref correlation, output, .. } = *apply;
+    let Some(output) = output else { return Ok(None) };
     let [source] = dependent.schema().fields() else { return Ok(None) };
     let Some(lifted) = lift(dependent, correlation, Needed::Rows)? else { return Ok(None) };
     if !input.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
@@ -719,84 +755,63 @@ fn apply_mark(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Co
         return Ok(None);
     }
     let mark_schema = input.schema().concat(&Schema::new(vec![output.clone()])?)?;
-    Ok(Some(Arc::new(Relation::new(mark_schema, RelationNode::Mark {
+    apply.answered_by(Arc::new(Relation::new(mark_schema, RelationNode::Mark {
         input: Arc::clone(input), dependent: base, arguments: Vec::new(),
         condition, comparison, output: output.clone(),
-    })?)))
+    })?))
 }
 
 /// Lifts bound parameters out of a correlated `Mark` relation so it runs as a shared mark join instead of per input row.
-fn decorrelate_mark(
-    input: Arc<Relation>,
-    dependent: Arc<Relation>,
-    arguments: &[(usize, Expr)],
-    condition: Option<&Expr>,
-    comparison: &Expr,
-    output: &Field,
-    schema: &Schema,
-) -> Result<Arc<Relation>> {
-    if !arguments.is_empty() && movable(&dependent, arguments) {
-        let correlation = Correlation { arguments };
-        if let Some(lifted) = lift(&dependent, &correlation, Needed::Rows)?
-            && input.schema().ids().is_disjoint(&lifted.base.schema().ids())
-        {
-            let computed: Vec<NamedExpr> = lifted.computed.into_iter()
-                .map(|named| NamedExpr { field: named.field, expr: correlation.substitute(named.expr) }).collect();
-            if let Some(new_comparison) = inline(comparison.clone(), &computed)
-                && let Some(inlined_condition) = match condition {
-                    Some(predicate) => inline(predicate.clone(), &computed).map(Some),
-                    None => Some(None),
-                }
-            {
-                let mut conditions = lifted.filters.map(|filter| correlation.substitute(filter))
-                    .then(inlined_condition.map(Tests::of).unwrap_or_default());
-                let base = push_right_filters(lifted.base, &mut conditions)?;
-                let new_condition = conditions.condition();
-                if is_boolean_or_null(&new_comparison.data_type()) && new_condition.as_ref().is_none_or(|predicate| is_boolean_or_null(&predicate.data_type())) {
-                    return Ok(Arc::new(Relation::new(schema.clone(), RelationNode::Mark {
-                        input, dependent: base, arguments: Vec::new(),
-                        condition: new_condition, comparison: new_comparison, output: output.clone(),
-                    })?));
-                }
-            }
-        }
-    }
-    Ok(Arc::new(Relation::new(schema.clone(), RelationNode::Mark {
-        input, dependent, arguments: arguments.to_vec(),
-        condition: condition.cloned(), comparison: comparison.clone(), output: output.clone(),
-    })?))
+pub(crate) fn mark_as_join(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
+    let RelationNode::Mark { input, dependent, arguments, condition, comparison, output } = query.node() else { return Ok(None) };
+    if arguments.is_empty() || !movable(dependent, arguments) { return Ok(None); }
+    let correlation = Correlation { arguments };
+    let Some(lifted) = lift(dependent, &correlation, Needed::Rows)? else { return Ok(None) };
+    if !input.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
+    let computed: Vec<NamedExpr> = lifted.computed.into_iter()
+        .map(|named| NamedExpr { field: named.field, expr: correlation.substitute(named.expr) }).collect();
+    let Some(comparison) = inline(comparison.clone(), &computed) else { return Ok(None) };
+    let own = match condition {
+        Some(condition) => match inline(condition.clone(), &computed) { Some(condition) => Tests::of(condition), None => return Ok(None) },
+        None => Tests::default(),
+    };
+    let mut conditions = lifted.filters.map(|filter| correlation.substitute(filter)).then(own);
+    let base = push_right_filters(lifted.base, &mut conditions)?;
+    let condition = conditions.condition();
+    if !condition.iter().chain([&comparison]).all(|predicate| is_boolean_or_null(&predicate.data_type())) { return Ok(None); }
+    Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), RelationNode::Mark {
+        input: Arc::clone(input), dependent: base, arguments: Vec::new(), condition, comparison, output: output.clone(),
+    })?))))
 }
 
 /// Rules 3 and 4 for a cross apply: `R A× (σp E) = σp (R A× E)` and `R A× (πv E) = πv ∪ columns(R) (R A× E)`.
 /// Only commits when the inner apply decorrelates (e.g. a HAVING filter or projection stack above a grouped aggregate
 /// or column table, or an uncorrelated inner plan).
-fn peel_inner(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, schema: &Schema, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
+fn peel_inner(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
+    let Applied { input, dependent, ref correlation, .. } = *apply;
     match dependent.node() {
         RelationNode::Filter { input: inner, predicate } => {
             if !input.schema().ids().is_disjoint(&inner.schema().ids()) { return Ok(None); }
-            let applied = ApplyKind::Inner.result_schema(input.schema(), inner.schema(), None)?;
-            let Some(rows) = rewrite(input, inner, correlation.arguments, ApplyKind::Inner, None, &applied, ids)? else { return Ok(None) };
-            restore(Arc::new(rows.filter(correlation.substitute(predicate.clone()))?), schema)
+            let Some(rows) = apply.crossed(input, inner, ids)? else { return Ok(None) };
+            apply.answered_by(Arc::new(rows.filter(correlation.substitute(predicate.clone()))?))
         }
         RelationNode::Project { input: inner, expressions } | RelationNode::Rename { input: inner, expressions, .. } => {
             if expressions.iter().any(|named| numbers_rows(&named.expr)) || !input.schema().ids().is_disjoint(&inner.schema().ids()) {
                 return Ok(None);
             }
-            let applied = ApplyKind::Inner.result_schema(input.schema(), inner.schema(), None)?;
-            let Some(rows) = rewrite(input, inner, correlation.arguments, ApplyKind::Inner, None, &applied, ids)? else { return Ok(None) };
+            let Some(rows) = apply.crossed(input, inner, ids)? else { return Ok(None) };
             let projected = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
                 .chain(expressions.iter().map(|named| NamedExpr { field: named.field.clone(), expr: correlation.substitute(named.expr.clone()) }))
                 .collect();
-            restore(Arc::new(rows.project(projected)?), schema)
+            apply.answered_by(Arc::new(rows.project(projected)?))
         }
         RelationNode::Extend { input: inner, expressions } => {
             if expressions.iter().any(|named| numbers_rows(&named.expr)) || !input.schema().ids().is_disjoint(&inner.schema().ids()) {
                 return Ok(None);
             }
-            let applied = ApplyKind::Inner.result_schema(input.schema(), inner.schema(), None)?;
-            let Some(rows) = rewrite(input, inner, correlation.arguments, ApplyKind::Inner, None, &applied, ids)? else { return Ok(None) };
+            let Some(rows) = apply.crossed(input, inner, ids)? else { return Ok(None) };
             let extended = expressions.iter().map(|named| NamedExpr { field: named.field.clone(), expr: correlation.substitute(named.expr.clone()) }).collect();
-            restore(Arc::new(rows.extend(extended)?), schema)
+            apply.answered_by(Arc::new(rows.extend(extended)?))
         }
         _ => Ok(None),
     }
@@ -804,7 +819,8 @@ fn peel_inner(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Co
 
 /// Rule 8: `R A× (G A,F E) = G A ∪ columns(R),F (R A× E)`, for a lateral subquery over an aggregate with groups.
 /// The ordinality the input is numbered with keeps duplicate input rows in groups of their own.
-fn grouped_lateral(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, schema: &Schema, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
+fn grouped_lateral(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
+    let Applied { input, dependent, ref correlation, .. } = *apply;
     let Some((outputs, aggregate)) = peel_projections(dependent) else { return Ok(None) };
     let RelationNode::Aggregate { input: source, groups, aggregates } = aggregate.node() else { return Ok(None) };
     if groups.is_empty() || correlation.in_fractions(aggregates) { return Ok(None); }
@@ -812,8 +828,7 @@ fn grouped_lateral(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation
     let number = hidden(ids.next()?, "_row_number", LogicalType::Scalar(ScalarType::I64));
     let numbered = Arc::new(Arc::clone(input).with_ordinality(number.clone(), OrdinalityScope::Relation)?);
     if !numbered.schema().ids().is_disjoint(&source.schema().ids()) { return Ok(None); }
-    let applied = ApplyKind::Inner.result_schema(numbered.schema(), source.schema(), None)?;
-    let Some(rows) = rewrite(&numbered, source, correlation.arguments, ApplyKind::Inner, None, &applied, ids)? else { return Ok(None) };
+    let Some(rows) = apply.crossed(&numbered, source, ids)? else { return Ok(None) };
     let carried = || input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() });
     let aggregates: Vec<AggregateExpr> = aggregates.iter().map(|aggregate| AggregateExpr {
         filter: aggregate.filter.clone().map(|filter| correlation.substitute(filter)), ..aggregate.clone()
@@ -823,16 +838,23 @@ fn grouped_lateral(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation
     let grouped_schema = Schema::new(groups.iter().map(|group| group.field.clone()).chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect())?;
     let grouped = Arc::new(Relation::new(grouped_schema, RelationNode::Aggregate { input: rows, groups, aggregates })?);
     let expressions: Vec<NamedExpr> = carried().chain(outputs.into_iter().map(|named| NamedExpr { field: named.field, expr: correlation.substitute(named.expr) })).collect();
-    restore(Arc::new(grouped.project(expressions)?), schema)
+    apply.answered_by(Arc::new(grouped.project(expressions)?))
 }
 
 /// `apply-table-col->unnest`: `R A× T(l)`, the table of the elements of a list `l` read from R, as `μ l (R)`, with the
 /// table's row numbers as the unnest's ordinality. An outer unnest supplies the left apply's unmatched row.
-fn column_table(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, outer: bool, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
+fn column_table(apply: &Applied<'_>, ids: &mut Ids) -> Result<Option<Rewrite>> {
+    match unnested(apply.input, apply.dependent, &apply.correlation, apply.kind == ApplyKind::Left, ids)? {
+        Some(rows) => apply.answered_by(rows),
+        None => Ok(None),
+    }
+}
+
+fn unnested(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, outer: bool, ids: &mut Ids) -> Result<Option<Arc<Relation>>> {
     match dependent.node() {
         RelationNode::Filter { input: table, predicate } => {
             if outer { return filtered_left_unnest(input, dependent, correlation, ids); }
-            let Some(unnested) = column_table(input, table, correlation, false, ids)? else { return Ok(None) };
+            let Some(unnested) = unnested(input, table, correlation, false, ids)? else { return Ok(None) };
             Ok(Some(Arc::new(unnested.filter(correlation.substitute(predicate.clone()))?)))
         }
         RelationNode::Project { input: table, expressions } | RelationNode::Rename { input: table, expressions, .. } => {
@@ -841,7 +863,7 @@ fn column_table(input: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &
             {
                 return Ok(None);
             }
-            let Some(unnested) = column_table(input, table, correlation, outer, ids)? else { return Ok(None) };
+            let Some(unnested) = unnested(input, table, correlation, outer, ids)? else { return Ok(None) };
             let expressions = input.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() })
                 .chain(expressions.iter().map(|named| {
                     let mut field = named.field.clone();
@@ -938,7 +960,7 @@ pub fn filtered_left_unnest_source<'a>(
         let predicate = correlation.substitute(predicate.clone());
         total_unnest_predicate(&predicate, &schema).then_some(predicate)
     }).collect::<Option<Vec<_>>>()?;
-    Some((list, element, ordinality, conjunction(predicates)?))
+    Some((list, element, ordinality, all_of(predicates)?))
 }
 
 fn plain_unnest_scalar(ty: &LogicalType) -> bool {
@@ -1168,81 +1190,17 @@ fn restore(relation: Arc<Relation>, schema: &Schema) -> Result<Option<Arc<Relati
     Ok(Some(Arc::new(relation.project(expressions)?)))
 }
 
-/// `conjuncts` selected over `input`, each moved beneath the applies whose input alone it reads, as the reference's
-/// `push-selection-down-past-apply` does, and the mark of an apply or mark join it tests turned into a semi- or
-/// anti-join, as its `select-mark-join->semi-join` does.
-/// A selection stays above an apply that checks its dependent's cardinality, whose error it must not suppress.
-fn filter_over(input: Arc<Relation>, conjuncts: Vec<Expr>, ids: &mut Ids) -> Result<Arc<Relation>> {
-    stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || filter_over_at(input, conjuncts, ids))
-}
-
-fn filter_over_at(input: Arc<Relation>, conjuncts: Vec<Expr>, ids: &mut Ids) -> Result<Arc<Relation>> {
-    match input.node() {
-        RelationNode::Apply { input: outer, dependent, arguments, kind, output } => {
-            // These leave out an input row for the dependent rows that it has or lacks.
-            let leaves_out = matches!(kind, ApplyKind::Inner | ApplyKind::Semi | ApplyKind::Anti);
-            let (conjuncts, guarded) = behind_a_test(conjuncts);
-            let (movable_conjuncts, staying) = conjuncts.into_iter()
-                .partition::<Vec<_>, _>(|conjunct| moves_below(!infallible(conjunct), leaves_out));
-            let (pushed, mut kept) = split_pushable(movable_conjuncts, outer.schema(), apply_push::selection_moves(*kind, true));
-            kept.extend(staying);
-            let (dep_pushed, mut kept) = split_pushable(kept, dependent.schema(), apply_push::selection_moves(*kind, false));
-            kept.extend(guarded);
-            let outer = if pushed.is_empty() { decorrelate(Arc::clone(outer), ids)? } else { filter_over(Arc::clone(outer), pushed, ids)? };
-            let dependent = if dep_pushed.is_empty() { decorrelate(Arc::clone(dependent), ids)? } else { filter_over(Arc::clone(dependent), dep_pushed, ids)? };
-            if let Some(output) = output && movable(&dependent, arguments)
-                && let Some((position, negated)) = mark_test(&kept, output.id)
-            {
-                let correlation = Correlation { arguments: arguments.as_slice() };
-                let attempt = match kind {
-                    ApplyKind::Exists => exists_join(&outer, &dependent, &correlation, output, negated),
-                    ApplyKind::Mark => mark_apply_join(&outer, &dependent, &correlation, output, negated),
-                    ApplyKind::Scalar => quantified_join(&outer, &dependent, &correlation, output, negated),
-                    _ => Ok(None),
-                };
-                if let Some(joined) = attempt? {
-                    kept.remove(position);
-                    return finish(joined, kept);
-                }
-            }
-            let applied = apply(outer, dependent, arguments, *kind, output.as_ref(), input.schema(), ids)?;
-            finish(applied, kept)
-        }
-        RelationNode::Mark { input: outer, dependent, arguments, condition, comparison, output } => {
-            let (conjuncts, guarded) = behind_a_test(conjuncts);
-            let (pushed, mut kept) = split_pushable(conjuncts, outer.schema(), true);
-            kept.extend(guarded);
-            let outer = if pushed.is_empty() { decorrelate(Arc::clone(outer), ids)? } else { filter_over(Arc::clone(outer), pushed, ids)? };
-            let dependent = decorrelate(Arc::clone(dependent), ids)?;
-            let marked = decorrelate_mark(outer, dependent, arguments, condition.as_ref(), comparison, output, input.schema())?;
-            if let RelationNode::Mark { input: outer, dependent, arguments, condition, comparison, output } = marked.node()
-                && arguments.is_empty()
-                && let Some((position, negated)) = mark_test(&kept, output.id)
-            {
-                if let Some(joined) = select_mark_to_join(outer, dependent, condition.as_ref(), comparison, output, negated)? {
-                    kept.remove(position);
-                    return finish(joined, kept);
-                }
-            }
-            finish(marked, kept)
-        }
-        _ => finish(decorrelate(Arc::clone(&input), ids)?, conjuncts),
-    }
-}
-
 /// `select-mark-join->semi-join` for an uncorrelated `Mark` relation: turns `σ mark (R mark_p,c E)` into `R ⋉_{p ∧ c} E`,
 /// and `σ ¬mark (R mark_p,true E)` into `R ▷_p E`.
-fn select_mark_to_join(
-    outer: &Arc<Relation>,
-    dependent: &Arc<Relation>,
-    condition: Option<&Expr>,
-    comparison: &Expr,
-    output: &Field,
-    negated: bool,
-) -> Result<Option<Arc<Relation>>> {
+pub(crate) fn select_mark(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
+    let Some((marked, predicate)) = selection(query) else { return Ok(None) };
+    let RelationNode::Mark { input: outer, dependent, arguments, condition, comparison, output } = marked.node() else { return Ok(None) };
+    if !arguments.is_empty() { return Ok(None); }
+    let mut kept = conjuncts(predicate.clone());
+    let Some((position, negated)) = mark_test(&kept, output.id) else { return Ok(None) };
     let is_true_literal = *comparison == Expr::Literal(Value::Bool(true));
     if !join_push::mark_joins(negated, is_true_literal) { return Ok(None); }
-    let mut conditions = condition.cloned().map(Tests::of).unwrap_or_default();
+    let mut conditions = condition.clone().map(Tests::of).unwrap_or_default();
     if !is_true_literal { conditions = conditions.then(Tests::of(comparison.clone())); }
     let joined = Arc::new(Relation::join(
         Arc::clone(outer),
@@ -1251,7 +1209,9 @@ fn select_mark_to_join(
         conditions.condition(),
     )?);
     let mark = Expr::Coalesce(vec![Expr::Literal(Value::Bool(!negated)), Expr::Literal(Value::Null)]);
-    Ok(Some(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: mark }])?)))
+    kept.remove(position);
+    let plan = finish(Arc::new(joined.extend(vec![NamedExpr { field: output.clone(), expr: mark }])?), kept)?;
+    Ok(restore(plan, query.schema())?.map(|plan| Rewrite::to(query, plan)))
 }
 
 /// The conjuncts of a selection, and those among them that can fail behind a test for true, which keeps them from rows.
@@ -1297,7 +1257,8 @@ fn tests_mark(conjunct: &Expr, mark: ColumnId) -> Option<bool> {
 
 /// `σ mark (R A_exists (σp E)) = R ⋉p E`, and `σ ¬mark` the anti-join, where E reads no parameter bound from R.
 /// An EXISTS is never null, so the rows each join keeps are exactly those the selection keeps.
-fn exists_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, output: &Field, negated: bool) -> Result<Option<Arc<Relation>>> {
+fn exists_join(apply: &Applied<'_>, output: &Field, negated: bool) -> Result<Option<Arc<Relation>>> {
+    let Applied { input: outer, dependent, ref correlation, .. } = *apply;
     let Some(lifted) = lift(dependent, correlation, Needed::Existence)? else { return Ok(None) };
     if !outer.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
     let conditions = lifted.filters.map(|filter| correlation.substitute(filter));
@@ -1306,7 +1267,8 @@ fn exists_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &C
 }
 
 /// `σ mark (R A_mark (π c (σp E))) = R ⋉_{p ∧ c} E`, and `σ ¬mark` the anti-join on `p ∧ ¬(c IS FALSE)`.
-fn mark_apply_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, output: &Field, negated: bool) -> Result<Option<Arc<Relation>>> {
+fn mark_apply_join(apply: &Applied<'_>, output: &Field, negated: bool) -> Result<Option<Arc<Relation>>> {
+    let Applied { input: outer, dependent, ref correlation, .. } = *apply;
     let [source] = dependent.schema().fields() else { return Ok(None) };
     let Some(lifted) = lift(dependent, correlation, Needed::Rows)? else { return Ok(None) };
     if !outer.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
@@ -1357,7 +1319,8 @@ fn quantified(dependent: &Relation) -> Option<(ColumnId, &Arc<Relation>)> {
 /// A selection on a correlated quantified comparison as a semi-join on the candidates the comparison holds for, and its
 /// negation as an anti-join on those it doesn't hold false for: the comparison is true where some candidate compares
 /// true, and false only where every candidate compares false.
-fn quantified_join(outer: &Arc<Relation>, dependent: &Arc<Relation>, correlation: &Correlation<'_>, output: &Field, negated: bool) -> Result<Option<Arc<Relation>>> {
+fn quantified_join(apply: &Applied<'_>, output: &Field, negated: bool) -> Result<Option<Arc<Relation>>> {
+    let Applied { input: outer, dependent, ref correlation, .. } = *apply;
     let Some((comparison, source)) = quantified(dependent) else { return Ok(None) };
     let Some(lifted) = lift(source, correlation, Needed::Rows)? else { return Ok(None) };
     if !outer.schema().ids().is_disjoint(&lifted.base.schema().ids()) { return Ok(None); }
@@ -1632,20 +1595,4 @@ fn inline(mut expression: Expr, computed: &[NamedExpr]) -> Option<Expr> {
         if let Some(named) = computed.iter().find(|named| named.field.id == id) { *expression = named.expr.clone(); }
     });
     Some(expression)
-}
-
-fn conjuncts(predicate: &Expr) -> Vec<Expr> {
-    let mut pending = vec![predicate];
-    let mut atoms = Vec::new();
-    while let Some(expression) = pending.pop() {
-        match expression {
-            Expr::Binary { op: BinaryOp::And, left, right } => { pending.push(right.as_ref()); pending.push(left.as_ref()); }
-            atom => atoms.push(atom.clone()),
-        }
-    }
-    atoms
-}
-
-fn conjunction(conjuncts: Vec<Expr>) -> Option<Expr> {
-    conjuncts.into_iter().reduce(|left, right| Expr::binary(BinaryOp::And, left, right))
 }

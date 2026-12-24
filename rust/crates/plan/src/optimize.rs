@@ -13,7 +13,7 @@ pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relati
     let mut ids = Ids::after(&relation)?;
     let mut rewrite = Rewrite::same(&relation);
     if decorrelates {
-        rewrite = rewrite.then(select_memberships)?.then(|query| rules::decorrelated(query, &mut ids))?.then(take_conditions_apart)?;
+        rewrite = rewrite.then(select_memberships)?.then(|query| dependent_plans_as_joins(query, &mut ids))?;
     }
     const MAX_PASSES: usize = 6;
     for _ in 0..MAX_PASSES {
@@ -31,15 +31,38 @@ fn or_same(query: &Arc<Relation>, rewrite: Option<Rewrite>) -> Rewrite { rewrite
 /// A finite identity selection can become a single scan predicate before generic decorrelation turns its Mark into a semi
 /// join.
 fn select_memberships(query: &Arc<Relation>) -> Result<Rewrite> {
-    Rewrite::from_the_leaves(query, (), &|_, _, ()| Some(()), &|query, ()| match rules::select_membership(query)? {
+    Rewrite::from_the_leaves(query, (), &|_, _, ()| Some(()), &mut |query, ()| match rules::select_membership(query)? {
         Some(selected) => selected.then(|extended| Rewrite::beneath(extended, select)),
         None => Ok(Rewrite::same(query)),
     })
 }
 
+/// Rewrites the dependent plans of applies and marks into joins.
+pub fn decorrelate(relation: Arc<Relation>, ids: &mut Ids) -> Result<Arc<Relation>> {
+    Ok(dependent_plans_as_joins(&relation, ids)?.into_plan())
+}
+
+/// The selections move beneath the applies first. A selection on the mark of an apply then takes both as one semi or anti
+/// join, so such an apply waits for the selection above it.
+fn dependent_plans_as_joins(query: &Arc<Relation>, ids: &mut Ids) -> Result<Rewrite> {
+    let mut as_join = |query: &Arc<Relation>, waits: bool| match query.node() {
+        RelationNode::Apply { .. } if !waits => Ok(or_same(query, rules::apply_as_join(query, ids)?)),
+        RelationNode::Mark { .. } => Ok(or_same(query, rules::mark_as_join(query)?)),
+        RelationNode::Filter { input, .. } if rules::selects_applied_mark(query, input) => match rules::select_applied_mark(query)? {
+            Some(joined) => Ok(joined),
+            None => Rewrite::beneath(query, |apply| Ok(or_same(apply, rules::apply_as_join(apply, ids)?))),
+        },
+        RelationNode::Filter { .. } => Ok(or_same(query, rules::select_mark(query)?)),
+        _ => Ok(Rewrite::same(query)),
+    };
+    Rewrite::from_the_root(query, &|query| Ok(or_same(query, rules::select_beneath_apply(query)?)))?
+        .then(|query| Rewrite::from_the_leaves(query, false, &|query, input, _| Some(rules::selects_applied_mark(query, input)), &mut as_join))?
+        .then(take_conditions_apart)
+}
+
 /// Decorrelation lifts a condition once for each dependent plan around it, and keeps it as one until none is left.
 fn take_conditions_apart(query: &Arc<Relation>) -> Result<Rewrite> {
-    Rewrite::from_the_leaves(query, (), &|_, _, ()| Some(()), &|query, ()| Ok(or_same(query, rules::condition_by_conjuncts(query)?)))
+    Rewrite::from_the_leaves(query, (), &|_, _, ()| Some(()), &mut |query, ()| Ok(or_same(query, rules::condition_by_conjuncts(query)?)))
 }
 
 /// Moves selections, conditions and bounds towards the scans, from the leaves up. The outermost of a run of inner and
@@ -49,7 +72,7 @@ fn push(query: &Arc<Relation>) -> Result<Rewrite> {
         RelationNode::PatchGaps { .. } | RelationNode::Effect { .. } => None,
         _ => Some(!(reorderable_join(query) && reorderable_join(input))),
     };
-    Rewrite::from_the_leaves(query, true, &below, &|query, outermost| match query.node() {
+    Rewrite::from_the_leaves(query, true, &below, &mut |query, outermost| match query.node() {
         RelationNode::Filter { .. } => select(query),
         RelationNode::Limit { .. } => bound(query),
         RelationNode::Sort { .. } => Ok(or_same(query, rules::sort_with_no_bound(query)?)),
@@ -136,7 +159,7 @@ fn over_scan(query: &Arc<Relation>) -> Result<Rewrite> {
 /// Moves each selection of the stack `query` that a rule put over `base`, the lowest first.
 fn select_down_to(query: &Arc<Relation>, base: &Arc<Relation>) -> Result<Rewrite> {
     if Arc::ptr_eq(query, base) { return Ok(Rewrite::same(query)); }
-    Rewrite::from_the_leaves(query, (), &|_, lower, ()| (!Arc::ptr_eq(lower, base)).then_some(()), &|query, ()| select(query))
+    Rewrite::from_the_leaves(query, (), &|_, lower, ()| (!Arc::ptr_eq(lower, base)).then_some(()), &mut |query, ()| select(query))
 }
 
 /// Moves the selections that a rule put over the inputs `left` and `right` of a join.

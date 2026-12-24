@@ -438,7 +438,7 @@ impl Relation {
     /// stored base-table scan (`union_i plan(Scan_{R_i}(T)) == plan(Scan(T))`).
     pub fn supports_iid_scan_confinement(&self) -> bool {
         let mut numbers = false;
-        self.for_each_expression(|expression| numbers |= crate::decorrelate::numbers_rows(expression));
+        self.for_each_expression(|expression| numbers |= crate::rules::numbers_rows(expression));
         if numbers { return false; }
         match &self.node {
             RelationNode::Scan(scan) => scan.table.source() == crate::TableSource::Stored,

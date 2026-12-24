@@ -1,7 +1,7 @@
 {
   "summary": "A selection on the input of an apply moves beneath it unless the apply refuses a second dependent row, and one on the dependent moves beneath an inner apply only.",
   "caller_sources": [
-    "rust/crates/plan/src/decorrelate.rs"
+    "rust/crates/plan/src/rules/decorrelate.rs"
   ],
   "flags": [
     "--no-external-by-default"

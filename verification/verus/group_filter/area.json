@@ -1,7 +1,7 @@
 {
   "summary": "A correlated filter moves above a grouping only where every value of a group gives it one answer: equality always, an order where equal values hold one place in it, and any other expression where equal values are identical.",
   "caller_sources": [
-    "rust/crates/plan/src/decorrelate.rs"
+    "rust/crates/plan/src/rules/decorrelate.rs"
   ],
   "flags": [
     "--no-external-by-default"

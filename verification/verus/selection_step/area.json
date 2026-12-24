@@ -1,7 +1,7 @@
 {
   "summary": "A predicate moves beneath an operator only where it cannot fail or the operator gives every row. Each step that the function allows keeps the rows, their number and their order, and a query with an answer does not fail after it.",
   "caller_sources": [
-    "rust/crates/plan/src/decorrelate.rs",
+    "rust/crates/plan/src/rules/decorrelate.rs",
     "rust/crates/plan/src/rules.rs"
   ],
   "flags": [

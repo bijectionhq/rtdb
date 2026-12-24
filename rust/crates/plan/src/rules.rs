@@ -11,23 +11,26 @@
 //! Lean `RTDB.Query.Plan` lists the same rules (`Rule`) and proves that each allows no answer that its query did not
 //! (`rule_refines`), wherever and however often they are made (`Rewrites`, `rewrites_refine`). `RTDB.Query.Failures` has
 //! them over predicates that can fail (`Step`), with the conditions that a rule here checks, and proves that the plan fails
-//! only if its query could (`step_faithful`, `steps_faithful`). Each rule here names its Lean law. Two rules hold a whole
-//! pass and have no single law: `without_unused_columns` and `decorrelated`.
+//! only if its query could (`step_faithful`, `steps_faithful`). Each rule here names its Lean law. `without_unused_columns`
+//! holds a whole pass and has no single law.
 //! That a rule here builds the plan of its Lean namesake is by reading and by test.
 
 mod columns;
+mod decorrelate;
 mod equalities;
 mod membership;
 mod presence;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 use rtdb_value::{error::{Anomaly, Result}, value::Value};
-use crate::{BinaryOp, ColumnId, Expr, Ids, JoinKind, NamedExpr, Relation, RelationNode, join_push, row_need, with_children};
+use crate::{BinaryOp, ColumnId, Expr, JoinKind, NamedExpr, Relation, RelationNode, join_push, row_need, with_children};
 use crate::backfill::{beneath_backfill, passes_rows};
 use crate::can_fail::{Tests, infallible, staged_conjuncts, tested_in_order};
 use crate::selection_step::moves_below;
 use equalities::{constant_equality, equality_constants, input_equalities};
 pub(crate) use equalities::EqualityClasses;
+pub(crate) use decorrelate::{apply_as_join, mark_as_join, numbers_rows, select_applied_mark, select_beneath_apply, select_mark, selects_applied_mark};
+pub use decorrelate::filtered_left_unnest_source;
 
 /// A plan that answers a query: each answer of `plan` is an allowed answer of `query`.
 pub(crate) struct Rewrite { query: Arc<Relation>, plan: Arc<Relation> }
@@ -61,7 +64,14 @@ impl Rewrite {
         Ok(Self::to(query, with_children(query, |input| rewrite(input)?.of(input))?))
     }
 
-    /// The one walk that rewrites a plan. `step` rewrites each node once its inputs are rewritten, so it is one local
+    /// Rewrites each node before its inputs, so that what `step` moves into an input is rewritten there again.
+    pub fn from_the_root(query: &Arc<Relation>, step: &impl Fn(&Arc<Relation>) -> Result<Self>) -> Result<Self> {
+        stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
+            step(query)?.then(|query| Self::beneath(query, |input| Self::from_the_root(input, step)))
+        })
+    }
+
+    /// The other walk, which rewrites a plan from its leaves. `step` rewrites each node once its inputs are rewritten, so it is one local
     /// rewrite and never a recursion of its own. `below` gives what an input is told of the nodes above it, or none for an
     /// input that stays as it is.
     ///
@@ -69,7 +79,7 @@ impl Rewrite {
     /// plan answers the query whichever steps the walk makes (Lean `Plan.rewrites_refine`).
     pub fn from_the_leaves<C: Copy>(
         query: &Arc<Relation>, told: C, below: &impl Fn(&Arc<Relation>, &Arc<Relation>, C) -> Option<C>,
-        step: &impl Fn(&Arc<Relation>, C) -> Result<Self>,
+        step: &mut impl FnMut(&Arc<Relation>, C) -> Result<Self>,
     ) -> Result<Self> {
         stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || {
             Self::beneath(query, |input| match below(query, input, told) {
@@ -415,12 +425,6 @@ pub(crate) fn count_presence(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
 /// Drops each column that nothing above it reads.
 pub(crate) fn without_unused_columns(query: &Arc<Relation>) -> Result<Rewrite> {
     Ok(Rewrite::to(query, columns::prune(Arc::clone(query), &query.schema().ids())?))
-}
-
-/// Dependent plans as joins (`Semantics.apply_groups`, `apply_aggregate`, `selection_on_apply_input`,
-/// `a_selected_mark_is_its_join` and the laws beside them).
-pub(crate) fn decorrelated(query: &Arc<Relation>, ids: &mut Ids) -> Result<Rewrite> {
-    Ok(Rewrite::to(query, crate::decorrelate(Arc::clone(query), ids)?))
 }
 
 /// `Rule.restateCondition`: a condition whose tests stand in stages (`Tests::condition`) as conjuncts, so that a join finds
